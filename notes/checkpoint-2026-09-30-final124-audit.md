@@ -1,0 +1,187 @@
+# 01.24 continuation and diagnostic audit — 2026-09-30
+
+The active target is BLES01857 **01.24**, not the historical 01.00 mission
+milestone. Source baseline: `73c4f47` on `master`, matching `origin/master` after
+fetch. The older imported checkout has additional uncommitted readers and notes;
+it is preserved. Runtime: `F:\d1\workpc-import\d1xenia\local`; data checkout:
+`F:\d1\d1xenia-data`. The source checkout remains `F:\d1\d1xenia`.
+
+## What survived independent review
+
+The saved 01.24 bootflow samples from runs 019/022/023 identify stage 19,
+`bootflow:bap_signin`, with stage-object substate 12 and resource slot 3 pending
+at status 1. Run 020 reached substate 16 with that resource at status 2 under a
+different, mostly disc manifest. These observations already existed locally,
+but the 2026-09-29 checkpoint and its reader had not been committed.
+Run 023's preserved sample is `FINAL124_SMOKE023-bootflow.json`; its previously
+"pending" result is state 19, substate 12, bootstrap status 1, no BAP connection.
+
+The current final-build preflight passes: exact installed 01.24 EBOOT and patch
+identity, all 247 disc filenames, 1,034 required update packages at expected
+sizes, 5,041 exported types, 94 service mappings, and both mission schemas.
+Passing this check verifies setup and encodability, not live client acceptance.
+
+## Corrections to the latest gate diagnosis
+
+- At `0x362a0c`, `crorc` computes BA OR NOT BB. The zero-state path writes one
+  at `0x362a1c`; the assertion that zero is a terminal no-op is inverted.
+  [IBM's reference](https://www.ibm.com/docs/en/aix/7.2.0?topic=set-crorc-condition-register-complement-instruction)
+  and RPCS3's local interpreter/translator agree on the operation.
+- `0x332d24` applies `cntlzw`/`rlwinm` without a following inversion: it returns
+  one when `0x126a40` returns zero. That callee indexes its fields by `4*r4`;
+  entry samples from different callers/indexes do not establish this result.
+- The existing hook logs before the compiled partition's scheduler status check.
+  When the check defers execution, retries can consume the watch budget without
+  executing guest instructions. In `RUN_GATE2`, 60 identical gate dumps span
+  12,625 microseconds; 40 identical advance dumps span 7,682 microseconds. These
+  are bursts, not independent observations throughout a session.
+- A hook address identifies an RPCS3 compiled partition, which can start inside
+  a logical guest function. A zero hit count at an arbitrary instruction does
+  not establish that the instruction was never executed.
+
+`patches/rpcs3-destiny-main-memory-blit.patch` now places the hook after status
+admission and advances its PPU object-cache prefix from `d1p2` to `d1p3`.
+The complete patch passes `git apply --check --cached` against source baseline
+`b5a174e93`. The transferred executable remains the old build. No MSBuild/MSVC
+toolchain is installed on this PC, so this patch has not been compiled or
+deployed here; direct guest-memory samples are used for the current experiment.
+
+## Tool and launcher repairs
+
+`d1_offset_scan.py` now decodes displacement forms from primary opcodes, including
+integer, floating, and DS forms. Indexed operations have no immediate struct
+displacement and are excluded. DS subtype bits are masked separately, so `ldu`
+and `lwa` references are no longer missed. `d1_eboot.py` uses supported PPC64
+disassembly and handles those subtype bits in TOC references too. The prior
+claim that Capstone silently rejects PPC64 mode was not reproducible.
+
+Manifest selection can now use `--inventory-file` to exclude stale/unlisted
+updates. Numeric suffix alone is not release chronology: the inventory marks
+`ps3_investment_globals_012f_5.pkg` stale while final `_4` remains valid. The
+smoke launcher supplies the verified final inventory automatically. Explicit
+replacements remain experimental overrides. A missing update directory fails
+instead of silently producing a disc-only manifest.
+
+The run wrapper resolves paths from `Paths.ps1` and explicit parameters, uses a
+fresh run name, saves process identities and protocol counts, and reports
+launcher/preflight/service failures. It sends input only to its owned emulator
+and cleans up only recorded processes with matching identity. Shared RPCN is
+retained. Occupied debugger ports are refused instead of attaching to another
+emulator. `-ManifestFile` permits controlled content comparisons.
+
+The imported test copy's GPU adapter was changed from the transferred RTX 5070
+name to this PC's RTX 2060 SUPER. Both config files were backed up locally before
+editing. The old watch file was preserved and logging disabled for direct memory
+sampling; no service reply or guest behavior was patched to force progress.
+
+## Direct observation and next target
+
+`scripts/rpcs3_final124_bootflow.py` promotes the earlier private reader. It checks
+memory reply lengths and reports stage stability, stage substates, the eight
+resource records, pending count, and optionally the bootstrap request/parent
+chain and resource scheduler (`--request`). The auxiliary mode, readiness masks,
+and bounded active descriptor summaries are always included. Samples are sequential,
+not atomic, and belong under private `local/`. Each daemon memory request briefly
+pauses/resumes the emulator; the stage guard runs after the optional reads.
+
+The saved ELF identifies the state-12 wait precisely:
+
+1. Resource base `0x1ada1b0`, slot 3 at `0x1ada1d4` (three u32 words: status,
+   request handle, asset tag), pending count at base `+0x60`.
+2. `0x531fe0(..., 3)` submits `client_bootstrap_patchable`; `0x53280c` maps
+   resource statuses 1/3 to the pending mask. State 12 waits for its bit 3 to clear.
+3. Poller `0x532718`, called from `0x35c050`, skips work when pending count is
+   nonpositive. Otherwise it resolves handles and calls `0x14e864`.
+4. That query reads signed request byte `+7`, following the parent handle at
+   `+0xc` when kind byte `+6` is 2 and status is 1. A result <=1 remains pending;
+   a result >1 invokes completion `0x531e78`. Result 3 is an error.
+
+These are resource-load prerequisites inside the BAP boot step. Stage 19 alone
+does not prove a STUN/NAT dependency, and unanswered UDP probes alone do not
+identify its current blocker. Correlate the request and pending count before
+making another reply-shape change. The reproduction and cleanup commands are
+at the top of `next-session-playbook.md`.
+
+## New run results
+
+| Run | Inputs / change | Observed result |
+| --- | --- | --- |
+| `FINAL124_AUDIT01` | Initial repaired wrapper, default 311-entry manifest | Launch failed before RPCS3 started. The ownership record exposed an immediate-process metadata race; HTTPS upload aliases also attempted duplicate socket binds. Both defects were repaired. Three identified children with null executable identities required explicit cleanup; the new Python-child lifecycle tests cover that race. |
+| `FINAL124_AUDIT02` | Inventory-filtered manifest (byte-identical to baseline), deduplicated listeners, disabled pre-status hooks | 240-second observation: one SignOn success, one manifest reply, 21 STUN probes/replies, zero BAP connections/frames. Direct samples agree on stage 19, substate 12, bootstrap status 1, pending count 1. Request kind 2/status 1 waits on parent kind 3/status 1. |
+| `FINAL124_AUDIT03` | 160-entry disc manifest with only `0151` replaced by update `_4`, reproducing the earlier run 020 profile | 240-second observation: one SignOn success, one manifest reply, 21 STUN probes/replies, zero BAP connections/frames. Retained-session samples agree on stage 19, substate 16, bootstrap status 2, invalidated bootstrap request handle, and pending count 0. The separate asset-readiness wait is still active. |
+
+AUDIT02's two independent samples are preserved as
+`RESEARCH/ps3_updates/FINAL124_AUDIT02-bootflow-{1,2}.json`. The client-side
+01.24 PPU hash was verified in the preserved emulator log. Its 311-entry
+manifest SHA-256 is `d39d356b5dbf165f9ca9f24ce3df6e0588a8ebf315a5d6392584e8c990f7c3e7`;
+inventory filtering changes no bytes on this already clean installed package set.
+The final run index preserves 18 log fingerprints, 325 package-open events,
+and two screenshots of the black spinner. The owned stack was closed after
+sampling and the final emulator log was copied before another launch.
+
+The paired parent/child handles are expected, not an infinite query recursion:
+`0x1523c4` transfers kind-2 request lists to a new kind-3 request and stores the
+reciprocal handles at both `+0xc` fields. Query `0x14e864` follows only kind 2.
+The request snapshot includes the complete `0x44`-byte record (six list
+descriptors and counters at `+0x40/+0x42`) to inspect the scheduler dependency.
+
+SignOn listeners now deduplicate aliases by address/port; the HTTP Host and SNI
+paths are unchanged. Run tooling records explicit executable paths at launch,
+checks PID/start time/path before cleanup, and saves emulator logs with Windows
+read/write/delete sharing. Capture also runs after failed runs, and retained
+emulators can report a deferred capture without losing their session.
+
+AUDIT03's comparison manifest is 7,925 bytes with SHA-256
+`6903c8d4cb6420818a8356507ecfe944badfc0a904685ba4c9e0f7903233d037`.
+It changes many package choices relative to AUDIT02; the comparison establishes
+that resource completion is possible under a different profile, not that `0172`
+alone causes the first wait. No guest state was written to bypass either wait.
+
+The state-16 poll `0x3592d8` reads the auxiliary singleton at `0x01abc8b8`,
+then its signed mode at `+0x80`, and calls `0x856d70` / `0x85619c`. The
+initialized readiness table is at `0x01b558f0` (byte `+0xe8`). The poll waits
+while `required[mode] & (0x7ff & ~completed)` is nonzero, with u16 mode masks
+starting at the table and the u16 completed mask at `+0xba`. AUDIT03 observes
+mode 2, required mask `0x0002`, completed mask zero, missing mask `0x0002`,
+and initialized flag 1. This identifies a concrete asset prerequisite before
+BAP; it is not evidence that changing a STUN reply can resolve it.
+
+The resource scheduler reader also records manager queue/retry/active-handle
+fields and the bounded active token record. In AUDIT03 it observes an empty
+queue, zero retries, active handle `0x02fa0002`, token zero, and batch status
+word 8. The word remains numeric until its phase and dependency are verified.
+
+The label table at `0x018b7608` names bit index 1 **`ui_core`** (pointer
+`0x01345280`). The active descriptor has content handle `0x80814000`,
+loaded pointer `0x01b5ef00`, and allocation pointer `0x01b55b10`. The loaded
+record's byte `+0xf` is zero; completion updater `0x8564e4` waits for it to
+become one before publishing readiness bits at `0x856670`. The active kind-3
+request `0x02fa0002` remains status 1 with counters `+0x40/+0x42 = 0/1`.
+This narrows the next investigation to the pending `ui_core` load and its scheduler
+phase. Intrusive list links alone do not identify the cause of the pending I/O.
+
+AUDIT03 was retained for three consistent bootflow samples and then closed using
+its ownership manifest. Its final index preserves 19 log fingerprints, 179
+package-open events, two black-spinner screenshots, and no fatal events. By
+cleanup there were 62 STUN probes/replies and still no additional SignOn or BAP
+progress. The final closed record confirms no owned processes remain; shared
+RPCN was left running.
+
+## Validation and resume boundary
+
+The server suite passes 82 tests and the scripts suite passes 59 (141 total).
+`scripts/Test-Final124Run.ps1` passes its isolated Windows fixtures, including
+process metadata timing, unrelated-process survival, interruption during
+registration, hung-launcher child cleanup, shared log snapshots, capture after
+failure, and deferred capture for an exclusively locked retained log. Independent
+review found no additional actionable launcher issue. `git diff --check` passes.
+
+The unresolved live boundary is before BAP, with content loading prerequisites
+identified separately for substate 12 and substate 16. Reproduce the final
+manifest and record the scheduler token/active request before making a focused
+content or emulator change. The comparison profile is diagnostic and should not
+replace the final manifest. The corrected RPCS3 trace patch still requires a
+Windows C++ build environment before trace-hit counts can be trusted again.
+
+All raw logs, requests, guest memory, screenshots, and generated manifests remain
+under the ignored runtime. Only code, tests, and research summaries are committed.
