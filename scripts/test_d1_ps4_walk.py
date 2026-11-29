@@ -31,7 +31,7 @@ class RouteProgress(unittest.TestCase):
         scope = dict(argparse=argparse, json=json, math=math, time=Clock(), Client=SimpleNamespace,
                      active=lambda **_: None, position=lambda *args: (3.5, 0, 0),
                      wrap=lambda x: (x + math.pi) % (2 * math.pi) - math.pi,
-                     pad=lambda *keys: calls.append(keys))
+                     pad=lambda *keys: calls.append(keys), **route_helpers())
         exec(compile(ast.Module(body=[node], type_ignores=[]), str(source), 'exec'), scope)
         with tempfile.TemporaryDirectory() as directory:
             route, tracked = Path(directory)/'route.json', Path(directory)/'tracked.json'
@@ -71,6 +71,17 @@ def extract(*names):
     return scope
 
 
+def route_helpers():
+    """d1-walk.py's own route loading and jump rule (and JUMP_AT), which main() calls."""
+    tree = ast.parse(SOURCE.read_text())
+    nodes = [n for n in tree.body
+             if (isinstance(n, ast.FunctionDef) and n.name in ('load_route', 'thin_route', 'should_jump'))
+             or (isinstance(n, ast.Assign) and any(getattr(t, 'id', None) == 'JUMP_AT' for t in n.targets))]
+    scope = dict(math=math)
+    exec(compile(ast.Module(body=nodes, type_ignores=[]), str(SOURCE), 'exec'), scope)
+    return {k: v for k, v in scope.items() if k in ('JUMP_AT', 'load_route', 'thin_route', 'should_jump')}
+
+
 class MemoryFacing(unittest.TestCase):
     def setUp(self):
         self.facing_from = extract('wrap', 'facing_from')['facing_from']
@@ -103,7 +114,7 @@ class MemoryFacing(unittest.TestCase):
         scope = dict(argparse=argparse, json=json, math=math, time=Clock(), Client=SimpleNamespace,
                      active=lambda **_: None, position=lambda *args: (0, 0, 0),
                      wrap=lambda x: (x + math.pi) % (2 * math.pi) - math.pi,
-                     facing=lambda *_: math.pi / 2, pad=lambda *keys: calls.append(keys))
+                     facing=lambda *_: math.pi / 2, pad=lambda *keys: calls.append(keys), **route_helpers())
         exec(compile(ast.Module(body=[node], type_ignores=[]), str(SOURCE), 'exec'), scope)
         with tempfile.TemporaryDirectory() as directory:
             route, tracked = Path(directory)/'route.json', Path(directory)/'tracked.json'
