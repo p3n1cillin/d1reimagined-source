@@ -143,11 +143,18 @@ class Obstacles(unittest.TestCase):
         self.assertEqual(sim.keys, set())
         self.assertLess(res['time'], 15)
 
-    def test_recovery_off_reports_stuck_at_once(self):
+    def test_recovery_off_waits_the_give_up_time_before_stuck(self):
+        # Without recovery a slow second is not stuck (a door opening, a hitch): it waits STUCK_GIVE_UP_S.
         wall = [S.Box(20, -30, 21, 30, h=5)]
-        res, sim, io = run([(0, 0), (40, 0)], obstacles=wall, recover=False)
+        res, sim, io = run([(0, 0), (40, 0)], obstacles=wall, recover=False, max_s=90)
         self.assertEqual(res['end'], 'stuck')
-        self.assertLess(res['time'], 8)
+        self.assertGreaterEqual(res['time'], steer.STUCK_GIVE_UP_S)
+        self.assertLess(res['time'], steer.STUCK_GIVE_UP_S + 15)
+
+    def test_recovery_off_does_not_call_a_short_hold_up_stuck(self):
+        wall = [S.Box(20, -30, 21, 30, h=5)]
+        res, sim, io = run([(0, 0), (40, 0)], obstacles=wall, recover=False, max_s=8)
+        self.assertNotEqual(res['end'], 'stuck')
 
 
 class Pure(unittest.TestCase):

@@ -178,7 +178,7 @@ def main():
         left = a.max_s - (time.time() - t0)
         walker = os.path.join(HERE, 'bot', 'walk.py') if a.steer == 'smooth' else os.path.join(HERE, 'run.py')
         cmd = [sys.executable, '-u', walker, ';'.join(f'{x},{y}' for x, y in pts),
-               '--max-s', str(left), '--tol', '1.5'] + ([] if a.sprint else ['--walk']) + (['--post'] if d1_keys.post_mode() else [])               + (['--recover'] if a.recover else ['--no-recover'] if a.recover is False else [])
+               '--max-s', str(left), '--tol', '1.5'] + ([] if a.sprint else ['--walk']) + (['--post'] if d1_keys.post_mode() else []) + (['--recover'] if a.recover else ['--no-recover'] if a.recover is False else [])
         # The walker honours --max-s; the margin only covers its startup. Never outlive our own caller.
         try:
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=left + 30)

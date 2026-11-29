@@ -106,8 +106,8 @@ Every loop that drives the game also moves a stick: an idle Guardian is sent bac
 
 ## Fighter tactics (`combat2.py --tactics {auto,on,off}`)
 
-`--tactics` is **off by default, in posted mode too** (`auto` = off): the first lab run with it on (hr4)
-did worse than without. Only `--tactics on` enables it; with it off the fighter behaves exactly as before.
+`--tactics` is **off by default, in posted mode too** (`auto` = off): in its first lab run (hr4, a single
+run) it did worse than without; hangar fights vary a lot between runs, so this is one observation, not a measurement. Only `--tactics on` enables it; with it off the fighter behaves exactly as before.
 `chain2.sh` passes neither today.
 
 Fire first: a lock nearer than 5 m is always fired at (windows and glass read as no hit evidence), and under
@@ -117,8 +117,8 @@ about a second, and a pass over 3 s logs `slow pass`.
 
 - **Super** (hold Q + U 200 ms) when charged and: two or more live enemies within 15 m, or the target is a
   turret/heavy (stationary, or native health sum above 1.2) within 25 m, or health below 0.5 with an enemy
-  within 12 m. "Charged" is the bottom "Super Charged" notice, read as its full-width cyan line (y 893-895 of
-  the 1936x1119 emulator frame), latched until used; after a use the cue is ignored for 120 s, since the
+  within 12 m. "Charged" is the bottom "Super Charged" notice, read as its full-width cyan line (lab tuning
+  from two runs' frames: y 893-895 of the 1936x1119 emulator frame), latched until used; after a use the cue is ignored for 120 s, since the
   notice may stay up. The notice is generic (any tutorial notice looks the same), so a different notice can
   fire the super early. Grenade (tap Q) at 8-25 m, at most once per 20 s. Melee (tap U) within reach as before.
   The round ends with `abilities super N grenade N melee N`.

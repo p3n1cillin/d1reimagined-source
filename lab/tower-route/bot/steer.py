@@ -34,6 +34,7 @@ JUMP_HOLD_S = 0.3                # a flagged jump holds the key this long (nav.p
 JUMP_LEAD_S, JUMP_LEAD_MIN = 0.1, 0.4   # fire this many seconds / metres before the flagged point
 JUMP_RISE, JUMP_RISE_RUN = 0.6, 3.0     # a waypoint this much higher within this much path is a step to jump
 STUCK_S, STUCK_SPEED = 1.0, 1.0  # progress along the path under this speed for this long = stuck
+STUCK_GIVE_UP_S = 30.0  # LAB: with recovery off, slow progress for this long ends the walk (run.py --give-up)
 RESET_PROGRESS = 3.0             # m of progress after a recovery stage resets the stage count
 SEARCH_BACK, SEARCH_AHEAD = 2.0, 20.0   # m of path searched around the last progress
 
@@ -245,10 +246,13 @@ class Steerer:
         if self.s_max - self.s_stage >= RESET_PROGRESS:
             self.attempt = 0
         self.hist.append((t, s))
-        while len(self.hist) > 1 and t - self.hist[1][0] >= STUCK_S:
+        # Without recovery a slow second is not the end (a door opening, a hitch, a slow start after a pivot):
+        # give up only after STUCK_GIVE_UP_S, like run.py's --give-up.
+        window = STUCK_S if self.recover else STUCK_GIVE_UP_S
+        while len(self.hist) > 1 and t - self.hist[1][0] >= window:
             self.hist.popleft()
         t0, s0 = self.hist[0]
-        if t - t0 >= STUCK_S - 0.5 * self.dt and (s - s0) / (t - t0) < STUCK_SPEED:
+        if t - t0 >= window - 0.5 * self.dt and (s - s0) / (t - t0) < STUCK_SPEED:
             stage, self.attempt = navgraph.next_stage(self.attempt, navgraph.above_floor(z, self.floor.floor()))
             self.hist.clear()
             if not self.recover or stage is None or stage == 'replan':
