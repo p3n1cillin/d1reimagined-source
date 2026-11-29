@@ -257,9 +257,9 @@ class Steerer:
             self.hist.clear()
             if not self.recover or stage is None or stage == 'replan':
                 self.status = 'stuck'
-                notes.append(f'recover: {stage or "nothing left"} at z {z:.1f} (floor {self.floor.floor():.1f})')
+                notes.append(f'recover: {stage or "nothing left"} at {x:.1f},{y:.1f} z {z:.1f} (floor {self.floor.floor():.1f})')
                 return Command(frozenset(), 0.0, 'stuck', tuple(notes))
-            notes.append(f'recover: {stage} at z {z:.1f} (floor {self.floor.floor():.1f})')
+            notes.append(f'recover: {stage} at {x:.1f},{y:.1f} z {z:.1f} (floor {self.floor.floor():.1f})')
             for ks, ms in navgraph.stage_actions(stage, self.flip):
                 self.queue.extend([frozenset(ks)] * max(1, round(ms / 1000 / self.dt)))
             if stage == 'strafe':
