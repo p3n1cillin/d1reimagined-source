@@ -141,7 +141,8 @@ def mesh_plan(here3, goal_xy, a):
     box = (min(here3[0], goal_xy[0]) - pad, min(here3[1], goal_xy[1]) - pad,
            max(here3[0], goal_xy[0]) + pad, max(here3[1], goal_xy[1]) + pad)
     try:
-        mesh = navmesh.load_cache(a.navmesh, a.navmesh_layer, box, a.navmesh_bridge)
+        mesh = navmesh.load_cache(a.navmesh, a.navmesh_layer, box, a.navmesh_bridge,
+                                  built_dir=os.path.join(a.navmesh, 'built'))
         route = mesh.route(tuple(here3[:3]), tuple(goal_xy), margin=a.navmesh_margin)
     except navmesh.NoRoute as e:
         print(f'navmesh: no route: {e}', flush=True)

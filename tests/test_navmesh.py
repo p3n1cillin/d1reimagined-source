@@ -4,6 +4,7 @@ synthetic meshes only: no game data is read."""
 import importlib.util
 import json
 import math
+import os
 import struct
 import sys
 import tempfile
@@ -182,6 +183,18 @@ class Planning(unittest.TestCase):
         zs = [p[2] for p in pts]
         self.assertEqual(zs, sorted(zs))
 
+    def test_funnel_corners_are_narrow_waypoints(self):
+        m = mesh(grid(4, 4, holes=[(1, 1), (2, 1), (1, 2), (2, 2)]))
+        r = m.route((0.5, 0.5), (3.5, 3.5))
+        pts = m.walk_points(r, spacing=1.0)
+        corners = [tuple(c[:2]) for c in r.points[1:-1]]
+        self.assertTrue(corners)
+        for p in pts:
+            near = any(math.dist(p[:2], c) < 0.05 for c in corners)
+            self.assertEqual(bool(p[4]), near, p)
+        self.assertEqual(NM.walker_spec([(1, 2, 3, 0, 1), (4, 5, 6, 1, 1), (7, 8, 9, 1, 0)]),
+                         '1.00,2.00,3.00,0,1;4.00,5.00,6.00,1,1;7.00,8.00,9.00,1')
+
     def test_walker_spec(self):
         self.assertEqual(NM.walker_spec([(1, 2, 3, 0), (4.5, 5, 6, 1)]), '1.00,2.00,3.00;4.50,5.00,6.00,1')
 
@@ -338,6 +351,26 @@ class Cache(unittest.TestCase):
                 NM.load_cache(d, layer=-1)
             r = m0.route((1.0, 1.0), (5.0, 5.0))      # the 12 u16 units are 6 m at 0.5 m per unit
             self.assertAlmostEqual(r.length, math.dist((1, 1), (5, 5)), places=5)
+
+    def test_built_meshes_are_kept_and_rebuilt_when_tags_change(self):
+        big = encode_layer((0, 0, 0), 0.5, 0.5, [(0, 0, 0), (12, 0, 0), (12, 12, 0), (0, 12, 0)], [(0, 1, 2, 3)])
+        with tempfile.TemporaryDirectory() as d:
+            tag = Path(d) / '80000001_ref-8080059D_16_0.bin'
+            tag.write_bytes(encode_tag([big]))
+            built = Path(d) / 'built'
+            m1 = NM.load_cache(d, built_dir=str(built))
+            names = sorted(p.name.split('-')[0] for p in built.iterdir())
+            self.assertEqual(names, ['mesh', 'tiles'])
+            m2 = NM.load_cache(d, built_dir=str(built))
+            self.assertEqual(len(m2.polys), len(m1.polys))
+            self.assertAlmostEqual(m2.route((1, 1), (5, 5)).length, m1.route((1, 1), (5, 5)).length)
+            wide = encode_layer((0, 0, 0), 0.5, 0.5, [(0, 0, 0), (24, 0, 0), (24, 12, 0), (0, 12, 0)], [(0, 1, 2, 3)])
+            tag.write_bytes(encode_tag([wide]))
+            os.utime(tag, ns=(1, 10 ** 18))
+            m3 = NM.load_cache(d, built_dir=str(built))
+            self.assertAlmostEqual(m3.tiles[0].bounds[2], 12.0)
+            (built / next(p.name for p in built.iterdir() if p.name.startswith('mesh'))).write_bytes(b'junk')
+            NM.load_cache(d, built_dir=str(built))      # a bad pickle is rebuilt, not fatal
 
     def test_empty_cache_says_how_to_fill_it(self):
         with tempfile.TemporaryDirectory() as d:

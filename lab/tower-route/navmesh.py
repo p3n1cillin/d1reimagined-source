@@ -13,10 +13,12 @@ algorithm and hands bot/walk.py a list of points with z taken from the polygon p
 Layer 0 is taken to be the on-foot player size (an assumption, not yet checked in game).
 Pure Python; the mesh holds a few thousand polygons per tile.
 """
+import hashlib
 import heapq
 import importlib.util
 import math
 import os
+import pickle
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -30,6 +32,7 @@ BRIDGE_GAP = 4.0     # LAB: m of gap between two islands (a door, a threshold) t
 BRIDGE_DZ = 1.5      # LAB: ... when the floors there are this close in height
 BRIDGE_COST = 2.0    # LAB: m a bridge is worth, so it is used only when it saves a detour
 LINK_COST = 8.0      # LAB: m of walking a link (jump or drop) is worth, so links are taken only when they help
+CORNER_NARROW_M = 0.05   # a resampled point this close to a funnel corner is that corner (walk_points)
 MARGIN = 0.3         # m the path keeps from polygon corners (portal ends are pulled in by this)
 
 
@@ -465,6 +468,7 @@ class NavMesh:
         """Waypoints (x, y, z, jump) for the walker: the route resampled every `spacing` m (corners kept), z from
         the planes of the corridor's polygons; jump is 1 on the point a link leaves from."""
         out = []
+        corners = [tuple(c[:2]) for c in route.points[1:-1]]
         for p in route.dense(spacing, flags=True):
             z = p[2]
             for i in route.polys:
@@ -473,7 +477,8 @@ class NavMesh:
                     if abs(pz - z) < FLOOR_DZ:
                         z = pz
                         break
-            out.append((p[0], p[1], z, p[3]))
+            narrow = any(math.dist(p[:2], c) < CORNER_NARROW_M for c in corners)
+            out.append((p[0], p[1], z, p[3], int(narrow)))
         return out
 
 
@@ -523,7 +528,11 @@ def funnel(start, goal, portals):
 
 def walker_spec(pts):
     """The points as bot/walk.py's "x,y,z,jump;..." argument."""
-    return ';'.join(f'{x:.2f},{y:.2f},{z:.2f}' + (',1' if j else '') for x, y, z, j in pts)
+    def one(p):
+        x, y, z, j = p[:4]
+        n = len(p) > 4 and p[4]
+        return f'{x:.2f},{y:.2f},{z:.2f}' + (f',{int(bool(j))},1' if n else (',1' if j else ''))
+    return ';'.join(one(p) for p in pts)
 
 
 def deviations(path, recorded):
@@ -540,26 +549,72 @@ def deviations(path, recorded):
     return out
 
 
-def load_cache(cache, layer=0, bounds=None, bridge=BRIDGE_GAP):
+def _built_key(files, *parts):
+    """A key for built meshes: the tag files (name, size, mtime), the parts, and this module's and the decoder's code."""
+    h = hashlib.sha1()
+    for path in sorted(files):
+        st = os.stat(path)
+        h.update(f'{os.path.basename(path)}:{st.st_size}:{st.st_mtime_ns};'.encode())
+    h.update(repr(parts).encode())
+    for src in (__file__, _decoder().__file__):
+        with open(src, 'rb') as f:
+            h.update(f.read())
+    return h.hexdigest()[:20]
+
+
+def _memo(path, build):
+    """build(), kept as a pickle at path (a lab cache this tool writes itself); a bad or stale file is rebuilt."""
+    if path and os.path.exists(path):
+        try:
+            with open(path, 'rb') as f:
+                return pickle.load(f)
+        except Exception:
+            pass
+    value = build()
+    if path:
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            tmp = path + '.tmp'
+            with open(tmp, 'wb') as f:
+                pickle.dump(value, f, protocol=pickle.HIGHEST_PROTOCOL)
+            os.replace(tmp, path)
+        except OSError:
+            pass
+    return value
+
+
+def load_cache(cache, layer=0, bounds=None, bridge=BRIDGE_GAP, built_dir=None):
     """A NavMesh from the cached tag bodies in `cache`, layer `layer`; bounds (x0, y0, x1, y1) keeps only
-    the tiles that overlap it. Tiles without that layer are skipped. Raises NoRoute if nothing loads."""
+    the tiles that overlap it. Tiles without that layer are skipped. Raises NoRoute if nothing loads.
+    built_dir: keep the decoded tiles and each built mesh there as pickles, keyed on the tag files, the layer,
+    the bridge and this code (building a mesh takes seconds, loading it a few hundredths)."""
     if layer < 0:
         raise NoRoute(f'nav mesh layer {layer} is negative')
     dec = _decoder()
+    files = dec.cached_files(cache)
+    key = _built_key(files.values(), layer) if built_dir else None
+    tiles = [t for t in _memo(built_dir and os.path.join(built_dir, f'tiles-{key}.pickle'),
+                              lambda: _decode_tiles(dec, files, layer))
+             if not (bounds and (t.bounds[2] < bounds[0] or t.bounds[0] > bounds[2] or
+                                 t.bounds[3] < bounds[1] or t.bounds[1] > bounds[3]))]
+    if not tiles:
+        raise NoRoute(f'no nav tiles for layer {layer} in the cache (run d1-navmesh.py extract)')
+    if not built_dir:
+        return NavMesh(tiles, bridge)
+    mkey = hashlib.sha1(f'{key}|{bridge}|{",".join(t.name for t in tiles)}'.encode()).hexdigest()[:20]
+    return _memo(os.path.join(built_dir, f'mesh-{mkey}.pickle'), lambda: NavMesh(tiles, bridge))
+
+
+def _decode_tiles(dec, files, layer):
     tiles = []
-    for tag, path in sorted(dec.cached_files(cache).items()):
+    for tag, path in sorted(files.items()):
         with open(path, 'rb') as f:
             layers = dec.decode_tag(f.read())
         if layer >= len(layers):
             continue
         lay = layers[layer]
-        t = Tile('0x%08x' % tag, lay['verts'], lay['polys'], lay['links'])
-        if bounds and (t.bounds[2] < bounds[0] or t.bounds[0] > bounds[2] or t.bounds[3] < bounds[1] or t.bounds[1] > bounds[3]):
-            continue
-        tiles.append(t)
-    if not tiles:
-        raise NoRoute(f'no nav tiles for layer {layer} in the cache (run d1-navmesh.py extract)')
-    return NavMesh(tiles, bridge)
+        tiles.append(Tile('0x%08x' % tag, lay['verts'], lay['polys'], lay['links']))
+    return tiles
 
 
 def plan_points(cache, here, goal, layer=0, spacing=3.0, mesh=None):
