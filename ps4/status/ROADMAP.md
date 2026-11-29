@@ -1,203 +1,63 @@
-# ROADMAP - from here to a 3v3 private Elimination match
+# Roadmap: from here to the whole game
 
-> ## 🎉 2026-08-11 - **THE IN-WORLD MILESTONE IS REACHED.** A **rendered Guardian** stands in
-> `pvp_moonbase` (type-9 biped, Ghost out). ⇒ `design/GUARDIAN-IN-WORLD.md`. The route below is
-> therefore past "get in-world" and into **make it legitimate and playable**: earn tasks 9/10 onto
-> the wire (drop the 2 code hooks), then possession/control, then fps (6-7 in-game), then the
-> mission/enemy/objective layer, then 3v3. ⚠ "3v3" is still NOT attested in the owned build.
+Updated 29 November 2026. **Update this file in the same pull request as any change that moves a
+milestone.** [`docs/STATUS.md`](../../docs/STATUS.md) has the evidence, row by row.
+[`docs/COVERAGE.md`](../../docs/COVERAGE.md) lists every Year 3 system. [`TODO.md`](TODO.md) is the work queue.
 
-**The honest map of what is left.** Written 2026-08-06 because "how much further?" had no answer in
-the tree - `status/shadps4.md` had the boot ladder, but nothing covered the route past orbit to the
-actual goal.
+The goal is all of Destiny 1 as it stood in Year 3 (Rise of Iron), playable on PS4 build 56578 through
+the project's shadPS4 build and local servers:
+- every story mission, strike, raid and patrol;
+- Crucible;
+- fireteams;
+- every class, subclass, ability and weapon;
+- the Tower and its vendors;
+- progression;
+- persistence.
 
-Every stage below is named **from the client's own strings**, not invented: 22 `bootflow:` state
-literals, 260 `error.*` reason strings, and the `networking:*` subsystem prefixes. So the route is
-`[C]` as a *list of things that exist*; the difficulty estimates are `[I]`.
+It must behave as the original did for a human player, with values from the game's own data or from
+live-server captures. **The complete game is not playable yet.**
 
----
+The words used below:
+- **in game**: seen in a lab run on build 56578; the cited note names the run.
+- **offline**: unit tests, static exports or synthetic responses only.
+
+The old August version of this file (boot gates up to orbit) is in git history. Every gate in it is
+now passed.
 
 ## Where we are
 
-```
-STAGE 1  BOOT ─────────────────────────────────────────── 12 of 14 gates DONE
-  media_check → bootload → intro_screen_display → start
-    → platform_signin ✓            Layer A (our ShadNet server)
-    → platform_account_warnings ✓
-    → enumerate_content_rights ✓
-    → account_signin ✓             PSN OAuth + /SignOn protobuf
-    → content_check ✓              manifest URL via signon f4.3
-    → package_registration ✓       1033-package manifest
-    → bap_signin        ✓          full BAP setup + AES-GCM secured channel
-    → investment_signin ◀── HERE   error.no_investment_connection ("chicken")
-    → profile_setup                first-run DISPLAY SETTINGS - *not* character select
-    → prepare_for_orbit            ← ORBIT (goal condition 2)
-        → character:signin (23)    ← CHARACTER SELECT, reached FROM prepare_for_orbit
-
-STAGE 2  IN-WORLD ── orbit → destination → activity launch
-STAGE 3  PRIVATE MATCH ── fireteam → private activity host → 3v3 Elimination
-```
-
-**Conditional branches** (exist, not on our path unless something goes wrong): `eula`, `email`,
-`upsell`, `queuing`, `content_install`, `confirm_account_transfer`, `illegal_dlc_media`,
-`insufficient_content_space`.
-
----
-
-## Stage 1 - the remaining three gates
-
-| gate | what it needs | state |
+| Milestone | State | What is left |
 |---|---|---|
-| **`bap_signin`** | ✅ **DONE.** `0x1e→0x1f`, `0x19→0x1a`, `0x79→0x7a`, `0x12e→0x12f`, then `_connected`. Transport: TCP + AES-128-GCM. | `historicaldocs/design/bap-protocol.md`, `d1-server/crates/d1-bap` |
-| **`investment_signin`** | Layer B2, and the real remaining work. Exit predicate `[C]`: `0x79BFF0` needs `h[+0x30]==7 && h[+0x34]==3` - an account record with `tag==3` bound to the local platform user, a non-null account object with its ready byte set, and a profile blob. **Critical path is hand-rolled bit/byte format, not protobuf.** | **in progress** - `historicaldocs/design/investment-profile-contract.md` |
-| **`profile_setup`** | ⚠ **NOT character select.** It is the three first-run display screens (screen bounds → brightness → subtitles) - a 7-step *local* UI wizard at `0x79E830` that sends no message and reads no character. `[C]` | **no server work at all** |
-| **`prepare_for_orbit`** | `[C]` strings exist: `orbit_map_loader: Unable to load Orbit scenario`, `The character's last-orbited-destination is invalid`, `no slice sets loaded, we should teleport you into space here`. | `[U]`, not started |
+| **1. Boot to orbit and the Tower** | **Done, in game.** Sign-on, character select, creating a Titan, Hunter or Warlock, orbit, the Director, Tower North with vendors and purchases. | Persistence of a created character across restarts is unverified. Selling, refunds (Eververse only) and mark prices. |
+| **2. Emulator: speed, resolution, loading** | **Mostly done, in game.** Rebased onto upstream shadPS4 9e69bc0b (fork PR 19, deployed as 7b9202fd). Measured in the AGR hangar at 1080p on the test PC (RTX 2060 SUPER; run vm3, emulator 8c12f69f): uncapped about 110–120 fps sustained, 176 peak, with `D1_OUTER_CADENCE_FOLLOW=1` and the 60 Hz patch. 1440p and 4K render at their size (vd2, vd3, vd5). Boot to the hangar phase in 88–105 s, down from 207 s (hr3): the server's stand-in waits are cut, and the game's own I/O is about 9 s. PC QoL knobs: fullscreen, FSR/RCAS, overlay, focus mute, present mode, ADS on the right mouse button. | The colour-LUT fix (`D1_LUT_ONCE`) breaks colours at 1080p, so it stays off. The Ghost over the palm (F54). Character rendering (F47). Heavier scenes than the hangar are unmeasured since the rebase. |
+| **3. A Guardian Rises, start to finish** | **Partial, in game.** Both halves run on the real 56578 scripts: to the hangar, and from the hangar through the completion, rewards, CONTINUE, the reveal and Tower North. | No single run plays the hangar fight through: the unattended fighter dies there in some runs. See milestone 6. |
+| **4. Story missions** | **Started.** Restoration in game: its first objective (the Ghost deploys at the crash site) and its ending work. The Dark Within reaches the dome. The Speaker and The Awoken cinematics play. | Restoration's middle and every later mission. Each needs its scripts, its public regions and a player who can walk and fight it. |
+| **5. Strikes, raids, patrol, public events** | **Offline.** Live-capture fixtures:<ul><li>start slice sets for most activities (#419, #425);</li><li>Vault of Glass: public start 224, darkness zones, checkpoints and a capture sequence (#428);</li><li>Crota's End;</li><li>patrol and public-event captures (#328).</li></ul> | None played in game yet. The raid encounter logic (wipes, the Templar teleports, Gorgon attempts) is not implemented. No 56578 script exists for Vault of Glass. |
+| **6. A player that plays** (lab bot for unattended runs and testing) | **Partial, in game.** The smooth walker (pure pursuit) beat the old walker in run nr1 (#426). The game's own AI nav mesh (about 55,000 polygons in one Cosmodrome extraction) is decoded and routes over it (branch lab/navmesh-main, in review). The host writes its live mission state to a status file (#427), and the goal loop reads it to walk to the current objective (branch lab/goal-loop, in review). | Over the nav mesh the walker was slower than the hand route in run nm1 (corner clearance; run nm2 tests a wider margin). The goal loop's nav-point mapping is unproven in game. Combat: enemy types, shields, ammo and supers are not decoded, so hangar fights still vary. |
+| **7. Classes, subclasses, abilities, weapons** | **Partial.** In game:<ul><li>each class's starter gear;</li><li>the Striker's grenade, melee and super;</li><li>the Khvostov fires, kills and shows its sight reticle;</li><li>equipping;</li><li>dismantling.</li></ul> | Other subclasses and node choice, ammo and stat fidelity, the other weapon archetypes, exotics. |
+| **8. Progression and persistence** | **Partial.** Level-1 fixtures in game (not the default). Account settings persist (#387). | XP from the game's curves (900 is a placeholder), Light, reputation, three characters per account, and a character that survives restarts. |
+| **9. Multiplayer: fireteams and Crucible** | **Not started in game.** From live captures:<ul><li>a mission is hosted by the leader's console with a public instance beside it;</li><li>members join it;</li><li>peers form a mesh with no relay;</li><li>a raid hosted five members (#428 note).</li></ul> | A second client in the lab, fireteam invites, peer sessions, Crucible matchmaking and private matches. Each peer needs its own account record. |
+| **10. Release** | Not started. | Contributors supply their own game and inputs; the project ships source only. |
 
-### ⚠ The biggest scope risk in this document was WRONG, and it is now retired `[C]`
+## Next, in order
 
-This file previously said `profile_setup` was character select and "likely needs authoritative
-character state, which means persistence" - and called that the single largest scope risk. **It is
-not character select.** Character select is `character:signin` (state 23), reached *from*
-`prepare_for_orbit`, one gate later. `profile_setup` sends no message and reads no character.
+1. **Navigation good enough for any mission.**
+   - Prove the nav mesh in game: in nm2 the walker should match or beat the hand route with fewer recoveries.
+   - Confirm the goal loop's objective-to-position mapping.
+   - Then walk Restoration's middle and the AGR hangar from the objective alone, with no recorded route.
+2. **Combat that survives.**
+   - Decode enemy type, shield, ammo and super state from memory.
+   - Then repeat the hangar fight until A Guardian Rises plays through in one run.
+3. **Story missions in order.**
+   - Restoration's middle, then The Dark Within.
+   - Then each later Earth mission from its 56578 scripts, recording which systems each one needs.
+4. **The first strike** (The Devils' Lair), with its live-capture fixtures.
+5. **Merge the emulator rebase into the fork's `d1`** (fork PR 19) and refresh STATUS/COVERAGE to the new build.
+6. **Multiplayer groundwork:** a second emulated client in the lab, then a two-player fireteam in a mission.
 
-Three separate minimums, now measured rather than feared (`historicaldocs/design/investment-profile-contract.md`):
+## How to keep this file honest
 
-| milestone | durable state needed |
-|---|---|
-| **gate-minimal** - leaves `profile_setup` | **none.** An in-memory synthetic account record + profile blob satisfies every predicate. No database. |
-| **orbit-minimal** - a controllable character at orbit | **one** durable character. The only boot-path field is `last_orbited_destination` (u32 hash, character view `+0x480`), and **unset is a tolerated failure** that falls back to two configured default destinations. |
-| **PvP-minimal** - a private match | **six** durable, distinct account SOIDs - `networking:investment:peer` blocks while any peer lacks one. |
-
-**Realistic read:** `investment_signin` is the real work - a whole second protocol layer, and its
-critical path is **hand-rolled bit/byte format, not protobuf**. But the persistence cliff we were
-bracing for does not exist between here and orbit.
-
----
-
-## Stage 2 - in-world
-
-`[U]` mostly unexplored. Named subsystems that must come alive: `world_controller:activity_manager`,
-`world_controller:orbit_map_loader`, `networking:session:{create,channel,election,handoff,
-handle_player_add}`, `networking:activity_client:*`.
-
-The `world_controller` strings show the shape: `Change world (activity_name=…, symbol=…)`,
-`Register package set`, `Change slice-set`, `failed to activate activity`.
-
----
-
-## Stage 3 - and the goal is now defined by Bungie's own data `[C]`
-
-> ### ⚠ READ THIS BEFORE THE TABLE BELOW - "3v3" is **not** attested in the owned build
->
-> This section's era caveat is real but easy to skim past, and the document's **title** and sizing
-> table both read as though 3v3 were settled. It is not.
-> `historicaldocs/design/package-container-pvp-content.md` §8.4, from the owned 01.29 estate:
->
-> > **team count and team size - `[U]`. "3v3" is not represented in any data recovered here.** It is
-> > not in the eboot, not in any symbol, not in any readable entry. **Do not assume it.**
->
-> `maxPlayers 6` comes from the **Nov 2020** manifest - four years newer than our Oct 2016 install.
-> By this file's own rule (*"where the manifest and the owned install disagree, the install wins"*),
-> the number is a **lead**, not a fact. The mode rules that would settle it live in
-> `globals_pvp_0169`, where **721 of 998 blocks are Oodle-compressed** (§8.3) - so this is
-> `[U]` until Oodle comes down or a retail capture answers it.
->
-> ⇒ Keep "3v3 private Elimination" as the *goal*; do not let the **6** leak into a fixture, a
-> struct, or an acceptance criterion as though it were measured.
-
-**The manifest archive (2026-08-06) settles what "3v3 Elimination" actually is.** Agent A reported
-that `"3v3" is not represented in any data I recovered` from the package corpus - correct for the
-packages, which are 76% Oodle-compressed. It is represented in the manifest:
-
-```
-activityHash     2263964303
-activityName     "Elimination"
-activityType     "Elimination"           (typeHash 39921727)
-destinationHash  2777041980              ("The Crucible")
-placeHash        4088006058
-maxPlayers       6                       ← 3v3
-minParty         1
-isPlaylist       true      isMatchmade   true
-activityLevel    1         tier          -1
-description      "Your allies are your lifeblood. No second chances except the ones you give."
-```
-
-Four Elimination activities exist in total: this playlist, a 12-player variant, another 6-player
-playlist (`1415179315`), and **Inferno Elimination** (`1378430574`, type `1765876615`, 12 players).
-
-⚠ **Era caveat, and it matters.** The archived manifest is version `88857.20.11.05.1145-2`
-(**Nov 2020**) - four years newer than our 01.29 install (Oct 2016). Hashes and definitions may have
-moved. Treat these as a **naming corpus and a strong lead**, not as era-correct truth: where the
-manifest and the owned install disagree, **the install wins**. Confirming `2263964303` against the
-01.29 packages is still required before it becomes contract.
-
-Also `[C]` from the manifest, closing an open question about `last_orbited_destination`: real
-destination hashes include `2612139675` The Last City · `2777041980` The Crucible · `2468353467` Old
-Russia · `4233735899` Ocean of Storms, Moon · `518553403` Ishtar Sink, Venus · `4072959335` Meridian
-Bay, Mars · `3393905939` The Reef · `2897855902` Dreadnaught. **There is no "Orbit" destination** -
-which supports the caution against putting the orbit *activity* tag `0x80B52001` into a field that
-takes a *destination* hash.
-
-## Stage 3 - the honest part
-
-This is **Layer C**, peer-to-peer, and it is the largest remaining piece. The client has a complete
-vocabulary for it already:
-
-- `networking:activity_client:` - `send_reservation_request`, `receive_message_from_host`,
-  `activity_host_changed`, `send_client_authoritative_peer_identity_update`
-- `error.private_activity_host_*` - ~30 distinct reasons: `connecting_to_bap`,
-  `error_initializing_ipahp`, `rejected_host_join`, `sending_host_startup_request`,
-  `session_host_migration`, `timed_out_waiting_for_entity_indices`,
-  `timed_out_waiting_for_all_session_peers`, `session_parameter_mismatch`, …
-- `error.starting_private_activity_instance_*` - the same family for instance startup
-- `networking:session:election` / `handoff` - host election and migration
-
-**What that vocabulary tells us `[I]`:** a private match is not "a server hosts a game". One *client*
-becomes the **activity host** (`ipahp`), peers **reserve** slots against it, entity indices are
-distributed, and hosting can **migrate**. That is the Aldridge/Tribes model in
-`historicaldocs/design/networking-architecture.md`. Our server's job is matchmaking/brokering and BAP-side session
-bookkeeping - the match itself runs peer-to-peer.
-
-**Consequence for scope:** with a single console/emulator you can reach a private match *lobby*, but
-"3v3" needs **six participants**. The two-instance harness in `status/harness.md` stops being a
-nicety and becomes a requirement.
-
----
-
-## Sizing, stated plainly
-
-| stage | remaining |
-|---|---|
-| Stage 1 → orbit | 2 gates. `investment_signin` is a protocol layer; `profile_setup` needs **no server work**; `prepare_for_orbit` tolerates an unset destination. |
-| Stage 2 → in-world | unexplored, but the client narrates itself, which has been worth a lot |
-| Stage 3 → 3v3 private | largest. P2P host election, reservations, entity indices, 6 participants |
-
-**This will not be finished in one session.** What makes it tractable rather than open-ended:
-
-1. **Every gate is named before it is reached.** We have the complete `bootflow:` and `error.*`
-   vocabularies, so we always know what the next wall is called.
-2. **The client is a precise oracle.** It refuses with a specific complaint, and `RELEASE_VHALT`
-   crash reports state the cause in prose.
-3. **Five gates fell in one session** once the method settled (read the binary, answer minimally,
-   read the complaint). The rate is not the problem; the remaining surface is.
-4. **The hard cryptographic walls are behind us.** The two RSA envelopes (`sku_config`, CDN manifest)
-   were unforgeable and were routed around. BAP's MAC is keyed by material **we** issue.
-
-**Biggest unknown, restated (the old one was retired - see above).** Two things now carry the most
-risk, and neither is persistence:
-
-1. **Content decompression.** 76% of package blocks are **Oodle LZH/LZHLW**, with no public decoder.
-   Most game *content* is therefore unreadable, which is what currently blocks recovering an
-   Elimination activity definition. `OodleLZDecoder_DecodeSome` is at vaddr `0x12672e0` in our own
-   decrypted eboot; lifting it into a harness is self-checking and is the highest-value experiment.
-2. **Stage 3 needs six participants.** That is a hardware and harness problem, not a protocol one.
-
----
-
-## Reach warning
-
-Everything past `/SignOn` has been reached on **bytes we invented**, and everything past
-`content_check` additionally requires `patches/CUSA00219-lab-manifest*.xml`, a **client
-modification**. All of it is `synthetic_ancestor`. A working private match reached this way proves the
-*client* can be satisfied; it does **not** establish what Bungie's services actually did. Only a
-retail capture can do that, and `panther-*` is already NXDOMAIN - see `status/TODO.md` → *Blocked on
-hardware*.
+- A milestone moves only on evidence: a run id, build 56578 and the emulator commit for in-game claims,
+  or the tests for offline ones.
+- Live-capture values are build 51539 test targets, not 56578 constants. Say which.
+- If a claim here and a note disagree, the later note wins. Fix this file in the same PR.

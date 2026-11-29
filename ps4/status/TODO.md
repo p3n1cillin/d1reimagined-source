@@ -351,7 +351,7 @@ live in `shadps4.md`, `server.md`, `cfw-console.md`, `harness.md`. Check items o
 done, collapse it to one line under **Done**. Keep this file short - if it grows past a screen,
 consolidate.
 
-**Scope and distance to the goal: `status/ROADMAP.md`.** This file is the queue; that one is the map.
+**Scope and distance to the goal: [`ROADMAP.md`](ROADMAP.md)** (milestones to the whole game, updated 29 November 2026). This file is the queue; that one is the map.
 
 ---
 
