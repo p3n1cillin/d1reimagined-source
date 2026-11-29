@@ -26,17 +26,18 @@
     "kind": "d1-knowledge",
     "source": "encounter list; the manifest holds no encounters"
    },
+   "sequence": "raid-vault-of-glass",
    "encounters": [
     {
      "id": "the-spire",
      "name": "Opening the Vault",
      "begins_on": "previous_complete",
-     "checkpoint": true,
-     "darkness": true,
+     "checkpoint": false,
+     "darkness": false,
      "boss": null,
      "evidence": {
-      "kind": "d1-knowledge",
-      "source": "encounter name and order"
+      "kind": "live-capture",
+      "source": "darkness (the hard-wipe row) 76-266 s: clear on the public instance of a live run (Vault-of-Glass, 51539, five players); name and order are D1 knowledge, which segment is which encounter is our reading"
      }
     },
     {
@@ -47,8 +48,8 @@
      "darkness": true,
      "boss": null,
      "evidence": {
-      "kind": "d1-knowledge",
-      "source": "encounter name and order"
+      "kind": "live-capture",
+      "source": "darkness (the hard-wipe row) armed 386.6-996 s of a live run (Vault-of-Glass, 51539, five players); name and order are D1 knowledge, which segment is which encounter is our reading"
      },
      "rewards": [
       {
@@ -74,8 +75,8 @@
      "darkness": true,
      "boss": null,
      "evidence": {
-      "kind": "d1-knowledge",
-      "source": "encounter name and order"
+      "kind": "live-capture",
+      "source": "darkness (the hard-wipe row) armed 996-1537 s of a live run (Vault-of-Glass, 51539, five players); name and order are D1 knowledge, which segment is which encounter is our reading"
      }
     },
     {
@@ -86,8 +87,8 @@
      "darkness": true,
      "boss": "The Templar",
      "evidence": {
-      "kind": "d1-knowledge",
-      "source": "encounter name and order"
+      "kind": "live-capture",
+      "source": "darkness (the hard-wipe row) armed 1537-1770.3 s of a live run (Vault-of-Glass, 51539, five players); name and order are D1 knowledge, which segment is which encounter is our reading"
      },
      "rewards": [
       {
@@ -129,20 +130,20 @@
      "darkness": true,
      "boss": null,
      "evidence": {
-      "kind": "d1-knowledge",
-      "source": "encounter name and order"
+      "kind": "live-capture",
+      "source": "darkness (the hard-wipe row) armed 1923.9-2244.2 s (clear on the walk before it, 1770-1924 s) of a live run (Vault-of-Glass, 51539, five players); name and order are D1 knowledge, which segment is which encounter is our reading"
      }
     },
     {
      "id": "the-jump",
      "name": "The Glass Throne approach",
      "begins_on": "previous_complete",
-     "checkpoint": false,
-     "darkness": true,
+     "checkpoint": true,
+     "darkness": false,
      "boss": null,
      "evidence": {
-      "kind": "d1-knowledge",
-      "source": "encounter name and order"
+      "kind": "live-capture",
+      "source": "darkness (the hard-wipe row) clear 2244-2362 s of a live run (Vault-of-Glass, 51539, five players); name and order are D1 knowledge, which segment is which encounter is our reading"
      }
     },
     {
@@ -153,8 +154,8 @@
      "darkness": true,
      "boss": null,
      "evidence": {
-      "kind": "d1-knowledge",
-      "source": "encounter name and order"
+      "kind": "live-capture",
+      "source": "darkness (the hard-wipe row) armed 2361.8-2561 s of a live run (Vault-of-Glass, 51539, five players); name and order are D1 knowledge, which segment is which encounter is our reading"
      },
      "rewards": [
       {
@@ -183,8 +184,8 @@
      "darkness": true,
      "boss": "Atheon, Time's Conflux",
      "evidence": {
-      "kind": "d1-knowledge",
-      "source": "encounter name and order"
+      "kind": "live-capture",
+      "source": "darkness (the hard-wipe row) armed 2561-2751.7 s of a live run (Vault-of-Glass, 51539, five players); name and order are D1 knowledge, which segment is which encounter is our reading"
      },
      "rewards": [
       {

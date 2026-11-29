@@ -1,0 +1,222 @@
+{
+  "activity_id": "raid-vault-of-glass",
+  "name": "Vault of Glass",
+  "evidence": {
+    "kind": "live-capture",
+    "build": "51539 (Xbox 360)",
+    "capture": "Vault-of-Glass",
+    "note": "one run with five players, on the leader's console; incident ids are 51539's; see notes/d1-live-captures-2026-11-29-vog.md"
+  },
+  "host_session_s": 3097.7,
+  "hosts": 2,
+  "stages": [
+    {
+      "slice_set": 224,
+      "entered_s": 30.9,
+      "groups_first_served": [
+        "0x4786c0e0",
+        "0x43e66b43",
+        "0xf5138a0a",
+        "0x29cbd99a",
+        "0x38ec3ea6",
+        "0x13dfffbf",
+        "0xeca3f46f",
+        "0xc2611d12",
+        "0xdaff45ea",
+        "0xe815dc7f",
+        "0xe9b6f45d",
+        "0x51804887"
+      ],
+      "cinematics_started": 0,
+      "cinematics_stopped": 0,
+      "triggers": [],
+      "public_hosts_opened": 0,
+      "duration_s": 268.7
+    },
+    {
+      "slice_set": 16,
+      "entered_s": 299.6,
+      "groups_first_served": [
+        "0x2e7a352e"
+      ],
+      "cinematics_started": 0,
+      "cinematics_stopped": 0,
+      "triggers": [],
+      "public_hosts_opened": 0,
+      "duration_s": 47.7
+    },
+    {
+      "slice_set": 128,
+      "entered_s": 347.3,
+      "groups_first_served": [
+        "0xef7f392e"
+      ],
+      "cinematics_started": 0,
+      "cinematics_stopped": 0,
+      "triggers": [
+        "0x13dfffbf/29/72",
+        "0x43e66b43/29/79",
+        "0x43e66b43/29/80"
+      ],
+      "public_hosts_opened": 0,
+      "duration_s": 1490.1
+    },
+    {
+      "slice_set": 136,
+      "entered_s": 1837.4,
+      "groups_first_served": [],
+      "cinematics_started": 0,
+      "cinematics_stopped": 0,
+      "triggers": [
+        "0xdaff45ea/29/113"
+      ],
+      "public_hosts_opened": 0,
+      "duration_s": 391.8
+    },
+    {
+      "slice_set": 144,
+      "entered_s": 2229.2,
+      "groups_first_served": [
+        "0x40735c1f"
+      ],
+      "cinematics_started": 0,
+      "cinematics_stopped": 0,
+      "triggers": [
+        "0x40735c1f/29/16",
+        "0x43e66b43/29/92",
+        "0x51804887/29/131",
+        "0x43e66b43/29/91"
+      ],
+      "public_hosts_opened": 0,
+      "duration_s": 868.5
+    }
+  ],
+  "markers": [
+    {
+      "t_s": 30.9,
+      "slice": 224
+    },
+    {
+      "t_s": 299.6,
+      "slice": 16
+    },
+    {
+      "t_s": 347.3,
+      "slice": 128
+    },
+    {
+      "t_s": 386.0,
+      "trigger": "0x13dfffbf/29/72"
+    },
+    {
+      "t_s": 395.8,
+      "trigger": "0x43e66b43/29/79"
+    },
+    {
+      "t_s": 397.7,
+      "trigger": "0x43e66b43/29/80"
+    },
+    {
+      "t_s": 1837.4,
+      "slice": 136
+    },
+    {
+      "t_s": 1925.3,
+      "trigger": "0xdaff45ea/29/113"
+    },
+    {
+      "t_s": 2229.2,
+      "slice": 144
+    },
+    {
+      "t_s": 2235.4,
+      "trigger": "0x40735c1f/29/16"
+    },
+    {
+      "t_s": 2312.0,
+      "trigger": "0x43e66b43/29/92"
+    },
+    {
+      "t_s": 2357.8,
+      "trigger": "0x51804887/29/131"
+    },
+    {
+      "t_s": 2593.6,
+      "trigger": "0x43e66b43/29/91"
+    }
+  ],
+  "segments": [
+    {
+      "index": 0,
+      "begins_on": {
+        "slice_entered": 224
+      },
+      "at_s": 30.9,
+      "duration_s": 268.7
+    },
+    {
+      "index": 1,
+      "begins_on": {
+        "slice_entered": 16
+      },
+      "at_s": 299.6,
+      "duration_s": 47.7
+    },
+    {
+      "index": 2,
+      "begins_on": {
+        "slice_entered": 128
+      },
+      "at_s": 347.3,
+      "duration_s": 1490.1
+    },
+    {
+      "index": 3,
+      "begins_on": {
+        "slice_entered": 136
+      },
+      "at_s": 1837.4,
+      "duration_s": 87.9
+    },
+    {
+      "index": 4,
+      "begins_on": {
+        "trigger": "0xdaff45ea/29/113"
+      },
+      "at_s": 1925.3,
+      "duration_s": 303.9
+    },
+    {
+      "index": 5,
+      "begins_on": {
+        "slice_entered": 144
+      },
+      "at_s": 2229.2,
+      "duration_s": 82.8
+    },
+    {
+      "index": 6,
+      "begins_on": {
+        "trigger": "0x43e66b43/29/92"
+      },
+      "at_s": 2312.0,
+      "duration_s": 45.8
+    },
+    {
+      "index": 7,
+      "begins_on": {
+        "trigger": "0x51804887/29/131"
+      },
+      "at_s": 2357.8,
+      "duration_s": 235.8
+    },
+    {
+      "index": 8,
+      "begins_on": {
+        "trigger": "0x43e66b43/29/91"
+      },
+      "at_s": 2593.6,
+      "duration_s": 504.1
+    }
+  ]
+}
