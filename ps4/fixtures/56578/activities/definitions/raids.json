@@ -32,7 +32,7 @@
      "id": "the-spire",
      "name": "Opening the Vault",
      "begins_on": "previous_complete",
-     "checkpoint": true,
+     "checkpoint": false,
      "darkness": false,
      "boss": null,
      "evidence": {
@@ -138,7 +138,7 @@
      "id": "the-jump",
      "name": "The Glass Throne approach",
      "begins_on": "previous_complete",
-     "checkpoint": false,
+     "checkpoint": true,
      "darkness": false,
      "boss": null,
      "evidence": {

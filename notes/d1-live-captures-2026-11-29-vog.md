@@ -37,6 +37,6 @@ Checkpoints are pairs of `insertion_point` incidents (51539 2938, 56578 3732) at
 
 ## Open
 
-- The `checkpoint` flags in `raids.json` (opening true, jump false) disagree with the capture (opening none, jump entry yes); not changed here.
+- The `checkpoint` flags in `raids.json` now follow the capture: none at the opening, one at the jump entry (they were the other way round).
 - The wipe/restart sequence, per-member fan-out of join and completion incidents, the opening as a public instance in region 224, and the Templar teleport and Gorgon attempt loops are not implemented.
 - Needed from the contributor: event wall-clock times, a non-leader capture, a checkpoint relaunch and a hard-mode run.
