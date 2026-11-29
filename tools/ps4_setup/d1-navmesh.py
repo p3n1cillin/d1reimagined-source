@@ -5,7 +5,7 @@
     d1-navmesh.py info    [--cache DIR] [--layer 0]
     d1-navmesh.py path    FROM TO [--cache DIR] [--layer 0] [--compare ROUTE.json]      (FROM/TO: x,y[,z])
 
-The nav mesh is tag class 0x8080059d (Tiger type 16), one tag per world cell (about 260 x 230 m) in the
+The nav mesh is tag class 0x8080059d (Tiger type 16), one tag per world cell (about 260 x 230 m in the cosmodrome tiles read; observed, not from a spec) in the
 *_destination_* packages. `extract` runs the third-party tiger `unpack_tag` example on the user's own
 packages and writes each decompressed tag to the cache folder (never into the repository). Locations come
 from d1paths.py (D1_ROOT, D1_THIRD_PARTY, D1_WORKSPACE, D1_STAGING) or these overrides:
@@ -22,10 +22,10 @@ Body layout (decoded from the eboot's accessors and checked against the packages
     from the others by shared edges); j2 vertices 6 bytes (u16 x, y, z); j3 undecoded block; j4 links
     0x4c bytes: float3 x4 (source edge a, b, then destination edge a, b; world coordinates, not
     quantised), u32 at +0x30 (1 or 0x201, meaning unknown), u32 index at +0x34, kind byte at +0x38
-    (always 1 in the cosmodrome tiles read; its meaning is not known, it behaves like a jump or drop),
+    (observed always 1 in the one cosmodrome extraction read; its meaning is not known, it behaves like a jump or drop),
     u32 source polygon at +0x40 and destination polygon at +0x48 (+0x3c and +0x44 hold 0x20000000).
     Checked offline: every link's source edge lies inside its source polygon and its destination edge
-    inside its destination polygon, in all 591 layer-0 links of the cosmodrome tiles. Direction (source
+    inside its destination polygon, in every layer-0 link of one local cosmodrome extraction (591 links; a count, not a constant). Direction (source
     to destination only) is an assumption from the heights (mostly drops) and untested in game.
   origin float3 at H+0x90, max at H+0xa0, scale xy at H+0xb0, scale z at H+0xb4; position = origin + u16 * scale.
 The pure functions below (decode_layer, decode_tag, list_tags, tag_arg) need no game files to import.

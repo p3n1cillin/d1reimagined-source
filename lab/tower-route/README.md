@@ -87,7 +87,7 @@ into a cache folder that is never in the repository:
 
 Locations come from `d1paths.py` (`D1_NAVMESH_CACHE`, default `<D1_ROOT>/private/navmesh-cache`;
 `D1_NAV_PACKAGES`, `D1_TIGER_UNPACK`, `D1_OODLE_DIR` override the packages folder, the unpacker and the folder
-with `oo2core_3_win64.dll`). The cosmodrome family is 22 tiles, 8 MB.
+with `oo2core_3_win64.dll`). (One local extraction of the cosmodrome family gave 22 tiles, about 8 MB; other builds or families will differ.)
 
 `navmesh.py` joins polygons that share an edge (vertex indices) within a tile, polygons whose edges lie on one
 line across tiles (seams, T-junctions), and overlapping polygons of neighbouring tiles. Plans with A* over
