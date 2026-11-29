@@ -1,15 +1,19 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-import importlib.util
+import ast
 import math
 from pathlib import Path
-import sys
+from types import SimpleNamespace
 import unittest
 
-TOOLS = Path(__file__).parents[1] / 'tools/ps4_setup'
-sys.path.insert(0, str(TOOLS))
-SPEC = importlib.util.spec_from_file_location('d1_walk', TOOLS / 'd1-walk.py')
-M = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(M)
+# Only the route functions and JUMP_AT: importing d1-walk.py loads the Windows guest-memory helper.
+SOURCE = Path(__file__).parents[1] / 'tools/ps4_setup/d1-walk.py'
+NAMES = ('JUMP_AT', 'load_route', 'thin_route', 'should_jump')
+_nodes = [n for n in ast.parse(SOURCE.read_text(encoding='utf-8')).body
+          if (isinstance(n, ast.FunctionDef) and n.name in NAMES)
+          or (isinstance(n, ast.Assign) and any(getattr(t, 'id', None) in NAMES for t in n.targets))]
+_scope = {'math': math}
+exec(compile(ast.Module(body=_nodes, type_ignores=[]), str(SOURCE), 'exec'), _scope)
+M = SimpleNamespace(**{k: _scope[k] for k in NAMES})
 
 
 def line(n, spacing=1.5):
