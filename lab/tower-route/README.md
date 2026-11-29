@@ -36,6 +36,8 @@ This is how the lab's runs are made. The defaults recreate run sense73 (31 Octob
 | `fight-moments.py` | Picks the best fight windows of a run (damage dealt and kills, from the combat logs) as offsets into a recording, for clips. |
 | `continue-hold.sh` | Checks the recall gate, then holds CONTINUE and watches the departure to the Tower. |
 | `combat2.py`, `fight.py`, `plates.py`, `health.py`, `read_vitals.py` | Find live enemies (nameplates, squad memory), aim and fire. |
+| `combat_tactics.py` | The fighter's decisions as pure functions (super, grenade, line of sight, turrets); `combat2.py --tactics` wires them in (see below). |
+| `bot/` | The walker that steers like a player (see below): `keys.py`, `steer.py`, `sim.py`, `walk.py`. |
 | `nav.py`, `run.py`, `follow.py`, `seek.py`, `target.py`, `marker.py`, `release.py` | Walk the Guardian over positions it has walked before. |
 | `where.py`, `squad-templates-readonly.py`, `find-bytes-readonly.py` | Read-only: the Guardian's position; each live squad's template variants, spawn points and node list; a byte search of the client's memory. |
 | `alive.py` | Reads live squad counts from the activity host log. |
@@ -44,5 +46,88 @@ This is how the lab's runs are made. The defaults recreate run sense73 (31 Octob
 | `probe-*.py`, `monitor-recall-departure-readonly.py`, `attach-readonly.py`, `static56578.py` | Read-only probes of the running client (and of the executable). Output goes to `STAGING/probes`. |
 | `routepaths.py` | Where all of the above find the repository, the fixtures and the staging folder. |
 
+### Walker recovery and the nav-point graph
+
+`run.py`, `nav.py` and `seek.py` recover when stuck before they report it. **This is on by default in posted
+mode only** (`D1_KEYS_POST=1` / `--post`); pass `--recover` / `--no-recover` to force it. Without it, and in
+unposted mode, command lines and output are as before. Each stuck spell escalates, one stage per retry, and
+logs every stage as a `recover:` line:
+
+1. back off (S, 500 ms) and retry;
+2. strafe 600 ms, left then right on alternate spells;
+3. when standing 1.2 m or more above the lowest height seen in the last 90 s, step off: strafe the other
+   way for 800 ms, then forward 800 ms;
+4. jump forward (W + jump 900 ms, then W 1500 ms: the by-hand `d1-walk` timing);
+5. `nav.py` only: exclude the leg the walker stuck on and re-plan from the nearest node (up to 2 times).
+
+Only then does it report `stuck`. The timings and thresholds are lab tuning (`navgraph.py`, marked LAB).
+
+`navgraph.py` builds a route graph from the game's own nav points, so new areas need no hand-placed nodes:
+
+    python lab/tower-route/navgraph.py dump --out <STAGING>/navpoints.json      # needs the running emulator
+    python lab/tower-route/nav.py ship --post --graph <STAGING>/navpoints.json [--graph-only] [--route walked.json]
+
+`dump` runs `d1-world-probe.py navpoints --json --near 120` (`--radius` sets the 120). The dump holds positions
+read from the game: keep it in the staging folder, not in the repository. Points within 6 m (ground plane) and
+1.0 m of height share an edge; `--route` drops edges that a recorded route passes over at another height.
+By default the graph is merged with the hand nodes (a hand name still works as a target); `--graph-only` uses
+the game's points alone. `navgraph.py path --graph FILE X,Y X,Y` prints a route offline.
+
+### The smooth walker (`bot/`, `nav.py --steer smooth`)
+
+`run.py` stops, turns by a timed key press, then walks on. `bot/walk.py` steers like a player instead. About
+15 times a second it reads position and facing, and `bot/steer.py` (pure functions, no I/O) returns the keys:
+
+- pure pursuit on the route, corner-cut (Chaikin, two passes) except at jump points and segments flagged
+  narrow; the look-ahead grows with speed (2.5 to 5 m);
+- W held throughout; the right stick (J/L) is pulsed for a fraction of the tick in proportion to the heading
+  error, so no tick sleeps longer than the tick; above 70 degrees of error it releases W and turns in place;
+- sprint (L3 tap, re-tapped every 1.5 s as `run.py` does) when the next 8 m are straight within 15 degrees,
+  and a one-tick W release before a bend over 60 degrees inside 3 m (this assumes lifting the stick ends the
+  sprint);
+- jumps at route points flagged `[x, y, z, 1]` (d1-walk's format) and at points at least 0.6 m higher than the
+  current z within 3 m of path, holding NumPad2 for 300 ms;
+- stuck (progress along the path under 1 m/s for 1 s): the `navgraph.py` stages above, played as tick-sized key
+  sets, then `stuck`.
+
+`bot/keys.py` diffs the wanted key set against the held keys each tick and releases everything on exit, in
+posted and focused mode alike (it reuses `follow.key`). `bot/sim.py` is a 2D kinematic simulator (5 m/s walk,
+7 m/s sprint, 2.76 rad/s turn, box obstacles, jump arc) with a fake clock; `tests/test_bot_steer.py` and
+`tests/test_bot_keys.py` run the real loop on it. Those results are offline: the speeds and turn response are
+working numbers, and every constant in `bot/steer.py` marked LAB is tuning to confirm in game.
+
+    python lab/tower-route/nav.py fightroom --post --steer smooth --sprint       # default stays --steer run
+    python lab/tower-route/bot/walk.py "x,y;x,y,z,1;x,y" --post [--walk] [--route-file route.json]
+
+It prints `path <m> m in <s> s, average <m/s>` and the same last line as `run.py` (`done|stuck|timeout`).
+
 Every loop that drives the game also moves a stick: an idle Guardian is sent back to orbit.
 `tools/ps4_setup/d1-idle-guard.sh` covers the waits.
+
+## Fighter tactics (`combat2.py --tactics {auto,on,off}`)
+
+`--tactics` is **off by default, in posted mode too** (`auto` = off): in its first lab run (hr4, a single
+run) it did worse than without; hangar fights vary a lot between runs, so this is one observation, not a measurement. Only `--tactics on` enables it; with it off the fighter behaves exactly as before.
+`chain2.sh` passes neither today.
+
+Fire first: a lock nearer than 5 m is always fired at (windows and glass read as no hit evidence), and under
+damage (marker showing, or health down more than 0.3 in 2 s) a stationary target is shot, not backed away
+from. A fast fall retreats below 0.8 health unless the target is within 5 m. Every tactic action is capped at
+about a second, and a pass over 3 s logs `slow pass`.
+
+- **Super** (hold Q + U 200 ms) when charged and: two or more live enemies within 15 m, or the target is a
+  turret/heavy (stationary, or native health sum above 1.2) within 25 m, or health below 0.5 with an enemy
+  within 12 m. "Charged" is the bottom "Super Charged" notice, read as its full-width cyan line (lab tuning
+  from two runs' frames: y 893-895 of the 1936x1119 emulator frame), latched until used; after a use the cue is ignored for 120 s, since the
+  notice may stay up. The notice is generic (any tutorial notice looks the same), so a different notice can
+  fire the super early. Grenade (tap Q) at 8-25 m, at most once per 20 s. Melee (tap U) within reach as before.
+  The round ends with `abilities super N grenade N melee N`.
+- **Line of sight:** three aimed passes at a lock with no hit evidence (no native vital drop, no plate near the
+  reticle, no hit in the last 3 s) mark it occluded: the fighter sidesteps (A/D alternating, 400-600 ms), skips
+  that lock for 6 s and takes another target, preferring one that showed hits recently.
+- **Stationary targets** (memory position within 0.3 m for 10 s): backs off (up to four times in a row) until
+  15 m or more, never standing still nearer; after each burst steps behind `--cover` (else back and aside)
+  for 1.5 s. Retreat starts at 0.65 health against stationary or heavy targets and waits (up to 8 s) for the
+  bar to refill.
+
+All thresholds are lab tuning from build 56578 runs, not game data.
