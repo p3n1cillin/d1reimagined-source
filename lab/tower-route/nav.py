@@ -1,7 +1,7 @@
 """Graph navigation over positions the Guardian has actually walked (56578, native position).
 
     nav.py TARGET [--walk|--sprint] [--max-s 180] [--graph navpoints.json [--graph-only]] [--route FILE]
-    nav.py TARGET --navmesh CACHE_DIR [--steer smooth]
+    nav.py TARGET --navmesh CACHE_DIR --steer smooth
 TARGET is a node name (gate, garage, orange, corridor, fightroom, nux, bay, ship) or "x,y".
 Finds the node nearest the current position, plans the shortest path (Dijkstra) and walks it with
 run.py's continuous steering (--steer smooth: bot/walk.py's pure pursuit, same output and exit codes).
@@ -147,7 +147,10 @@ def mesh_plan(here3, goal_xy, a):
         print(f'navmesh: no route: {e}', flush=True)
         sys.exit(1)
     pts = mesh.walk_points(route)[1:]
-    return (['navmesh', f'{len(route.polys)} polygons', f'{route.length:.0f} m'], [p[:2] for p in pts],
+    label = ['navmesh', f'{len(route.polys)} polygons', f'{route.length:.0f} m']
+    if route.bridges:
+        label.append(f'{route.bridges} unchecked gap step(s)')
+    return (label, [p[:2] for p in pts],
             navmesh.walker_spec(pts))
 
 
@@ -161,13 +164,16 @@ def main():
     ap.add_argument('--navmesh', metavar='CACHE_DIR', help="plan over the game's own nav mesh (tag cache from d1-navmesh.py extract)")
     ap.add_argument('--navmesh-layer', type=int, default=0, help='nav mesh layer (0 = on-foot player size, assumed)')
     ap.add_argument('--navmesh-bridge', type=float, default=4.0,
-                    help='step across gaps (doors) of up to this many m between mesh islands; 0 = off')
+                    help='step across gaps (doors) of up to this many m between mesh islands; 0 = off. Gaps are not '
+                         'checked for walls, so a thin wall between two floors at one height can be crossed on paper')
     ap.add_argument('--steer', choices=('run', 'smooth'), default='run',
                     help="walker: 'run' = run.py (default, unchanged); 'smooth' = bot/walk.py, pure pursuit with "
                          "continuous steering, sprint on straights and corner cutting (needs --sprint to sprint)")
     ap.add_argument('--recover', action=argparse.BooleanOptionalAction, default=None,
                     help='stuck recovery in the walker, and re-planning around a stuck leg (default: on in posted mode only)')
     a = ap.parse_args()
+    if a.navmesh and a.steer != 'smooth':
+        ap.error('--navmesh needs --steer smooth (run.py takes x,y points only and cannot jump or drop links)')
     if a.post:
         os.environ['D1_KEYS_POST'] = '1'
     recover = a.recover if a.recover is not None else d1_keys.post_mode()

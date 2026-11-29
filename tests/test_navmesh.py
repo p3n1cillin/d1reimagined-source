@@ -221,7 +221,15 @@ class Links(unittest.TestCase):
         r = m.route((0.5, 0.5), (6.5, 0.5))
         self.assertEqual(len(r.jumps), 0)
         self.assertGreater(r.length, 5.9)
+        self.assertEqual(r.bridges, 1)      # reported: a gap step is not checked for walls
         m.route((6.5, 0.5), (0.5, 0.5))
+        self.assertEqual(m.route((0.2, 0.2), (0.8, 0.8)).bridges, 0)
+
+    def test_non_finite_points_are_no_route(self):
+        m = mesh(grid(3, 3))
+        for src, dst in (((float('nan'), 1.0), (2.0, 2.0)), ((1.0, 1.0), (float('inf'), 2.0))):
+            with self.assertRaises(NM.NoRoute):
+                m.route(src, dst)
 
     def test_bridge_off_or_too_wide_or_too_high_does_not_join(self):
         for kw in (dict(bridge=0, gap=5.0), dict(bridge=4.0, gap=9.0), dict(bridge=4.0, gap=5.0, z2=3.0)):
@@ -326,6 +334,8 @@ class Cache(unittest.TestCase):
             self.assertEqual(len(NM.load_cache(d, layer=0, bounds=(0, 0, 50, 50)).tiles), 1)
             with self.assertRaises(NM.NoRoute):
                 NM.load_cache(d, layer=2)
+            with self.assertRaises(NM.NoRoute):
+                NM.load_cache(d, layer=-1)
             r = m0.route((1.0, 1.0), (5.0, 5.0))      # the 12 u16 units are 6 m at 0.5 m per unit
             self.assertAlmostEqual(r.length, math.dist((1, 1), (5, 5)), places=5)
 

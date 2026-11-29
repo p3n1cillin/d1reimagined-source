@@ -61,9 +61,11 @@ class Tile:
 
 
 class Route:
-    def __init__(self, points, polys, length, jumps=()):
-        """jumps: indices i of points where the leg i -> i+1 is a link (jump or drop), not walked."""
+    def __init__(self, points, polys, length, jumps=(), bridges=0):
+        """jumps: indices i of points where the leg i -> i+1 is a link (jump or drop), not walked.
+        bridges: how many gaps between mesh islands the route steps across (unchecked: may be a wall)."""
         self.points, self.polys, self.length, self.jumps = points, polys, length, frozenset(jumps)
+        self.bridges = bridges
 
     def dense(self, spacing=1.0, flags=False):
         """The polyline resampled every `spacing` m (z interpolated along it); link legs are not sampled.
@@ -393,7 +395,7 @@ class NavMesh:
                 if nb in done:
                     continue
                 if seg[0] != 'portal':   # walk to the link's start, cross, continue from its end
-                    ng = gc + math.dist(pos[cur], seg[1]) + math.dist(seg[1], seg[2]) * (seg[0] == 'bridge') + (
+                    ng = gc + math.dist(pos[cur], seg[1]) + math.dist(seg[1], seg[2]) + (
                         LINK_COST if seg[0] == 'link' else BRIDGE_COST)
                 else:
                     ng = gc + math.dist(pos[cur], m)
@@ -428,6 +430,8 @@ class NavMesh:
 
     def route(self, src, dst, margin=MARGIN, snap=SNAP_R):
         """Route between two points (x, y[, z]). Raises NoRoute if either is off the mesh or no path joins them."""
+        if not all(math.isfinite(v) for v in tuple(src) + tuple(dst)):
+            raise NoRoute(f'start or goal is not a finite point: {src} {dst}')
         z = lambda p: p[2] if len(p) > 2 else None
         starts = self.locate_all(src[0], src[1], z(src), snap)
         if not starts:
@@ -455,7 +459,7 @@ class NavMesh:
                         jumps.append(len(pts) - 1)
                     start, lo = segs[k][2], k + 1
         length = sum(math.dist(a[:2], b[:2]) for i, (a, b) in enumerate(zip(pts, pts[1:])) if i not in jumps)   # links are not walked
-        return Route(pts, corr, length, jumps)
+        return Route(pts, corr, length, jumps, sum(1 for sg in segs if sg[0] == 'bridge'))
 
     def walk_points(self, route, spacing=3.0):
         """Waypoints (x, y, z, jump) for the walker: the route resampled every `spacing` m (corners kept), z from
@@ -486,6 +490,7 @@ def funnel(start, goal, portals):
     while i < len(ports):
         guard += 1
         if guard > 10 * len(ports) + 100:
+            print('navmesh: funnel did not converge; the rest of this stretch is a straight line', file=sys.stderr)
             break
         l, r = ports[i]
         restart = False
@@ -538,6 +543,8 @@ def deviations(path, recorded):
 def load_cache(cache, layer=0, bounds=None, bridge=BRIDGE_GAP):
     """A NavMesh from the cached tag bodies in `cache`, layer `layer`; bounds (x0, y0, x1, y1) keeps only
     the tiles that overlap it. Tiles without that layer are skipped. Raises NoRoute if nothing loads."""
+    if layer < 0:
+        raise NoRoute(f'nav mesh layer {layer} is negative')
     dec = _decoder()
     tiles = []
     for tag, path in sorted(dec.cached_files(cache).items()):
