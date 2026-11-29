@@ -109,6 +109,7 @@ pub mod sense;
 pub mod sensor_list;
 pub mod shared_scripts; // stream O3: one script bridge per shared instance
 pub mod state;
+pub mod status_file; // D1_AH_STATUS_FILE: the live mission state as JSON, for the lab bot
 pub mod worlds;
 
 pub use codec::{AhWireCodec, RawStructCodec, SchemaCodec};

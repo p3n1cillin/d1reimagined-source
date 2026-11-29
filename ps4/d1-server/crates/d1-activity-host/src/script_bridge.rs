@@ -1830,6 +1830,8 @@ pub struct ScriptBridge {
     framework_events: Vec<crate::encounter_framework::Event>,
     /// `D1_AH_SCRIPTS_SCOREBOARD=1`: the kind-15 scoreboard row goes out at the completion.
     scoreboard: bool,
+    /// `D1_AH_STATUS_FILE`: the live mission state as JSON for the lab bot (observes only; `None` = off).
+    status: Option<crate::status_file::StatusFile>,
 }
 
 impl std::fmt::Debug for ScriptBridge {
@@ -1988,7 +1990,13 @@ impl ScriptBridge {
             frames_sent: 0,
             framework_events: Vec::new(),
             scoreboard: scoreboard_knob(),
+            status: crate::status_file::StatusFile::from_env(Instant::now()),
         }
+    }
+
+    /// Lab/tests: replaces the knob (`D1_AH_STATUS_FILE`); `None` turns the status file off.
+    pub fn set_status_file(&mut self, path: Option<std::path::PathBuf>) {
+        self.status = path.map(|p| crate::status_file::StatusFile::new(p, Instant::now()));
     }
 
     /// Lab/tests: replaces the knob (`D1_AH_SCRIPTS_SCOREBOARD`).
@@ -2432,6 +2440,14 @@ impl ScriptBridge {
     /// A decoded udt 6 update, in the instance's current epoch.
     pub fn on_sense(&mut self, counts: &[crate::sense::SquadCount], squads: &[SquadSense]) {
         let Some(run) = self.run.as_ref() else { return };
+        if let Some(status) = self.status.as_mut() {
+            for c in counts.iter().filter(|c| c.kind == 1 && c.live >= 0) {
+                status.set_squad_alive(
+                    crate::status_file::Ref::new(run.activity.bundle_of(c.group), c.kind, c.index),
+                    c.live as u32,
+                );
+            }
+        }
         let out: Vec<HostMsg> = counts
             .iter()
             .filter(|c| c.kind == 1 && c.live >= 0)
@@ -2587,6 +2603,9 @@ impl ScriptBridge {
         }
         for k in 0..n.min(8) as usize {
             let Some(t) = image.get(4 + 4 * k..8 + 4 * k).map(|b| u32::from_le_bytes(b.try_into().unwrap())) else { break };
+            if let Some(status) = self.status.as_mut() {
+                status.note_incident(t, self.config.incidents.name(t), Instant::now());
+            }
             if t == known::TUTORIAL_WEAPON_SPECIAL.index {
                 self.tutorial_special_weapon();
             }
@@ -3053,6 +3072,11 @@ impl ScriptBridge {
                 }
             }
             SidecarMsg::RowsCleared { items } => {
+                if let Some(status) = self.status.as_mut() {
+                    let refs: Vec<crate::status_file::Ref> =
+                        items.iter().map(|i| crate::status_file::Ref::new(i.bundle, i.type_id, i.type_index)).collect();
+                    status.observe_cleared(&refs);
+                }
                 let groups: Vec<RowKey> = items
                     .iter()
                     .map(|i| RowKey { group: run.activity.group_of(i.bundle), kind: i.type_id, index: i.type_index })
@@ -3067,6 +3091,9 @@ impl ScriptBridge {
                     .and_then(hash_value)
                     .unwrap_or_else(|| crate::incident_catalog::fnv1(name.as_deref().unwrap_or("")));
                 let region = region.or_else(|| run.activity.region_of_phase(index, name_hash, slice_hash.as_ref().and_then(hash_value)));
+                if let Some(status) = self.status.as_mut() {
+                    status.set_phase(index, name.as_deref());
+                }
                 run.mission_phase = Some(MissionPhase {
                     index: index as i32,
                     name_hash,
@@ -3419,6 +3446,9 @@ impl ScriptBridge {
     }
 
     fn apply_change(&mut self, c: ItemChange, now: Instant) {
+        if let Some(status) = self.status.as_mut() {
+            status.observe_change(crate::status_file::Ref::new(c.item.bundle, c.item.type_id, c.item.type_index), &c.kind, &c.state);
+        }
         let Some(run) = self.run.as_mut() else { return };
         if c.kind == "lifetime" {
             let state = c.state.get("state").and_then(Value::as_i64).unwrap_or(-1);
@@ -3589,6 +3619,7 @@ impl ScriptBridge {
     /// heartbeat. Also runs the sidecar (events in, the clock). Call it on every poll.
     pub fn sensor_due(&mut self, now: Instant) -> Option<Vec<u8>> {
         self.run.as_ref()?;
+        self.status_sync(now);
         self.link_interactions();
         self.link_ready();
         self.devices_due(now);
@@ -3635,6 +3666,15 @@ impl ScriptBridge {
             }
         }
         self.rows.heartbeat_due(now)
+    }
+
+    /// `D1_AH_STATUS_FILE`: hand the run's activity and lifetime to the status file and write it if
+    /// due. Observes only.
+    fn status_sync(&mut self, now: Instant) {
+        let (Some(status), Some(run)) = (self.status.as_mut(), self.run.as_ref()) else { return };
+        status.set_activity(u32::from(run.activity.index), &run.activity.activity);
+        status.set_lifetime(run.lifetime_state);
+        status.flush(now);
     }
 
     /// A completion body came back from the codec: its envelope is ready to send.
@@ -4754,6 +4794,48 @@ mod tests {
         let (_, image) = held(&b).expect("the row stays");
         assert_eq!(image[0], 0, "disarmed");
         assert_eq!(f32::from_le_bytes(image[28..32].try_into().unwrap()), 1.0);
+    }
+
+    #[test]
+    fn the_status_file_follows_the_scripts_with_the_knob_and_is_absent_without() {
+        let dir = std::env::temp_dir().join(format!("d1-bridge-status-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("status.json");
+        for on in [true, false] {
+            let _ = std::fs::remove_file(&path); // each pass starts without the other pass's file
+            let shared = Arc::new(Mutex::new(Shared::default()));
+            let mut b = bridge(&shared, false);
+            b.set_status_file(on.then(|| path.clone()));
+            let t = Instant::now();
+            b.on_client_message(&join(7), 165, HOST, t);
+            b.apply(phase(2, "hangar"), t);
+            b.apply(SidecarMsg::Rows { changes: vec![lifetime(3)] }, t);
+            let objective = change(
+                "playerObjective",
+                9,
+                crate::row_encoders::KIND_PLAYER_OBJECTIVE,
+                serde_json::json!({"state": 2, "navPoints": [{"ref": {"bundle": CINE, "typeId": 0x2C, "typeIndex": 52}}]}),
+            );
+            b.apply(SidecarMsg::Rows { changes: vec![objective] }, t);
+            let _ = b.sensor_due(t);
+            if !on {
+                assert!(!path.exists(), "knob off: no file");
+                continue;
+            }
+            let v: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            assert_eq!(v["schema"], 1);
+            assert_eq!(v["activity"], serde_json::json!({"index": 165, "script": "cine_reveal"}));
+            assert_eq!(v["phase"], serde_json::json!({"index": 2, "name": "hangar"}));
+            assert_eq!(v["lifetime"], serde_json::json!(lifetime_wire_state(3, EndKind::Cinematic)));
+            let row = format!("0x{CINE:08X}/0x{:X}/9", crate::row_encoders::KIND_PLAYER_OBJECTIVE);
+            assert_eq!(
+                v["objectives"],
+                serde_json::json!([{"row": row, "stage": "active", "nav": format!("0x{CINE:08X}/0x2C/52")}])
+            );
+            assert!(!dir.join("status.json.tmp").exists());
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
