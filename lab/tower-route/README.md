@@ -73,6 +73,39 @@ read from the game: keep it in the staging folder, not in the repository. Points
 By default the graph is merged with the hand nodes (a hand name still works as a target); `--graph-only` uses
 the game's points alone. `navgraph.py path --graph FILE X,Y X,Y` prints a route offline.
 
+### Routes over the game's own nav mesh (`navmesh.py`, `nav.py --navmesh`)
+
+The game's enemies path on a polygon mesh stored as tag class 0x8080059d in the `*_destination_*` packages
+(one tag per world cell). `tools/ps4_setup/d1-navmesh.py` decodes it (the layout is in its docstring) and
+`navmesh.py` plans over it, so a new area needs no hand-placed nodes. The mesh is read from your own packages
+into a cache folder that is never in the repository:
+
+    python tools/ps4_setup/d1-navmesh.py extract --family cosmo [--cache DIR]   # unpack_tag from the tiger build
+    python tools/ps4_setup/d1-navmesh.py info                                   # tiles, polygons, portals
+    python tools/ps4_setup/d1-navmesh.py path 123.9,-573.9,5.5 85,-560 [--compare route.json]
+    python lab/tower-route/nav.py ship --navmesh <CACHE> --steer smooth --post
+
+Locations come from `d1paths.py` (`D1_NAVMESH_CACHE`, default `<D1_ROOT>/private/navmesh-cache`;
+`D1_NAV_PACKAGES`, `D1_TIGER_UNPACK`, `D1_OODLE_DIR` override the packages folder, the unpacker and the folder
+with `oo2core_3_win64.dll`). The cosmodrome family is 22 tiles, 8 MB.
+
+`navmesh.py` joins polygons that share an edge (vertex indices) within a tile, polygons whose edges lie on one
+line across tiles (seams, T-junctions), and overlapping polygons of neighbouring tiles. Plans with A* over
+polygons (edge-midpoint costs), pulls the corridor tight with the simple stupid funnel (corners kept 0.3 m
+off), gives z from the polygon planes and hands `bot/walk.py` `x,y,z,jump` points.
+Floors are told apart by height (|dz| of 2 m), so start with the current z; a goal given as x,y takes the
+cheapest floor. Two things the static mesh does not hold, both marked LAB:
+
+- the tile's own links (decoded from its link table: an edge of one polygon to an edge of another, always
+  the same kind in the tiles read, behaving like jump or drop points) are taken one way only, source to
+  destination, cost 8 m extra, and the point they leave from carries the walker's jump flag;
+- doors and thresholds cut the floor into islands (the hangar floor is one, the garage another), so islands
+  within 4 m of each other at the same height are bridged both ways (`--navmesh-bridge M`, 0 = off).
+
+Layer 0 is taken to be the on-foot player size; layers 1 and 2 are smaller, and `--navmesh-layer` selects one.
+`nav.py --navmesh` loads only the tiles within 150 m of both ends and does not exclude a leg after a stuck report.
+`tests/test_navmesh.py` uses synthetic meshes only; checks against real tiles are local and need the cache.
+
 ### The smooth walker (`bot/`, `nav.py --steer smooth`)
 
 `run.py` stops, turns by a timed key press, then walks on. `bot/walk.py` steers like a player instead. About
