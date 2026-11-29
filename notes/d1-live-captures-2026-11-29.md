@@ -1,7 +1,7 @@
 # Live captures, fourth batch (22 to 25 November 2026): coverage
 
 The Discord member who shared the earlier batches recorded 32 more captures of Destiny 1 on Bungie's live servers, on an Xbox 360 (build 51539, the same plugin). Two further files in the same upload were repeats of files from the last batch under new names and were ignored.
-The captures stay private; this note records what they cover and what they can check in the build 56578 work. Values read from them are test targets for 56578, not constants: every start and timing here comes from build 51539 and has not been seen in the 56578 client.
+The captures stay private; this note records what they cover and what they can check in the build 56578 work. Values read from them are 51539 test targets, not 56578 constants: every start and timing here comes from build 51539 and has not been seen in the 56578 client.
 
 ## Coverage
 
