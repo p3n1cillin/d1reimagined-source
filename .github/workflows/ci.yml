@@ -107,6 +107,9 @@ jobs:
   # from Blam Network's public tiger repository at a pinned commit. The sparse checkout leaves out
   # packages/fukugen-daihon: those scripts are unlicensed and stay out of CI as well as the repo,
   # so the tests that need them skip here. Not a required check.
+  # Since 22 Nov 2026 that repository is no longer public. When it can't be cloned, the job warns and
+  # skips instead of failing every pull request. Run the tests locally against your own copy:
+  # D1_TIGER_DIR=<your tiger checkout> node --test (in tools/script-host).
   script-host:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -118,14 +121,22 @@ jobs:
         with:
           node-version: '22'
       - name: Build BullShcript
+        id: tiger
+        env:
+          GIT_TERMINAL_PROMPT: '0'
         run: |
-          git clone --quiet --filter=blob:none --no-checkout https://github.com/Blam-Network/tiger.git "$RUNNER_TEMP/tiger"
+          if ! git clone --quiet --filter=blob:none --no-checkout https://github.com/Blam-Network/tiger.git "$RUNNER_TEMP/tiger"; then
+            echo "::warning title=script-host tests skipped::Blam Network's tiger repository could not be cloned (it is no longer public). The script-host Node tests did not run; run them locally with D1_TIGER_DIR set."
+            echo "skip=1" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           cd "$RUNNER_TEMP/tiger"
           git sparse-checkout set --cone packages/bullshcript packages/gibbon packages/poodle packages/rsat packages/datamine packages/tiger-packets scripts
           git checkout --quiet "$TIGER_COMMIT"
           npm ci --ignore-scripts --no-audit --no-fund
           npm run build -w @blamnetwork/bullshcript
       - name: Node tests
+        if: steps.tiger.outputs.skip != '1'
         working-directory: tools/script-host
         env:
           D1_TIGER_DIR: ${{ runner.temp }}/tiger
