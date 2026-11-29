@@ -77,10 +77,14 @@ Every loop that drives the game also moves a stick: an idle Guardian is sent bac
 
 ## Fighter tactics (`combat2.py --tactics {auto,on,off}`)
 
-`--tactics` defaults to `auto`: **on with `--post`, off otherwise**. Posted mode (emulator frames, desktop
-locked) is how the lab runs the fighter and the only mode whose frames the cues below were measured on;
-without `--post` (and with `--tactics off`) the fighter behaves exactly as before. `chain2.sh` does not
-pass `--post` today, so it needs `--post` or `--tactics on` added to get them.
+`--tactics` is **off by default, in posted mode too** (`auto` = off): the first lab run with it on (hr4)
+did worse than without. Only `--tactics on` enables it; with it off the fighter behaves exactly as before.
+`chain2.sh` passes neither today.
+
+Fire first: a lock nearer than 5 m is always fired at (windows and glass read as no hit evidence), and under
+damage (marker showing, or health down more than 0.3 in 2 s) a stationary target is shot, not backed away
+from. A fast fall retreats below 0.8 health unless the target is within 5 m. Every tactic action is capped at
+about a second, and a pass over 3 s logs `slow pass`.
 
 - **Super** (hold Q + U 200 ms) when charged and: two or more live enemies within 15 m, or the target is a
   turret/heavy (stationary, or native health sum above 1.2) within 25 m, or health below 0.5 with an enemy

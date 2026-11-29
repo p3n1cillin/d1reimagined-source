@@ -155,6 +155,7 @@ STATIONARY_S, STATIONARY_TOL = 10.0, 0.3     # moved less than 0.3 m in 10 s
 STAT_MIN_RANGE = 15.0       # lab tuning: never stand still nearer than this to a stationary target
 STAT_WANT_RANGE = 20.0      # lab tuning: where to fire from when the floor allows
 STAT_MAX_WITHDRAWS = 4      # step-backs in a row before firing anyway (a wall behind us)
+FAST_RETREAT_AT = 0.8       # lab tuning: back off below this when health is falling fast
 HEAVY_RETREAT_AT = 0.65     # lab tuning: back off earlier against stationary/heavy targets
 
 
@@ -172,6 +173,10 @@ class StationaryTracker:
         return a is not None and now - a[1] >= self.window
 
 
+NEAR_FIRE = 5.0             # lab tuning: nearer than this, firing at the lock always comes first
+FAST_DROP, FAST_DROP_S = 0.3, 2.0   # lab tuning: health fell this much in this many seconds
+
+
 def stationary_action(d, just_fired, withdraws):
     """'hide' after a burst (peek, then step behind cover), 'withdraw' while nearer than
     STAT_MIN_RANGE, else 'fire'."""
@@ -182,8 +187,37 @@ def stationary_action(d, just_fired, withdraws):
     return 'fire'
 
 
-def retreat_threshold(base, heavy):
-    return max(base, HEAVY_RETREAT_AT) if heavy else base
+def health_drop(history, now):
+    """Health lost over the last FAST_DROP_S seconds. history: [(t, h)] oldest first."""
+    recent = [h for t, h in history if now - t <= FAST_DROP_S]
+    return max(0.0, max(recent) - recent[-1]) if len(recent) >= 2 else 0.0
+
+
+def fast_drop(history, now):
+    return health_drop(history, now) > FAST_DROP
+
+
+def decide(d, stationary, under_fire, occluded, just_fired, withdraws):
+    """One action for a pass at an aimed lock: 'fire', 'withdraw', 'hide' or 'sidestep'.
+    A lock nearer than NEAR_FIRE is always fired at: windows and glass read as no hit evidence,
+    and the enemy is right there. Under damage a stationary target is fired at, not backed away
+    from (backing off in its sight only lost health); the burst is then followed by 'hide'."""
+    if d < NEAR_FIRE:
+        return 'fire'
+    if stationary:
+        if just_fired:
+            return 'hide'
+        if d < STAT_MIN_RANGE and withdraws < STAT_MAX_WITHDRAWS and not under_fire:
+            return 'withdraw'
+    if occluded:
+        return 'sidestep'
+    return 'fire'
+
+
+def retreat_threshold(base, heavy, fast=False):
+    """Retreat sooner against heavy targets, and (fast=True) when health is falling fast."""
+    t = max(base, HEAVY_RETREAT_AT) if heavy else base
+    return max(t, FAST_RETREAT_AT) if fast else t
 
 
 def recovered(h):
