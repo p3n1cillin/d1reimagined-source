@@ -1,16 +1,21 @@
 """Graph navigation over positions the Guardian has actually walked (56578, native position).
 
     nav.py TARGET [--walk|--sprint] [--max-s 180] [--graph navpoints.json [--graph-only]] [--route FILE]
+    nav.py TARGET --navmesh CACHE_DIR --steer smooth
 TARGET is a node name (gate, garage, orange, corridor, fightroom, nux, bay, ship) or "x,y".
 Finds the node nearest the current position, plans the shortest path (Dijkstra) and walks it with
 run.py's continuous steering (--steer smooth: bot/walk.py's pure pursuit, same output and exit codes).
 Each edge was walked successfully at least once; walk mode by default, because sprint taps have set off the arc pose. Exit 3 on a unit change (death).
 --graph FILE: also route over the game's own nav points (FILE from `navgraph.py dump`), merged with the
 hand nodes (--graph-only: the game's points only; a hand name then resolves to its nearest nav point).
+--navmesh CACHE_DIR: plan over the game's own AI nav mesh instead (navmesh.py; fill the cache with
+tools/ps4_setup/d1-navmesh.py extract), from the current position (with its height, so the right floor is
+used) to the target, and walk the pulled-tight path with the chosen walker; no hand nodes needed. A stuck
+walk is reported (no leg exclusion on the mesh).
 When the walker reports stuck after its recovery (run.py, posted mode by default), the leg it stuck on is
 excluded and the route is re-planned from the nearest node, up to MAX_REPLANS times.
 """
-import argparse, importlib.util, math, os, subprocess, sys, time
+import argparse, importlib.util, math, os, re, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE); import routepaths  # noqa: E402
@@ -128,6 +133,35 @@ def graph_plan(g, here, goal_xy, banned):
     return path, pts
 
 
+def blockers_path(a):
+    """Where stuck points are remembered: next to the nav mesh cache, per layer."""
+    return os.path.join(a.navmesh, f'blockers-layer{a.navmesh_layer}.json')
+
+
+def mesh_plan(here3, goal_xy, a):
+    """Route over the game's nav mesh from the current position: (description, xy points, walker spec).
+    Only tiles within 150 m of the two ends are loaded (the mesh takes a few seconds per tile group)."""
+    import navmesh
+    pad = 150.0
+    box = (min(here3[0], goal_xy[0]) - pad, min(here3[1], goal_xy[1]) - pad,
+           max(here3[0], goal_xy[0]) + pad, max(here3[1], goal_xy[1]) + pad)
+    try:
+        mesh = navmesh.load_cache(a.navmesh, a.navmesh_layer, box, a.navmesh_bridge,
+                                  built_dir=os.path.join(a.navmesh, 'built'))
+        route = mesh.route(tuple(here3[:3]), tuple(goal_xy), margin=a.navmesh_margin,
+                           avoid=navmesh.load_blockers(blockers_path(a)) if a.navmesh_learn else (),
+                           door=a.navmesh_door)
+    except navmesh.NoRoute as e:
+        print(f'navmesh: no route: {e}', flush=True)
+        sys.exit(1)
+    pts = mesh.walk_points(route)[1:]
+    label = ['navmesh', f'{len(route.polys)} polygons', f'{route.length:.0f} m']
+    if route.bridges:
+        label.append(f'{route.bridges} unchecked gap step(s)')
+    return (label, [p[:2] for p in pts],
+            navmesh.walker_spec(pts))
+
+
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('target'); ap.add_argument('--sprint', action='store_true')
     ap.add_argument('--max-s', type=float, default=180)
@@ -135,32 +169,52 @@ def main():
     ap.add_argument('--graph', help="nav-point dump from `navgraph.py dump`: route over the game's own nav points too")
     ap.add_argument('--graph-only', action='store_true', help="with --graph: use only the game's nav points, not the hand nodes")
     ap.add_argument('--route', help='with --graph: a recorded walkable route (JSON); edges it contradicts are dropped')
+    ap.add_argument('--navmesh', metavar='CACHE_DIR', help="plan over the game's own nav mesh (tag cache from d1-navmesh.py extract)")
+    ap.add_argument('--navmesh-layer', type=int, default=0, help='nav mesh layer (0 = on-foot player size, assumed)')
+    ap.add_argument('--navmesh-margin', type=float, default=0.3,
+                    help='m the planned line keeps from mesh corners (the smooth walker cuts inside corners, so more '
+                         'clearance than the mesh itself may be needed)')
+    ap.add_argument('--navmesh-door', type=float, default=0.0,
+                    help='cross runs of mesh portals narrower than this many m (doors) on their axis; 0 = off')
+    ap.add_argument('--navmesh-learn', action=argparse.BooleanOptionalAction, default=True,
+                    help='remember where the walker needed a recovery (blockers-layer<N>.json next to the cache, permanent '
+                         'until deleted) and keep the planned line clear of spots seen twice or more')
+    ap.add_argument('--navmesh-bridge', type=float, default=4.0,
+                    help='step across gaps (doors) of up to this many m between mesh islands; 0 = off. Gaps are not '
+                         'checked for walls, so a thin wall between two floors at one height can be crossed on paper')
     ap.add_argument('--steer', choices=('run', 'smooth'), default='run',
                     help="walker: 'run' = run.py (default, unchanged); 'smooth' = bot/walk.py, pure pursuit with "
                          "continuous steering, sprint on straights and corner cutting (needs --sprint to sprint)")
     ap.add_argument('--recover', action=argparse.BooleanOptionalAction, default=None,
                     help='stuck recovery in the walker, and re-planning around a stuck leg (default: on in posted mode only)')
     a = ap.parse_args()
+    if a.navmesh and a.steer != 'smooth':
+        ap.error('--navmesh needs --steer smooth (run.py takes x,y points only and cannot jump or drop links)')
     if a.post:
         os.environ['D1_KEYS_POST'] = '1'
     recover = a.recover if a.recover is not None else d1_keys.post_mode()
     s = importlib.util.spec_from_file_location('w', routepaths.WALK); w = importlib.util.module_from_spec(s); s.loader.exec_module(w)
     c = w.Client(); c.native_unit = True
-    here = w.position(c, None)[:2]
-    if math.dist(here, POCKET) < 2.0:
+    here3 = w.position(c, None)
+    here = here3[:2]
+    if not a.navmesh and math.dist(here, POCKET) < 2.0:
         here = escape_pocket(w, c)
     if a.target in NODES:
         goal_xy = NODES[a.target]
     else:
         goal_xy = tuple(map(float, a.target.split(',')))
-    g = None
+    g, mesh_spec = None, None
+    if a.navmesh:
+        import navmesh
     if a.graph:
         g = navgraph.build_from_files(a.graph, a.route, None if a.graph_only else (NODES, EDGES))
         goal_node = g.nearest_node(goal_xy) if a.graph_only or a.target not in NODES else a.target
     t0, banned, replans, retried_direct = time.time(), set(), 0, False
     while True:
         try:
-            if g is not None:
+            if a.navmesh:
+                path, pts, mesh_spec = mesh_plan(here3, goal_xy, a)
+            elif g is not None:
                 path, pts = graph_plan(g, here, g.pos[goal_node][:2], banned)
             else:
                 path, pts = hand_plan(here, goal_xy, a.target, banned)
@@ -177,7 +231,8 @@ def main():
         print(f'from {here[0]:.1f},{here[1]:.1f} via {" > ".join(map(str, path))}', flush=True)
         left = a.max_s - (time.time() - t0)
         walker = os.path.join(HERE, 'bot', 'walk.py') if a.steer == 'smooth' else os.path.join(HERE, 'run.py')
-        cmd = [sys.executable, '-u', walker, ';'.join(f'{x},{y}' for x, y in pts),
+        spec = mesh_spec if a.navmesh else ';'.join(f'{x},{y}' for x, y in pts)
+        cmd = [sys.executable, '-u', walker, spec,
                '--max-s', str(left), '--tol', '1.5'] + ([] if a.sprint else ['--walk']) + (['--post'] if d1_keys.post_mode() else []) + (['--recover'] if a.recover else ['--no-recover'] if a.recover is False else [])
         # The walker honours --max-s; the margin only covers its startup. Never outlive our own caller.
         try:
@@ -189,11 +244,18 @@ def main():
         out = [l for l in r.stdout.splitlines() if not l.startswith('shadPS4')]
         for l in out:
             if l.startswith('path ') or (recover and l.startswith('recover:')): print(l, flush=True)
+            if a.navmesh and a.navmesh_learn and l.startswith('recover:'):
+                m = re.search(r' at (-?[0-9.]+),(-?[0-9.]+) z ', l)
+                if m:
+                    import navmesh
+                    navmesh.add_blockers(blockers_path(a), [(float(m.group(1)), float(m.group(2)))])
         last = out[-1] if out else r.stderr[-300:]
         if not (recover and r.returncode == 0 and last.startswith('stuck') and replans < MAX_REPLANS
                 and a.max_s - (time.time() - t0) > 15):
             print(last, flush=True)
             sys.exit(r.returncode)
+        if a.navmesh:
+            print(last, flush=True); sys.exit(r.returncode)
         # Stuck after every recovery stage: exclude the leg it stuck on and plan again from where it stands.
         here = w.position(c, None)[:2]
         replans += 1

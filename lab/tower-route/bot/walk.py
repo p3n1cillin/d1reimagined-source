@@ -83,7 +83,8 @@ def parse_points(spec):
         if len(f) < 2:
             raise ValueError(f'bad point {item!r}')
         z = float(f[2]) if len(f) > 2 and f[2].strip() else None
-        pts.append(steer.Wp(float(f[0]), float(f[1]), z, len(f) > 3 and f[3].strip() not in ('', '0'), False))
+        flag = lambda k: len(f) > k and f[k].strip() not in ('', '0')
+        pts.append(steer.Wp(float(f[0]), float(f[1]), z, flag(3), flag(4)))   # x,y[,z[,jump[,narrow]]]
     return pts
 
 
