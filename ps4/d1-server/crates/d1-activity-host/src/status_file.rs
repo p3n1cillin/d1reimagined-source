@@ -36,7 +36,11 @@ pub struct Ref {
 
 impl Ref {
     pub fn new(bundle: u32, type_id: u8, type_index: i16) -> Self {
-        Self { bundle, type_id, type_index: u32::from(type_index as u16) }
+        Self {
+            bundle,
+            type_id,
+            type_index: u32::from(type_index as u16),
+        }
     }
 
     fn from_value(v: &Value) -> Option<Self> {
@@ -50,7 +54,11 @@ impl Ref {
 
 impl std::fmt::Display for Ref {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "0x{:08X}/0x{:X}/{}", self.bundle, self.type_id, self.type_index)
+        write!(
+            f,
+            "0x{:08X}/0x{:X}/{}",
+            self.bundle, self.type_id, self.type_index
+        )
     }
 }
 
@@ -154,7 +162,18 @@ impl StatusFile {
 
     /// The running activity (a different one starts the file's rows over).
     pub fn set_activity(&mut self, index: u32, script: &str) {
-        if self.activity.as_ref().is_some_and(|(i, s)| *i == index && s == script) {
+        if self
+            .activity
+            .as_ref()
+            .is_some_and(|(i, s)| *i == index && s == script)
+        {
+            return;
+        }
+        // The first activity seen keeps what was observed before it (the bridge hands rows over
+        // as they arrive, the activity at the next poll); only a change of activity starts over.
+        if self.activity.is_none() {
+            self.activity = Some((index, script.to_string()));
+            self.dirty = true;
             return;
         }
         self.objectives.clear();
@@ -188,7 +207,11 @@ impl StatusFile {
 
     /// A client incident (by catalogue index, with its name when the catalogue has one).
     pub fn note_incident(&mut self, index: u32, name: Option<&str>, now: Instant) {
-        self.last_incident = Some(Incident { index, name: name.map(String::from), t_ms: self.ms(now) });
+        self.last_incident = Some(Incident {
+            index,
+            name: name.map(String::from),
+            t_ms: self.ms(now),
+        });
         self.dirty = true;
     }
 
@@ -229,8 +252,12 @@ impl StatusFile {
                 self.objectives.insert(row, Objective { stage, nav });
             }
             "playerTrigger" => {
-                let enabled = state.get("enabled").and_then(Value::as_bool).unwrap_or(false);
-                self.triggers.insert(row, (enabled, state.get("armedAt").and_then(Value::as_f64)));
+                let enabled = state
+                    .get("enabled")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false);
+                self.triggers
+                    .insert(row, (enabled, state.get("armedAt").and_then(Value::as_f64)));
             }
             "object" => match state.get("interactable").filter(|i| !i.is_null()) {
                 Some(i) => {
@@ -238,7 +265,11 @@ impl StatusFile {
                         row,
                         Interactable {
                             enabled: i.get("enabled").and_then(Value::as_bool).unwrap_or(false),
-                            used: i.get("used").and_then(|u| u.get("value")).and_then(Value::as_bool).unwrap_or(false),
+                            used: i
+                                .get("used")
+                                .and_then(|u| u.get("value"))
+                                .and_then(Value::as_bool)
+                                .unwrap_or(false),
                             filter: i.get("filter").and_then(Ref::from_value),
                         },
                     );
@@ -249,7 +280,8 @@ impl StatusFile {
             },
             "cinematic" => {
                 let playing = state.get("playing").is_some_and(|p| !p.is_null());
-                self.cinematics.insert(row, if playing { "playing" } else { "idle" });
+                self.cinematics
+                    .insert(row, if playing { "playing" } else { "idle" });
             }
             "squad" => {
                 self.squads.insert(row);
@@ -306,7 +338,11 @@ impl StatusFile {
             self.objectives.iter().map(|(r, o)| (*r, o.stage)).collect(),
         );
         let urgent = self.last_key.as_ref() != Some(&key);
-        if !urgent && self.last_write.is_some_and(|t| now.saturating_duration_since(t) < MIN_INTERVAL) {
+        if !urgent
+            && self
+                .last_write
+                .is_some_and(|t| now.saturating_duration_since(t) < MIN_INTERVAL)
+        {
             return;
         }
         self.dirty = false;
@@ -315,7 +351,10 @@ impl StatusFile {
         let text = self.snapshot(now).to_string();
         if let Err(e) = write_atomic(&self.path, text.as_bytes()) {
             if !std::mem::replace(&mut self.warned, true) {
-                tracing::warn!("D1_AH_STATUS_FILE {}: {e} (further failures are not logged)", self.path.display());
+                tracing::warn!(
+                    "D1_AH_STATUS_FILE {}: {e} (further failures are not logged)",
+                    self.path.display()
+                );
             }
         }
     }
@@ -390,26 +429,54 @@ mod tests {
         s.set_phase(3, Some("phase_three"));
         s.set_lifetime(3);
         // Objectives sort by ref, not arrival.
-        s.observe_change(rf(0x992B, 0x2B, 9), "playerObjective", &json!({"state": 3, "navPoints": []}));
+        s.observe_change(
+            rf(0x992B, 0x2B, 9),
+            "playerObjective",
+            &json!({"state": 3, "navPoints": []}),
+        );
         s.observe_change(
             rf(0x992B, 0x2B, 2),
             "playerObjective",
             &json!({"state": 2, "navPoints": [{"ref": {"bundle": 0x992B, "typeId": 0x2C, "typeIndex": 52}, "x": 0, "y": 0, "z": 0}]}),
         );
         s.observe_change(rf(0x992B, 0x2B, 5), "playerObjective", &json!({"state": 1}));
-        s.observe_change(rf(0x992B, 0x1D, 34), "playerTrigger", &json!({"enabled": true, "armedAt": 120.5}));
-        s.observe_change(rf(0x992B, 0x1D, 35), "playerTrigger", &json!({"enabled": false}));
+        s.observe_change(
+            rf(0x992B, 0x1D, 34),
+            "playerTrigger",
+            &json!({"enabled": true, "armedAt": 120.5}),
+        );
+        s.observe_change(
+            rf(0x992B, 0x1D, 35),
+            "playerTrigger",
+            &json!({"enabled": false}),
+        );
         s.observe_change(
             rf(0x992B, 0x04, 71),
             "object",
             &json!({"incarnation": 1, "present": true, "interactable": {
                 "enabled": true, "filter": {"bundle": 7, "typeId": 33, "typeIndex": 71}, "used": {"stamp": 0, "value": true}}}),
         );
-        s.observe_change(rf(0x992B, 0x04, 72), "object", &json!({"incarnation": 1, "present": true}));
-        s.observe_change(rf(0x992B, 0x08, 1), "cinematic", &json!({"playing": {"startedAt": 9000}}));
+        s.observe_change(
+            rf(0x992B, 0x04, 72),
+            "object",
+            &json!({"incarnation": 1, "present": true}),
+        );
+        s.observe_change(
+            rf(0x992B, 0x08, 1),
+            "cinematic",
+            &json!({"playing": {"startedAt": 9000}}),
+        );
         s.observe_change(rf(0x992B, 0x08, 2), "cinematic", &json!({}));
-        s.observe_change(rf(0x992B, 0x01, 6), "squad", &json!({"carried": false, "wave": 1}));
-        s.observe_change(rf(0x992B, 0x01, 7), "squad", &json!({"carried": false, "wave": 0}));
+        s.observe_change(
+            rf(0x992B, 0x01, 6),
+            "squad",
+            &json!({"carried": false, "wave": 1}),
+        );
+        s.observe_change(
+            rf(0x992B, 0x01, 7),
+            "squad",
+            &json!({"carried": false, "wave": 0}),
+        );
         s.set_squad_alive(rf(0x992B, 0x01, 6), 4);
         s.set_squad_alive(rf(0x992B, 0x01, 99), 2); // no row held: not listed
         s.note_incident(3403, Some("player_trigger"), t + Duration::from_millis(900));
@@ -450,7 +517,10 @@ mod tests {
                 {"row": "0x0000992B/0x1/7", "alive": null, "combat": null},
             ])
         );
-        assert_eq!(v["last_incident"], json!({"index": 3403, "name": "player_trigger", "t_ms": 900}));
+        assert_eq!(
+            v["last_incident"],
+            json!({"index": 3403, "name": "player_trigger", "t_ms": 900})
+        );
     }
 
     #[test]
@@ -462,7 +532,10 @@ mod tests {
         s.observe_change(trig, "playerTrigger", &json!({"enabled": true}));
         s.observe_cleared(&[o, trig]);
         let v = s.snapshot(t);
-        assert_eq!(v["objectives"], json!([{"row": "0x00000001/0x2B/1", "stage": "cleared", "nav": null}]));
+        assert_eq!(
+            v["objectives"],
+            json!([{"row": "0x00000001/0x2B/1", "stage": "cleared", "nav": null}])
+        );
         assert_eq!(v["triggers"], json!([]));
     }
 
@@ -470,7 +543,13 @@ mod tests {
     fn a_new_activity_starts_the_rows_over() {
         let t = Instant::now();
         let mut s = StatusFile::new(PathBuf::from("unused"), t);
+        s.observe_change(rf(1, 0x2B, 1), "playerObjective", &json!({"state": 2}));
         s.set_activity(1, "a");
+        assert_eq!(
+            s.snapshot(t)["objectives"].as_array().unwrap().len(),
+            1,
+            "rows seen before the first activity stay"
+        );
         s.observe_change(rf(1, 0x1D, 1), "playerTrigger", &json!({"enabled": true}));
         s.set_activity(1, "a");
         assert_eq!(s.snapshot(t)["triggers"].as_array().unwrap().len(), 1);
@@ -485,7 +564,10 @@ mod tests {
         write_atomic(&p, b"{\"a\":1}").unwrap();
         write_atomic(&p, b"{\"a\":2}").unwrap();
         assert_eq!(read(&p), json!({"a": 2}));
-        assert!(!d.join("status.json.tmp").exists(), "the temp file is renamed away");
+        assert!(
+            !d.join("status.json.tmp").exists(),
+            "the temp file is renamed away"
+        );
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -523,7 +605,10 @@ mod tests {
         s.flush(t + Duration::from_millis(300));
         assert_eq!(read(&p)["last_incident"], Value::Null);
         s.flush(t + Duration::from_millis(530));
-        assert_eq!(read(&p)["last_incident"], json!({"index": 5, "name": null, "t_ms": 290}));
+        assert_eq!(
+            read(&p)["last_incident"],
+            json!({"index": 5, "name": null, "t_ms": 290})
+        );
         // Unchanged: no rewrite.
         let before = std::fs::read_to_string(&p).unwrap();
         s.flush(t + Duration::from_millis(2000));

@@ -4803,6 +4803,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("status.json");
         for on in [true, false] {
+            let _ = std::fs::remove_file(&path); // each pass starts without the other pass's file
             let shared = Arc::new(Mutex::new(Shared::default()));
             let mut b = bridge(&shared, false);
             b.set_status_file(on.then(|| path.clone()));
