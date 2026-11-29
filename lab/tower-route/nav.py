@@ -3,8 +3,8 @@
     nav.py TARGET [--walk|--sprint] [--max-s 180] [--graph navpoints.json [--graph-only]] [--route FILE]
 TARGET is a node name (gate, garage, orange, corridor, fightroom, nux, bay, ship) or "x,y".
 Finds the node nearest the current position, plans the shortest path (Dijkstra) and walks it with
-run.py's continuous steering. Each edge was walked successfully at least once; walk mode by
-default, because sprint taps have set off the arc pose. Exit 3 on a unit change (death).
+run.py's continuous steering (--steer smooth: bot/walk.py's pure pursuit, same output and exit codes).
+Each edge was walked successfully at least once; walk mode by default, because sprint taps have set off the arc pose. Exit 3 on a unit change (death).
 --graph FILE: also route over the game's own nav points (FILE from `navgraph.py dump`), merged with the
 hand nodes (--graph-only: the game's points only; a hand name then resolves to its nearest nav point).
 When the walker reports stuck after its recovery (run.py, posted mode by default), the leg it stuck on is
@@ -135,6 +135,9 @@ def main():
     ap.add_argument('--graph', help="nav-point dump from `navgraph.py dump`: route over the game's own nav points too")
     ap.add_argument('--graph-only', action='store_true', help="with --graph: use only the game's nav points, not the hand nodes")
     ap.add_argument('--route', help='with --graph: a recorded walkable route (JSON); edges it contradicts are dropped')
+    ap.add_argument('--steer', choices=('run', 'smooth'), default='run',
+                    help="walker: 'run' = run.py (default, unchanged); 'smooth' = bot/walk.py, pure pursuit with "
+                         "continuous steering, sprint on straights and corner cutting (needs --sprint to sprint)")
     ap.add_argument('--recover', action=argparse.BooleanOptionalAction, default=None,
                     help='stuck recovery in the walker, and re-planning around a stuck leg (default: on in posted mode only)')
     a = ap.parse_args()
@@ -166,7 +169,8 @@ def main():
             print(f'recover: no other route ({e}); stuck', flush=True); sys.exit(1)
         print(f'from {here[0]:.1f},{here[1]:.1f} via {" > ".join(map(str, path))}', flush=True)
         left = a.max_s - (time.time() - t0)
-        cmd = [sys.executable, '-u', os.path.join(HERE, 'run.py'), ';'.join(f'{x},{y}' for x, y in pts),
+        walker = os.path.join(HERE, 'bot', 'walk.py') if a.steer == 'smooth' else os.path.join(HERE, 'run.py')
+        cmd = [sys.executable, '-u', walker, ';'.join(f'{x},{y}' for x, y in pts),
                '--max-s', str(left), '--tol', '1.5'] + ([] if a.sprint else ['--walk']) + (['--post'] if d1_keys.post_mode() else [])               + (['--recover'] if a.recover else ['--no-recover'] if a.recover is False else [])
         # The walker honours --max-s; the margin only covers its startup. Never outlive our own caller.
         try:
@@ -176,9 +180,8 @@ def main():
             print('timeout: walker overran its budget and was stopped; keys released', flush=True)
             sys.exit(1)
         out = [l for l in r.stdout.splitlines() if not l.startswith('shadPS4')]
-        if recover:
-            for l in out:
-                if l.startswith('recover:'): print(l, flush=True)
+        for l in out:
+            if l.startswith('path ') or (recover and l.startswith('recover:')): print(l, flush=True)
         last = out[-1] if out else r.stderr[-300:]
         if not (recover and r.returncode == 0 and last.startswith('stuck') and replans < MAX_REPLANS
                 and a.max_s - (time.time() - t0) > 15):

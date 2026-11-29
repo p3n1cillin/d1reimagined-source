@@ -37,6 +37,7 @@ This is how the lab's runs are made. The defaults recreate run sense73 (31 Octob
 | `continue-hold.sh` | Checks the recall gate, then holds CONTINUE and watches the departure to the Tower. |
 | `combat2.py`, `fight.py`, `plates.py`, `health.py`, `read_vitals.py` | Find live enemies (nameplates, squad memory), aim and fire. |
 | `combat_tactics.py` | The fighter's decisions as pure functions (super, grenade, line of sight, turrets); `combat2.py --tactics` wires them in (see below). |
+| `bot/` | The walker that steers like a player (see below): `keys.py`, `steer.py`, `sim.py`, `walk.py`. |
 | `nav.py`, `run.py`, `follow.py`, `seek.py`, `target.py`, `marker.py`, `release.py` | Walk the Guardian over positions it has walked before. |
 | `where.py`, `squad-templates-readonly.py`, `find-bytes-readonly.py` | Read-only: the Guardian's position; each live squad's template variants, spawn points and node list; a byte search of the client's memory. |
 | `alive.py` | Reads live squad counts from the activity host log. |
@@ -71,6 +72,34 @@ read from the game: keep it in the staging folder, not in the repository. Points
 1.0 m of height share an edge; `--route` drops edges that a recorded route passes over at another height.
 By default the graph is merged with the hand nodes (a hand name still works as a target); `--graph-only` uses
 the game's points alone. `navgraph.py path --graph FILE X,Y X,Y` prints a route offline.
+
+### The smooth walker (`bot/`, `nav.py --steer smooth`)
+
+`run.py` stops, turns by a timed key press, then walks on. `bot/walk.py` steers like a player instead. About
+15 times a second it reads position and facing, and `bot/steer.py` (pure functions, no I/O) returns the keys:
+
+- pure pursuit on the route, corner-cut (Chaikin, two passes) except at jump points and segments flagged
+  narrow; the look-ahead grows with speed (2.5 to 5 m);
+- W held throughout; the right stick (J/L) is pulsed for a fraction of the tick in proportion to the heading
+  error, so no tick sleeps longer than the tick; above 70 degrees of error it releases W and turns in place;
+- sprint (L3 tap, re-tapped every 1.5 s as `run.py` does) when the next 8 m are straight within 15 degrees,
+  and a one-tick W release before a bend over 60 degrees inside 3 m (this assumes lifting the stick ends the
+  sprint);
+- jumps at route points flagged `[x, y, z, 1]` (d1-walk's format) and at points at least 0.6 m higher than the
+  current z within 3 m of path, holding NumPad2 for 300 ms;
+- stuck (progress along the path under 1 m/s for 1 s): the `navgraph.py` stages above, played as tick-sized key
+  sets, then `stuck`.
+
+`bot/keys.py` diffs the wanted key set against the held keys each tick and releases everything on exit, in
+posted and focused mode alike (it reuses `follow.key`). `bot/sim.py` is a 2D kinematic simulator (5 m/s walk,
+7 m/s sprint, 2.76 rad/s turn, box obstacles, jump arc) with a fake clock; `tests/test_bot_steer.py` and
+`tests/test_bot_keys.py` run the real loop on it. Those results are offline: the speeds and turn response are
+working numbers, and every constant in `bot/steer.py` marked LAB is tuning to confirm in game.
+
+    python lab/tower-route/nav.py fightroom --post --steer smooth --sprint       # default stays --steer run
+    python lab/tower-route/bot/walk.py "x,y;x,y,z,1;x,y" --post [--walk] [--route-file route.json]
+
+It prints `path <m> m in <s> s, average <m/s>` and the same last line as `run.py` (`done|stuck|timeout`).
 
 Every loop that drives the game also moves a stick: an idle Guardian is sent back to orbit.
 `tools/ps4_setup/d1-idle-guard.sh` covers the waits.
