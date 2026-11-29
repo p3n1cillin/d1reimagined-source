@@ -142,5 +142,34 @@ class Stationary(unittest.TestCase):
         self.assertFalse(ct.recovered(0.4))
 
 
+class FireFirst(unittest.TestCase):
+    def test_point_blank_no_plates_under_damage_fires(self):
+        # hr4: a Vandal 0.4 m away behind glass, no plates, health falling. Every state that could
+        # make the fighter sidestep, withdraw or hide must still say fire.
+        for stationary in (False, True):
+            for occluded in (False, True):
+                for just_fired in (False, True):
+                    for w in (0, ct.STAT_MAX_WITHDRAWS):
+                        self.assertEqual(ct.decide(0.4, stationary, True, occluded, just_fired, w), 'fire')
+        self.assertEqual(ct.decide(4.9, True, True, True, False, 0), 'fire')
+
+    def test_far_targets_keep_the_other_actions(self):
+        self.assertEqual(ct.decide(12, True, False, False, False, 0), 'withdraw')
+        self.assertEqual(ct.decide(12, True, True, False, False, 0), 'fire')       # under fire: shoot, not back off
+        self.assertEqual(ct.decide(12, True, True, False, True, 0), 'hide')
+        self.assertEqual(ct.decide(12, False, False, True, False, 0), 'sidestep')
+        self.assertEqual(ct.decide(20, False, False, False, False, 0), 'fire')
+
+    def test_fast_drop_and_retreat(self):
+        hist = [(0.0, 1.0), (1.0, 0.8), (1.9, 0.6)]
+        self.assertAlmostEqual(ct.health_drop(hist, 2.0), 0.4)
+        self.assertTrue(ct.fast_drop(hist, 2.0))
+        self.assertFalse(ct.fast_drop([(0.0, 1.0), (1.9, 0.9)], 2.0))
+        self.assertFalse(ct.fast_drop([(0.0, 1.0)], 2.0))
+        self.assertFalse(ct.fast_drop([(0.0, 1.0), (1.0, 0.5)], 5.0))               # too old
+        self.assertEqual(ct.retreat_threshold(0.55, False, True), ct.FAST_RETREAT_AT)
+        self.assertEqual(ct.retreat_threshold(0.55, False, False), 0.55)
+
+
 if __name__ == '__main__':
     unittest.main()
