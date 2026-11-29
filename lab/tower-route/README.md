@@ -44,5 +44,32 @@ This is how the lab's runs are made. The defaults recreate run sense73 (31 Octob
 | `probe-*.py`, `monitor-recall-departure-readonly.py`, `attach-readonly.py`, `static56578.py` | Read-only probes of the running client (and of the executable). Output goes to `STAGING/probes`. |
 | `routepaths.py` | Where all of the above find the repository, the fixtures and the staging folder. |
 
+### Walker recovery and the nav-point graph
+
+`run.py`, `nav.py` and `seek.py` recover when stuck before they report it. **This is on by default in posted
+mode only** (`D1_KEYS_POST=1` / `--post`); pass `--recover` / `--no-recover` to force it. Without it, and in
+unposted mode, command lines and output are as before. Each stuck spell escalates, one stage per retry, and
+logs every stage as a `recover:` line:
+
+1. back off (S, 500 ms) and retry;
+2. strafe 600 ms, left then right on alternate spells;
+3. when standing 1.2 m or more above the lowest height seen in the last 90 s, step off: strafe the other
+   way for 800 ms, then forward 800 ms;
+4. jump forward (W + jump 900 ms, then W 1500 ms: the by-hand `d1-walk` timing);
+5. `nav.py` only: exclude the leg the walker stuck on and re-plan from the nearest node (up to 2 times).
+
+Only then does it report `stuck`. The timings and thresholds are lab tuning (`navgraph.py`, marked LAB).
+
+`navgraph.py` builds a route graph from the game's own nav points, so new areas need no hand-placed nodes:
+
+    python lab/tower-route/navgraph.py dump --out <STAGING>/navpoints.json      # needs the running emulator
+    python lab/tower-route/nav.py ship --post --graph <STAGING>/navpoints.json [--graph-only] [--route walked.json]
+
+`dump` runs `d1-world-probe.py navpoints --json --near 120` (`--radius` sets the 120). The dump holds positions
+read from the game: keep it in the staging folder, not in the repository. Points within 6 m (ground plane) and
+1.0 m of height share an edge; `--route` drops edges that a recorded route passes over at another height.
+By default the graph is merged with the hand nodes (a hand name still works as a target); `--graph-only` uses
+the game's points alone. `navgraph.py path --graph FILE X,Y X,Y` prints a route offline.
+
 Every loop that drives the game also moves a stick: an idle Guardian is sent back to orbit.
 `tools/ps4_setup/d1-idle-guard.sh` covers the waits.
