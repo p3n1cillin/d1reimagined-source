@@ -36,6 +36,7 @@ This is how the lab's runs are made. The defaults recreate run sense73 (31 Octob
 | `fight-moments.py` | Picks the best fight windows of a run (damage dealt and kills, from the combat logs) as offsets into a recording, for clips. |
 | `continue-hold.sh` | Checks the recall gate, then holds CONTINUE and watches the departure to the Tower. |
 | `combat2.py`, `fight.py`, `plates.py`, `health.py`, `read_vitals.py` | Find live enemies (nameplates, squad memory), aim and fire. |
+| `combat_tactics.py` | The fighter's decisions as pure functions (super, grenade, line of sight, turrets); `combat2.py --tactics` wires them in (see below). |
 | `nav.py`, `run.py`, `follow.py`, `seek.py`, `target.py`, `marker.py`, `release.py` | Walk the Guardian over positions it has walked before. |
 | `where.py`, `squad-templates-readonly.py`, `find-bytes-readonly.py` | Read-only: the Guardian's position; each live squad's template variants, spawn points and node list; a byte search of the client's memory. |
 | `alive.py` | Reads live squad counts from the activity host log. |
@@ -46,3 +47,27 @@ This is how the lab's runs are made. The defaults recreate run sense73 (31 Octob
 
 Every loop that drives the game also moves a stick: an idle Guardian is sent back to orbit.
 `tools/ps4_setup/d1-idle-guard.sh` covers the waits.
+
+## Fighter tactics (`combat2.py --tactics {auto,on,off}`)
+
+`--tactics` defaults to `auto`: **on with `--post`, off otherwise**. Posted mode (emulator frames, desktop
+locked) is how the lab runs the fighter and the only mode whose frames the cues below were measured on;
+without `--post` (and with `--tactics off`) the fighter behaves exactly as before. `chain2.sh` does not
+pass `--post` today, so it needs `--post` or `--tactics on` added to get them.
+
+- **Super** (hold Q + U 200 ms) when charged and: two or more live enemies within 15 m, or the target is a
+  turret/heavy (stationary, or native health sum above 1.2) within 25 m, or health below 0.5 with an enemy
+  within 12 m. "Charged" is the bottom "Super Charged" notice, read as its full-width cyan line (y 893-895 of
+  the 1936x1119 emulator frame), latched until used; after a use the cue is ignored for 120 s, since the
+  notice may stay up. The notice is generic (any tutorial notice looks the same), so a different notice can
+  fire the super early. Grenade (tap Q) at 8-25 m, at most once per 20 s. Melee (tap U) within reach as before.
+  The round ends with `abilities super N grenade N melee N`.
+- **Line of sight:** three aimed passes at a lock with no hit evidence (no native vital drop, no plate near the
+  reticle, no hit in the last 3 s) mark it occluded: the fighter sidesteps (A/D alternating, 400-600 ms), skips
+  that lock for 6 s and takes another target, preferring one that showed hits recently.
+- **Stationary targets** (memory position within 0.3 m for 10 s): backs off (up to four times in a row) until
+  15 m or more, never standing still nearer; after each burst steps behind `--cover` (else back and aside)
+  for 1.5 s. Retreat starts at 0.65 health against stationary or heavy targets and waits (up to 8 s) for the
+  bar to refill.
+
+All thresholds are lab tuning from build 56578 runs, not game data.
