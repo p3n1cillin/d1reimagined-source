@@ -157,7 +157,7 @@ def main():
     if a.graph:
         g = navgraph.build_from_files(a.graph, a.route, None if a.graph_only else (NODES, EDGES))
         goal_node = g.nearest_node(goal_xy) if a.graph_only or a.target not in NODES else a.target
-    t0, banned, replans = time.time(), set(), 0
+    t0, banned, replans, retried_direct = time.time(), set(), 0, False
     while True:
         try:
             if g is not None:
@@ -166,7 +166,14 @@ def main():
                 path, pts = hand_plan(here, goal_xy, a.target, banned)
         except KeyError as e:
             if not banned: raise
-            print(f'recover: no other route ({e}); stuck', flush=True); sys.exit(1)
+            if retried_direct:
+                print(f'recover: no other route ({e}); stuck', flush=True); sys.exit(1)
+            # A corridor has no alternative leg: once, try the direct route again from where recovery left us
+            # (hr6: "no path fr_n -> nux" after banning the only edge, while a retry would have got through).
+            print(f'recover: no other route ({e}); retrying the direct route from here', flush=True)
+            banned.clear()
+            retried_direct = True
+            continue
         print(f'from {here[0]:.1f},{here[1]:.1f} via {" > ".join(map(str, path))}', flush=True)
         left = a.max_s - (time.time() - t0)
         walker = os.path.join(HERE, 'bot', 'walk.py') if a.steer == 'smooth' else os.path.join(HERE, 'run.py')
