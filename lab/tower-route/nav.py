@@ -142,7 +142,7 @@ def mesh_plan(here3, goal_xy, a):
            max(here3[0], goal_xy[0]) + pad, max(here3[1], goal_xy[1]) + pad)
     try:
         mesh = navmesh.load_cache(a.navmesh, a.navmesh_layer, box, a.navmesh_bridge)
-        route = mesh.route(tuple(here3[:3]), tuple(goal_xy))
+        route = mesh.route(tuple(here3[:3]), tuple(goal_xy), margin=a.navmesh_margin)
     except navmesh.NoRoute as e:
         print(f'navmesh: no route: {e}', flush=True)
         sys.exit(1)
@@ -163,6 +163,9 @@ def main():
     ap.add_argument('--route', help='with --graph: a recorded walkable route (JSON); edges it contradicts are dropped')
     ap.add_argument('--navmesh', metavar='CACHE_DIR', help="plan over the game's own nav mesh (tag cache from d1-navmesh.py extract)")
     ap.add_argument('--navmesh-layer', type=int, default=0, help='nav mesh layer (0 = on-foot player size, assumed)')
+    ap.add_argument('--navmesh-margin', type=float, default=0.3,
+                    help='m the planned line keeps from mesh corners (the smooth walker cuts inside corners, so more '
+                         'clearance than the mesh itself may be needed)')
     ap.add_argument('--navmesh-bridge', type=float, default=4.0,
                     help='step across gaps (doors) of up to this many m between mesh islands; 0 = off. Gaps are not '
                          'checked for walls, so a thin wall between two floors at one height can be crossed on paper')
