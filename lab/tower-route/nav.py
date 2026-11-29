@@ -1,16 +1,21 @@
 """Graph navigation over positions the Guardian has actually walked (56578, native position).
 
-    nav.py TARGET [--walk|--sprint] [--max-s 180]
+    nav.py TARGET [--walk|--sprint] [--max-s 180] [--graph navpoints.json [--graph-only]] [--route FILE]
 TARGET is a node name (gate, garage, orange, corridor, fightroom, nux, bay, ship) or "x,y".
 Finds the node nearest the current position, plans the shortest path (Dijkstra) and walks it with
-run.py's continuous steering. Each edge was walked successfully at least once; walk mode by
-default, because sprint taps have set off the arc pose. Exit 3 on a unit change (death).
+run.py's continuous steering (--steer smooth: bot/walk.py's pure pursuit, same output and exit codes).
+Each edge was walked successfully at least once; walk mode by default, because sprint taps have set off the arc pose. Exit 3 on a unit change (death).
+--graph FILE: also route over the game's own nav points (FILE from `navgraph.py dump`), merged with the
+hand nodes (--graph-only: the game's points only; a hand name then resolves to its nearest nav point).
+When the walker reports stuck after its recovery (run.py, posted mode by default), the leg it stuck on is
+excluded and the route is re-planned from the nearest node, up to MAX_REPLANS times.
 """
-import argparse, heapq, importlib.util, math, os, subprocess, sys
+import argparse, importlib.util, math, os, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE); import routepaths  # noqa: E402
 import d1_keys  # noqa: E402
+import navgraph  # noqa: E402
 
 # name: (x, y). Edges below are undirected and were walked in sense40-sense42. The NUX doorway is
 # crossed heading WSW (nux -> gap); (102.4, -539.3) is the room's corner and traps the walker.
@@ -45,22 +50,14 @@ def graph():
     for a, b in EDGES:
         d = math.dist(NODES[a], NODES[b])
         adj[a].append((b, d)); adj[b].append((a, d))
-    return adj
+    return {n: dict(v) for n, v in adj.items()}
 
 
-def plan(start, goal):
-    adj, dist, prev, q = graph(), {start: 0.0}, {}, [(0.0, start)]
-    while q:
-        d, n = heapq.heappop(q)
-        if n == goal: break
-        if d > dist.get(n, 1e18): continue
-        for m, w in adj[n]:
-            if d + w < dist.get(m, 1e18):
-                dist[m], prev[m] = d + w, n; heapq.heappush(q, (d + w, m))
-    path, n = [goal], goal
-    while n != start:
-        n = prev[n]; path.append(n)
-    return path[::-1]
+def plan(start, goal, banned=()):
+    path = navgraph.dijkstra(graph(), start, goal, banned)
+    if path is None:
+        raise KeyError(f'no path {start} -> {goal}')
+    return path
 
 
 def divide_points(a, b):
@@ -100,41 +97,117 @@ def escape_pocket(w, c):
     return here
 
 
-def main():
-    ap = argparse.ArgumentParser(); ap.add_argument('target'); ap.add_argument('--sprint', action='store_true')
-    ap.add_argument('--max-s', type=float, default=180)
-    ap.add_argument('--post', action='store_true', help='post keys to the emulator window, so it works with the desktop locked (D1_KEYS_POST=1)')
-    a = ap.parse_args()
-    if a.post:
-        os.environ['D1_KEYS_POST'] = '1'
-    s = importlib.util.spec_from_file_location('w', routepaths.WALK); w = importlib.util.module_from_spec(s); s.loader.exec_module(w)
-    c = w.Client(); c.native_unit = True
-    here = w.position(c, None)[:2]
-    if math.dist(here, POCKET) < 2.0:
-        here = escape_pocket(w, c)
+MAX_REPLANS = 2   # LAB: re-plans after a stuck report, each excluding the leg it stuck on
+
+
+def hand_plan(here, goal_xy, goal_name, banned):
+    """Hand-node route: (node names, waypoints). banned: edges (pairs of names) not to use."""
     start = min(NODES, key=lambda n: math.dist(NODES[n], here))
     if start in ('nux', 'gap') and here[1] < -538.5:   # south of the doorway the counter is in the way
         start = 'fr_n'
-    goal = a.target if a.target in NODES else min(NODES, key=lambda n: math.dist(NODES[n], tuple(map(float, a.target.split(',')))))
-    path = plan(start, goal)
+    goal = goal_name if goal_name in NODES else min(NODES, key=lambda n: math.dist(NODES[n], goal_xy))
+    path = plan(start, goal, banned)
     pts = []
     for x, y in zip(path, path[1:]):
         pts += divide_points(x, y) if (x, y) in ROUTE_FILES or (y, x) in ROUTE_FILES else [NODES[y]]
     if math.dist(here, NODES[start]) > 1.5:
         pts.insert(0, NODES[start])
-    print(f'from {here[0]:.1f},{here[1]:.1f} via {" > ".join(path)}', flush=True)
-    cmd = [sys.executable, '-u', os.path.join(HERE, 'run.py'), ';'.join(f'{x},{y}' for x, y in pts),
-           '--max-s', str(a.max_s), '--tol', '1.5'] + ([] if a.sprint else ['--walk']) + (['--post'] if d1_keys.post_mode() else [])
-    # The walker honours --max-s; the margin only covers its startup. Never outlive our own caller.
-    try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=a.max_s + 30)
-    except subprocess.TimeoutExpired:
-        subprocess.run([sys.executable, os.path.join(HERE, 'release.py')])
-        print('timeout: walker overran its budget and was stopped; keys released', flush=True)
-        sys.exit(1)
-    out = [l for l in r.stdout.splitlines() if not l.startswith('shadPS4')]
-    print(out[-1] if out else r.stderr[-300:], flush=True)
-    sys.exit(r.returncode)
+    return path, pts
+
+
+def graph_plan(g, here, goal_xy, banned):
+    """Route over the game graph (merged with the hand nodes unless --graph-only): (node ids, waypoints)."""
+    path = navgraph.replan(g, here, goal_xy, banned)
+    if path is None:
+        raise KeyError('no path over the nav-point graph')
+    pts = []
+    for x, y in zip(path, path[1:]):
+        pts += divide_points(x, y) if (x, y) in ROUTE_FILES or (y, x) in ROUTE_FILES else [g.pos[y][:2]]
+    if math.dist(here, g.pos[path[0]][:2]) > 1.5:
+        pts.insert(0, g.pos[path[0]][:2])
+    return path, pts
+
+
+def main():
+    ap = argparse.ArgumentParser(); ap.add_argument('target'); ap.add_argument('--sprint', action='store_true')
+    ap.add_argument('--max-s', type=float, default=180)
+    ap.add_argument('--post', action='store_true', help='post keys to the emulator window, so it works with the desktop locked (D1_KEYS_POST=1)')
+    ap.add_argument('--graph', help="nav-point dump from `navgraph.py dump`: route over the game's own nav points too")
+    ap.add_argument('--graph-only', action='store_true', help="with --graph: use only the game's nav points, not the hand nodes")
+    ap.add_argument('--route', help='with --graph: a recorded walkable route (JSON); edges it contradicts are dropped')
+    ap.add_argument('--steer', choices=('run', 'smooth'), default='run',
+                    help="walker: 'run' = run.py (default, unchanged); 'smooth' = bot/walk.py, pure pursuit with "
+                         "continuous steering, sprint on straights and corner cutting (needs --sprint to sprint)")
+    ap.add_argument('--recover', action=argparse.BooleanOptionalAction, default=None,
+                    help='stuck recovery in the walker, and re-planning around a stuck leg (default: on in posted mode only)')
+    a = ap.parse_args()
+    if a.post:
+        os.environ['D1_KEYS_POST'] = '1'
+    recover = a.recover if a.recover is not None else d1_keys.post_mode()
+    s = importlib.util.spec_from_file_location('w', routepaths.WALK); w = importlib.util.module_from_spec(s); s.loader.exec_module(w)
+    c = w.Client(); c.native_unit = True
+    here = w.position(c, None)[:2]
+    if math.dist(here, POCKET) < 2.0:
+        here = escape_pocket(w, c)
+    if a.target in NODES:
+        goal_xy = NODES[a.target]
+    else:
+        goal_xy = tuple(map(float, a.target.split(',')))
+    g = None
+    if a.graph:
+        g = navgraph.build_from_files(a.graph, a.route, None if a.graph_only else (NODES, EDGES))
+        goal_node = g.nearest_node(goal_xy) if a.graph_only or a.target not in NODES else a.target
+    t0, banned, replans, retried_direct = time.time(), set(), 0, False
+    while True:
+        try:
+            if g is not None:
+                path, pts = graph_plan(g, here, g.pos[goal_node][:2], banned)
+            else:
+                path, pts = hand_plan(here, goal_xy, a.target, banned)
+        except KeyError as e:
+            if not banned: raise
+            if retried_direct:
+                print(f'recover: no other route ({e}); stuck', flush=True); sys.exit(1)
+            # A corridor has no alternative leg: once, try the direct route again from where recovery left us
+            # (hr6: "no path fr_n -> nux" after banning the only edge, while a retry would have got through).
+            print(f'recover: no other route ({e}); retrying the direct route from here', flush=True)
+            banned.clear()
+            retried_direct = True
+            continue
+        print(f'from {here[0]:.1f},{here[1]:.1f} via {" > ".join(map(str, path))}', flush=True)
+        left = a.max_s - (time.time() - t0)
+        walker = os.path.join(HERE, 'bot', 'walk.py') if a.steer == 'smooth' else os.path.join(HERE, 'run.py')
+        cmd = [sys.executable, '-u', walker, ';'.join(f'{x},{y}' for x, y in pts),
+               '--max-s', str(left), '--tol', '1.5'] + ([] if a.sprint else ['--walk']) + (['--post'] if d1_keys.post_mode() else []) + (['--recover'] if a.recover else ['--no-recover'] if a.recover is False else [])
+        # The walker honours --max-s; the margin only covers its startup. Never outlive our own caller.
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=left + 30)
+        except subprocess.TimeoutExpired:
+            subprocess.run([sys.executable, os.path.join(HERE, 'release.py')])
+            print('timeout: walker overran its budget and was stopped; keys released', flush=True)
+            sys.exit(1)
+        out = [l for l in r.stdout.splitlines() if not l.startswith('shadPS4')]
+        for l in out:
+            if l.startswith('path ') or (recover and l.startswith('recover:')): print(l, flush=True)
+        last = out[-1] if out else r.stderr[-300:]
+        if not (recover and r.returncode == 0 and last.startswith('stuck') and replans < MAX_REPLANS
+                and a.max_s - (time.time() - t0) > 15):
+            print(last, flush=True)
+            sys.exit(r.returncode)
+        # Stuck after every recovery stage: exclude the leg it stuck on and plan again from where it stands.
+        here = w.position(c, None)[:2]
+        replans += 1
+        if g is not None:
+            pg = g
+            leg = navgraph.failed_edge(pg, path, here)
+        else:
+            pg = navgraph.Graph()
+            for n, (x, y) in NODES.items(): pg.add_node(n, x, y)
+            leg = navgraph.failed_edge(pg, path, here)
+        if leg is None:
+            print(last, flush=True); sys.exit(r.returncode)
+        banned.add(frozenset(leg))
+        print(f'recover: replan {replans}: leg {leg[0]} > {leg[1]} excluded, now at {here[0]:.1f},{here[1]:.1f}', flush=True)
 
 
 if __name__ == '__main__':

@@ -7,6 +7,7 @@ Exit 0 arrived, 1 timeout, 3 unit changed (death).
 import argparse, importlib.util, json, math, os, random, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE); import navgraph  # noqa: E402
 s = importlib.util.spec_from_file_location('c', os.path.join(HERE, 'combat2.py')); c = importlib.util.module_from_spec(s); s.loader.exec_module(c)
 
 
@@ -29,10 +30,13 @@ def face(W, yaw_goal):
 def main():
     ap = argparse.ArgumentParser(); ap.add_argument('target'); ap.add_argument('--max-s', type=float, default=120)
     ap.add_argument('--tol', type=float, default=2.5); ap.add_argument('--trail'); ap.add_argument('--no-nav', action='store_true')
+    ap.add_argument('--recover', action=argparse.BooleanOptionalAction, default=None,
+                    help='when blocked, escalate (back off, strafe, step off, jump) before more wall-following; default: on in posted mode only')
     ap.add_argument('--post', action='store_true', help='post keys to the emulator window, so it works with the desktop locked (D1_KEYS_POST=1)')
     a = ap.parse_args()
     if a.post:
         os.environ['D1_KEYS_POST'] = '1'
+    recover = a.recover if a.recover is not None else c._d1_keys().post_mode()
     tx, ty = map(float, a.target.split(','))
     start = time.time()
     W = c.World()
@@ -45,15 +49,16 @@ def main():
     nav_s = min(150, a.max_s * 0.6)
     try:
         r = subprocess.CompletedProcess([], 0) if a.no_nav else subprocess.run(
-            [sys.executable, '-u', os.path.join(HERE, 'nav.py'), a.target, '--max-s', str(nav_s)] + (['--post'] if c._d1_keys().post_mode() else []),
+            [sys.executable, '-u', os.path.join(HERE, 'nav.py'), a.target, '--max-s', str(nav_s)] + (['--post'] if c._d1_keys().post_mode() else []) + (['--recover'] if a.recover else ['--no-recover'] if a.recover is False else []),
             capture_output=True, text=True, timeout=nav_s + 45)
     except subprocess.TimeoutExpired:
         c.release_all(); r = subprocess.CompletedProcess([], 1)
     if r.returncode == 3: print('stopped: unit changed (death) during nav', flush=True); sys.exit(3)
     trail, t_end, side, fails = [], start + a.max_s, random.choice((1, -1)), 0
+    floor, attempt, flip = navgraph.FloorTracker(), 0, 0   # stuck recovery (navgraph.py)
     try:
         while time.time() < t_end:
-            me, _, pitch = mine(W); trail.append([round(v, 2) for v in me])
+            me, _, pitch = mine(W); trail.append([round(v, 2) for v in me]); floor.add(time.time(), me[2])
             d = math.dist(me[:2], (tx, ty))
             if d < a.tol:
                 print(f'arrived {me[0]:.1f},{me[1]:.1f},{me[2]:.1f} d {d:.1f}', flush=True); break
@@ -62,9 +67,16 @@ def main():
             c.hold('W', 900)
             me2 = mine(W)[0]
             if math.dist(me2[:2], (tx, ty)) < d - 0.4:
-                fails = 0; continue
+                fails = 0; attempt = 0; continue
             # Blocked: slide along the obstacle on one side, then retry the direct heading.
             fails += 1
+            if recover and fails >= 2:      # the wall-slide below failed once: escalate, one stage per blocked step
+                stage, attempt = navgraph.next_stage(attempt, navgraph.above_floor(me2[2], floor.floor()))
+                if stage and stage != 'replan':
+                    print(f'recover: {stage} at z {me2[2]:.1f} (floor {floor.floor():.1f})', flush=True)
+                    navgraph.execute(navgraph.stage_actions(stage, flip), c.key, time.sleep)
+                    flip += stage == 'strafe'
+                    continue
             if fails % 3 == 0: side = -side
             ang = math.atan2(ty - me2[1], tx - me2[0]) + side * math.radians(70 + 15 * (fails % 3))
             face(W, ang); c.hold('W', 1200 + 300 * (fails % 4))

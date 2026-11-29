@@ -12,7 +12,7 @@ SENSE = str(routepaths.SETUP)   # d1-winguest.py, d1_unit_tracking.py and d1_squ
 sys.path.insert(0, SENSE)
 def L(n, p=None):
     s = importlib.util.spec_from_file_location(n, p or os.path.join(HERE, n + '.py')); m = importlib.util.module_from_spec(s); s.loader.exec_module(m); return m
-g = L('g', os.path.join(SENSE, 'd1-winguest.py')); pl = L('plates'); hp = L('health'); fight = L('fight')
+g = L('g', os.path.join(SENSE, 'd1-winguest.py')); pl = L('plates'); hp = L('health'); fight = L('fight'); ct = L('combat_tactics')
 import d1_unit_tracking as ut
 from d1_squad_tracking import SquadReader, Unavailable   # PR #68: live squad members' native body positions
 VITALS = L('native_vitals', os.path.join(HERE, 'read_vitals.py'))  # read-only
@@ -232,7 +232,10 @@ def main():
                     help='end the fight after this many passes in a row with nothing to shoot at (0: never)')
     ap.add_argument('--post', action='store_true',
                     help='post keys and read emulator frames, so it works with the desktop locked (D1_KEYS_POST=1)')
+    ap.add_argument('--tactics', choices=('auto', 'on', 'off'), default='auto',
+                    help='super, grenade, line-of-sight and turret tactics (combat_tactics.py); default off; on enables it')
     a = ap.parse_args()
+    tactics = a.tactics == 'on'      # auto is off until the lab shows the tactics help (hr4 was worse)
     if a.post:
         os.environ['D1_KEYS_POST'] = '1'
     cover = tuple(float(v) for v in a.cover.split(',')) if a.cover else None
@@ -255,9 +258,12 @@ def main():
     seen_h, seen_at, kept = None, 0, 0                    # last health read, when, frames kept
     last_retreat_h, worse, stand_until = None, 0, 0       # health at the last back-off; back-offs it fell
     fired, quiet = 0, 0                                   # bursts and melee at a target in view; passes since one
+    super_st, uses, los, stat = ct.SuperState(), ct.Uses(), ct.LineOfSight(), ct.StationaryTracker()
+    hist, tac_t = [], 0.0                                 # (time, health) for the fall rate; seconds the tactics took this pass
+    withdraws, side_n = 0, 0                              # step-backs from a stationary target in a row; sidesteps made
     try:
         while time.time() < t_end:
-            k += 1; vit = ''
+            k += 1; vit = ''; t_pass = time.time(); tac_t = 0.0
             s = W.me()
             if s is None: time.sleep(0.15); continue
             me, yaw, pitch = s
@@ -268,7 +274,7 @@ def main():
             if hp.critical(img):
                 h = 0.0                                    # the red screen: critical whatever the bar says
             if h is not None:
-                seen_h, seen_at = h, time.time()
+                seen_h, seen_at = h, time.time(); hist = [x for x in hist if time.time() - x[0] < 4] + [(time.time(), h)]
             elif seen_h is not None and seen_h < 0.9 and time.time() - seen_at < 1.5:
                 # A hurt bar that vanishes mid-fight is not a full one (the shield takes longer to
                 # refill): it is one the reader lost, as at critical health. sense108 died that way
@@ -299,7 +305,9 @@ def main():
             now = time.time()
             members = [m for m in W.members(me) if (only is None or m[1][2] in only) and blocked.get(m[1], 0) < now]
             if members:
-                pick = next((m for m in members if m[1] == lock), members[0])   # keep the current member lock
+                pick = next((m for m in members if m[1] == lock), None)         # keep the current member lock
+                if pick is None:
+                    pick = ct.pick_target(members, blocked, los.evidence_at, now) if tactics else members[0]
                 if pick[1] != lock:
                     blind = 0
                 lock, target = pick[1], pick[2]
@@ -310,6 +318,7 @@ def main():
                     target = (target[0], target[1], target[2] + (1.1 if pick[3] == 'body' else 0.0) - 0.2)  # body origin -> chest (aim adds +0.2)
             if target is None:
                 lv = [x for x in W.live(objs, me) if x[0] < 35]
+                if tactics: lv = [x for x in lv if blocked.get(x[1], 0) <= now]
                 if lv:
                     lock, target = lv[0][1], lv[0][2]
             else:
@@ -318,8 +327,29 @@ def main():
                 # a member 50 m off at the junction while something near killed it, and the
                 # recording shows fire from the side the Guardian never turned to.
                 lv = [x for x in W.live(objs, me) if x[0] < 25]
+                if tactics: lv = [x for x in lv if blocked.get(x[1], 0) <= now]
                 if lv and lv[0][0] + 10 < math.dist(me, target):
                     lock, target = lv[0][1], lv[0][2]
+            # 1b. Tactics (combat_tactics.py): the super, and what kind of target this is.
+            tac_heavy = tac_stat = under_fire = fast = False
+            if tactics:
+                now = time.time(); t_tac = now
+                fast = ct.fast_drop(hist, now)
+                under_fire = fast or damage_dir(img) is not None
+                super_st.see(img, now)
+                if target is not None and lock is not None:
+                    stat.update(lock, target, now)
+                    tac_stat = stat.stationary(lock, now)
+                    v = W.vital(lock) if isinstance(lock, tuple) else None
+                    tac_heavy = tac_stat or (v is not None and v > ct.HEAVY_VITAL)
+                crowd = [m[2] for m in members] + [pos for _, _, pos in W.live(objs, me)]
+                near_d = min((math.dist(me[:2], p[:2]) for p in crowd), default=None)
+                t_d = math.dist(me[:2], target[:2]) if target is not None else None
+                if ct.should_super(super_st.charged, ct.count_near(me, crowd, ct.SUPER_CROWD_R), tac_heavy, t_d, h, near_d):
+                    key('GREN', True); key('MELEE', True); time.sleep(0.2); key('GREN', False); key('MELEE', False)
+                    super_st.used(now); uses.add('super'); time.sleep(0.2)
+                    print(k, f'super used (target {t_d if t_d is None else round(t_d, 1)} m, heavy {tac_heavy}, health {h}); {uses.text()}', flush=True)
+                tac_t += time.time() - t_tac
             # 2. Hurt: break line of sight and recover.
             # Backing straight off and waiting in the open did not break line of sight: sense108 backed
             # off five times at the junction while health fell 0.56 -> 0.10, and died. Go back along
@@ -341,7 +371,8 @@ def main():
             # window, at 0.0-0.3 health against squads 27-38 m away.
             if h is not None and h <= 0.15:
                 stand_until = 0
-            if h is not None and h < a.retreat_at and time.time() >= stand_until and not near:
+            retreat_at = ct.retreat_threshold(a.retreat_at, tac_heavy, fast and (target is None or math.dist(me[:2], target[:2]) >= ct.NEAR_FIRE)) if tactics else a.retreat_at
+            if h is not None and h < retreat_at and time.time() >= stand_until and not near:
                 worse = worse + 1 if last_retreat_h is not None and h < last_retreat_h - 0.03 else 0
                 last_retreat_h = h
                 if worse >= 2 and h > 0.15:
@@ -365,6 +396,9 @@ def main():
                         where_to = 'back off'
                     tap('RELOAD')
                     time.sleep(max(0.0, a.recover_s - 2.5))
+                    if tactics and tac_heavy:              # out of sight of a turret: wait for the shield, not a timer
+                        t0 = time.time()
+                        while time.time() - t0 < 4 and not ct.recovered(hp.health(fight.grab(img_path))): time.sleep(0.5)
                     seen_h = None                          # recovered: no bar now means a full one
                     print(k, f'health {h:.2f}: {where_to} and recover', flush=True); continue
             if target:
@@ -388,6 +422,7 @@ def main():
                 if d < MELEE_RANGE and level:
                     v0 = W.vital(lock) if isinstance(lock, tuple) else None
                     tap('MELEE', 100); time.sleep(0.4)          # in reach: melee (R1)
+                    uses.add('melee')
                     v1 = W.vital(lock) if v0 is not None else None
                     # A member under the floor or behind a wall is "in reach" too: sense116 meleed
                     # hangar squad 9, 1.7 m below the corridor, for ten minutes. Three swings with no
@@ -399,6 +434,11 @@ def main():
                     swings = 0 if landed else swings + 1
                     if landed:
                         fired += 1; hit_at = time.time()
+                    elif tactics and under_fire:
+                        # In reach, swinging does nothing and we are being hit (a Vandal behind glass):
+                        # fire at it, never skip it. The shots may land where the melee cannot.
+                        key('FIRE', True); time.sleep(0.5); key('FIRE', False); time.sleep(settle()); fired += 1
+                        print(k, f'melee at {d:.1f} m missed under fire: fired a burst', flush=True)
                     elif swings >= 3:
                         blocked[lock], swings = time.time() + 20, 0
                         print(k, f'lock {lock} in reach at {d:.1f} m but out of it: skipped for 20 s', flush=True)
@@ -437,19 +477,30 @@ def main():
                 elif ok and not in_view:
                     # Not walking at it: closing in on an unseen target walked the Guardian into walls.
                     blind += 1
+                    if tactics: los.note(lock, False, time.time())
                     if blind == 1:
                         # One short probe burst: a hit brings up the enemy's plate and health bar, so a
                         # real target shows itself next frame. Plates are missed in some light (sense108's
                         # corridor: 40 skips and almost no return fire), so never firing at all killed us.
                         key('FIRE', True); time.sleep(0.3); key('FIRE', False); time.sleep(settle())
                     elif blind == 2:
-                        hold('A' if strafe > 0 else 'D', 450)    # peek round the corner once
+                        if tactics: sk, sms = ct.strafe_ms(side_n); side_n += 1; hold(sk, sms)
+                        else: hold('A' if strafe > 0 else 'D', 450)    # peek round the corner once
                     elif blind >= 3:
                         blocked[lock], blind = time.time() + 8, 0   # behind a wall: leave it for 8 s
                         print(k, f'lock {lock} out of sight at {d:.1f} m: skipped for 8 s', flush=True)
                 elif ok:
-                    if 6 < d < 14 and time.time() - last_gren > 20:
-                        tap('GREN', 120); last_gren = time.time()
+                    if tactics and tac_stat:
+                        if d >= ct.STAT_MIN_RANGE: withdraws = 0
+                        if ct.decide(d, True, under_fire, False, False, withdraws) == 'withdraw':
+                            # never stand still within 15 m of a turret: back off (sideways too) to range
+                            withdraws += 1
+                            key('S', True); key('A' if strafe > 0 else 'D', True); time.sleep(0.6)
+                            key('S', False); key('A', False); key('D', False); strafe = -strafe
+                            print(k, f'stationary {lock} at {d:.1f} m: backing off to {ct.STAT_WANT_RANGE:.0f} m ({withdraws})', flush=True)
+                            continue
+                    if (ct.should_grenade(d, time.time(), last_gren) if tactics else 6 < d < 14 and time.time() - last_gren > 20):
+                        tap('GREN', 120); last_gren = time.time(); uses.add('grenade')
                     ads = d > 12
                     v0 = W.vital(lock) if isinstance(lock, tuple) else None
                     if ads: key('ADS', True); time.sleep(0.25)
@@ -463,6 +514,26 @@ def main():
                         if misses >= 3:                    # aimed and in view, but no damage: cover between us
                             blocked[lock], misses = time.time() + 8, 0
                         vit = f' vit {v0:.3f}->{v1:.3f}'
+                    if tactics:
+                        drop = v1 < v0 - 1e-4 if v0 is not None and v1 is not None else None
+                        plate_view = any(abs(px - CX) < 220 and py < CY + 40 for px, py, _, _ in plates)
+                        if ct.hit_evidence(drop, plate_view, time.time() - hit_at < 3):
+                            los.note(lock, True, time.time())
+                        elif los.note(lock, False, time.time()) and ct.decide(d, tac_stat, under_fire, True, False, withdraws) == 'sidestep':
+                            # aimed several times with no sign of a hit: behind cover. Sidestep and
+                            # re-check; the next pass picks another target.
+                            los.clear(lock); blocked[lock] = time.time() + 6
+                            sk, sms = ct.strafe_ms(side_n); side_n += 1; hold(sk, sms)
+                            print(k, f'lock {lock} aimed with no hit evidence at {d:.1f} m: occluded; sidestep {sk} {sms} ms and skip 6 s', flush=True)
+                        if tac_stat and ct.decide(d, True, under_fire, False, True, withdraws) == 'hide':
+                            # peek: one burst, then out of its sight (the route's cover, else back and aside)
+                            if cover and math.dist(me[:2], cover) > 2.5:
+                                aim(W, (cover[0], cover[1], me[2] + 0.35), tries=3)
+                                hold('W', int(min(1000, 450 * math.dist(me[:2], cover))))
+                            else:
+                                hold('S', 500); hold('A' if strafe > 0 else 'D', 400)
+                            time.sleep(0.5)
+                            print(k, f'peeked at stationary {lock} from {d:.1f} m: behind cover', flush=True)
                 strafe = -strafe; bursts += 1
                 if bursts % 8 == 0: tap('RELOAD')
                 msg = f'{k}: lock {lock if isinstance(lock, tuple) else hex(lock)} d {d:.1f} aimed {ok} plates {len(plates)} health {h}' + vit
@@ -489,6 +560,7 @@ def main():
                     # Sweeping an empty room for the rest of a 30 s round (sense108) only costs time.
                     print(msg, flush=True); print(k, 'nothing to fight: ending early', flush=True)
                     break
+            if tactics and time.time() - t_pass > 3: msg += f' [slow pass {time.time() - t_pass:.1f} s, tactics {tac_t:.1f} s]'
             print(msg, flush=True)
             if log: log.write(json.dumps({'t': time.time(), 'k': k, 'msg': msg}) + '\n')
     except RuntimeError as e:
@@ -498,6 +570,7 @@ def main():
     # The replay's skirmish counts a round ending `bursts 0` as idle and stops after two: count only
     # shots at a target in view, so a round spent aiming at Fallen behind walls 50 m off (sense108's
     # corridor: six 30 s rounds a stretch) is idle too.
+    if tactics: print('abilities', uses.text(), flush=True)
     print('bursts', fired, flush=True)
 
 
