@@ -12,9 +12,9 @@ index	hash	name	type	world	start_region	start_source	start_public	private_start	
 9	0x08e75fe9	Patrol the Moon	ACTIVITY_TYPE_EXPLORE	patrol_accel_com01	8	capture of 96	1	24	0x349cdad1	generated	same name and destination as 96 (cross-checked); client's activity definition names moon_patrols_1, which has no scenario in this build
 10	0x937f5faf	Patrol Venus	ACTIVITY_TYPE_EXPLORE	patrol_shat_com01	24	capture of 97	0	0	0x7cf2807b	generated	same name and destination as 97 (cross-checked); client's activity definition names venus_patrols_1, which has no scenario in this build
 11	0x198732a1	Patrol Mars	ACTIVITY_TYPE_EXPLORE	patrol_plains_com01	144	capture of 95	1	0	0xed129a7d	generated	same name and destination as 95 (cross-checked); client's activity definition names mars_patrols_1, which has no scenario in this build
-12	0x9e80e7c7	Vault of Glass	ACTIVITY_TYPE_RAID	venus_raid_1	120	2014 start bubble	1	0	0x4786c0e0	generated	client's activity definition names it; 2014 table, same hash
-13	0x9e80e7c4	Vault of Glass	ACTIVITY_TYPE_RAID	venus_raid_1	120	2014 start bubble	1	0	0x4786c0e0	generated	client's activity definition names it; 2014 table, same hash
-14	0x9e80e7c5	Vault of Glass	ACTIVITY_TYPE_RAID	venus_raid_1	120	2014 start bubble	1	0	0x4786c0e0	generated	client's activity definition names it; 2014 table, same hash
+12	0x9e80e7c7	Vault of Glass	ACTIVITY_TYPE_RAID	venus_raid_1	224	capture	1	0	0x4786c0e0	cross-checked	live capture batch 2026-11c (51539); 2014 table, same hash; client's activity definition agrees
+13	0x9e80e7c4	Vault of Glass	ACTIVITY_TYPE_RAID	venus_raid_1	224	capture of 12	1	0	0x4786c0e0	generated	client's activity definition names it; 2014 table, same hash
+14	0x9e80e7c5	Vault of Glass	ACTIVITY_TYPE_RAID	venus_raid_1	224	capture of 12	1	0	0x4786c0e0	generated	client's activity definition names it; 2014 table, same hash
 15	0x6d7cc3bc	Crota's End	RAID_MOON1	moon_raid_1	16	capture	0	0	0x24c67333	cross-checked	live capture Crotas-End; 2014 table, same hash; client's activity definition agrees
 16	0x6d7cc3bf	Crota's End	RAID_MOON1	moon_raid_1	16	capture of 15	0	0	0x24c67333	generated	client's activity definition names it; 2014 table, same hash
 17	0x1d6fa90f	Weekly Nightfall Strike	Strike	strike_vampire	24	capture of 308 (same world)	0	24	0xf29221f5	generated	client's activity definition names it
@@ -619,11 +619,11 @@ index	hash	name	type	world	start_region	start_source	start_public	private_start	
 616	0x4b0d28f2	A Stranger's Call	ACTIVITY_TYPE_STORY	act_venus_m01_engineering	161	capture of 184	0	0	0x4786c0e0	generated	client's activity definition names it; 2014 table, same name and description
 617	0x32dee4e9	Ishtar Collective	ACTIVITY_TYPE_STORY	act_venus_m02_southern_tides	24	capture of 187	0	0	0x4786c0e0	generated	client's activity definition names it; 2014 table, same name and description
 618	0xac92c9b6	Exclusion Zone	ACTIVITY_TYPE_STORY	act_mars_m01_valley	145	capture of 196	0	0	0x4786c0e0	generated	client's activity definition names it; 2014 table, same name and description
-619	0xf0b9a0dd	Vault of Glass	ACTIVITY_TYPE_RAID	venus_raid_1	120	2014 start bubble	1	0	0x4786c0e0	generated	client's activity definition names it; 2014 table, same name and description
+619	0xf0b9a0dd	Vault of Glass	ACTIVITY_TYPE_RAID	venus_raid_1	224	capture of 12	1	0	0x4786c0e0	generated	client's activity definition names it; 2014 table, same name and description
 620	0x8a903625	Crota's End	RAID_MOON1	moon_raid_1	16	capture of 15	0	0	0x24c67333	generated	client's activity definition names it
 621	0x3c98ff0b	King's Fall	ACTIVITY_TYPE_RAID	raid_epiphany	0	stand-in: first private slice set	0	0	0x4786c0e0	generated	client's activity definition names it
 622	0x19a3bc56	Wrath of the Machine	ACTIVITY_TYPE_RAID	raid_promise	0	stand-in: first private slice set	0	0	0x24c67333	generated	client's activity definition names it
-623	0x33133b22	Vault of Glass	ACTIVITY_TYPE_RAID	venus_raid_1	120	2014 start bubble	1	0	0x4786c0e0	generated	client's activity definition names it; 2014 table, same name and description
+623	0x33133b22	Vault of Glass	ACTIVITY_TYPE_RAID	venus_raid_1	224	capture of 12	1	0	0x4786c0e0	generated	client's activity definition names it; 2014 table, same name and description
 624	0xee787c8a	Crota's End	RAID_MOON1	moon_raid_1	16	capture of 15	0	0	0x24c67333	generated	client's activity definition names it
 625	0xed28f628	King's Fall	ACTIVITY_TYPE_RAID	raid_epiphany	0	stand-in: first private slice set	0	0	0x4786c0e0	generated	client's activity definition names it
 626	0xc80c4bbf	Wrath of the Machine	ACTIVITY_TYPE_RAID	raid_promise	0	stand-in: first private slice set	0	0	0x24c67333	generated	client's activity definition names it
