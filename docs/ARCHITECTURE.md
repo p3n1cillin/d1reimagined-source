@@ -62,6 +62,8 @@ flowchart LR
    Those reports move the schedule on.
 6. **Control.** While a run is going, the harness can hand the host a new list or incident through a
    control file (`D1_AH_CONTROL_FILE`). That is how the unattended route serves waves of Fallen.
+   With `D1_AH_STATUS_FILE=<path>` the host also writes a small JSON file (objectives, triggers,
+   interactables, cinematics, squads, phase, lifetime, last incident) that the lab bot reads; off when unset.
 
 What a run looked like, step by step, is in the dated [notes](../notes/README.md). The newest notes
 are the most accurate.
