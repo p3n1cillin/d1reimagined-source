@@ -33,10 +33,12 @@ BRIDGE_DZ = 1.5      # LAB: ... when the floors there are this close in height
 BRIDGE_COST = 2.0    # LAB: m a bridge is worth, so it is used only when it saves a detour
 LINK_COST = 8.0      # LAB: m of walking a link (jump or drop) is worth, so links are taken only when they help
 DOOR_LEAD = 1.2     # LAB: m before and after a narrow door where the line is put on the door's axis
+DOOR_LINK = 1.5     # LAB: m between the middles of two narrow portals that belong to one door
 DOOR_SPAN = 4.0     # LAB: a run of narrow portals longer than this is a corridor (margin handles it), not a door
 BLOCKER_COST = 10.0  # LAB: m added to a step whose crossing is within a blocker's radius
 BLOCKER_SEEN = 2     # LAB: a stuck spot counts as a blocker once seen this often (one stall may be an enemy)
 BLOCKER_MAX = 200    # LAB: the file keeps at most this many spots (the oldest go first)
+BLOCKER_MERGE = 1.0  # LAB: m within which a new stuck spot counts as another sighting of a kept one
 BLOCKER_R = 1.5     # LAB: m the planned line keeps from a remembered stuck point (nm4: the walker stuck
                     #      at the same two hangar spots on every pass; the AI mesh calls them walkable)
 CORNER_NARROW_M = 0.05   # a resampled point this close to a funnel corner is that corner (walk_points)
@@ -489,7 +491,7 @@ class NavMesh:
         while i < len(raw):
             if width(raw[i]) < door:
                 j = i
-                while j + 1 < len(raw) and width(raw[j + 1]) < door and math.dist(mid(raw[j + 1])[:2], mid(raw[j])[:2]) < 1.5:
+                while j + 1 < len(raw) and width(raw[j + 1]) < door and math.dist(mid(raw[j + 1])[:2], mid(raw[j])[:2]) < DOOR_LINK:
                     j += 1
                 if math.dist(mid(raw[i])[:2], mid(raw[j])[:2]) <= DOOR_SPAN:
                     groups.append((i, j))
@@ -577,7 +579,7 @@ def load_blockers(path, seen=BLOCKER_SEEN):
     return [(b[0], b[1], b[2]) for b in _read_spots(path) if b[3] >= seen]
 
 
-def add_blockers(path, points, merge=1.0):
+def add_blockers(path, points, merge=BLOCKER_MERGE):
     """Count stuck spots (x, y) at path: a spot within merge m of a kept one adds a sighting to it. Never raises:
     a file that cannot be written only loses this sighting."""
     import json
