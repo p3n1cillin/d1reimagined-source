@@ -392,6 +392,24 @@ class Cache(unittest.TestCase):
         self.assertGreaterEqual(doored.length, plain.length)
         self.assertEqual(m.route((0.5, 3.5), (8.5, 3.5), margin=0.0, door=0.0).points, plain.points)
 
+    def test_the_line_bends_after_a_door_with_an_exit_point(self):
+        # verifier's case: rooms A (x 0..4) and B (x 5..8, y 0..3) joined by a door at y 1..1.5; room C (x 7..8, y 3..8)
+        # opens off B's top right, so the line must bend at (7, 3) after the door
+        v = {}
+        def vi(x, y):
+            return v.setdefault((x, y), len(v))
+        quads = [((0, 0), (4, 0), (4, 1), (0, 1)), ((0, 1), (4, 1), (4, 1.5), (0, 1.5)), ((0, 1.5), (4, 1.5), (4, 3), (0, 3)),
+                 ((4, 1), (5, 1), (5, 1.5), (4, 1.5)),
+                 ((5, 0), (8, 0), (8, 1), (5, 1)), ((5, 1), (8, 1), (8, 1.5), (5, 1.5)), ((5, 1.5), (7, 1.5), (7, 3), (5, 3)),
+                 ((7, 1.5), (8, 1.5), (8, 3), (7, 3)), ((7, 3), (8, 3), (8, 8), (7, 8))]
+        polys = [tuple(vi(*c) for c in q) for q in quads]
+        m = mesh(NM.Tile('rooms', [(x, y, 0.0) for (x, y) in v], polys))
+        r = m.route((0.5, 1.2), (7.8, 6.0), margin=0.0, door=1.0)
+        for a, b in zip(r.points, r.points[1:]):           # never crosses y = 3 left of x = 7 (the wall)
+            if (a[1] - 3) * (b[1] - 3) < 0:
+                x = a[0] + (b[0] - a[0]) * (3 - a[1]) / (b[1] - a[1])
+                self.assertGreaterEqual(x, 7.0 - 1e-6, r.points)
+
     def test_blockers_pull_the_line_away_and_are_remembered(self):
         m = mesh(grid(6, 3))
         r = m.route((0.5, 0.2), (5.5, 0.2), margin=0.0, avoid=[(3.0, 0.0, 1.5)])
@@ -400,7 +418,9 @@ class Cache(unittest.TestCase):
             f = os.path.join(d, 'b.json')
             self.assertEqual(NM.load_blockers(f), [])
             NM.add_blockers(f, [(1.0, 2.0), (1.3, 2.2), (5.0, 5.0)])
-            self.assertEqual([b[:2] for b in NM.load_blockers(f)], [(1.0, 2.0), (5.0, 5.0)])
+            self.assertEqual([b[:2] for b in NM.load_blockers(f)], [(1.0, 2.0)])          # seen twice
+            self.assertEqual(len(NM.load_blockers(f, seen=1)), 2)
+            NM.add_blockers(os.path.join(d, 'missing-dir', 'b.json'), [(0.0, 0.0)])      # never raises
 
     def test_empty_cache_says_how_to_fill_it(self):
         with tempfile.TemporaryDirectory() as d:

@@ -177,7 +177,8 @@ def main():
     ap.add_argument('--navmesh-door', type=float, default=0.0,
                     help='cross runs of mesh portals narrower than this many m (doors) on their axis; 0 = off')
     ap.add_argument('--navmesh-learn', action=argparse.BooleanOptionalAction, default=True,
-                    help='remember where the walker got stuck and keep the planned line clear of those spots')
+                    help='remember where the walker needed a recovery (blockers-layer<N>.json next to the cache, permanent '
+                         'until deleted) and keep the planned line clear of spots seen twice or more')
     ap.add_argument('--navmesh-bridge', type=float, default=4.0,
                     help='step across gaps (doors) of up to this many m between mesh islands; 0 = off. Gaps are not '
                          'checked for walls, so a thin wall between two floors at one height can be crossed on paper')

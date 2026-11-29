@@ -35,6 +35,8 @@ LINK_COST = 8.0      # LAB: m of walking a link (jump or drop) is worth, so link
 DOOR_LEAD = 1.2     # LAB: m before and after a narrow door where the line is put on the door's axis
 DOOR_SPAN = 4.0     # LAB: a run of narrow portals longer than this is a corridor (margin handles it), not a door
 BLOCKER_COST = 10.0  # LAB: m added to a step whose crossing is within a blocker's radius
+BLOCKER_SEEN = 2     # LAB: a stuck spot counts as a blocker once seen this often (one stall may be an enemy)
+BLOCKER_MAX = 200    # LAB: the file keeps at most this many spots (the oldest go first)
 BLOCKER_R = 1.5     # LAB: m the planned line keeps from a remembered stuck point (nm4: the walker stuck
                     #      at the same two hangar spots on every pass; the AI mesh calls them walkable)
 CORNER_NARROW_M = 0.05   # a resampled point this close to a funnel corner is that corner (walk_points)
@@ -519,7 +521,7 @@ class NavMesh:
             part = funnel(cur, to, ports[lo:i0])
             out += part if not out else part[1:]
             out += door_pts if entry else door_pts[1:]
-            cur, lo = out[-1], (i1 + 2 if exit_ else i1 + 1)
+            cur, lo = out[-1], i1 + 1            # the exit lies in corr[i1 + 1]: portal i1 + 1 is still ahead
         part = funnel(cur, end, ports[lo:])
         out += part[1:]
         return out
@@ -557,28 +559,46 @@ def _clear(p, q, ax, ay, r):
     return tuple(p[k] + (mid[k] - p[k]) * hi for k in range(3))
 
 
-def load_blockers(path):
-    """Remembered stuck points [(x, y, r)] from a JSON list of [x, y] or [x, y, r]; [] when missing or bad."""
+def _read_spots(path):
+    """The stuck-spot file: [[x, y, r, seen], ...]; [] when missing or bad."""
     import json
     try:
         with open(path, encoding='utf-8') as f:
             items = json.load(f)
-        return [(float(b[0]), float(b[1]), float(b[2]) if len(b) > 2 else BLOCKER_R) for b in items]
+        return [[float(b[0]), float(b[1]), float(b[2]) if len(b) > 2 else BLOCKER_R, int(b[3]) if len(b) > 3 else 1]
+                for b in items]
     except (OSError, ValueError, TypeError, IndexError):
         return []
 
 
+def load_blockers(path, seen=BLOCKER_SEEN):
+    """Remembered stuck spots seen at least `seen` times, as [(x, y, r)]. The file is permanent lab memory next
+    to the nav mesh cache (one per layer); delete it to forget."""
+    return [(b[0], b[1], b[2]) for b in _read_spots(path) if b[3] >= seen]
+
+
 def add_blockers(path, points, merge=1.0):
-    """Remember stuck points (x, y) at path, skipping any within merge m of one already kept."""
+    """Count stuck spots (x, y) at path: a spot within merge m of a kept one adds a sighting to it. Never raises:
+    a file that cannot be written only loses this sighting."""
     import json
-    kept = [list(b) for b in load_blockers(path)]
+    kept = _read_spots(path)
     for x, y in points:
-        if all(math.dist((x, y), b[:2]) > merge for b in kept):
-            kept.append([round(x, 2), round(y, 2), BLOCKER_R])
-    tmp = path + '.tmp'
-    with open(tmp, 'w', encoding='utf-8') as f:
-        json.dump(kept, f)
-    os.replace(tmp, path)
+        near = next((b for b in kept if math.dist((x, y), b[:2]) <= merge), None)
+        if near:
+            near[3] += 1
+        else:
+            kept.append([round(x, 2), round(y, 2), BLOCKER_R, 1])
+    kept = kept[-BLOCKER_MAX:]
+    tmp = f'{path}.{os.getpid()}.tmp'
+    try:
+        with open(tmp, 'w', encoding='utf-8') as f:
+            json.dump(kept, f)
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
     return kept
 
 
@@ -672,14 +692,17 @@ def _memo(path, build):
             pass
     value = build()
     if path:
+        tmp = f'{path}.{os.getpid()}.tmp'
         try:
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            tmp = path + '.tmp'
             with open(tmp, 'wb') as f:
                 pickle.dump(value, f, protocol=pickle.HIGHEST_PROTOCOL)
             os.replace(tmp, path)
-        except OSError:
-            pass
+        except Exception:                      # a cache that cannot be written costs only the next build
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
     return value
 
 
