@@ -32,6 +32,11 @@ BRIDGE_GAP = 4.0     # LAB: m of gap between two islands (a door, a threshold) t
 BRIDGE_DZ = 1.5      # LAB: ... when the floors there are this close in height
 BRIDGE_COST = 2.0    # LAB: m a bridge is worth, so it is used only when it saves a detour
 LINK_COST = 8.0      # LAB: m of walking a link (jump or drop) is worth, so links are taken only when they help
+DOOR_LEAD = 1.2     # LAB: m before and after a narrow door where the line is put on the door's axis
+DOOR_SPAN = 4.0     # LAB: a run of narrow portals longer than this is a corridor (margin handles it), not a door
+BLOCKER_COST = 10.0  # LAB: m added to a step whose crossing is within a blocker's radius
+BLOCKER_R = 1.5     # LAB: m the planned line keeps from a remembered stuck point (nm4: the walker stuck
+                    #      at the same two hangar spots on every pass; the AI mesh calls them walkable)
 CORNER_NARROW_M = 0.05   # a resampled point this close to a funnel corner is that corner (walk_points)
 MARGIN = 0.3         # m the path keeps from polygon corners (portal ends are pulled in by this)
 
@@ -369,7 +374,7 @@ class NavMesh:
         return c[0] if c else None
 
     # --- planning ------------------------------------------------------------------------------
-    def corridor(self, start_poly, start_pt, goal_poly, goal_pt):
+    def corridor(self, start_poly, start_pt, goal_poly, goal_pt, avoid=()):
         """A* over polygons; the cost of a step is the distance between the portal midpoints it passes
         (a link costs the walk to it plus LINK_COST). Returns (polygon ids, the crossing at each hop, cost) or None;
         a crossing is ('portal', a, b), ('link', from, to) or ('bridge', from, to)."""
@@ -402,6 +407,8 @@ class NavMesh:
                         LINK_COST if seg[0] == 'link' else BRIDGE_COST)
                 else:
                     ng = gc + math.dist(pos[cur], m)
+                if avoid and any(math.dist(m[:2], (ax, ay)) < r for ax, ay, r in avoid):
+                    ng += BLOCKER_COST
                 if nb == goal_poly:
                     ng += math.dist(m, goal_pt)
                 if ng < g.get(nb, 1e18) - 1e-9:
@@ -412,7 +419,7 @@ class NavMesh:
                     heapq.heappush(heap, (ng + h, ng, nb))
         return None
 
-    def portals(self, corr, segs, margin=MARGIN):
+    def portals(self, corr, segs, margin=MARGIN, avoid=()):
         """(left, right) 3D portal ends along the corridor, oriented for travel (left = counter-clockwise)."""
         out = []
         for (i, j), (_, a, b) in zip(zip(corr, corr[1:]), segs):
@@ -428,11 +435,15 @@ class NavMesh:
                 f = m / ln
                 left, right = (tuple(left[k] + (right[k] - left[k]) * f for k in range(3)),
                                tuple(right[k] + (left[k] - right[k]) * f for k in range(3)))
+            for ax, ay, r in avoid:           # pull a portal end that lies within r of a blocker towards the other end
+                left, right = _clear(left, right, ax, ay, r), _clear(right, left, ax, ay, r)
             out.append((left, right))
         return out
 
-    def route(self, src, dst, margin=MARGIN, snap=SNAP_R):
-        """Route between two points (x, y[, z]). Raises NoRoute if either is off the mesh or no path joins them."""
+    def route(self, src, dst, margin=MARGIN, snap=SNAP_R, avoid=(), door=0.0):
+        """Route between two points (x, y[, z]). Raises NoRoute if either is off the mesh or no path joins them.
+        door > 0: a run of portals narrower than `door` m (a doorway) is crossed on its axis, through its middle,
+        from DOOR_LEAD m before it to DOOR_LEAD m after it, the way a player lines up with a door."""
         if not all(math.isfinite(v) for v in tuple(src) + tuple(dst)):
             raise NoRoute(f'start or goal is not a finite point: {src} {dst}')
         z = lambda p: p[2] if len(p) > 2 else None
@@ -445,7 +456,7 @@ class NavMesh:
         best = None             # several floors under a point (no height given): the cheapest pair wins
         for s in starts:
             for d in goals:
-                found = self.corridor(s[0], s[1], d[0], d[1])
+                found = self.corridor(s[0], s[1], d[0], d[1], avoid)
                 if found is not None and (best is None or found[2] < best[0][2]):
                     best = (found, s, d)
         if best is None:
@@ -455,7 +466,7 @@ class NavMesh:
         for k in range(len(segs) + 1):       # funnel each run of portals between links
             if k == len(segs) or segs[k][0] != 'portal':
                 end = d[1] if k == len(segs) else segs[k][1]
-                part = funnel(start, end, self.portals(corr[lo:k + 1], segs[lo:k], margin))
+                part = self._funnel_doors(start, end, corr[lo:k + 1], segs[lo:k], margin, avoid, door)
                 pts += part
                 if k < len(segs):
                     if segs[k][0] == 'link':
@@ -463,6 +474,55 @@ class NavMesh:
                     start, lo = segs[k][2], k + 1
         length = sum(math.dist(a[:2], b[:2]) for i, (a, b) in enumerate(zip(pts, pts[1:])) if i not in jumps)   # links are not walked
         return Route(pts, corr, length, jumps, sum(1 for sg in segs if sg[0] == 'bridge'))
+
+    def _funnel_doors(self, start, end, corr, segs, margin, avoid, door):
+        """funnel() over one run of portals, with each narrow door (see route) crossed on its axis."""
+        ports = self.portals(corr, segs, margin, avoid)
+        if door <= 0:
+            return funnel(start, end, ports)
+        raw = self.portals(corr, segs, 0.0)
+        width = lambda p: math.dist(p[0][:2], p[1][:2])
+        mid = lambda p: tuple((p[0][k] + p[1][k]) / 2 for k in range(3))
+        groups, i = [], 0
+        while i < len(raw):
+            if width(raw[i]) < door:
+                j = i
+                while j + 1 < len(raw) and width(raw[j + 1]) < door and math.dist(mid(raw[j + 1])[:2], mid(raw[j])[:2]) < 1.5:
+                    j += 1
+                if math.dist(mid(raw[i])[:2], mid(raw[j])[:2]) <= DOOR_SPAN:
+                    groups.append((i, j))
+                i = j + 1
+            else:
+                i += 1
+        if not groups:
+            return funnel(start, end, ports)
+
+        def axis(p):                       # unit travel direction through portal p (left is counter-clockwise)
+            vx, vy = p[1][0] - p[0][0], p[1][1] - p[0][1]
+            n = math.hypot(vx, vy) or 1.0
+            return -vy / n, vx / n
+
+        def lead(p, poly, sign):           # the point DOOR_LEAD (or half) before/after p's middle, if on the mesh
+            m, (ax, ay) = mid(p), axis(p)
+            for d in (DOOR_LEAD, DOOR_LEAD / 2):
+                q = (m[0] + sign * ax * d, m[1] + sign * ay * d, m[2])
+                if self._inside(self.polys[poly], q[0], q[1]):
+                    return q
+            return None
+
+        out, cur, lo = [], start, 0
+        for i0, i1 in groups:
+            entry = lead(raw[i0], corr[i0], -1)
+            exit_ = lead(raw[i1], corr[i1 + 1], +1)
+            door_pts = [mid(raw[k]) for k in range(i0, i1 + 1)] + ([exit_] if exit_ else [])
+            to = entry or door_pts[0]
+            part = funnel(cur, to, ports[lo:i0])
+            out += part if not out else part[1:]
+            out += door_pts if entry else door_pts[1:]
+            cur, lo = out[-1], (i1 + 2 if exit_ else i1 + 1)
+        part = funnel(cur, end, ports[lo:])
+        out += part[1:]
+        return out
 
     def walk_points(self, route, spacing=3.0):
         """Waypoints (x, y, z, jump) for the walker: the route resampled every `spacing` m (corners kept), z from
@@ -480,6 +540,46 @@ class NavMesh:
             narrow = any(math.dist(p[:2], c) < CORNER_NARROW_M for c in corners)
             out.append((p[0], p[1], z, p[3], int(narrow)))
         return out
+
+
+def _clear(p, q, ax, ay, r):
+    """Portal end p moved towards q until it is r from (ax, ay) in xy, but no further than the portal's middle."""
+    if math.dist(p[:2], (ax, ay)) >= r:
+        return p
+    mid = tuple((p[k] + q[k]) / 2 for k in range(3))
+    lo, hi = 0.0, 1.0                          # fraction of the way from p to mid
+    if math.dist(mid[:2], (ax, ay)) < r:
+        return mid
+    for _ in range(20):
+        t = (lo + hi) / 2
+        c = tuple(p[k] + (mid[k] - p[k]) * t for k in range(3))
+        lo, hi = (t, hi) if math.dist(c[:2], (ax, ay)) < r else (lo, t)
+    return tuple(p[k] + (mid[k] - p[k]) * hi for k in range(3))
+
+
+def load_blockers(path):
+    """Remembered stuck points [(x, y, r)] from a JSON list of [x, y] or [x, y, r]; [] when missing or bad."""
+    import json
+    try:
+        with open(path, encoding='utf-8') as f:
+            items = json.load(f)
+        return [(float(b[0]), float(b[1]), float(b[2]) if len(b) > 2 else BLOCKER_R) for b in items]
+    except (OSError, ValueError, TypeError, IndexError):
+        return []
+
+
+def add_blockers(path, points, merge=1.0):
+    """Remember stuck points (x, y) at path, skipping any within merge m of one already kept."""
+    import json
+    kept = [list(b) for b in load_blockers(path)]
+    for x, y in points:
+        if all(math.dist((x, y), b[:2]) > merge for b in kept):
+            kept.append([round(x, 2), round(y, 2), BLOCKER_R])
+    tmp = path + '.tmp'
+    with open(tmp, 'w', encoding='utf-8') as f:
+        json.dump(kept, f)
+    os.replace(tmp, path)
+    return kept
 
 
 def funnel(start, goal, portals):

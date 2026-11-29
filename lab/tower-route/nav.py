@@ -15,7 +15,7 @@ walk is reported (no leg exclusion on the mesh).
 When the walker reports stuck after its recovery (run.py, posted mode by default), the leg it stuck on is
 excluded and the route is re-planned from the nearest node, up to MAX_REPLANS times.
 """
-import argparse, importlib.util, math, os, subprocess, sys, time
+import argparse, importlib.util, math, os, re, subprocess, sys, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE); import routepaths  # noqa: E402
@@ -133,6 +133,11 @@ def graph_plan(g, here, goal_xy, banned):
     return path, pts
 
 
+def blockers_path(a):
+    """Where stuck points are remembered: next to the nav mesh cache, per layer."""
+    return os.path.join(a.navmesh, f'blockers-layer{a.navmesh_layer}.json')
+
+
 def mesh_plan(here3, goal_xy, a):
     """Route over the game's nav mesh from the current position: (description, xy points, walker spec).
     Only tiles within 150 m of the two ends are loaded (the mesh takes a few seconds per tile group)."""
@@ -143,7 +148,9 @@ def mesh_plan(here3, goal_xy, a):
     try:
         mesh = navmesh.load_cache(a.navmesh, a.navmesh_layer, box, a.navmesh_bridge,
                                   built_dir=os.path.join(a.navmesh, 'built'))
-        route = mesh.route(tuple(here3[:3]), tuple(goal_xy), margin=a.navmesh_margin)
+        route = mesh.route(tuple(here3[:3]), tuple(goal_xy), margin=a.navmesh_margin,
+                           avoid=navmesh.load_blockers(blockers_path(a)) if a.navmesh_learn else (),
+                           door=a.navmesh_door)
     except navmesh.NoRoute as e:
         print(f'navmesh: no route: {e}', flush=True)
         sys.exit(1)
@@ -167,6 +174,10 @@ def main():
     ap.add_argument('--navmesh-margin', type=float, default=0.3,
                     help='m the planned line keeps from mesh corners (the smooth walker cuts inside corners, so more '
                          'clearance than the mesh itself may be needed)')
+    ap.add_argument('--navmesh-door', type=float, default=0.0,
+                    help='cross runs of mesh portals narrower than this many m (doors) on their axis; 0 = off')
+    ap.add_argument('--navmesh-learn', action=argparse.BooleanOptionalAction, default=True,
+                    help='remember where the walker got stuck and keep the planned line clear of those spots')
     ap.add_argument('--navmesh-bridge', type=float, default=4.0,
                     help='step across gaps (doors) of up to this many m between mesh islands; 0 = off. Gaps are not '
                          'checked for walls, so a thin wall between two floors at one height can be crossed on paper')
@@ -232,6 +243,11 @@ def main():
         out = [l for l in r.stdout.splitlines() if not l.startswith('shadPS4')]
         for l in out:
             if l.startswith('path ') or (recover and l.startswith('recover:')): print(l, flush=True)
+            if a.navmesh and a.navmesh_learn and l.startswith('recover:'):
+                m = re.search(r' at (-?[0-9.]+),(-?[0-9.]+) z ', l)
+                if m:
+                    import navmesh
+                    navmesh.add_blockers(blockers_path(a), [(float(m.group(1)), float(m.group(2)))])
         last = out[-1] if out else r.stderr[-300:]
         if not (recover and r.returncode == 0 and last.startswith('stuck') and replans < MAX_REPLANS
                 and a.max_s - (time.time() - t0) > 15):

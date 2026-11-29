@@ -372,6 +372,36 @@ class Cache(unittest.TestCase):
             (built / next(p.name for p in built.iterdir() if p.name.startswith('mesh'))).write_bytes(b'junk')
             NM.load_cache(d, built_dir=str(built))      # a bad pickle is rebuilt, not fatal
 
+    def test_a_narrow_door_is_crossed_on_its_axis(self):
+        # two 4x4 rooms (x 0..4 and 5..9), each three strips, joined by a 1 m door cell at x 4..5, y 1..2
+        v = {}
+        def vi(x, y):
+            return v.setdefault((x, y), len(v))
+        quads = [((0, 0), (4, 0), (4, 1), (0, 1)), ((0, 1), (4, 1), (4, 2), (0, 2)), ((0, 2), (4, 2), (4, 4), (0, 4)),
+                 ((4, 1), (5, 1), (5, 2), (4, 2)),
+                 ((5, 0), (9, 0), (9, 1), (5, 1)), ((5, 1), (9, 1), (9, 2), (5, 2)), ((5, 2), (9, 2), (9, 4), (5, 4))]
+        polys = [tuple(vi(*c) for c in q) for q in quads]
+        m = mesh(NM.Tile('rooms', [(x, y, 0.0) for (x, y) in v], polys))
+        plain = m.route((0.5, 3.5), (8.5, 3.5), margin=0.0)
+        doored = m.route((0.5, 3.5), (8.5, 3.5), margin=0.0, door=1.5)
+        self.assertTrue(any(abs(p[1] - 1.5) < 1e-6 and abs(p[0] - 4.0) < 1e-6 for p in doored.points), doored.points)
+        before = [p for p in doored.points if p[0] < 4.0 - 1e-6][-1]
+        after = [p for p in doored.points if p[0] > 5.0 + 1e-6][0]
+        self.assertAlmostEqual(before[1], 1.5)          # lined up with the door before it ...
+        self.assertAlmostEqual(after[1], 1.5)           # ... and still on its axis after it
+        self.assertGreaterEqual(doored.length, plain.length)
+        self.assertEqual(m.route((0.5, 3.5), (8.5, 3.5), margin=0.0, door=0.0).points, plain.points)
+
+    def test_blockers_pull_the_line_away_and_are_remembered(self):
+        m = mesh(grid(6, 3))
+        r = m.route((0.5, 0.2), (5.5, 0.2), margin=0.0, avoid=[(3.0, 0.0, 1.5)])
+        self.assertTrue(all(math.dist(p[:2], (3.0, 0.0)) >= 1.5 - 1e-6 or p[0] in (0.5, 5.5) for p in r.points))
+        with tempfile.TemporaryDirectory() as d:
+            f = os.path.join(d, 'b.json')
+            self.assertEqual(NM.load_blockers(f), [])
+            NM.add_blockers(f, [(1.0, 2.0), (1.3, 2.2), (5.0, 5.0)])
+            self.assertEqual([b[:2] for b in NM.load_blockers(f)], [(1.0, 2.0), (5.0, 5.0)])
+
     def test_empty_cache_says_how_to_fill_it(self):
         with tempfile.TemporaryDirectory() as d:
             with self.assertRaises(NM.NoRoute) as cm:
