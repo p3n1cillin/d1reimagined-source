@@ -471,6 +471,9 @@ $receipt.emulatorExitCode = if ($emu.HasExited) { $emu.ExitCode } else { $null }
 $receipt.endedUtc = [DateTime]::UtcNow.ToString('o')
 
 # -- evidence -------------------------------------------------------------------------------------
+# The responder saves a player's record when the client's connection closes (Bungie's WorldServer
+# saved on disconnect); give it a moment after the emulator exits before the servers are stopped.
+Start-Sleep -Seconds 3
 New-Item -ItemType File -Path (Join-Path $out 'stop') -Force | Out-Null
 if ($LabIp) { Stop-WinServers } else { $server.WaitForExit(30000) | Out-Null }
 $receipt.serverHost = if ($LabIp) { 'windows' } else { 'wsl' }

@@ -1334,6 +1334,7 @@ fn character_lifecycle_reply(id: u16, args: &[u8], wire_body: &[u8]) -> Option<V
             // The request is genuinely empty - schema 0x808017E5 has zero fields.
             warn!("      ⭐ SIGNOUT CHARACTER (empty request, {} arg bytes) - acknowledging",
                   args.len());
+            player_store::save_event("signout"); // Bungie's world server saved on signout; a failure is logged only
             Some(cl::signout_character_response_body())
         }
         cl::CUSTOMIZE_CHARACTER => {
@@ -2972,6 +2973,7 @@ async fn main() -> Result<()> {
                                 // Stream O3: the task carries its connection, so every id it serves is its player's (players.rs).
                                 tokio::spawn(players::CONNECTION.scope(conn_index, async move {
                                     let _mp_guard = mp::ConnGuard(conn_index); // MP(H): sign-off on close
+                                    let _save_guard = SaveOnClose; // drops first: the player's record is saved on every way out
                                     use tokio::io::AsyncReadExt;
                                     // HOLD THE CONNECTION OPEN. The first version read once and
                                     // dropped the socket, and the client reported
@@ -5158,15 +5160,61 @@ async fn main() -> Result<()> {
         }
     }
 
-    for t in tasks {
-        let _ = t.await;
+    let all = async {
+        for t in tasks {
+            let _ = t.await;
+        }
+    };
+    tokio::select! {
+        _ = all => {}
+        _ = tokio::signal::ctrl_c() => warn!("ctrl-c: shutting down"),
     }
+    player_store::save_all("shutdown");
     Ok(())
+}
+
+/// Saves the connection's player when the connection task ends, however it ends (EOF, error,
+/// abort); a no-op with `D1_STORE` off.
+struct SaveOnClose;
+
+impl Drop for SaveOnClose {
+    fn drop(&mut self) {
+        player_store::save_event("disconnect");
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 505 (signout), a closing connection and the shutdown each save what waits in the store.
+    #[test]
+    fn signout_and_disconnect_save_the_store() {
+        let id = player_store::Identity { account: 1, character: 2, profile: 3 };
+        let m: &'static std::sync::Mutex<player_store::Store> =
+            Box::leak(Box::new(std::sync::Mutex::new(player_store::Store::in_memory(id, &player_store::Sources::default()))));
+        // in_memory has no file: every save bumps the revision.
+        let rev = || m.lock().unwrap().record.revision;
+        player_store::TEST_STORE.with(|t| t.set(Some(m)));
+        let r0 = rev();
+        let dirty = || m.lock().unwrap().touch("bounty progress");
+        let signout = || character_lifecycle_reply(d1_bap::character_lifecycle::SIGNOUT_CHARACTER, &[], &[0u8; 66]);
+
+        dirty();
+        assert_eq!(signout(), Some(d1_bap::character_lifecycle::signout_character_response_body()), "the 505 reply is unchanged");
+        assert_eq!(rev(), r0 + 1, "signout saved");
+        signout();
+        assert_eq!(rev(), r0 + 1, "clean: no second save");
+
+        dirty();
+        drop(SaveOnClose);
+        assert_eq!(rev(), r0 + 2, "connection close saved");
+
+        dirty();
+        player_store::save_event_in(&[m], "shutdown");
+        assert_eq!(rev(), r0 + 3, "shutdown saved");
+        player_store::TEST_STORE.with(|t| t.set(None));
+    }
 
     /// ⭐⭐ **A COMPILE-TIME GUARD ON THE `tls12` FEATURE. Do not turn this into a comment.**
     ///
