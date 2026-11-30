@@ -32,7 +32,8 @@
 //! **Saving** is Bungie's world-server pattern: the record is held in memory, important events save
 //! at once ([`PlayerStore::save_now`]: vendor purchases (901), equips (403), dismantles (402), loot
 //! grants, delivered profile and account pushes, completions, unlock-flag changes, checkpoints, the
-//! control commands of `D1_STORE_CONTROL`), and everything else marks the record dirty
+//! control commands of `D1_STORE_CONTROL`, and the session events: signout (505), the client
+//! connection closing and the responder shutting down, each only if something waits), and everything else marks the record dirty
 //! ([`PlayerStore::mark_dirty`]) for the periodic save, every `D1_STORE_SAVE_SECS` (300, the five
 //! minutes of the GDC talk). A save writes `<file>.tmp`, flushes it to disk, keeps the old file as
 //! `.prev` and renames the new one over it, so a crash leaves either the old or the new record,
@@ -690,6 +691,16 @@ impl Store {
     #[allow(dead_code)] // tests, and streams checking before a save
     pub fn is_dirty(&self) -> bool {
         !self.dirty.is_empty()
+    }
+
+    /// Save for a session event (signout, disconnect, shutdown): only when something is waiting,
+    /// so a second event in a row writes nothing. Returns whether it wrote.
+    pub fn save_if_dirty(&mut self, what: &str) -> anyhow::Result<bool> {
+        if self.dirty.is_empty() {
+            return Ok(false);
+        }
+        self.save(what)?;
+        Ok(true)
     }
 
     /// The periodic save: saves only when something is waiting.
@@ -1567,9 +1578,51 @@ fn open_other(dir: &Path, id: &Identity) -> Option<&'static Mutex<Store>> {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Tests: the store `current_store` answers with on this thread, without `D1_STORE`.
+    pub static TEST_STORE: std::cell::Cell<Option<&'static Mutex<Store>>> = const { std::cell::Cell::new(None) };
+}
+
+/// Save the given stores for a session event, each only if it has changes waiting; a failure is
+/// logged and never returned. Returns how many wrote.
+pub fn save_event_in(stores: &[&Mutex<Store>], what: &str) -> usize {
+    let mut wrote = 0;
+    for m in stores {
+        // A poisoned lock still holds the record: save what is there.
+        let mut s = m.lock().unwrap_or_else(|e| e.into_inner());
+        match s.save_if_dirty(what) {
+            Ok(true) => wrote += 1,
+            Ok(false) => {}
+            Err(e) => tracing::warn!("      ⛔ player store {what} save: {e:#}"),
+        }
+    }
+    wrote
+}
+
+/// A session event for the current player ("signout", "disconnect"): save that player's record if
+/// anything waits. Nothing happens with `D1_STORE` off.
+pub fn save_event(what: &str) {
+    if let Some(m) = current_store() {
+        save_event_in(&[m], what);
+    }
+}
+
+/// The process is ending: save every open record that has changes waiting. Nothing with the store off.
+pub fn save_all(what: &str) {
+    if let Some(m) = global() {
+        let all: Vec<&Mutex<Store>> = std::iter::once(m).chain(others()).collect();
+        save_event_in(&all, what);
+    }
+}
+
 /// The store the current work is for (`players::current`): the connection's or thread's player,
 /// else the responder's own.
 pub fn current_store() -> Option<&'static Mutex<Store>> {
+    #[cfg(test)]
+    if let Some(m) = TEST_STORE.with(|t| t.get()) {
+        return Some(m);
+    }
     match crate::players::current() {
         Some(id) if crate::players::current_is_other() => store_of(&id),
         _ => global(),
@@ -3594,6 +3647,33 @@ mod tests {
         s.save_now("purchase").unwrap();
         assert!(s.record.history.last().unwrap().what.contains("bounty progress"), "an important save carries what waited");
         assert!(!s.flush().unwrap());
+    }
+
+    #[test]
+    fn session_events_save_only_what_waits() {
+        let d = tempdir("session-events");
+        let m: &'static Mutex<Store> = Box::leak(Box::new(Mutex::new(open(&d.0, &lab_sources()))));
+        let path = m.lock().unwrap().path().unwrap().to_path_buf();
+        let saved = |p: &Path| -> u64 { serde_json::from_slice::<Value>(&std::fs::read(p).unwrap()).unwrap()["revision"].as_u64().unwrap() };
+        let r0 = saved(&path);
+        assert_eq!(save_event_in(&[m], "signout"), 0, "clean: nothing written");
+        for (i, what) in ["signout", "disconnect", "shutdown"].into_iter().enumerate() {
+            m.lock().unwrap().mark_dirty("bounty progress");
+            assert_eq!(save_event_in(&[m], what), 1);
+            assert_eq!(saved(&path), r0 + 1 + i as u64);
+            assert!(m.lock().unwrap().record.history.last().unwrap().what.starts_with(what));
+            assert_eq!(save_event_in(&[m], what), 0, "not twice in a row");
+            assert_eq!(saved(&path), r0 + 1 + i as u64);
+        }
+    }
+
+    #[test]
+    fn session_events_do_nothing_with_the_store_off() {
+        // D1_STORE is not set in the test environment: no store, no panic, no file.
+        assert!(!enabled());
+        save_event("signout");
+        save_event("disconnect");
+        save_all("shutdown");
     }
 
     #[test]
