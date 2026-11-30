@@ -617,10 +617,10 @@ def main(argv=None):
     ap.add_argument('--first-phase-s', type=float, default=90, help='launch-to-first-phase time flagged as slow')
     ap.add_argument('--black-mean', type=float, default=8, help='mean brightness (0-255) under which a frame is black')
     ap.add_argument('--max-tiles', type=int, default=48)
-    ap.add_argument('--stall-s', type=float, default=60, help='activity-host silence reported as a problem (default 60)')
+    ap.add_argument('--stall-s', type=float, default=120, help='activity-host silence reported as a problem (default 120: the title screen and loads are quiet)')
     ap.add_argument('--frozen-s', type=float, default=60, help='near-identical frames over this long are a frozen screen')
     ap.add_argument('--frozen-diff', type=float, default=2.0, help='mean grey difference (0-255) under which frames are the same')
-    ap.add_argument('--black-s', type=float, default=60, help='a black span over this long is a problem')
+    ap.add_argument('--black-s', type=float, default=150, help='a black span over this long is a problem (default 150: normal loads run 60-100 s)')
     ap.add_argument('--phase-s', type=float, default=300, help='no phase change for this long is a problem')
     args = ap.parse_args(argv)
     if not args.run_dir.is_dir():
