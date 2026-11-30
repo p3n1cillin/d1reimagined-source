@@ -5201,7 +5201,7 @@ mod tests {
         let signout = || character_lifecycle_reply(d1_bap::character_lifecycle::SIGNOUT_CHARACTER, &[], &[0u8; 66]);
 
         dirty();
-        assert_eq!(signout(), Some(d1_bap::character_lifecycle::signout_character_response_body()), "505 bytes unchanged");
+        assert_eq!(signout(), Some(d1_bap::character_lifecycle::signout_character_response_body()), "the 505 reply is unchanged");
         assert_eq!(rev(), r0 + 1, "signout saved");
         signout();
         assert_eq!(rev(), r0 + 1, "clean: no second save");
