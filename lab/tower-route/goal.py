@@ -119,9 +119,12 @@ def current_objective(status, table=None):
         return table is not None and any(table_target(table_entry(table, o.get('row'))))
     objs = [o for o in (status or {}).get('objectives') or [] if usable(o)]
     for stage in ('active', 'incoming'):
-        for o in objs:
-            if o.get('stage') == stage:
+        staged = [o for o in objs if o.get('stage') == stage]
+        for o in staged:              # a position the server named wins over the table's
+            if o.get('nav'):
                 return o
+        if staged:
+            return staged[0]
     return None
 
 
@@ -306,12 +309,21 @@ def walk_route(a, ph, rp, desc, route):
         log(f'{desc} route {rp.name} exit={code}')
 
 
+def _cutscene(st):
+    last = (st or {}).get('last_incident') or {}
+    return (isinstance(last, dict) and last.get('name') == 'cinematic_started') or any(
+        isinstance(c, dict) and c.get('state') == 'playing' for c in (st or {}).get('cinematics') or [])
+
+
 def one_pass(a, probe=run_probe, walk=run_walk, skip=press_skip, route=run_route, ready=guardian_ready, here=run_here):
     """One decision pass; returns the action."""
     nav = probe()
     st = unstale(a, load_status(a.status))
     table = getattr(a, 'table', None)
-    act = decide(st, nav, here() if table and (st or {}).get('objectives') else None, table)
+    # Only a table walk needs the Guardian's position (arrival in the box); probe it only then.
+    cur = current_objective(st, table) if table else None
+    needs_here = cur is not None and not cur.get('nav') and not _cutscene(st)
+    act = decide(st, nav, here() if needs_here else None, table)
     ph = ((st or {}).get('phase') or {}).get('name')
     obj = current_objective(st, table) or {}
     desc = f'phase={ph} objective={obj.get("row")}/{obj.get("stage")} ref={obj.get("nav")}'

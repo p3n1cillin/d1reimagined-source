@@ -171,5 +171,5 @@ game-derived, so it stays out of the repository. `lab/tower-route/goal.py --obje
 synthetic inputs only (`tests/test_mission_objects.py`).
 
 ```sh
-python tools/ps4_setup/d1-mission-objects.py act_cosmo_m0_highway
+python tools/ps4_setup/d1-mission-objects.py <world>
 ```

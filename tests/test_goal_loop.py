@@ -98,6 +98,16 @@ class Decide(unittest.TestCase):
         self.assertEqual(G.decide(s, NAVS, here=(0.0, 0.0, 0.0))[0], 'walk')
 
 
+class TablePrecedence(unittest.TestCase):
+    def test_a_server_nav_ref_wins_over_a_table_only_objective_in_the_same_stage(self):
+        table = {'0x11223344/1': {'volume_boxes': [[[1.0, 2.0, 3.0], [1.0, 1.0, 1.0]]], 'nav_pos': None}}
+        st = {'objectives': [{'row': '0x11223344/0x20/1', 'stage': 'active', 'nav': None},
+                             {'row': '0x11223344/0x20/2', 'stage': 'active', 'nav': '0x11223344/0x2C/5'}]}
+        self.assertEqual(G.current_objective(st, table)['row'], '0x11223344/0x20/2')
+        st['objectives'].pop()
+        self.assertEqual(G.current_objective(st, table)['row'], '0x11223344/0x20/1')
+
+
 class Cli(unittest.TestCase):
     def run_cli(self, st, extra=()):
         d = tempfile.TemporaryDirectory(); self.addCleanup(d.cleanup)

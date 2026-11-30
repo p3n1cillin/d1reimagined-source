@@ -285,6 +285,8 @@ def cache_dir(arg=None, out=None):
 
 
 def build_world(world, bundles, out, cache, packages, static=True):
+    if not re.fullmatch(r'[A-Za-z0-9_.-]+', world) or world in ('.', '..'):
+        raise SystemExit(f'not a world name: {world!r}')
     with open(os.path.join(bundles, world + '.json'), encoding='utf-8') as f:
         export = json.load(f)
     rbg = rows_by_group_of(export)
