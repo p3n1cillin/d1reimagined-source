@@ -23,7 +23,8 @@ AH = """\
 2026-01-01T00:00:16.000000Z  INFO d1_activity_host::script_bridge: lifetime 0 -> 1 (script state 0)
 2026-01-01T00:00:17.000000Z  WARN d1_activity_host::rows: udt 5 row 0x1/0x2/42 is not in the list
 2026-01-01T00:00:18.000000Z  WARN d1_activity_host::rows: udt 5 row 0x1/0x2/55 is not in the list
-2026-01-01T00:00:19.000000Z  INFO d1_activity_host::state: player trigger 0x992bb471/0x1d/30 reported
+2026-01-01T00:00:19.000000Z  INFO d1_activity_host::state: incident 3403 reported by the client
+2026-01-01T00:00:19.100000Z  INFO d1_activity_host::state: player trigger 0x992bb471/0x1d/30 reported
 2026-01-01T00:00:45.000000Z  INFO d1_activity_host::script_bridge: act_x mission phase 1 "next" (region Some(2))
 2026-01-01T00:00:50.000000Z  ERROR d1_activity_host: boom 7
 """
@@ -37,8 +38,19 @@ EMU = """\
 """
 
 
-def make_run(root, stopped=True):
+DEFAULT_FRAMES = [((200, 120, 40), 12), ((0, 0, 0), 30), ((90, 90, 200), 50)]
+BASE = 1767225600   # 2026-01-01T00:00:00Z
+
+
+def put_frames(boot, frames):
     from PIL import Image
+    for i, (colour, secs) in enumerate(frames, 1):
+        p = boot / f'frame-{i:03d}.png'
+        Image.new('RGB', (32, 18), colour).save(p)
+        os.utime(p, (BASE + secs, BASE + secs))
+
+
+def make_run(root, stopped=True, frames=DEFAULT_FRAMES):
     run = Path(root) / 'run'
     boot = run / 'boot'
     boot.mkdir(parents=True)
@@ -55,20 +67,16 @@ def make_run(root, stopped=True):
     (boot / 'input.log').write_text('2026-01-01T00:00:08.000000Z title tap\n')
     if stopped:
         (boot / 'servers-stopped.txt').write_text('stopped 2026-01-01T00:01:00.0000000Z: 1 2 alive=')
-    base = 1767225600   # 2026-01-01T00:00:00Z
-    for i, (colour, secs) in enumerate([((200, 120, 40), 12), ((0, 0, 0), 30), ((90, 90, 200), 50)], 1):
-        p = boot / f'frame-{i:03d}.png'
-        Image.new('RGB', (32, 18), colour).save(p)
-        os.utime(p, (base + secs, base + secs))
+    put_frames(boot, frames)
     return run
 
 
 class RunReport(unittest.TestCase):
-    def go(self, **kw):
+    def go(self, args=(), builder=None, **kw):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        run = make_run(self.tmp.name, **kw)
-        self.assertEqual(M.main([str(run)]), 0)
+        run = (builder or make_run)(self.tmp.name, **kw)
+        self.assertEqual(M.main([str(run), *args]), 0)
         out = run / 'report'
         return out, (out / 'report.md').read_text(encoding='utf-8')
 
@@ -87,7 +95,7 @@ class RunReport(unittest.TestCase):
     def test_sections_and_counts(self):
         _out, md = self.go()
         self.assertIn('furthest phase reached: phase 1 "next"', md)
-        self.assertIn('triggers fired: 1', md)
+        self.assertIn('triggers fired: 1 (1 distinct)', md)   # incident 3403 is not a second trigger
         self.assertIn('cutscenes: 1 started, 1 skipped, 1 finished', md)
         self.assertIn('clean stop: yes', md)
         self.assertIn('D1_FOO=1', md)
@@ -106,6 +114,64 @@ class RunReport(unittest.TestCase):
     def test_running_run(self):
         _out, md = self.go(stopped=False)
         self.assertIn('clean stop: no', md)
+
+    def test_problems_headline(self):
+        frames = [((10, 200, 10), 100), ((10, 200, 10), 130), ((11, 200, 10), 160), ((10, 100, 10), 170),
+                  ((0, 0, 0), 200), ((0, 0, 0), 260), ((0, 0, 0), 300), ((90, 90, 200), 310)]
+        _out, md = self.go(['--first-phase-s', '5', '--frozen-s', '40', '--black-s', '60', '--phase-s', '20', '--stall-s', '20'],
+                           frames=frames)
+        self.assertIn('**Headline: PROBLEMS**', md)
+        self.assertIn('slow first phase: 10 s', md)
+        self.assertIn('frozen screen 60 s', md)
+        self.assertIn('black screen 100 s', md)
+        self.assertIn('no phase change for', md)
+        self.assertIn('activity-host silent 26 s', md)
+
+    def test_ok_headline(self):
+        _out, md = self.go(['--first-phase-s', '60', '--stall-s', '60', '--phase-s', '600'])
+        self.assertIn('**Headline: OK**', md)
+
+    def test_frames_only_without_launch(self):
+        def build(root):
+            run = Path(root) / 'r'
+            (run / 'boot').mkdir(parents=True)
+            put_frames(run / 'boot', DEFAULT_FRAMES)
+            return run
+        _out, md = self.go(builder=build)
+        self.assertIn('frame-001.png t+0s', md)
+        self.assertIn('no phase reached yet', md)
+
+    def test_never_booted_reports_refusal(self):
+        def build(root):
+            run = Path(root) / 'r'
+            run.mkdir()
+            nl = chr(10)
+            bs = chr(92)
+            (run / 'launcher.log').write_text(
+                '2026-01-01T00:00:00.0000000Z d1-full-game nm9 (all), profile C:' + bs + 'x' + bs + 'full-game.env' + nl
+                + '2026-01-01T00:00:01.0000000Z NOT READY' + nl + '- missing thing' + nl)
+            (run / 'build-1.log').write_text('error[E0432]: unresolved import' + nl)
+            return run
+        out, md = self.go(builder=build)
+        self.assertIn('Headline: NEVER BOOTED', md)
+        self.assertIn('NOT READY', md)
+        self.assertIn('- missing thing', md)
+        self.assertIn('build-1.log: 1 build failure', md)
+        self.assertIn('# Run report: nm9', md)
+        self.assertIn('profile: full-game.env', md)
+
+    def test_no_local_paths_in_report(self):
+        def build(root):
+            run = make_run(root)
+            man = json.loads((run / 'manifest.json').read_text())
+            man['overrides'] = ['server:D1_X=C:/some/where/file.bin|D:' + chr(92) + 'other' + chr(92) + 'f.bin']
+            (run / 'manifest.json').write_text(json.dumps(man))
+            return run
+        out, md = self.go(builder=build)
+        self.assertNotIn('some/where', md)
+        self.assertNotIn('other', md)
+        self.assertIn('<path>', md)
+        self.assertIn('do not paste into the repo', md)
 
 
 if __name__ == '__main__':
