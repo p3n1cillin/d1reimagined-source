@@ -213,5 +213,101 @@ class Cli(unittest.TestCase):
         self.assertIn('unresolved', out)
 
 
+TROW = '0x0000ABCD/0x20/%d'
+TABLE = {'0x0000abcd/4': {'volume_boxes': [None, [[100.0, 50.0, 10.0], [5.0, 4.0, 1.0]]], 'nav_pos': [90.0, 40.0, 9.0]},
+         '0x0000abcd/5': {'volume_boxes': [], 'nav_pos': [7.0, 8.0, 9.0]},
+         '0x0000abcd/6': {'volume_boxes': [], 'nav_pos': None}}
+
+
+def tobj(n, stage='active', nav=None):
+    return {'row': TROW % n, 'stage': stage, 'nav': nav}
+
+
+class Table(unittest.TestCase):
+    def test_load(self):
+        d = tempfile.TemporaryDirectory(); self.addCleanup(d.cleanup)
+        p = Path(d.name) / 't.json'
+        p.write_text(json.dumps({'0x0000ABCD/4': {'nav_pos': [1, 2, 3]}, 'x': 5}), encoding='utf-8')
+        self.assertEqual(G.load_objectives(p), {'0x0000abcd/4': {'nav_pos': [1, 2, 3]}})   # keys fold to lower case
+        self.assertIsNone(G.load_objectives(Path(d.name) / 'none.json'))
+        p.write_text('[1]', encoding='utf-8'); self.assertIsNone(G.load_objectives(p))
+        p.write_text('{"a', encoding='utf-8'); self.assertIsNone(G.load_objectives(p))
+
+    def test_entry_and_target(self):
+        self.assertIs(G.table_entry(TABLE, '0x0000abcd/0x20/4'), TABLE['0x0000abcd/4'])    # case-insensitive
+        self.assertIsNone(G.table_entry(TABLE, TROW % 99))
+        self.assertIsNone(G.table_entry(TABLE, 7))
+        self.assertEqual(G.table_target(TABLE['0x0000abcd/4']), (((100.0, 50.0, 10.0), (5.0, 4.0, 1.0)), (90.0, 40.0, 9.0)))
+        self.assertEqual(G.table_target(None), (None, None))
+
+    def test_box_arrival(self):
+        box = ((100.0, 50.0, 10.0), (5.0, 4.0, 1.0))
+        self.assertTrue(G.in_box((104.0, 53.0, 10.0), box))
+        self.assertTrue(G.in_box((104.0, 53.0, 11.9), box))        # z: the 2 m minimum beats the 1 m half extent
+        self.assertFalse(G.in_box((104.0, 53.0, 12.5), box))
+        self.assertFalse(G.in_box((106.0, 50.0, 10.0), box))
+        self.assertFalse(G.in_box((100.0, 55.0, 10.0), box))
+        self.assertTrue(G.in_box((100.0, 50.0), box))               # no z: planar only
+
+    def test_choice_needs_a_position_from_server_or_table(self):
+        s = status([tobj(6), tobj(4)])
+        self.assertEqual(G.current_objective(s, TABLE)['row'], TROW % 4)
+        self.assertIsNone(G.current_objective(s))                   # no table: as before
+        self.assertIsNone(G.current_objective(status([tobj(6)]), TABLE))
+
+    def test_decide_prefers_volume_then_nav_point(self):
+        self.assertEqual(G.decide(status([tobj(4)]), NAVS, table=TABLE), ('walk', (100.0, 50.0, 10.0), TROW % 4, 'table'))
+        self.assertEqual(G.decide(status([tobj(5)]), NAVS, table=TABLE), ('walk', (7.0, 8.0, 9.0), TROW % 5, 'table'))
+
+    def test_decide_arrival(self):
+        s = status([tobj(4)])
+        self.assertEqual(G.decide(s, NAVS, here=(101.0, 51.0, 10.5), table=TABLE), ('arrived', TROW % 4))
+        self.assertEqual(G.decide(s, NAVS, here=(90.5, 40.5, 0.0), table=TABLE), ('arrived', TROW % 4))   # at the nav point
+        self.assertEqual(G.decide(s, NAVS, here=(0.0, 0.0, 0.0), table=TABLE)[0], 'walk')
+
+    def test_a_server_nav_ref_still_wins(self):
+        s = status([dict(tobj(4), nav=REF % 1)])
+        self.assertEqual(G.decide(s, NAVS, table=TABLE), ('walk', (100.0, 200.0, 5.0), TROW % 4))
+
+
+class TableCli(unittest.TestCase):
+    def run_cli(self, st, extra=(), walk_code=0, here=(0.0, 0.0, 0.0), routes=None):
+        d = tempfile.TemporaryDirectory(); self.addCleanup(d.cleanup)
+        p = Path(d.name) / 's.json'; p.write_text(json.dumps(st), encoding='utf-8')
+        t = Path(d.name) / 't.json'; t.write_text(json.dumps(TABLE), encoding='utf-8')
+        walks, routed = [], []
+        out = io.StringIO()
+        argv = ['--status', str(p), '--navmesh', 'cache', '--once', '--objectives', str(t), *extra]
+        if routes:
+            r = Path(d.name) / 'routes'; r.mkdir(); (r / 'go.json').write_text('[[0, 0, 0]]', encoding='utf-8')
+            argv += ['--routes', str(r)]
+        with redirect_stdout(out):
+            G.main(argv, probe=lambda: [], walk=lambda *a: walks.append(a) or walk_code, sleep=lambda s: None,
+                   skip=lambda post: True, route=lambda path, post: routed.append(path.name) or 0, here=lambda: here)
+        return out.getvalue(), walks, routed
+
+    def test_dry_run_walks_to_the_volume_centre(self):
+        out, walks, _ = self.run_cli(status([tobj(4)], phase='go'), ['--dry-run'])
+        self.assertEqual(walks, [])
+        self.assertIn('walk to (100.0, 50.0, 10.0) [dry-run]', out)
+
+    def test_walk_goes_to_nav_py_and_arrival_stops_it(self):
+        _, walks, _ = self.run_cli(status([tobj(4)]))
+        self.assertEqual(walks, [((100.0, 50.0, 10.0), 'cache', False)])
+        out, walks, _ = self.run_cli(status([tobj(4)]), here=(100.0, 50.0, 10.0))
+        self.assertEqual(walks, []); self.assertIn('arrived', out)
+
+    def test_no_route_falls_back_to_the_phase_route(self):
+        out, walks, routed = self.run_cli(status([tobj(4)], phase='go'), walk_code=1, routes=True)
+        self.assertEqual((len(walks), routed), (1, ['go.json']))
+        self.assertIn('falling back to the phase route', out)
+        _, walks, routed = self.run_cli(status([tobj(4)], phase='go'), walk_code=1)    # no routes folder: nothing to fall back to
+        self.assertEqual((len(walks), routed), (1, []))
+
+    def test_unreadable_table_is_a_usage_error(self):
+        with self.assertRaises(SystemExit), __import__('contextlib').redirect_stderr(io.StringIO()):
+            G.main(['--status', 'x', '--navmesh', 'c', '--objectives', 'no-such-table.json'])
+
+
 if __name__ == '__main__':
     unittest.main()
