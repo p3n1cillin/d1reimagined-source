@@ -147,3 +147,15 @@ The Rust `d1-oracle character weapon-stats` command can now populate a peer's
 weapon investment table from its equipped owned definition. See
 [56578 weapon stats](../../docs/PS4_WEAPON_STATS.md) for the native magazine result,
 controlled candidate workflow and remaining limits.
+
+## Run report
+
+`d1-run-report.py RUN_DIR` reads a finished or still-running lab run folder and writes
+`RUN_DIR/report/report.md`, `timeline.json` and `contact-sheet.png`: identity and knobs, a
+timeline (phases, cutscenes, triggers, join grant), stalls, emulator and server warning counts,
+and per-frame brightness with the black spans. It only reads; it never touches the emulator or
+servers.
+
+```sh
+python tools/ps4_setup/d1-run-report.py <run-folder>
+```
