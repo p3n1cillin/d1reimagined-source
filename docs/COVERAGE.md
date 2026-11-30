@@ -46,7 +46,7 @@ emulator is the fork's `d1` branch at 73ef311, built locally as 1ac34e4 ([accoun
 
 | System | Built | Source of truth | Knob | PR(s) | Tested | Known gaps and evidence needed |
 |---|---|---|---|---|---|---|
-| Emulator boot and runtime (fork `d1`) | yes | n/a | – | fork #6; lab emulator 1ac34e4 (tree of fork `d1` 73ef311) | baseline native | Load on the host machine freezes the client (6–24 s gaps, the game's block detector; [lab stalls](../notes/ps4-56578-lab-stalls-2026-11-05.md)). Nothing heavy may run beside a test. |
+| Emulator boot and runtime (fork `d1`) | yes | n/a | – | fork #6, #19; lab emulator 7b9202fd (tree of fork `d1` 7aec94f6, upstream 9e69bc0b; 30 Nov) | baseline native | Load on the host machine freezes the client (6–24 s gaps, the game's block detector; [lab stalls](../notes/ps4-56578-lab-stalls-2026-11-05.md)). Nothing heavy may run beside a test. |
 | Fatal-path stability: exception handlers, clean exit, hitch halt | yes | verified (the game's handlers and its `ud2` halt, read from the executable) | `?D1_EXCEPTION_HANDLERS=1`, `?D1_CLEAN_EXIT=1`, `?D1_HITCH_HALT=0` | fork #8 | unit | Not in the deployed emulator, so the launcher drops these knobs. Needs the boot-log lines in [the full-game test](full-game-test.md#fork-8-the-pc-client). |
 | Renderer fidelity | partial | n/a | – | earlier (colour-LUT cache fix) | baseline native | Characters and wider scene coverage; combined stability. |
 | Sight reticle (F53) | yes | n/a | `D1_STENCIL_CLEAR_MASK=1` (full-game; baseline off) | fork 16, #379 | native: the reticle draws when aiming (gh40, gh41, 12 Nov, fork 81edaea; [notes](../notes/ps4-56578-sight-reticle-f53-2026-11-12.md)) | The glass overlays were not checked separately. |
