@@ -490,23 +490,40 @@ pub struct MappedRef {
 }
 
 /// The hard-wipe row's image size (`0x808004A4`: bool +0, bool +1, i8 +2, a timer struct at +4).
-const HARD_WIPE_SIZE: usize = 32;
+pub const HARD_WIPE_SIZE: usize = 32;
 
-/// The live mission host's `hardWipeGlobals` image (private live captures of two sessions of one
-/// mission, identical in every frame): +0 `enabled` follows the running phase's `@hard_wipe`; +1 a
-/// second flag whose meaning is open, sent 0; +2 i8 0; the timer struct (`0x80800AB3`) at +4 is
-/// bool 0, i32 `i32::MIN`, `i32::MAX`, 0, 0, 0 and f32 1.0.
-pub fn set_hard_wipe(image: &mut [u8], enabled: bool) {
-    image[0] = u8::from(enabled);
-    image[1] = 0;
+/// The countdown timer's constants in the hard-wipe row (`+8`, `+0xC`), identical in both wipes of
+/// the live capture (wipe contract). LAB: 51539 test targets; their meaning is open.
+pub const HARD_WIPE_TIMER_A: u32 = 0xDA67_FA46;
+pub const HARD_WIPE_TIMER_B: u32 = 0x2598_0646;
+/// The countdown's length in deciseconds (`+0x14`): 7.0 s.
+pub const HARD_WIPE_COUNTDOWN: i32 = 70;
+
+/// The live mission host's `hardWipeGlobals` image (private live captures, build 51539, two
+/// sessions of one mission): `+0` `armed` follows the running phase's `@hard_wipe` and is 1 through a
+/// wipe; `+1` `live` is 0 outside a wipe, 1 while it counts down, 0 again in the reset list and 1
+/// again afterwards (the wipe contract; before, it was thought always 0); `+2` i8 0; the timer
+/// struct (`0x80800AB3`) at `+4`. Idle, the timer is bool 0, i32 `i32::MIN`, `i32::MAX`, 0, 0, 0 and
+/// f32 1.0. While counting down (`countdown` = the start tick in deciseconds since host start): bool 1,
+/// `+8` = [`HARD_WIPE_TIMER_A`], `+0xC` = [`HARD_WIPE_TIMER_B`], `+0x14` = [`HARD_WIPE_COUNTDOWN`], `+0x18`
+/// = the start tick, `+0x1C` = 1.0f.
+pub fn set_hard_wipe(image: &mut [u8], armed: bool, live: bool, countdown: Option<u32>) {
+    image[0] = u8::from(armed);
+    image[1] = u8::from(live);
     image[2] = 0;
     image[3] = 0;
-    image[4] = 0;
-    image[5..8].fill(0);
+    image[4..8].fill(0);
     image[8..12].copy_from_slice(&i32::MIN.to_le_bytes());
     image[12..16].copy_from_slice(&i32::MAX.to_le_bytes());
     image[16..28].fill(0);
     image[28..32].copy_from_slice(&1.0f32.to_le_bytes());
+    if let Some(start) = countdown {
+        image[4] = 1;
+        put_u32(image, 8, HARD_WIPE_TIMER_A);
+        put_u32(image, 12, HARD_WIPE_TIMER_B);
+        put_u32(image, 0x14, HARD_WIPE_COUNTDOWN as u32);
+        put_u32(image, 0x18, start);
+    }
 }
 
 fn put_u32(b: &mut [u8], at: usize, v: u32) {
@@ -1075,7 +1092,7 @@ impl RowEncoders {
                 let enabled = state.get("enabled").and_then(Value::as_bool).unwrap_or(false);
                 let mut image = base_a(TAG_HARD_WIPE).unwrap_or_else(|| vec![0; HARD_WIPE_SIZE]);
                 image.resize(HARD_WIPE_SIZE, 0);
-                set_hard_wipe(&mut image, enabled);
+                set_hard_wipe(&mut image, enabled, false, None);
                 with_a(TAG_HARD_WIPE, image)
             }
             "timer" | "objectFilter" => Encoded::Unsupported(format!(
@@ -1750,6 +1767,26 @@ mod tests {
     }
 
     #[test]
+    fn hard_wipe_countdown_writes_the_observed_timer_struct() {
+        let mut img = vec![0xAAu8; HARD_WIPE_SIZE];
+        set_hard_wipe(&mut img, true, true, Some(1234));
+        fn u(img: &[u8], at: usize) -> u32 {
+            u32::from_le_bytes(img[at..at + 4].try_into().unwrap())
+        }
+        assert_eq!(&img[..4], [1, 1, 0, 0], "armed, live");
+        assert_eq!((img[4], u(&img, 8), u(&img, 0xC), u(&img, 0x14), u(&img, 0x18)), (1, 0xDA67_FA46, 0x2598_0646, 70, 1234));
+        assert_eq!(&img[0x10..0x14], [0; 4]);
+        assert_eq!(f32::from_le_bytes(img[0x1C..].try_into().unwrap()), 1.0);
+        // The reset list and the idle row after it: armed, the timer idle, live 0 then 1.
+        set_hard_wipe(&mut img, true, false, None);
+        assert_eq!(&img[..8], [1, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(u(&img, 8), i32::MIN as u32);
+        assert_eq!(u(&img, 0x14), 0);
+        set_hard_wipe(&mut img, true, true, None);
+        assert_eq!(&img[..2], [1, 1]);
+    }
+
+    #[test]
     fn hard_wipe_image_survives_the_native_codec() {
         if std::env::var("D1_EBOOT").map_or(true, |p| !std::path::Path::new(&p).is_file()) {
             eprintln!("SKIP: set D1_EBOOT to the owned 56578 executable");
@@ -1757,7 +1794,7 @@ mod tests {
         }
         for enabled in [true, false] {
             let mut img = vec![0u8; HARD_WIPE_SIZE];
-            set_hard_wipe(&mut img, enabled);
+            set_hard_wipe(&mut img, enabled, false, None);
             let enc = d1_rsat::encode(TAG_HARD_WIPE, &img).expect("encode");
             let dec = d1_rsat::decode(TAG_HARD_WIPE, &enc.payload).expect("decode");
             assert_eq!(&dec.object[..HARD_WIPE_SIZE], img.as_slice(), "enabled={enabled}");

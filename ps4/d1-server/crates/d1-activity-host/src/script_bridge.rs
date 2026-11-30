@@ -198,6 +198,9 @@ pub enum HostMsg {
     EventStart { bundle: u32, event_id: u32 },
     /// One public event stops: the bundle leaves the active set.
     EventStop { bundle: u32, event_id: u32 },
+    /// `D1_AH_HARD_WIPE`: the membership hard-wipe handshake completed (tools/script-host PROTOCOL.md
+    /// `hard_wipe`); the sidecar resets the running phase (`resetCurrentPhase`) and places its objects anew.
+    HardWipe,
     End,
 }
 
@@ -1825,6 +1828,21 @@ pub struct ScriptBridge {
     /// This bridge's registration for public instances' "player ready" (see [`interaction_links`]).
     ready_link: Option<(u64, ReadyQueue)>,
     pub frames_sent: u64,
+    /// `D1_AH_HARD_WIPE=1` (default off): the live host's timed wipe sequence ([`Wipe`]).
+    hard_wipe: bool,
+    wipe: Option<Wipe>,
+    /// The sidecar's `hard_wipe_armed` (a darkness zone): a wipe may start.
+    wipe_armed: bool,
+    /// Deaths reported (2079) and not yet answered by a respawn.
+    wipe_dead: u32,
+    /// The stamp the reset list must carry (see [`WIPE_STEPS`]), until a full list takes it.
+    wipe_pin: Option<u32>,
+    /// The per-host incident counter's next value (see [`incident_head`]).
+    incident_counter: Option<u32>,
+    /// Encounters started so far (the insertion-point pairs' ordinal) and the phase that last sent one.
+    encounters: u32,
+    pair_phase: Option<u32>,
+    wipe_row_warned: bool,
     /// Stream O2: the scripts' phases, wipes and completion as activity-framework events, for the
     /// instance's `activity_driver::RunDriver` ([`Self::take_framework_events`]).
     framework_events: Vec<crate::encounter_framework::Event>,
@@ -1988,6 +2006,15 @@ impl ScriptBridge {
             ready_on_sense: ready_on_sense_knob(),
             ready_link: None,
             frames_sent: 0,
+            hard_wipe: hard_wipe_knob(),
+            wipe: None,
+            wipe_armed: false,
+            wipe_dead: 0,
+            wipe_pin: None,
+            incident_counter: None,
+            encounters: 0,
+            pair_phase: None,
+            wipe_row_warned: false,
             framework_events: Vec::new(),
             scoreboard: scoreboard_knob(),
             status: crate::status_file::StatusFile::from_env(Instant::now()),
@@ -2000,6 +2027,11 @@ impl ScriptBridge {
     }
 
     /// Lab/tests: replaces the knob (`D1_AH_SCRIPTS_SCOREBOARD`).
+    /// Lab/tests: replaces the knob (`D1_AH_HARD_WIPE`).
+    pub fn set_hard_wipe(&mut self, on: bool) {
+        self.hard_wipe = on;
+    }
+
     pub fn set_scoreboard(&mut self, on: bool) {
         self.scoreboard = on;
     }
@@ -2313,7 +2345,7 @@ impl ScriptBridge {
                     }
                 }
             }
-            ClientMessage::Other { user_defined_type: 18, struct_image } => self.on_incidents(struct_image),
+            ClientMessage::Other { user_defined_type: 18, struct_image } => self.on_incidents(struct_image, now),
             ClientMessage::ClientAuthoritativeDataUpdate { struct_image } => {
                 let u = |o: usize| struct_image.get(o..o + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
                 if let (Some(index), Some(hash)) = (u(0xB8), u(0xBC)) {
@@ -2482,6 +2514,12 @@ impl ScriptBridge {
         if let Some(old) = self.run.take() {
             self.stop_run(old, now);
         }
+        self.wipe = None;
+        self.wipe_armed = false;
+        self.wipe_dead = 0;
+        self.wipe_pin = None;
+        self.encounters = 0;
+        self.pair_phase = None;
         let start = activity.start;
         let first = activity.initial_lifetime();
         let mut rows = activity.rows.clone();
@@ -2593,7 +2631,7 @@ impl ScriptBridge {
         }
     }
 
-    fn on_incidents(&mut self, image: &[u8]) {
+    fn on_incidents(&mut self, image: &[u8], now: Instant) {
         if self.run.is_none() {
             return;
         }
@@ -2608,6 +2646,9 @@ impl ScriptBridge {
             }
             if t == known::TUTORIAL_WEAPON_SPECIAL.index {
                 self.tutorial_special_weapon();
+            }
+            if self.hard_wipe {
+                self.wipe_incident(t, now);
             }
             if t == known::PLAYER_TRIGGER.index {
                 if let Some((group, kind, index)) = crate::state::trigger_report(image) {
@@ -3026,6 +3067,148 @@ impl ScriptBridge {
         self.rows.set(key, row);
     }
 
+    // ── D1_AH_HARD_WIPE: the live host's timed wipe (wipe contract) ───────────────────────────
+
+    /// Queue incident `id` with `body(counter)`, the counter being this host's next: 1 up for every
+    /// incident the wipe code sends. The starting value is free; it comes from the host id.
+    /// LAB: the live counter also counted every other incident the host sent (no gaps); ours counts
+    /// only these, because the other envelopes carry their own bodies. A 51539 test target.
+    fn queue_wipe_incident(&mut self, id: u32, body: impl FnOnce(u32) -> Option<Vec<u8>>) -> Option<u32> {
+        let counter = self.incident_counter.unwrap_or((self.host_id & 0xFFFF) as u32);
+        let body = body(counter)?;
+        self.incident_counter = Some(counter.wrapping_add(1));
+        self.incidents_out.push_back(crate::state::incident_image(id, &body));
+        Some(counter)
+    }
+
+    /// A client incident while the knob is on: a death (2079) counts, a respawn answers one, and the
+    /// last member's death starts the wipe; the respawn after the wipe's lifetime 3 ends it.
+    /// ⚠ The report names no member (the bridge sees every member's messages as one), so "every member
+    /// present" is as many deaths as joined players, and a respawn answers one death. LAB.
+    fn wipe_incident(&mut self, t: u32, now: Instant) {
+        if t == known::PLAYER_DIED.index {
+            self.wipe_dead += 1;
+            if self.wipe_dead as usize >= self.players.len().max(1) {
+                self.wipe_begin(now);
+            }
+        } else if t == known::PLAYER_SPAWNED.index || t == known::PLAYER_SPAWNED_INITIAL.index || t == INCIDENT_PLAYER_RESURRECTED {
+            match self.wipe {
+                // After the lifetime 3: the client's respawn is the end of the wipe. Before it, a
+                // spawn report is not the wipe's (the scene is still the dark one).
+                Some(w) if w.step >= WIPE_STEPS.len() => {
+                    tracing::info!("⭐ script bridge: the client reports its respawn (incident {t}): the hard wipe is over (D1_AH_HARD_WIPE)");
+                    self.wipe = None;
+                    self.wipe_dead = 0;
+                }
+                Some(_) => {}
+                None => self.wipe_dead = self.wipe_dead.saturating_sub(1),
+            }
+        }
+    }
+
+    /// Start the wipe: every member is dead in a darkness zone (the sidecar armed it), none runs.
+    fn wipe_begin(&mut self, now: Instant) {
+        if !self.hard_wipe || self.wipe.is_some() || !self.wipe_armed {
+            return;
+        }
+        if !self.run.as_ref().is_some_and(|r| r.started && !r.ended && r.halted.is_none()) {
+            return;
+        }
+        let start = self.rows.tick(now) + WIPE_ROW_DELAY;
+        tracing::info!("⭐ script bridge: every member is dead in a darkness zone: the hard wipe counts down from tick {start} (D1_AH_HARD_WIPE)");
+        self.wipe = Some(Wipe { start, step: 0 });
+    }
+
+    /// The hard-wipe row (kind 34) at tick `at` of the wipe starting at `start`: counting down (+0 = 1,
+    /// +1 = 1, the timer running); then, from the reset list, +1 = 0 with an idle timer; then +1 = 1 again.
+    fn wipe_row(&mut self, start: u32, at: u32) {
+        let Some(key) = self.rows.rows().map(|(k, _)| *k).find(|k| k.kind == crate::row_encoders::KIND_HARD_WIPE) else {
+            if !self.wipe_row_warned {
+                self.wipe_row_warned = true;
+                tracing::warn!("script bridge: the hard wipe has no hardWipeGlobals row to drive (the scripts have not set one); only its incidents and lists go out");
+            }
+            return;
+        };
+        if at < start {
+            return;
+        }
+        let (live, countdown) = match at - start {
+            d if d < WIPE_STEPS[1] => (true, Some(start)),
+            d if d < WIPE_IDLE_ROW => (false, None),
+            _ => (true, None),
+        };
+        let mut image = self.rows.get(&key).and_then(|r| r.a.as_ref().map(|(_, i)| i.clone())).unwrap_or_default();
+        image.resize(crate::row_encoders::HARD_WIPE_SIZE, 0);
+        crate::row_encoders::set_hard_wipe(&mut image, true, live, countdown);
+        let row = Row { has_a: true, has_b: false, a: Some((crate::row_encoders::TAG_HARD_WIPE, image)), b: None };
+        self.rows.set(key, row);
+    }
+
+    /// Run the wipe's steps that are due at `now` (see [`WIPE_STEPS`]).
+    fn wipe_due(&mut self, now: Instant) {
+        let Some(mut w) = self.wipe else { return };
+        let tick = self.rows.tick(now);
+        while let Some(&after) = WIPE_STEPS.get(w.step) {
+            if tick < w.start + after {
+                break;
+            }
+            self.wipe_row(w.start, w.start + after);
+            match w.step {
+                0 => {
+                    self.queue_wipe_incident(known::HARD_WIPE.index, |c| Some(hard_wipe_body(c)));
+                    let first = self.encounters.saturating_mul(2);
+                    // A wipe re-sends the FIRST index of the current encounter's pair.
+                    if self.queue_wipe_incident(known::INSERTION_POINT.index, |c| insertion_point_body(c, first)).is_none() {
+                        tracing::warn!("script bridge: checkpoint index {first} does not fit the 4-bit field; no insertion_point sent");
+                    }
+                }
+                1 => {
+                    // The reset list, generation + 1, lifetime 0.
+                    let changed = self.rows.wipe_reset();
+                    self.rows.bump_generation();
+                    if let Some(run) = self.run.as_mut() {
+                        run.lifetime_state = 0;
+                        run.lifetime_unsent = true;
+                    }
+                    self.set_lifetime();
+                    self.wipe_pin = Some(w.start + after);
+                    tracing::info!("⭐ script bridge: hard wipe: reset list (generation {}, {changed} rows reset, lifetime 0)", self.rows.generation());
+                }
+                2 => self.rows.request_full(),
+                _ => {
+                    if let Some(run) = self.run.as_mut() {
+                        run.lifetime_state = 3;
+                        run.lifetime_unsent = true;
+                    }
+                    self.set_lifetime();
+                    self.queue_wipe_incident(known::RESTART_370.index, |c| Some(restart_body(c)));
+                    self.send(HostMsg::HardWipe);
+                }
+            }
+            w.step += 1;
+        }
+        self.wipe = Some(w);
+        self.wipe_row(w.start, tick);
+    }
+
+    /// An encounter (a script phase after the opening) started: the insertion_point pair, indices 2n
+    /// and 2n + 1, one after the other. None at the opening; not for the scripts' own restart of the
+    /// phase during a wipe. LAB: which phases are encounters is not known; every phase after the
+    /// first stands in, and the phase's own repeat sends nothing.
+    fn encounter_started(&mut self, index: u32) {
+        if index == 0 || self.wipe.is_some() || self.pair_phase == Some(index) {
+            return;
+        }
+        self.pair_phase = Some(index);
+        self.encounters += 1;
+        let n = self.encounters;
+        for i in [2 * n, 2 * n + 1] {
+            if self.queue_wipe_incident(known::INSERTION_POINT.index, |c| insertion_point_body(c, i)).is_none() {
+                tracing::warn!("script bridge: checkpoint index {i} does not fit the 4-bit field; no insertion_point sent");
+            }
+        }
+    }
+
     fn apply(&mut self, msg: SidecarMsg, now: Instant) {
         let Some(run) = self.run.as_mut() else { return };
         match msg {
@@ -3233,6 +3416,9 @@ impl ScriptBridge {
                     run.ramp_armed_at = Some(now);
                 }
                 self.set_lifetime();
+                if self.hard_wipe {
+                    self.encounter_started(index);
+                }
             }
             SidecarMsg::Event { bundle, event_id, state, reason } => {
                 tracing::info!(
@@ -3374,8 +3560,14 @@ impl ScriptBridge {
                     "script bridge: hard wipe {} for this phase (hardWipeGlobals row)",
                     if armed { "armed" } else { "disarmed" }
                 );
+                self.wipe_armed = armed;
             }
             SidecarMsg::AllDead {} => {
+                // D1_AH_HARD_WIPE: the scripts' own `all_dead` starts the timed wipe too, when our
+                // own count of death reports has not (the client's 2079s are the primary signal).
+                if self.hard_wipe {
+                    self.wipe_begin(now);
+                }
                 tracing::warn!("script bridge: the scripts report every player dead (the activity framework decides the wipe; no 56578 handshake yet)");
                 self.framework_events.push(crate::encounter_framework::Event::AllPlayersDead);
             }
@@ -3464,6 +3656,11 @@ impl ScriptBridge {
                 }
             }
             match ours {
+                // D1_AH_HARD_WIPE: a wipe in progress owns the lifetime (the 0 then 3 of its steps); the
+                // scripts' own reset of the phase does not move it until the results (6 and up).
+                Some(s) if self.wipe.is_some() && s < 6 => {
+                    tracing::debug!("script bridge: lifetime {s} (script state {state}) skipped: a hard wipe is running (D1_AH_HARD_WIPE)");
+                }
                 // After the ramp, and while it steps, the scripts' initial state (below 3) does not
                 // drag the lifetime back; the next phase 0 (a restart) clears this.
                 Some(s) if (run.ramp_done || matches!(run.start_ramp, 1 | 2)) && s < 3 => {
@@ -3625,6 +3822,7 @@ impl ScriptBridge {
         self.devices_due(now);
         self.list_retry_due(now);
         self.drive(now);
+        self.wipe_due(now);
         let mut frame = None;
         // Results come back in submission order: frames and completion bodies.
         while let Some(done) = self.codec.as_mut().and_then(CodecWorker::poll) {
@@ -3727,7 +3925,9 @@ impl ScriptBridge {
                     _ => None,
                 });
                 // Never stamp 0 (run fg2f's unanswered list was stamp 0; every answered one was not).
-                let stamp = pinned.unwrap_or_else(|| self.rows.tick(now)).max(1);
+                // D1_AH_HARD_WIPE: the wipe's reset list (lifetime 0) carries the stamp the contract gives it.
+                let wipe_pin = if plan.full && lifetime == Some(0) { self.wipe_pin.take() } else { None };
+                let stamp = pinned.or(wipe_pin).unwrap_or_else(|| self.rows.tick(now)).max(1);
                 match self.rows.stamp_at(&mut f.bytes, f.stamp_bit, plan.init, stamp) {
                 Ok(()) => {
                     self.rows.sent(&plan, now);
@@ -3808,6 +4008,79 @@ pub fn unarmed_until(activity: u16) -> Option<i32> {
 fn scoreboard_knob() -> bool {
     std::env::var("D1_AH_SCRIPTS_SCOREBOARD").is_ok_and(|v| v.trim() == "1")
 }
+
+/// `D1_AH_HARD_WIPE=1` (default off; anything else is off).
+pub fn hard_wipe_knob() -> bool {
+    std::env::var("D1_AH_HARD_WIPE").is_ok_and(|v| v.trim() == "1")
+}
+
+/// The client's `player_resurrected` (56578 index 3615; `player_spawned` 566 and
+/// `player_spawned_initial` 2014 are [`known`]): with them, the end of a wipe.
+const INCIDENT_PLAYER_RESURRECTED: u32 = 3615;
+
+/// Wipe contract: the 8-byte key of every incident body, constant for the whole captured run.
+/// LAB: a 51539 value; whose id it is (host, session or member) is unknown, so it is sent as captured.
+/// The player key the host uses elsewhere (identity `+0x18`) is not shown to be this one.
+pub const WIPE_INCIDENT_KEY: [u8; 8] = [0x00, 0x1E, 0x26, 0xE9, 0x76, 0x64, 0xDA, 0x00];
+
+/// The first 40 bits of the 3732 packed field of the W1 capture's encounter (the Gorgons): bits 0-10
+/// are the constant 00000001100, bits 11-39 the bubble's 29-bit constant.
+/// LAB: the constant is per bubble and not decodable yet, so every bubble is sent this one (a 51539
+/// test target). The 4-bit checkpoint index (bits 40-43) and the 4 pad bits after it are ours.
+pub const INSERTION_PACKED_PREFIX: u64 = 0x01_9500_9905;
+
+/// `[u32 big-endian counter][0x60][8-byte key]`: the head of every wipe incident body (13 bytes).
+pub fn incident_head(counter: u32) -> Vec<u8> {
+    let mut b = counter.to_be_bytes().to_vec();
+    b.push(0x60);
+    b.extend_from_slice(&WIPE_INCIDENT_KEY);
+    b
+}
+
+/// Incident 3026 `hard_wipe`: the head and 8 zero bytes (21 bytes).
+pub fn hard_wipe_body(counter: u32) -> Vec<u8> {
+    let mut b = incident_head(counter);
+    b.extend_from_slice(&[0; 8]);
+    b
+}
+
+/// Incident 370: the head alone (13 bytes).
+pub fn restart_body(counter: u32) -> Vec<u8> {
+    incident_head(counter)
+}
+
+/// Incident 3732 `insertion_point`: the head, the key plus 0x10, and the 6-byte packed field with
+/// the 4-bit checkpoint `index` at bits 40-43 (27 bytes). `None` when the index does not fit 4 bits.
+pub fn insertion_point_body(counter: u32, index: u32) -> Option<Vec<u8>> {
+    if index > 0xF {
+        return None;
+    }
+    let mut b = incident_head(counter);
+    b.extend_from_slice(&u64::from_be_bytes(WIPE_INCIDENT_KEY).wrapping_add(0x10).to_be_bytes());
+    let packed = (INSERTION_PACKED_PREFIX << 8) | u64::from(index << 4);
+    b.extend_from_slice(&packed.to_be_bytes()[2..]);
+    Some(b)
+}
+
+/// One wipe in progress (`D1_AH_HARD_WIPE`). Times are udt 5 ticks (deciseconds since the table's
+/// first call); `start` is the tick the hard-wipe row's countdown starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Wipe {
+    start: u32,
+    /// How many of [`WIPE_STEPS`] have run.
+    step: usize,
+}
+
+/// The countdown's start, after the last member's death report. LAB: the live row came 0.5-0.7 s after.
+pub const WIPE_ROW_DELAY: u32 = 6;
+/// The wipe's steps, in deciseconds after the countdown's start tick (wipe contract: 3026 and 3732
+/// together at 7.0 s; the reset list; its identical repeat about 1.5 s later; lifetime 3 with 370).
+/// LAB: the contract puts the reset list "+0.4 s after the incidents" but stamps it start + 72
+/// (+0.2 s); the stamp is pinned to 72 and the list goes out when it is due. 51539 test target.
+pub const WIPE_STEPS: [u32; 4] = [70, 72, 87, 96];
+/// From this tick after the start the hard-wipe row is back at +0 = 1, +1 = 1 with an idle timer
+/// ("shortly after" the lifetime 3). LAB: two deciseconds is a guess within that.
+pub const WIPE_IDLE_ROW: u32 = 98;
 
 /// ⭐ `D1_AH_SCRIPTS_START_PHASE=INDEX:PHASE[,...]` (lab; process-wide: the world-table region override
 /// in main.rs applies to every join of that activity, later players and public instances too): the activities whose mission scripts start
@@ -6640,5 +6913,294 @@ mod tests {
             assert!(p.take_routed_delta().is_empty(), "bridge {bridge_on}, public {public_on}");
             assert!(entry(&seen.lock().unwrap()[0], group, 4, 52).a_value.is_none());
         }
+    }
+
+    // ── D1_AH_HARD_WIPE: the live host's timed wipe (wipe contract) ──
+
+    fn wipe_key() -> [u8; 8] {
+        WIPE_INCIDENT_KEY
+    }
+
+    /// The incident ids and body bytes of a udt 18 struct image (`incident_image`'s layout).
+    fn unpack(image: &[u8]) -> (u32, Vec<u8>) {
+        let id = u32::from_le_bytes(image[4..8].try_into().unwrap());
+        let n = u32::from_le_bytes(image[0xD4..0xD8].try_into().unwrap()) as usize;
+        (id, image[0xD8..0xD8 + n].to_vec())
+    }
+
+    /// One poll's worth of wire output, with the tick it came at.
+    #[derive(Debug)]
+    enum Out {
+        Incident(u32, u32, Vec<u8>),
+        /// A planned frame: (tick, stamp, generation, full, lifetime, hard-wipe image).
+        Frame(u32, u32, u8, bool, Option<i8>, Option<Vec<u8>>),
+    }
+
+    struct WipeRig {
+        b: ScriptBridge,
+        t: Instant,
+        out: Vec<Out>,
+        seen_frames: usize,
+        group: u32,
+    }
+
+    impl WipeRig {
+        /// A started run (the reveal's world, send-unlisted so every row is in the plans), the hard-wipe
+        /// row, a sequence, a trigger group and a player bundle in the table, armed.
+        fn new(shared: &Arc<Mutex<Shared>>, knob: bool) -> Self {
+            let mut b = bridge(shared, false);
+            b.set_hard_wipe(knob);
+            b.rows.set_send_unlisted(true);
+            let mut t = Instant::now();
+            let mut frames = Vec::new();
+            b.on_client_message(&join(7), 165, HOST, t);
+            b.on_client_message(&slice(25), 165, HOST, t);
+            run_for(&mut b, &mut t, 3.0, &mut frames);
+            let group = b.run.as_ref().expect("run").activity.group_of(CINE);
+            let rows = |b: &mut ScriptBridge| {
+                b.apply(
+                    SidecarMsg::Rows {
+                        changes: vec![
+                            change("hardWipeGlobals", 1, 34, serde_json::json!({"enabled": true})),
+                            change("sequence", 2, 5, serde_json::json!({"playing": {"id": 1, "startedAt": 305}})),
+                            change("triggerGroup", 3, 30, serde_json::json!({"state": 2})),
+                        ],
+                    },
+                    Instant::now(),
+                );
+            };
+            rows(&mut b);
+            b.rows.set(
+                RowKey { group, kind: 12, index: 5 },
+                Row { has_a: true, has_b: false, a: Some((crate::row_encoders::TAG_PLAYER_BUNDLE, vec![0x55; 0x78])), b: None },
+            );
+            b.apply(SidecarMsg::HardWipeArmed { armed: true }, t);
+            let mut rig = Self { b, t, out: Vec::new(), seen_frames: 0, group };
+            rig.step(0.5, shared); // the rows above go out; start from a quiet table
+            rig.out.clear();
+            rig
+        }
+
+        fn tick(&mut self) -> u32 {
+            let t = self.t;
+            self.b.rows.tick(t)
+        }
+
+        /// 100 ms polls for `secs`, recording incidents and planned frames.
+        fn step(&mut self, secs: f32, shared: &Arc<Mutex<Shared>>) {
+            let end = self.t + Duration::from_secs_f32(secs);
+            while self.t < end {
+                self.t += Duration::from_millis(100);
+                let frame = self.b.sensor_due(self.t);
+                let tick = self.b.rows.tick(self.t);
+                let s = shared.lock().unwrap();
+                for plan in &s.frames[self.seen_frames..] {
+                    let wipe = plan.entries.iter().find(|(k, _)| k.kind == 34).and_then(|(_, r)| r.a.as_ref().map(|(_, i)| i.clone()));
+                    let stamp = frame.as_deref().map_or(0, stamp_of);
+                    self.out.push(Out::Frame(tick, stamp, plan.gen, plan.full, lifetime_of(plan), wipe));
+                }
+                self.seen_frames = s.frames.len();
+                drop(s);
+                while let Some(i) = self.b.take_incident() {
+                    let (id, body) = unpack(&i);
+                    self.out.push(Out::Incident(tick, id, body));
+                }
+            }
+        }
+
+        fn incidents(&self) -> Vec<(u32, u32, Vec<u8>)> {
+            self.out.iter().filter_map(|o| if let Out::Incident(t, id, b) = o { Some((*t, *id, b.clone())) } else { None }).collect()
+        }
+
+        fn frames(&self) -> Vec<(u32, u32, u8, bool, Option<i8>, Option<Vec<u8>>)> {
+            self.out.iter().filter_map(|o| if let Out::Frame(a, b, c, d, e, f) = o { Some((*a, *b, *c, *d, *e, f.clone())) } else { None }).collect()
+        }
+    }
+
+    fn le(b: &[u8], at: usize) -> u32 {
+        u32::from_le_bytes(b[at..at + 4].try_into().unwrap())
+    }
+
+    #[test]
+    fn the_wipe_bodies_are_the_pinned_bytes() {
+        let key = wipe_key();
+        let head = |c: u32| {
+            let mut v = c.to_be_bytes().to_vec();
+            v.push(0x60);
+            v.extend_from_slice(&key);
+            v
+        };
+        assert_eq!(key, [0x00, 0x1E, 0x26, 0xE9, 0x76, 0x64, 0xDA, 0x00]);
+        let b = hard_wipe_body(60);
+        assert_eq!((b.len(), &b[..13], &b[13..]), (21, head(60).as_slice(), &[0u8; 8][..]));
+        assert_eq!(restart_body(61), head(61));
+        assert_eq!(restart_body(61).len(), 13);
+        // W1's Gorgons pair: indices 2 and 3 with the captured prefix 01 95 00 99 05.
+        let p = insertion_point_body(62, 2).unwrap();
+        assert_eq!(p.len(), 27);
+        assert_eq!(&p[..13], head(62).as_slice());
+        assert_eq!(&p[13..21], [0x00, 0x1E, 0x26, 0xE9, 0x76, 0x64, 0xDA, 0x10], "key + 0x10");
+        assert_eq!(&p[21..], [0x01, 0x95, 0x00, 0x99, 0x05, 0x20], "W1 Gorgons: 019500990520");
+        assert_eq!(insertion_point_body(1, 3).unwrap()[26], 0x30);
+        assert_eq!(&insertion_point_body(1, 15).unwrap()[21..], [0x01, 0x95, 0x00, 0x99, 0x05, 0xF0]);
+        assert!(insertion_point_body(1, 16).is_none(), "the checkpoint index is 4 bits");
+    }
+
+    #[test]
+    fn the_wipe_incidents_are_in_the_catalogue() {
+        let c = crate::incident_catalog::tests::synthetic();
+        c.verify_known().unwrap();
+        for (k, id, hash) in [
+            (known::HARD_WIPE, 3026, 0xC446_E77Cu32),
+            (known::INSERTION_POINT, 3732, 0xF41E_F26B),
+            (known::RESTART_370, 370, 0x1866_3362),
+        ] {
+            assert_eq!((k.index, k.hash), (id, hash));
+            assert_eq!(c.name_hash(id), Some(hash));
+        }
+        assert_eq!(host_line(&HostMsg::HardWipe), r#"{"type":"hard_wipe"}"#);
+    }
+
+    /// The whole wipe: a death report, the hard-wipe row's countdown, 3026 + 3732 at 7.0 s, the reset
+    /// list (generation + 1, lifetime 0) and its repeat, lifetime 3 with 370, the idle row, and the
+    /// respawn that ends it. Timings are in deciseconds of the table's clock.
+    #[test]
+    fn a_death_report_runs_the_whole_wipe_in_the_pinned_order() {
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let mut rig = WipeRig::new(&shared, true);
+        let gen0 = rig.b.rows.generation();
+        let key_seq = RowKey { group: rig.group, kind: 5, index: 2 };
+        let key_tg = RowKey { group: rig.group, kind: 30, index: 3 };
+        let key_pb = RowKey { group: rig.group, kind: 12, index: 5 };
+        assert_ne!(rig.b.rows.get(&key_seq).unwrap().a.as_ref().unwrap().1[4], 0xFF, "the sequence plays");
+        let (t0, host_counter) = (rig.tick(), (HOST & 0xFFFF) as u32);
+        rig.b.on_client_message(&incident(2079, None), 165, HOST, rig.t);
+        let s = t0 + WIPE_ROW_DELAY;
+        assert_eq!(rig.b.wipe, Some(Wipe { start: s, step: 0 }));
+        rig.step(14.0, &shared);
+
+        // The incidents: 3026 then 3732 in one tick at start + 70, 370 at start + 96; one counter, +1 each.
+        let inc = rig.incidents();
+        let ids: Vec<(u32, u32)> = inc.iter().map(|(t, id, _)| (*t, *id)).collect();
+        assert_eq!(ids, [(s + 70, 3026), (s + 70, 3732), (s + 96, 370)]);
+        assert_eq!(inc[0].2, hard_wipe_body(host_counter));
+        assert_eq!(inc[1].2, insertion_point_body(host_counter + 1, 0).unwrap(), "no encounter yet: index 0");
+        assert_eq!(inc[2].2, restart_body(host_counter + 2));
+
+        // The frames: the countdown row, then the reset list with generation + 1 and lifetime 0, its
+        // repeat, lifetime 3, and the idle row.
+        let frames = rig.frames();
+        let row_of = |f: &(u32, u32, u8, bool, Option<i8>, Option<Vec<u8>>)| f.5.clone().expect("the hard-wipe row is in the plan");
+        let count = frames.iter().find(|f| f.0 == s).expect("the countdown row goes out at its start");
+        let img = row_of(count);
+        assert_eq!((&img[..4], img[4], le(&img, 8), le(&img, 12), le(&img, 0x14), le(&img, 0x18)), (&[1u8, 1, 0, 0][..], 1, 0xDA67_FA46, 0x2598_0646, 70, s));
+        assert_eq!(f32::from_le_bytes(img[0x1C..].try_into().unwrap()), 1.0);
+        let lists: Vec<_> = frames.iter().filter(|f| f.3 && f.4 == Some(0)).collect();
+        assert_eq!(lists.len(), 2, "the reset list and its repeat: {frames:?}");
+        assert_eq!((lists[0].0, lists[0].1, lists[0].2), (s + 72, s + 72, gen0 + 1), "gen + 1, stamp = start + 72");
+        assert_eq!((lists[1].0, lists[1].2), (s + 87, gen0 + 1), "the identical list 1.5 s later");
+        let reset = row_of(lists[0]);
+        assert_eq!((&reset[..2], reset[4], le(&reset, 0x14)), (&[1u8, 0][..], 0, 0), "+0 = 1, +1 = 0, the timer idle");
+        let live = frames.iter().find(|f| f.4 == Some(3) && f.0 == s + 96).expect("lifetime 3 with the 370");
+        assert!(!live.3 && live.2 == gen0 + 1);
+        let idle = frames.iter().find(|f| f.0 >= s + 98 && f.5.is_some()).expect("the idle row");
+        assert_eq!((&row_of(idle)[..2], row_of(idle)[4]), (&[1u8, 1][..], 0), "+0 = 1, +1 = 1, idle timer");
+        // The reset itself: sequence start -1 / step 0xFF, trigger group 0, bundle +8..+15 zeroed.
+        let seq = rig.b.rows.get(&key_seq).unwrap().a.clone().unwrap().1;
+        assert_eq!((le(&seq, 0), seq[4]), (0xFFFF_FFFF, 0xFF));
+        assert_eq!(rig.b.rows.get(&key_tg).unwrap().a.clone().unwrap().1[8], 0);
+        let pb = rig.b.rows.get(&key_pb).unwrap().a.clone().unwrap().1;
+        assert_eq!((&pb[8..16], pb[7], pb[16]), (&[0u8; 8][..], 0x55, 0x55));
+        // The scripts re-place the encounter when the lifetime 3 goes out.
+        let sent = shared.lock().unwrap().sent.clone();
+        assert_eq!(sent.iter().filter(|m| **m == HostMsg::HardWipe).count(), 1);
+        // The respawn ends it; another respawn changes nothing.
+        assert!(rig.b.wipe.is_some_and(|w| w.step == 4), "waiting for the client's respawn");
+        rig.b.on_client_message(&chain(&[566, 3615, 2014]), 165, HOST, rig.t);
+        assert_eq!(rig.b.wipe, None);
+        rig.step(3.0, &shared);
+        assert!(rig.incidents().len() == 3, "no more incidents after the wipe");
+    }
+
+    #[test]
+    fn a_wipe_waits_for_every_member_and_for_the_darkness() {
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let mut rig = WipeRig::new(&shared, true);
+        rig.b.on_client_message(&join(8), 165, HOST, rig.t);
+        assert_eq!(rig.b.players.len(), 2);
+        rig.b.on_client_message(&incident(2079, None), 165, HOST, rig.t);
+        assert_eq!(rig.b.wipe, None, "one of two is dead");
+        // The first member respawns (a revive): the count falls back.
+        rig.b.on_client_message(&incident(3615, None), 165, HOST, rig.t);
+        rig.b.on_client_message(&incident(2079, None), 165, HOST, rig.t);
+        assert_eq!(rig.b.wipe, None);
+        rig.b.on_client_message(&incident(2079, None), 165, HOST, rig.t);
+        assert!(rig.b.wipe.is_some(), "both dead");
+        // Not in a darkness zone: no wipe.
+        let shared2 = Arc::new(Mutex::new(Shared::default()));
+        let mut lit = WipeRig::new(&shared2, true);
+        lit.b.apply(SidecarMsg::HardWipeArmed { armed: false }, lit.t);
+        lit.b.on_client_message(&incident(2079, None), 165, HOST, lit.t);
+        assert_eq!(lit.b.wipe, None);
+    }
+
+    /// The scripts' own `all_dead` starts it too (when the client's reports did not).
+    #[test]
+    fn the_sidecars_all_dead_starts_the_wipe_once() {
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let mut rig = WipeRig::new(&shared, true);
+        rig.b.apply(SidecarMsg::AllDead {}, rig.t);
+        let first = rig.b.wipe;
+        assert!(first.is_some());
+        rig.step(0.3, &shared);
+        rig.b.apply(SidecarMsg::AllDead {}, rig.t);
+        assert_eq!(rig.b.wipe, first, "a second all_dead does not restart it");
+    }
+
+    #[test]
+    fn an_encounter_start_sends_the_insertion_point_pair_and_a_wipe_resends_the_first_index() {
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let mut rig = WipeRig::new(&shared, true);
+        let c0 = (HOST & 0xFFFF) as u32;
+        // The opening (phase 0) sends none; the first encounter sends indices 2 and 3 together.
+        rig.b.apply(phase(0, "opening"), rig.t);
+        assert!(rig.b.take_incident().is_none());
+        rig.b.apply(phase(1, "gorgons"), rig.t);
+        rig.b.apply(phase(1, "gorgons"), rig.t); // a repeat of the same phase sends nothing
+        let a = unpack(&rig.b.take_incident().unwrap());
+        let b = unpack(&rig.b.take_incident().unwrap());
+        assert!(rig.b.take_incident().is_none());
+        assert_eq!(a, (3732, insertion_point_body(c0, 2).unwrap()));
+        assert_eq!(b, (3732, insertion_point_body(c0 + 1, 3).unwrap()));
+        assert_eq!(&a.1[21..], [0x01, 0x95, 0x00, 0x99, 0x05, 0x20], "the W1 Gorgons bytes");
+        rig.b.apply(phase(2, "next"), rig.t);
+        assert_eq!(unpack(&rig.b.take_incident().unwrap()).1[26], 0x40);
+        assert_eq!(unpack(&rig.b.take_incident().unwrap()).1[26], 0x50);
+        // A wipe in the second encounter re-sends the FIRST index of its pair: 4.
+        rig.b.on_client_message(&incident(2079, None), 165, HOST, rig.t);
+        rig.step(8.0, &shared);
+        let inc = rig.incidents();
+        assert_eq!(inc[1].1, 3732);
+        assert_eq!(inc[1].2, insertion_point_body(c0 + 4 + 1, 4).unwrap());
+    }
+
+    /// With the knob off the same inputs produce the same wire output as before: no incidents, no
+    /// generation bump, no lifetime change, no pair, and the hard-wipe row as the encoder wrote it.
+    #[test]
+    fn with_the_knob_off_nothing_changes() {
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let mut rig = WipeRig::new(&shared, false);
+        let gen0 = rig.b.rows.generation();
+        let before = rig.b.rows.get(&RowKey { group: rig.group, kind: 34, index: 1 }).cloned();
+        rig.b.apply(phase(1, "gorgons"), rig.t);
+        rig.b.on_client_message(&incident(2079, None), 165, HOST, rig.t);
+        rig.b.apply(SidecarMsg::AllDead {}, rig.t);
+        rig.step(14.0, &shared);
+        assert_eq!(rig.b.wipe, None);
+        assert!(rig.incidents().is_empty(), "no incident: {:?}", rig.incidents());
+        assert_eq!(rig.b.rows.generation(), gen0);
+        assert!(rig.frames().iter().all(|f| f.2 == gen0 && !(f.3 && f.4 == Some(0))), "no reset list");
+        assert_eq!(rig.b.rows.get(&RowKey { group: rig.group, kind: 34, index: 1 }).cloned(), before);
+        assert!(!shared.lock().unwrap().sent.contains(&HostMsg::HardWipe));
     }
 }

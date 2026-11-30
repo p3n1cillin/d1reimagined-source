@@ -46,7 +46,14 @@ pub mod known {
     /// 1851 with this one; the host's answer was the special weapon's push).
     pub const TUTORIAL_WEAPON_SPECIAL: Known = Known { index: 1131, hash: 0x4BE0_1A52, name: "tutorial_weapon_special" };
 
-    pub const ALL: [Known; 10] = [
+    /// D1_AH_HARD_WIPE: the host's wipe incidents (wipe contract: 51539 ids translated by exact name hash).
+    pub const HARD_WIPE: Known = Known { index: 3026, hash: 0xC446_E77C, name: "hard_wipe" };
+    pub const INSERTION_POINT: Known = Known { index: 3732, hash: 0xF41E_F26B, name: "insertion_point" };
+    /// Unnamed in the catalogue; the host sends it with the wipe's lifetime 3 and at the Gorgons start.
+    /// Its name is not known, so `verify_known` checks only its hash against the table.
+    pub const RESTART_370: Known = Known { index: 370, hash: 0x1866_3362, name: "" };
+
+    pub const ALL: [Known; 13] = [
         CINEMATIC_FINISHED,
         CINEMATIC_STARTED,
         CINEMATIC_SKIP,
@@ -57,6 +64,9 @@ pub mod known {
         PLAYER_DIED,
         INVENTORY_ITEM_ADDED,
         TUTORIAL_WEAPON_SPECIAL,
+        HARD_WIPE,
+        INSERTION_POINT,
+        RESTART_370,
     ];
 }
 
@@ -156,7 +166,7 @@ impl IncidentCatalog {
     /// Refuse a table that disagrees with an identity the bridge acts on.
     pub fn verify_known(&self) -> Result<(), String> {
         for k in known::ALL {
-            if self.name_hash(k.index) != Some(k.hash) || fnv1(k.name) != k.hash {
+            if self.name_hash(k.index) != Some(k.hash) || (!k.name.is_empty() && fnv1(k.name) != k.hash) {
                 return Err(format!(
                     "incident catalogue disagrees with {} = {} ({:#010x})",
                     k.name, k.index, k.hash
@@ -226,7 +236,9 @@ pub(crate) mod tests {
     #[test]
     fn fnv1_matches_the_catalogue_names() {
         for k in known::ALL {
-            assert_eq!(fnv1(k.name), k.hash, "{}", k.name);
+            if !k.name.is_empty() {
+                assert_eq!(fnv1(k.name), k.hash, "{}", k.name);
+            }
         }
         assert_eq!(fnv1(""), 0x811C_9DC5);
     }
@@ -238,6 +250,9 @@ pub(crate) mod tests {
         assert_eq!(c.index_of(0x4266_0690), Some(965));
         assert_eq!(c.index_of_name("cinematic_finished"), Some(891));
         assert_eq!(c.name(1726), Some("cinematic_skip"));
+        assert_eq!(c.name_hash(3026), Some(0xC446_E77C));
+        assert_eq!(c.name(3732), Some("insertion_point"));
+        assert_eq!((c.name(370), c.name_hash(370)), (None, Some(0x1866_3362)), "370 is unnamed");
         assert_eq!(c.label(3), "3 0x10000003");
         let head = "index\tname_hash\tname\tpayload_selector\taux\n";
         assert!(IncidentCatalog::parse(&format!("{head}1\t0x00000001\t\t0\tx\n")).is_err(), "gap");
