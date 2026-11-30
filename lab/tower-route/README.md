@@ -184,7 +184,7 @@ It logs one line per pass. `--dry-run` only prints the decisions. Offline tests:
 
 In game (build 56578, runs gc4 and gc5, A Guardian Rises from the start):
 - the loop skipped both opening cutscenes;
-- the highway route (229 m, about 33 s) fired Enter the Wall;
+- the highway route (229 m in 32-34 s, gc4 and gc5) fired Enter the Wall;
 - the loop walked the Breach route itself to the investigate-the-wall and weapon triggers (phase 3).
 The routes are recordings kept outside the repository.
 

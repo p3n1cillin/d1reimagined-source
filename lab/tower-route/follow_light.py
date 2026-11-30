@@ -2,7 +2,7 @@
 """Follow the Ghost's light through a dark area, the way a player does in the Wall: grab the emulator's own
 frame, find the blue-white glow, turn toward it and walk. Lab tool; posted keys (D1_KEYS_POST=1).
 
-    follow_light.py [--max-s 90] [--until-log HOST_LOG --until 'player trigger 0x992bb471/0x1d/35']
+    follow_light.py [--max-s 90] [--until-log HOST_LOG --until 'player trigger <ref>']
 
 The glow test (bright, blue well above red) and the HUD regions it ignores are lab tuning read from
 run gc4's frames (build 56578): the radar (top left), the Ghost speaker icon (top right) and the
