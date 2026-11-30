@@ -1,6 +1,6 @@
 # Roadmap: from here to the whole game
 
-Updated 29 November 2026. **Update this file in the same pull request as any change that moves a
+Updated 30 November 2026. **Update this file in the same pull request as any change that moves a
 milestone.** [`docs/STATUS.md`](../../docs/STATUS.md) has the evidence, row by row.
 [`docs/COVERAGE.md`](../../docs/COVERAGE.md) lists every Year 3 system. [`TODO.md`](TODO.md) is the work queue.
 
@@ -33,7 +33,7 @@ now passed.
 | **3. A Guardian Rises, start to finish** | **Partial, in game.** Both halves run on the real 56578 scripts:<ul><li>to the hangar (agr19 to agr24);</li><li>from the last phase through the completion, rewards, CONTINUE, the reveal and Tower North (gh64).</li></ul> | No single run plays the hangar fight through: the unattended fighter dies there in some runs. See milestone 6. |
 | **4. Story missions** | **Started, in game.**<ul><li>Restoration's first objective, where the Ghost deploys at the crash site (rst25), and its ending (rst29).</li><li>The Dark Within reaches the dome (dw5).</li><li>The Speaker (spk3, spk7) and The Awoken (awk5) cinematics play.</li></ul> | Restoration's middle and every later mission. Each needs its scripts, its public regions and a player who can walk and fight it. |
 | **5. Strikes, raids, patrol, public events** | **Offline.** Live-capture fixtures:<ul><li>start slice sets for most activities (#419, #425);</li><li>Vault of Glass: public start 224, darkness zones, checkpoints and a capture sequence (#428);</li><li>Crota's End;</li><li>patrol and public-event captures (#328).</li></ul> | None played in game yet. The raid encounter logic (wipes, the Templar teleports, Gorgon attempts) is not implemented. No 56578 script exists for Vault of Glass. |
-| **6. A player that plays** (lab bot for unattended runs and testing) | **Partial, in game.** The smooth walker (pure pursuit) beat the old walker in run nr1 (#426). The game's own AI nav mesh (about 55,000 polygons in one Cosmodrome extraction) is decoded and routes over it (branch lab/navmesh-main, in review). The host writes its live mission state to a status file (#427), and the goal loop reads it to walk to the current objective (branch lab/goal-loop, in review). | Over the nav mesh the walker was slower than the hand route in run nm1 (corner clearance; run nm2 tests a wider margin). The goal loop's nav-point mapping is unproven in game. Combat: enemy types, shields, ammo and supers are not decoded, so hangar fights still vary. |
+| **6. A player that plays** (lab bot for unattended runs and testing) | **Partial, in game.**<ul><li>The smooth walker beat the old walker (nr1, #426).</li><li>The game's own AI nav mesh is decoded and the walker plans over it (#430). Over the hangar legs the mesh route matched the hand route and, at a 1.2 m margin, beat it on the return (6.5 s against 7.6 s, no recovery; nm4, nm5).</li><li>The host writes its live mission state (#427). The goal loop reads it, skips cutscenes, and walks recorded phase routes where the server names no position. A Guardian Rises ran from the start to phase 3 (Enter the Wall, then the Breach's weapon trigger) in gc4 and gc5.</li></ul> | <ul><li>The AI nav mesh has no polygons inside the Wall or on player-only climbs. The terrain collision is decoded, but the Wall's model collision is only placed at runtime (a live physics-world read is next).</li><li>The probe pairs trigger-volume refs with the wrong boxes.</li><li>The goal loop's nav-point mapping is unproven.</li><li>Combat: enemy types, shields, ammo and supers are not decoded.</li></ul> |
 | **7. Classes, subclasses, abilities, weapons** | **Partial.** In game:<ul><li>each class's starter gear (new1 to new6);</li><li>the Striker's ability rows ([#134](https://github.com/p3n1cillin/d1reimagined-source/issues/134));</li><li>the Khvostov fires and kills, and shows its sight reticle (gh40, gh41);</li><li>equipping ([equip notes](../../notes/ps4-56578-equip-2026-11-01.md));</li><li>dismantling (sense125).</li></ul> | Other subclasses and node choice, ammo and stat fidelity, the other weapon archetypes, exotics. |
 | **8. Progression and persistence** | **Partial.** In game: level-1 fixtures (level1-run2; not the default), and account settings persist (set2, set3; #387). | XP from the game's curves (900 is a placeholder), Light, reputation, three characters per account, and a character that survives restarts. |
 | **9. Multiplayer: fireteams and Crucible** | **Not started in game.** From live captures:<ul><li>a mission is hosted by the leader's console with a public instance beside it;</li><li>members join it;</li><li>peers form a mesh with no relay;</li><li>one Vault of Glass capture shows five members hosted by the leader (build 51539; #428 note).</li></ul> | A second client in the lab, fireteam invites, peer sessions, Crucible matchmaking and private matches. Each peer needs its own account record. |
@@ -42,9 +42,9 @@ now passed.
 ## Next, in order
 
 1. **Navigation good enough for any mission.**
-   - Prove the nav mesh in game: in nm2 the walker should match or beat the hand route with fewer recoveries.
-   - Confirm the goal loop's objective-to-position mapping.
-   - Then walk Restoration's middle and the AGR hangar from the objective alone, with no recorded route.
+   - A player walk mesh where the AI mesh has none: place the Wall's collision from a live physics-world read, then build a walk mesh (Recast).
+   - Fix the probe's trigger-volume pairing, and generate the objective, trigger and volume table for every mission from the game's object names.
+   - Then A Guardian Rises from start to the hangar unattended, and Restoration's middle, from objectives rather than recordings.
 2. **Combat that survives.**
    - Decode enemy type, shield, ammo and super state from memory.
    - Then repeat the hangar fight until A Guardian Rises plays through in one run.
@@ -52,7 +52,7 @@ now passed.
    - Restoration's middle, then The Dark Within.
    - Then each later Earth mission from its 56578 scripts, recording which systems each one needs.
 4. **The first strike** (The Devils' Lair), with its live-capture fixtures.
-5. **Merge the emulator rebase into the fork's `d1`** (fork PR 19) and refresh STATUS/COVERAGE to the new build.
+5. **Bungie's architecture as the spec.** Check our hosts against Bungie's published design (mission, bubble and public hosts; sensors and reconcile; the physics host on a console), add checkpoint relaunch from the server's `insertion_point` incidents, and replay live captures against our host as conformance tests.
 6. **Multiplayer groundwork:** a second emulated client in the lab, then a two-player fireteam in a mission.
 
 ## How to keep this file honest

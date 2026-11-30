@@ -164,3 +164,35 @@ about a second, and a pass over 3 s logs `slow pass`.
   bar to refill.
 
 All thresholds are lab tuning from build 56578 runs, not game data.
+
+## Walking to the current objective (`goal.py`)
+
+`goal.py --status FILE --navmesh CACHE [--routes DIR] [--post] [--max-s N] [--once] [--dry-run]` reads the
+activity host's status file (run the host with `D1_AH_STATUS_FILE=FILE`). Each pass it does one of these:
+- **Skip a cutscene.** While the last incident is `cinematic_started` or a cinematic row plays, it presses
+  the game's Skip (nudge, cross, circle), at most `SKIP_MAX` times per cutscene, so a stale incident cannot
+  hold it.
+- **Walk to the objective.** It takes the first `active` objective with a nav ref (else the first
+  `incoming`), looks up the nav point's position (`tools/ps4_setup/d1-world-probe.py navpoints --json`) and
+  walks there with `nav.py x,y --navmesh CACHE --steer smooth`, stopping within 3 m (lab tuning).
+- **Walk the phase's recorded route.** When the server names no position (A Guardian Rises' tutorial
+  objectives are client-owned), it walks `DIR/<phase name>.json` with the smooth walker. It waits until the
+  probe can read the Guardian, dismisses a notice first, and retries a failed route `ROUTE_TRIES` times
+  `ROUTE_RETRY_S` apart.
+
+It logs one line per pass. `--dry-run` only prints the decisions. Offline tests: `tests/test_goal_loop.py`.
+
+In game (build 56578, runs gc4 and gc5, A Guardian Rises from the start):
+- the loop skipped both opening cutscenes;
+- the highway route (229 m, about 33 s) fired Enter the Wall;
+- the loop walked the Breach route itself to the investigate-the-wall and weapon triggers (phase 3).
+The routes are recordings kept outside the repository.
+
+`follow_light.py` steers toward the Ghost's blue glow in the emulator's own frame (F12 screenshots, HUD
+masked). Its glow test is lab tuning from gc4 frames.
+
+Unproven:
+- the mapping from a status ref `0xHASH/0x2C/N` to the probe's navpoints item `i == N` (in `resolve_nav()`);
+- the probe's trigger-volume boxes, which are known to pair refs with the wrong boxes.
+Next: a player walk mesh where the AI nav mesh has none (inside the Wall), objectives that need an
+interaction, and combat.
