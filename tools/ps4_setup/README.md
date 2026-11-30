@@ -159,3 +159,17 @@ servers.
 ```sh
 python tools/ps4_setup/d1-run-report.py <run-folder>
 ```
+
+## Mission object table
+
+`d1-mission-objects.py WORLD` builds the per-mission object table for build 56578 from the user's own bundle
+export (`D1_BUNDLES_DIR`) and packages (unpacked with the same recipe and `D1_TIGER_UNPACK`, `D1_OODLE_DIR`,
+`D1_NAV_PACKAGES` as `d1-navmesh.py`): each row's name, kind and index, plus the trigger-volume boxes, nav-point
+positions and trigger-to-volume bindings read from the content tags. It writes `tables/<world>__<group>.tsv` and
+`objectives/<world>.json` under `D1_OBJECTS_OUT` (default `<D1_ROOT>/private/mission-objects`); the output is
+game-derived, so it stays out of the repository. `lab/tower-route/goal.py --objectives` reads the JSON. Tests use
+synthetic inputs only (`tests/test_mission_objects.py`).
+
+```sh
+python tools/ps4_setup/d1-mission-objects.py <world>
+```

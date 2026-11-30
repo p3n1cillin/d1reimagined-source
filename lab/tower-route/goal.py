@@ -1,14 +1,16 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Walk toward the mission's current objective, read from the activity host's live status file.
 
-    goal.py --status FILE --navmesh CACHE [--routes DIR] [--post] [--max-s N] [--once] [--dry-run]
+    goal.py --status FILE --navmesh CACHE [--routes DIR] [--objectives FILE] [--post] [--max-s N] [--once] [--dry-run]
 FILE is what the host writes when D1_AH_STATUS_FILE=<path> is set (status_file.rs, schema 1).
 Each pass: probe the objective nav points (d1-world-probe.py navpoints --json), read the status, pick
 the objective (first "active" with a nav ref, else first "incoming"), resolve its nav ref to a world
 position and, if the Guardian is not there yet, run `nav.py x,y --navmesh CACHE --steer smooth`.
 Presses the game's Skip while a cutscene plays (at most SKIP_MAX times per cutscene). When the server
 names no objective position, walks the phase's recorded route (--routes DIR/<phase>.json) once the
-Guardian is readable, with retries, dismissing a notice first. Not proven in game: the nav ref -> position mapping in
+Guardian is readable, with retries, dismissing a notice first. With --objectives FILE (the JSON that
+tools/ps4_setup/d1-mission-objects.py writes) an objective without a server nav ref walks to its own
+trigger volume's centre, else its nav point; nav.py finding no route falls back to the phase route. Not proven in game: the nav ref -> position mapping in
 resolve_nav() is a hypothesis for a lab run to confirm or replace.
 Exit code 0 when the run ends (--once, --dry-run pass, --max-s); argparse's 2 on bad usage.
 """
@@ -61,13 +63,68 @@ def parse_ref(s):
     return None if not m else (int(m.group(1), 16), int(m.group(2), 16), int(m.group(3)))
 
 
-def current_objective(status):
-    """The first 'active' objective with a nav ref, else the first 'incoming' one, else None (list order)."""
-    objs = [o for o in (status or {}).get('objectives') or [] if isinstance(o, dict) and o.get('nav')]
+def load_objectives(path):
+    """The mission-objects table (d1-mission-objects.py output) as {'0xgroup/row' lowercase: entry}, or None
+    for a missing, unreadable or malformed file."""
+    try:
+        data = json.loads(Path(path).read_text(encoding='utf-8'))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    return {str(k).lower(): v for k, v in data.items() if isinstance(v, dict)}
+
+
+def table_entry(table, row):
+    """The table entry for a status objective row ('0xGROUP/0x20/14' -> '0xgroup/14'), or None."""
+    p = parse_ref(row)
+    if not table or not p:
+        return None
+    return table.get('0x%08x/%d' % (p[0], p[2]))
+
+
+def _vec3(v):
+    if isinstance(v, (list, tuple)) and len(v) >= 3 and all(isinstance(x, (int, float)) for x in v[:3]):
+        return tuple(float(x) for x in v[:3])
+    return None
+
+
+def table_target(entry):
+    """(box, nav_pos) of a table entry: box is (centre, half) of the first volume that has one, or None."""
+    box = None
+    for b in (entry or {}).get('volume_boxes') or []:
+        if isinstance(b, (list, tuple)) and len(b) == 2 and _vec3(b[0]) and _vec3(b[1]):
+            box = (_vec3(b[0]), _vec3(b[1]))
+            break
+    return box, _vec3((entry or {}).get('nav_pos'))
+
+
+def in_box(here, box, z_min_half=2.0):
+    """Inside the volume: x/y within the half extents; z within the half extent or z_min_half metres,
+    whichever is larger (z is ignored when here has none)."""
+    c, h = box
+    if abs(here[0] - c[0]) > h[0] or abs(here[1] - c[1]) > h[1]:
+        return False
+    return len(here) < 3 or abs(here[2] - c[2]) <= max(h[2], z_min_half)
+
+
+def current_objective(status, table=None):
+    """The first 'active' objective with a nav ref (or, with a table, a table position), else the first
+    'incoming' one, else None (list order)."""
+    def usable(o):
+        if not isinstance(o, dict):
+            return False
+        if o.get('nav'):
+            return True
+        return table is not None and any(table_target(table_entry(table, o.get('row'))))
+    objs = [o for o in (status or {}).get('objectives') or [] if usable(o)]
     for stage in ('active', 'incoming'):
-        for o in objs:
-            if o.get('stage') == stage:
+        staged = [o for o in objs if o.get('stage') == stage]
+        for o in staged:              # a position the server named wins over the table's
+            if o.get('nav'):
                 return o
+        if staged:
+            return staged[0]
     return None
 
 
@@ -90,9 +147,11 @@ def resolve_nav(ref, navpoints):
     return None
 
 
-def decide(status, navpoints, here=None):
-    """One action: ('wait', reason) | ('walk', (x,y,z), row) | ('arrived', row) | ('unresolved', ref).
-    here is the Guardian's (x, y[, z]); without it the probe's own d2d (planar distance) is used."""
+def decide(status, navpoints, here=None, table=None):
+    """One action: ('wait', reason) | ('walk', (x,y,z), row[, 'table']) | ('arrived', row) | ('unresolved', ref).
+    here is the Guardian's (x, y[, z]); without it the probe's own d2d (planar distance) is used.
+    An objective with no server nav ref takes its position from the table: its volume's centre, else its
+    nav point; arrival is inside the box, else within ARRIVE_M of the nav point (never without here)."""
     if not status:
         return ('wait', 'no status')
     last = status.get('last_incident') or {}
@@ -100,9 +159,17 @@ def decide(status, navpoints, here=None):
         return ('skip', 'cutscene playing (last incident cinematic_started)')
     if any(isinstance(c, dict) and c.get('state') == 'playing' for c in status.get('cinematics') or []):
         return ('skip', 'cinematic row playing')
-    obj = current_objective(status)
+    obj = current_objective(status, table)
     if obj is None:
         return ('wait', 'no objective')
+    if not obj.get('nav'):
+        box, npos = table_target(table_entry(table, obj.get('row')))
+        if here is not None:
+            if box and in_box(here, box):
+                return ('arrived', obj.get('row'))
+            if npos and ((npos[0] - here[0]) ** 2 + (npos[1] - here[1]) ** 2) ** 0.5 <= ARRIVE_M:
+                return ('arrived', obj.get('row'))
+        return ('walk', box[0] if box else npos, obj.get('row'), 'table')
     pos = resolve_nav(obj['nav'], navpoints)
     if pos is None:
         return ('unresolved', obj['nav'])
@@ -128,6 +195,16 @@ def run_probe():
     except (OSError, ValueError, subprocess.SubprocessError, AttributeError) as e:
         log(f'probe failed: {e}')
         return []
+
+
+def run_here():
+    """The Guardian's (x, y, z) from the probe, or None when it is unreadable."""
+    try:
+        r = subprocess.run([sys.executable, str(PROBE), 'player', '--json'], capture_output=True, text=True,
+                           timeout=PROBE_TIMEOUT_S)
+        return _vec3(((json.loads(r.stdout) or {}).get('player') or {}).get('position'))
+    except (OSError, ValueError, subprocess.SubprocessError, AttributeError):
+        return None
 
 
 def run_walk(pos, navmesh, post):
@@ -220,13 +297,35 @@ def unstale(a, st):
     return st
 
 
-def one_pass(a, probe=run_probe, walk=run_walk, skip=press_skip, route=run_route, ready=guardian_ready):
+def walk_route(a, ph, rp, desc, route):
+    """Walk the phase's recorded route (or just log it in a dry run); updates the retry bookkeeping."""
+    if a.dry_run:
+        a.walked_phases[ph] = 'done'
+        log(f'{desc} route {rp.name} [dry-run]')
+    else:
+        code = route(rp, a.post)
+        a.walked_phases[ph] = 'done' if code == 0 else a.walked_phases.get(ph, 0) + 1
+        a.route_retry_at[ph] = time.time() + ROUTE_RETRY_S
+        log(f'{desc} route {rp.name} exit={code}')
+
+
+def _cutscene(st):
+    last = (st or {}).get('last_incident') or {}
+    return (isinstance(last, dict) and last.get('name') == 'cinematic_started') or any(
+        isinstance(c, dict) and c.get('state') == 'playing' for c in (st or {}).get('cinematics') or [])
+
+
+def one_pass(a, probe=run_probe, walk=run_walk, skip=press_skip, route=run_route, ready=guardian_ready, here=run_here):
     """One decision pass; returns the action."""
     nav = probe()
     st = unstale(a, load_status(a.status))
-    act = decide(st, nav)
+    table = getattr(a, 'table', None)
+    # Only a table walk needs the Guardian's position (arrival in the box); probe it only then.
+    cur = current_objective(st, table) if table else None
+    needs_here = cur is not None and not cur.get('nav') and not _cutscene(st)
+    act = decide(st, nav, here() if needs_here else None, table)
     ph = ((st or {}).get('phase') or {}).get('name')
-    obj = current_objective(st) or {}
+    obj = current_objective(st, table) or {}
     desc = f'phase={ph} objective={obj.get("row")}/{obj.get("stage")} ref={obj.get("nav")}'
     if act[0] == 'walk':
         x, y, z = act[1]
@@ -235,6 +334,11 @@ def one_pass(a, probe=run_probe, walk=run_walk, skip=press_skip, route=run_route
         else:
             code = walk(act[1], a.navmesh, a.post)
             log(f'{desc} walk to ({x:.1f}, {y:.1f}, {z:.1f}) exit={code}')
+            if code != 0 and len(act) > 3 and (rp := phase_route(a.routes, ph, a.walked_phases)) is not None \
+                    and time.time() >= a.route_retry_at.get(ph, 0.0) and route_ready(a, ph, ready):
+                log(f'{desc} no route over the nav mesh: falling back to the phase route')   # off-mesh (inside the Wall)
+                walk_route(a, ph, rp, desc, route)
+                act = ('route', str(rp))
     elif act[0] == 'skip':
         if a.dry_run:
             log(f'{desc} skip: {act[1]} [dry-run]')
@@ -245,14 +349,7 @@ def one_pass(a, probe=run_probe, walk=run_walk, skip=press_skip, route=run_route
     elif act[0] == 'wait' and (rp := phase_route(a.routes, ph, a.walked_phases)) is not None \
             and time.time() >= a.route_retry_at.get(ph, 0.0) and route_ready(a, ph, ready):
         # The server named no position (e.g. a client-owned tutorial objective): walk this phase's recorded route.
-        if a.dry_run:
-            a.walked_phases[ph] = 'done'
-            log(f'{desc} route {rp.name} [dry-run]')
-        else:
-            code = route(rp, a.post)
-            a.walked_phases[ph] = 'done' if code == 0 else a.walked_phases.get(ph, 0) + 1
-            a.route_retry_at[ph] = time.time() + ROUTE_RETRY_S
-            log(f'{desc} route {rp.name} exit={code}')
+        walk_route(a, ph, rp, desc, route)
         act = ('route', str(rp))
     elif act[0] == 'wait':
         log(f'{desc} wait: {act[1]}')
@@ -263,7 +360,8 @@ def one_pass(a, probe=run_probe, walk=run_walk, skip=press_skip, route=run_route
     return act
 
 
-def main(argv=None, probe=run_probe, walk=run_walk, sleep=time.sleep, skip=press_skip, route=run_route, ready=lambda: True):
+def main(argv=None, probe=run_probe, walk=run_walk, sleep=time.sleep, skip=press_skip, route=run_route, ready=lambda: True,
+         here=run_here):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('--status', required=True, help='the host status JSON (D1_AH_STATUS_FILE)')
     ap.add_argument('--navmesh', required=True, metavar='CACHE', help='nav mesh tag cache for nav.py')
@@ -273,7 +371,12 @@ def main(argv=None, probe=run_probe, walk=run_walk, sleep=time.sleep, skip=press
     ap.add_argument('--dry-run', action='store_true', help='print decisions without walking')
     ap.add_argument('--routes', metavar='DIR', help='recorded routes by phase name (<phase>.json), walked once each when '
                                                     'the server names no objective position')
+    ap.add_argument('--objectives', metavar='FILE', help='mission-objects table (tools/ps4_setup/d1-mission-objects.py): '
+                                                         "walk to an objective's own volume or nav point")
     a = ap.parse_args(argv)
+    a.table = load_objectives(a.objectives) if a.objectives else None
+    if a.objectives and a.table is None:
+        ap.error(f'--objectives: cannot read a table from {a.objectives}')
     a.walked_phases = {}      # phase -> failed tries, or 'done'
     a.route_retry_at = {}     # phase -> earliest time for the next try
     a.skip_counts = {}        # cinematic_started t_ms -> Skip presses so far
@@ -281,7 +384,7 @@ def main(argv=None, probe=run_probe, walk=run_walk, sleep=time.sleep, skip=press
         ap.error('--max-s must be a positive number of seconds')
     end = time.time() + a.max_s
     while True:
-        act = one_pass(a, probe, walk, skip, route, ready)
+        act = one_pass(a, probe, walk, skip, route, ready, here)
         if a.once or time.time() >= end:
             return 0
         sleep(SKIP_EVERY_S if act[0] == 'skip' else PASS_SLEEP_S)   # every pass: a failing walk cannot spin the loop

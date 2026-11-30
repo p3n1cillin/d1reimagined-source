@@ -167,7 +167,7 @@ All thresholds are lab tuning from build 56578 runs, not game data.
 
 ## Walking to the current objective (`goal.py`)
 
-`goal.py --status FILE --navmesh CACHE [--routes DIR] [--post] [--max-s N] [--once] [--dry-run]` reads the
+`goal.py --status FILE --navmesh CACHE [--routes DIR] [--objectives FILE] [--post] [--max-s N] [--once] [--dry-run]` reads the
 activity host's status file (run the host with `D1_AH_STATUS_FILE=FILE`). Each pass it does one of these:
 - **Skip a cutscene.** While the last incident is `cinematic_started` or a cinematic row plays, it presses
   the game's Skip (nudge, cross, circle), at most `SKIP_MAX` times per cutscene, so a stale incident cannot
@@ -179,6 +179,13 @@ activity host's status file (run the host with `D1_AH_STATUS_FILE=FILE`). Each p
   objectives are client-owned), it walks `DIR/<phase name>.json` with the smooth walker. It waits until the
   probe can read the Guardian, dismisses a notice first, and retries a failed route `ROUTE_TRIES` times
   `ROUTE_RETRY_S` apart.
+- **Walk to the objective's own volume.** With `--objectives FILE` (the table `tools/ps4_setup/d1-mission-objects.py`
+  writes; keys `0xGROUP/row`, matched to the status row without regard to case), an objective that has no nav
+  ref from the server walks to the centre of its own trigger volume, else to its nav point, over `nav.py
+  --navmesh`. It has arrived inside the volume (x/y within the half extents, z within the half extent or 2 m) or
+  within 3 m of the nav point, using the Guardian position from `d1-world-probe.py player`. If `nav.py` finds no
+  route (off the mesh, as inside the Wall) and `--routes` has the phase's recording, that route is walked
+  instead. Without the table nothing changes.
 
 It logs one line per pass. `--dry-run` only prints the decisions. Offline tests: `tests/test_goal_loop.py`.
 
