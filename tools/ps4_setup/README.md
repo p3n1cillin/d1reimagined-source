@@ -43,6 +43,14 @@ Its defaults recreate run sense73, vendors included. See [lab/tower-route/README
 To play the mission yourself instead, run `d1-agr-run.ps1` alone and take the pad once it reports
 `in gameplay (112)`.
 
+For a person at the controls the whole way, two pieces replace the unattended ones:
+- `-Steps ps4/fixtures/56578/mission/agr-steps-hand-played.txt` serves the same schedule as
+  `agr-steps-divide-waves.txt`, except that the dark room's waits are shorter and its lights trigger, and
+  the three trigger steps from the Divide's gate to Dock 13, go ahead by themselves (6 s and 120 s) when the
+  player has passed the trigger volume. The file's header lists the changes.
+- `d1-agr-postgame-watch.ps1 -Name <the same name>` makes `postgame5.sh`'s pushes from the host log (the
+  Divide, Dock 13, the outro), so the post-game screens fill and CONTINUE leaves for the Tower.
+
 ## 56578 tutorial replay to the Divide
 
 `d1-agr-replay.py` replaces the session-only replay copies. It uses the existing
