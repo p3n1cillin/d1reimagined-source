@@ -1,7 +1,8 @@
 # Per-event handling of pull requests and issues. pull_request_target runs this file from main with a
 # write token, so nothing here checks out or executes pull request code; conventions reads the PR's
 # commits as git objects only.
-# - conventions (required): `area: summary` title, no secrets, no broken relative links;
+# - conventions: moved to conventions.yml (pull_request), since GitHub restricts pull_request_target
+#   on public repositories by default (December 2026);
 # - triage: welcome a first issue or PR; the open-PR limit (3 ready PRs until an author has a PR merged,
 #   then 20, none from 20; drafts don't count); "needs review"; size labels; auto-merge for the maintainer's and Dependabot's PRs;
 # - areas: labels from .github/labeler.yml (they group the weekly release notes);
@@ -21,29 +22,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  conventions:
-    if: github.event_name == 'pull_request_target'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions:
-      contents: read
-    steps:
-      # Current main, not the PR's recorded base, so a PR opened before a check landed still gets it.
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ github.event.repository.default_branch }}
-          fetch-depth: 0
-          persist-credentials: false
-      - env:
-          NUMBER: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          TITLE: ${{ github.event.pull_request.title }}
-          AUTHOR: ${{ github.event.pull_request.user.login }}
-          OWNER: ${{ github.repository_owner }}
-        run: |
-          git fetch --no-tags origin "+refs/pull/$NUMBER/head:refs/pr/head"
-          python3 -I .github/scripts/check_pr.py --base HEAD --head "$HEAD_SHA" --title "$TITLE" --author "$AUTHOR" --owner "$OWNER"
-
   triage:
     if: github.event.action != 'edited' && !endsWith(github.actor, '[bot]') || github.actor == 'dependabot[bot]'
     runs-on: ubuntu-latest
