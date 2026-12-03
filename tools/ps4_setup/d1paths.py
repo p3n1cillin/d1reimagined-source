@@ -18,6 +18,11 @@ Every location resolves lazily, so importing this module never fails. Sources, f
   staging      D1_STAGING      workspace/cfw-staging
   pkg_dir      D1_PKG_DIR      root/01.29/d1shad
   fixtures     D1_FIXTURES     this repository's ps4/fixtures/56578 (served characters, mission lists)
+  game         D1_GAME         no default: a tester's own dump folder (eboot.bin, sce_sys/param.sfo,
+                               packages/); setting it switches the scripts to tester mode
+  server_bin   D1_SERVER_BIN   no default: folder of prebuilt d1-responder, d1-activity-host,
+                               shadnet-server, d1-oracle and d1-pkg; when set, nothing runs cargo
+  manifest     D1_MANIFEST     root/manifests/later-56578-full_en.bin (the served manifest file)
 
 Use from a sibling script (works under `python -I`, which drops the script directory):
 
@@ -44,6 +49,10 @@ LOCATIONS = {
     'pkg_dir': ('root', '01.29/d1shad'),
     # 'repo': below this repository (two folders up from tools/ps4_setup), not below the root.
     'fixtures': ('repo', 'ps4/fixtures/56578'),
+    # No default and no D1_ROOT needed: unset raises D1PathError (use is_set()).
+    'game': ('none', None),
+    'server_bin': ('none', None),
+    'manifest': ('root', 'manifests/later-56578-full_en.bin'),
 }
 REPO = Path(__file__).resolve().parents[2]
 
@@ -98,12 +107,18 @@ def resolve(name):
     parent, below = LOCATIONS[name]
     if parent == 'repo':
         return REPO.joinpath(*below.split('/')), 'default'
+    if parent == 'none':
+        raise D1PathError(f'd1paths: {name} is not set. Set the environment variable {env_name(name)} '
+                          f'or the "{name}" key in {config_file()}.')
     if parent is None:
         raise D1PathError(
             'd1paths: the D1 root folder is not set. Either set the environment variable D1_ROOT\n'
             '(e.g. D1_ROOT=D:/Games/D1), or create ' + str(config_file()) + ' containing\n'
             '{"root": "D:/Games/D1"} (see tools/ps4_setup/paths.example.json). Individual locations\n'
             'can be set the same way: ' + ', '.join(env_name(n) for n in LOCATIONS if LOCATIONS[n][0]) + '.')
+    if name == 'staging' and is_set('game') and not is_set('workspace'):
+        # Tester mode (D1_GAME set, no lab workspace): runs write beside paths.json.
+        return config_file().resolve().parent / 'staging', 'default'
     return resolve(parent)[0].joinpath(*below.split('/')), 'default'
 
 
@@ -120,6 +135,18 @@ def workspace(): return get('workspace')
 def staging(): return get('staging')
 def pkg_dir(): return get('pkg_dir')
 def fixtures(): return get('fixtures')
+def game(): return get('game')
+def server_bin(): return get('server_bin')
+def manifest(): return get('manifest')
+
+
+def is_set(name):
+    """True when the location resolves (set, or has a default); never raises."""
+    try:
+        resolve(name)
+        return True
+    except SystemExit:
+        return False
 
 
 def main():
@@ -133,7 +160,8 @@ def main():
             path, source = resolve(name)
         except D1PathError as e:
             print(f'{name:12} {env_name(name):15} unresolved')
-            failed = e
+            if LOCATIONS[name][0] != 'none':
+                failed = e
             continue
         print(f'{name:12} {env_name(name):15} {source:8} {path}')
     if failed:

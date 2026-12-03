@@ -15,6 +15,11 @@
 #   Staging      D1_STAGING      Workspace\cfw-staging
 #   PkgDir       D1_PKG_DIR      Root\01.29\d1shad
 #   Fixtures     D1_FIXTURES     this repository's ps4\fixtures\56578 (served characters, mission lists)
+#   Game         D1_GAME         no default: a tester's own dump folder (eboot.bin, sce_sys\param.sfo, packages\).
+#                                Setting it switches the scripts to tester mode.
+#   ServerBin    D1_SERVER_BIN   no default: folder of prebuilt d1-responder, d1-activity-host, shadnet-server,
+#                                d1-oracle and d1-pkg (.exe); when set, nothing runs cargo
+#   Manifest     D1_MANIFEST     Root\manifests\later-56578-full_en.bin (the served manifest file)
 #
 # In a script body:        . "$PSScriptRoot/D1Paths.ps1"; Get-D1Path Workspace
 # In a param() default:    [string]$Repo = (& "$PSScriptRoot/D1Paths.ps1" Workspace)
@@ -31,6 +36,10 @@ $script:D1PathLocations = [ordered]@{
     PkgDir      = @{ Key = 'pkg_dir';     Parent = 'Root';      Below = '01.29\d1shad' }
     # 'Repo': below this repository (two folders up from tools/ps4_setup), not below the root.
     Fixtures    = @{ Key = 'fixtures';    Parent = 'Repo';      Below = 'ps4\fixtures\56578' }
+    # No default and no D1_ROOT needed: unset means "not in use" (see Test-D1PathSet).
+    Game        = @{ Key = 'game';        Parent = $null;       Below = $null; NoDefault = $true }
+    ServerBin   = @{ Key = 'server_bin';  Parent = $null;       Below = $null; NoDefault = $true }
+    Manifest    = @{ Key = 'manifest';    Parent = 'Root';      Below = 'manifests\later-56578-full_en.bin' }
 }
 $script:D1RepoRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 
@@ -44,6 +53,8 @@ function Get-D1PathConfigFile {
     }
     Join-Path (Join-Path $base 'd1reimagined') 'paths.json'
 }
+
+function Get-D1ConfigDir { Split-Path ([IO.Path]::GetFullPath((Get-D1PathConfigFile))) -Parent }
 
 function ConvertTo-D1CleanPath([string]$Value) {
     $Value = [Environment]::ExpandEnvironmentVariables($Value)
@@ -70,11 +81,19 @@ function Resolve-D1Path {
     if ($entry.Parent -eq 'Repo') {
         return [pscustomobject]@{ Name = $Name; Variable = $envName; Source = 'default'; Path = (Join-Path $script:D1RepoRoot $entry.Below) }
     }
+    if ($entry.NoDefault) {
+        throw "D1Paths: $Name is not set. Set the environment variable $envName or the '$($entry.Key)' key in $file."
+    }
     if (-not $entry.Parent) {
-        $others = @($script:D1PathLocations.Values | Where-Object { $_.Parent } | ForEach-Object { 'D1_' + $_.Key.ToUpperInvariant() }) -join ', '
+        $others = @($script:D1PathLocations.Values | Where-Object { $_.Parent -or $_.NoDefault } | ForEach-Object { 'D1_' + $_.Key.ToUpperInvariant() }) -join ', '
         throw ("D1Paths: the D1 root folder is not set. Either set the environment variable D1_ROOT " +
             "(e.g. D1_ROOT=D:\Games\D1), or create $file containing {`"root`": `"D:/Games/D1`"} " +
             "(see tools/ps4_setup/paths.example.json). Individual locations can be set the same way: $others.")
+    }
+    # Tester mode (D1_GAME set, no lab workspace): runs write their folders beside paths.json, not below a
+    # D1_ROOT the tester does not have.
+    if ($Name -eq 'Staging' -and (Test-D1PathSet Game) -and -not (Test-D1PathSet Workspace)) {
+        return [pscustomobject]@{ Name = $Name; Variable = $envName; Source = 'default'; Path = (Join-Path (Get-D1ConfigDir) 'staging') }
     }
     $parent = (Resolve-D1Path $entry.Parent).Path
     [pscustomobject]@{ Name = $Name; Variable = $envName; Source = 'default'; Path = (Join-Path $parent $entry.Below) }
@@ -84,13 +103,52 @@ function Get-D1Path {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory, Position = 0)]
-        [ValidateSet('Root', 'Tools', 'ShadPS4', 'LibOrbisPkg', 'ThirdParty', 'Workspace', 'Staging', 'PkgDir', 'Fixtures')]
+        [ValidateSet('Root', 'Tools', 'ShadPS4', 'LibOrbisPkg', 'ThirdParty', 'Workspace', 'Staging', 'PkgDir', 'Fixtures', 'Game', 'ServerBin', 'Manifest')]
         [string]$Name,
         # Optional path below the location, e.g. Get-D1Path Tools 'd1-pad.ps1'.
         [Parameter(Position = 1)][string]$ChildPath
     )
     $p = (Resolve-D1Path $Name).Path
     if ($ChildPath) { Join-Path $p $ChildPath } else { $p }
+}
+
+# True when a location is set (env or paths.json) or has a default; never throws. Use it for the
+# no-default locations: `if (Test-D1PathSet Game) { ...tester mode... }`.
+function Test-D1PathSet {
+    [CmdletBinding()]
+    param([Parameter(Mandatory, Position = 0)][string]$Name)
+    try { $null = Resolve-D1Path $Name; $true } catch { $false }
+}
+
+# Tester mode: D1_GAME resolves, so the tester's own dump, the repository's build registry and (when set)
+# the prebuilt servers stand in for the lab workspace. The lab layout (no D1_GAME) is unchanged.
+function Test-D1TesterMode { Test-D1PathSet Game }
+
+# The build registry: { Path; Registry }. Lab: WORKSPACE\capture-rig\builds.json. Tester mode (or a lab without
+# one): this repository's ps4\capture-rig\builds.json; D1_BUILDS names another file in tester mode only.
+function Get-D1BuildRegistry {
+    $path = $null
+    if ((Test-D1TesterMode) -and $env:D1_BUILDS) { $path = $env:D1_BUILDS }
+    else {
+        try { $w = Join-Path (Get-D1Path Workspace) 'capture-rig\builds.json'; if (Test-Path -LiteralPath $w -PathType Leaf) { $path = $w } } catch { }
+        if (-not $path) { $path = Join-Path $script:D1RepoRoot 'ps4\capture-rig\builds.json' }
+    }
+    if (-not (Test-Path -LiteralPath $path -PathType Leaf)) { throw "D1Paths: no build registry at $path" }
+    $registry = Get-Content -LiteralPath $path -Raw | ConvertFrom-Json
+    $id = if ($env:D1_BUILD) { $env:D1_BUILD } else { $registry.default }
+    [pscustomobject]@{ Path = (Get-Item -LiteralPath $path).FullName; Registry = $registry; Build = $id; Entry = $registry.builds.$id }
+}
+
+# The folder of prebuilt servers (D1_SERVER_BIN), or $null: when set, nothing runs cargo.
+function Get-D1ServerBin { if (Test-D1PathSet ServerBin) { Get-D1Path ServerBin } else { $null } }
+
+# The manifest file location: D1_MANIFEST, else Root\manifests\... ; without a root (tester mode) the same file
+# name in a manifests folder beside paths.json.
+function Get-D1ManifestPath {
+    try { Get-D1Path Manifest }
+    catch {
+        if (Test-D1TesterMode) { Join-Path (Join-Path (Get-D1ConfigDir) 'manifests') 'later-56578-full_en.bin' } else { throw }
+    }
 }
 
 # Called (not dot-sourced) with a name: print that location, e.g. & D1Paths.ps1 Staging 'x.txt'.

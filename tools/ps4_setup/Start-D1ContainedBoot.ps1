@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory)][ValidatePattern('^[A-Za-z0-9_-]{1,64}$')][string]$Name,
     [string]$Build = '',
-    [string]$Repo = (& "$PSScriptRoot\D1Paths.ps1" Workspace),
+    # The lab workspace (D1_WORKSPACE); empty in tester mode (D1_GAME set), which has no workspace.
+    [string]$Repo = '',
     [string]$Emulator = (& "$PSScriptRoot\D1Paths.ps1" ShadPS4 'shadPS4.exe'),
     [string]$HostsList = (Join-Path $PSScriptRoot 'd1-hosts.txt'),
     [string]$Distro = 'Ubuntu-24.04',
@@ -101,16 +102,54 @@ $StartGraceSeconds = $resolved.Value; if ($resolved.Note) { $envNotes += $resolv
 # hosts redirects are applied. No client patch is passed and automatic patch loading is disabled
 # (-i): patches are address-specific. Evidence stays in private staging.
 
+. "$PSScriptRoot\D1Paths.ps1"
+$Tester = (-not $Repo) -and (Test-D1TesterMode)
+if (-not $Repo -and -not $Tester) { $Repo = Get-D1Path Workspace }
+# Prebuilt servers (D1_SERVER_BIN) are used unless -ServerBin names a folder.
+if (-not $ServerBin) { $preset = Get-D1ServerBin; if ($preset) { $ServerBin = $preset } }
+
+# The lab's self-signed server certificate, written as PEM (the formats `openssl req -x509 -newkey rsa:2048
+# -nodes` wrote: a CERTIFICATE block, and an unencrypted PKCS#8 PRIVATE KEY block) from pwsh itself, so no
+# Git openssl is needed. Returns $true when written. Only when this runtime cannot (no ExportPkcs8PrivateKeyPem,
+# before .NET 7) does the caller fall back to Git's openssl.
+function New-D1LabCertificate([string]$CertPath, [string]$KeyPath, [string[]]$DnsNames, [int]$Days = 2) {
+    try {
+        $rsa = [Security.Cryptography.RSA]::Create(2048)
+        $dn = [Security.Cryptography.X509Certificates.X500DistinguishedName]::new("CN=$($DnsNames[0])")
+        $req = [Security.Cryptography.X509Certificates.CertificateRequest]::new($dn, $rsa,
+            [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pkcs1)
+        $san = [Security.Cryptography.X509Certificates.SubjectAlternativeNameBuilder]::new()
+        foreach ($n in $DnsNames) { $san.AddDnsName($n) }
+        $req.CertificateExtensions.Add($san.Build())
+        $req.CertificateExtensions.Add([Security.Cryptography.X509Certificates.X509BasicConstraintsExtension]::new($true, $false, 0, $true))
+        $req.CertificateExtensions.Add([Security.Cryptography.X509Certificates.X509SubjectKeyIdentifierExtension]::new($req.PublicKey, $false))
+        $cert = $req.CreateSelfSigned([DateTimeOffset]::UtcNow.AddMinutes(-5), [DateTimeOffset]::UtcNow.AddDays($Days))
+        [IO.File]::WriteAllText($CertPath, $cert.ExportCertificatePem() + "`n")
+        [IO.File]::WriteAllText($KeyPath, $rsa.ExportPkcs8PrivateKeyPem() + "`n")
+        return $true
+    } catch {
+        Remove-Item -LiteralPath $CertPath, $KeyPath -Force -ErrorAction SilentlyContinue
+        return $false
+    }
+}
+
 function Linux([string]$p) { '/mnt/' + $p.Substring(0, 1).ToLowerInvariant() + ($p.Substring(2) -replace '\\', '/') }
-$registryPath = (Get-Item -LiteralPath (Join-Path $Repo 'capture-rig\builds.json')).FullName
-$registry = Get-Content -LiteralPath $registryPath -Raw | ConvertFrom-Json
+if ($Tester) {
+    # Tester mode: this repository's registry (or D1_BUILDS), the tester's own dump and the manifest file.
+    $reg = Get-D1BuildRegistry
+    $registryPath = $reg.Path; $registry = $reg.Registry
+} else {
+    $registryPath = (Get-Item -LiteralPath (Join-Path $Repo 'capture-rig\builds.json')).FullName
+    $registry = Get-Content -LiteralPath $registryPath -Raw | ConvertFrom-Json
+}
 if ($registry.schema -ne 1) { throw 'Unsupported build registry schema' }
 if (-not $Build) { $Build = if ($env:D1_BUILD) { $env:D1_BUILD } else { $registry.default } }
 $entry = $registry.builds.$Build
 if ($null -eq $entry) { throw "Unknown build: $Build" }
-$launch = Join-Path $Repo $entry.launch
-if (-not $Manifest) { $Manifest = Join-Path $Repo $entry.manifest }
-$out = if ($OutDir) { $OutDir } else { Join-Path $Repo "cfw-staging\contained-boot\$((Get-Date).ToUniversalTime().ToString('yyyyMMdd-HHmmss'))-$Name" }
+$launch = if ($Tester) { Join-Path (Get-D1Path Game) 'eboot.bin' } else { Join-Path $Repo $entry.launch }
+if (-not $Manifest) { $Manifest = if ($Tester) { Get-D1ManifestPath } else { Join-Path $Repo $entry.manifest } }
+$stamp = (Get-Date).ToUniversalTime().ToString('yyyyMMdd-HHmmss')
+$out = if ($OutDir) { $OutDir } elseif ($Tester) { Join-Path (Get-D1Path Staging) "contained-boot\$stamp-$Name" } else { Join-Path $Repo "cfw-staging\contained-boot\$stamp-$Name" }
 if (Test-Path -LiteralPath $out) { throw "Refusing existing output: $out" }
 New-Item -ItemType Directory -Path $out | Out-Null
 $checks = [ordered]@{}
@@ -197,11 +236,17 @@ if ($NoServers) {
 } elseif ($LabIp) {
     $bin = if ($ServerBin) { (Get-Item -LiteralPath $ServerBin).FullName } else { Join-Path $Repo 'd1-server\target\release' }
     $receipt.serverBin = $bin
-    $openssl = 'C:\Program Files\Git\mingw64\bin\openssl.exe'
-    & $openssl req -x509 -newkey rsa:2048 -nodes -keyout (Join-Path $out 'tls.key') -out (Join-Path $out 'tls.crt') -days 2 `
-        -subj '/CN=signon.deadorbit.net' `
-        -addext 'subjectAltName=DNS:signon.deadorbit.net,DNS:signon.gravityshavings.net,DNS:www1.signon.deadorbit.net,DNS:www1.signon.gravityshavings.net' 2>$null
-    if (-not (Test-Path -LiteralPath (Join-Path $out 'tls.key'))) { throw 'Lab certificate generation failed' }
+    $labNames = @('signon.deadorbit.net', 'signon.gravityshavings.net', 'www1.signon.deadorbit.net', 'www1.signon.gravityshavings.net')
+    if (-not (New-D1LabCertificate (Join-Path $out 'tls.crt') (Join-Path $out 'tls.key') $labNames)) {
+        # Fallback only: a runtime without the PEM export methods uses Git's openssl when it is installed.
+        $openssl = 'C:\Program Files\Git\mingw64\bin\openssl.exe'
+        if (Test-Path -LiteralPath $openssl -PathType Leaf) {
+            & $openssl req -x509 -newkey rsa:2048 -nodes -keyout (Join-Path $out 'tls.key') -out (Join-Path $out 'tls.crt') -days 2 `
+                -subj '/CN=signon.deadorbit.net' `
+                -addext "subjectAltName=$(($labNames | ForEach-Object { "DNS:$_" }) -join ',')" 2>$null
+        }
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $out 'tls.key'))) { throw 'Lab certificate generation failed (pwsh 7.3 or newer writes it itself; older needs Git openssl)' }
     $busy = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalPort -in 80,443,8080,8788,3075,31313,31315,32556 })
     if ($busy.Count) { throw "Refusing: server ports already in use: $(@($busy | ForEach-Object { "$($_.LocalAddress):$($_.LocalPort)" }) -join ' ')" }
     # The canonical responder knobs (same as wsl-servers-loopback.sh), transport pointed at the lab.
@@ -213,7 +258,7 @@ if ($NoServers) {
         # The profile fixture is a serialised 01.29 profile object; other builds get the sparse
         # encoder's minimal profile (SOID + orbit destination) with their own instance checksum.
         D1_CHARACTER_LIFECYCLE = '1'
-        D1_PROFILE_FILE = $(if ($Build -eq $registry.reference) { Join-Path $Repo 'capture-rig\profiles\profile-old-russia.bin' } else { '' })
+        D1_PROFILE_FILE = $(if ($Repo -and $Build -eq $registry.reference) { Join-Path $Repo 'capture-rig\profiles\profile-old-russia.bin' } else { '' })
         D1_PUSH_CHARACTER = '1'; D1_PUSH_FAMILY = '4,3'; D1_PUSH_AT = 'echo'; D1_ACTIVITY_HOST = '0'
         D1_IP = $LabIp; D1_BAP_IP = $LabIp; D1_CLIENT_IP = $LabIp; D1_MANIFEST_FILE = $Manifest
         D1_UPLOAD_DIR = (Join-Path $out 'uploads'); D1_CHARACTER_TRANSCRIPT_DIR = (Join-Path $out 'character-transcripts')
