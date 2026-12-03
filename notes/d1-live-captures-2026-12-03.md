@@ -4,7 +4,7 @@ A community member who shared the earlier batches recorded ten more captures of 
 
 ## Coverage
 
-- Three Prison of Elders challenge levels (activities.tsv rows 28, 33 and 38, levels 32, 34 and 35), Lost to Light heroic (239), Shadows at Twilight (226), Blood in the Garden (253), an orbit visit with no activity host, and three Tower visits (row 1).
+- Three Prison of Elders challenges: The Forever Eater (activities.tsv row 28, level 32), Machine Wrath (row 33, level 34) and Skolas's Revenge (row 38, level 35), Lost to Light heroic (239), Shadows at Twilight (226), Blood in the Garden (253), an orbit visit with no activity host, and three Tower visits (row 1).
 - No capture has a public instance: every region record is private.
 
 ## What they check, and the result

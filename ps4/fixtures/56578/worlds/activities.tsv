@@ -29,10 +29,10 @@ index	hash	name	type	world	start_region	start_source	start_public	private_start	
 26	0x115da802	Weekly Nightfall Strike	Strike	cosmo_portal_2	88	capture of 303 (same world)	1	8	0x4786c0e0	generated	client's activity definition names it
 27	0xca475a4c	Prison of Elders	ARENA	arena_champion	8	capture	0	8	0x24c67333	cross-checked	live capture batch 2026-11b (51539); client's activity definition agrees
 28	0x7ba82b47	The Forever Eater	ARENA_CHALLENGE	arena_champion	8	capture	0	8	0x24c67333	cross-checked	live capture batch 2026-12a (51539); client's activity definition agrees
-29	0x7ba82b44	The Forever Eater	ARENA_CHALLENGE	arena_champion	8	capture of 27 (same world)	0	8	0x24c67333	generated	client's activity definition names it
+29	0x7ba82b44	The Forever Eater	ARENA_CHALLENGE	arena_champion	8	capture of 28	0	8	0x24c67333	generated	same name and destination as 28 (cross-checked); client's activity definition names it
 30	0xf32a659d	Broken Legion	ARENA_CHALLENGE	arena_champion	8	capture of 27 (same world)	0	8	0x24c67333	generated	client's activity definition names it
 31	0xf32a659e	Broken Legion	ARENA_CHALLENGE	arena_champion	8	capture of 27 (same world)	0	8	0x24c67333	generated	client's activity definition names it
-32	0x4801f56c	Machine Wrath	ARENA_CHALLENGE	arena_champion	8	capture of 27 (same world)	0	8	0x24c67333	generated	client's activity definition names it
+32	0x4801f56c	Machine Wrath	ARENA_CHALLENGE	arena_champion	8	capture of 33	0	8	0x24c67333	generated	same name and destination as 33 (cross-checked); client's activity definition names it
 33	0x4801f56f	Machine Wrath	ARENA_CHALLENGE	arena_champion	8	capture	0	8	0x24c67333	cross-checked	live capture batch 2026-12a (51539); client's activity definition agrees
 34	0xd119cfe9	Cult of the Worm	ARENA_CHALLENGE	arena_champion	8	capture of 27 (same world)	0	8	0x24c67333	generated	client's activity definition names it
 35	0xd119cfea	Cult of the Worm	ARENA_CHALLENGE	arena_champion	8	capture of 27 (same world)	0	8	0x24c67333	generated	client's activity definition names it
