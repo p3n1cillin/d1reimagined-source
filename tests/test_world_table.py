@@ -258,7 +258,7 @@ class CommittedTablesTest(unittest.TestCase):
         for i, r in a.items():
             if r['status'] == 'cross-checked' and 'names no world' not in r['evidence']:
                 self.assertIn(f'{M.CLIENT} agrees', r['evidence'], i)
-        for i, world in ((160, 'raid_epiphany'), (380, 'raid_promise'), (28, 'arena_champion'), (336, 'arena_goldfish'),
+        for i, world in ((160, 'raid_epiphany'), (380, 'raid_promise'), (29, 'arena_champion'), (336, 'arena_goldfish'),
                          (337, 'arena_angelfish'), (398, 'social_observatory'), (40, 'mercury_social'),
                          (424, 'plaguelands_patrol'), (391, 'mission_hound')):
             self.assertEqual((a[i]['world'], a[i]['status']), (world, 'generated'), i)
