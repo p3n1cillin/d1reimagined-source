@@ -64,7 +64,7 @@ body:
     id: logs
     attributes:
       label: Logs
-      description: Attach the zipped run folder and the emulator log (drag the files here). Remove your IP address, user name and any path with your name in it first. Never attach anything from your dump.
+      description: Attach the emulator log and the launcher log (%LOCALAPPDATA%\d1reimagined\destiny-launcher.log) by dragging the files here. Remove your IP address, user name and any path with your name in it first. Never attach the run folder, the data folder's files, or anything from your dump.
   - type: textarea
     id: screenshots
     attributes:

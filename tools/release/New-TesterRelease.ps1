@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
+#requires -Version 7.3
 <#
 .SYNOPSIS
   Assembles a tester release zip from a clean committed tree and already-built binaries.
@@ -23,7 +24,7 @@ param(
     [Parameter(Mandatory)][string]$LauncherExe,
     [Parameter(Mandatory)][string]$EmulatorDir,
     [Parameter(Mandatory)][string]$ServerDir,
-    [Parameter(Mandatory)][Alias('FortCommit')][string]$ForkCommit,
+    [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{7,40}$')][string]$ForkCommit,
     [string]$Out = (Join-Path (Get-Location) 'dist'),
     [string]$Repo = (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)),
     [int]$MaxFileMB = 50,
@@ -34,7 +35,7 @@ $ErrorActionPreference = 'Stop'
 $ServerExes = 'd1-responder.exe', 'd1-activity-host.exe', 'shadnet-server.exe', 'd1-oracle.exe', 'd1-pkg.exe'
 $Licence = 'Licence: GPL-2.0-or-later. The source for everything in this zip is in this zip (the repository snapshot) and at https://github.com/p3n1cillin/d1reimagined-source ; the emulator is https://github.com/p3n1cillin/d1reimagined-shadps4 (branch d1).'
 # Names that must never ship, matched on the file name or a folder name of the relative path.
-$ForbiddenName = '(?i)\.(pkg|pcap|pcapng|rif|pfs|key|pem|pfx|p12)$|^eboot(\.[^/]*)?$|^config\.json$|^param\.sfo$'
+$ForbiddenName = '(?i)\.(pkg|pcap|pcapng|rif|pfs|key|pem|pfx|p12)$|^eboot(\.[^/]*)?$|^config\.json$|^param\.sfo$|\.(elf|self|sprx|sdat|edat|rap|dmp|cap|har)$'
 $ForbiddenDir = '(?i)^(sce_sys|\.git)$'
 
 function Fail([string]$m) { throw "New-TesterRelease: $m" }
@@ -63,15 +64,14 @@ $binaries = [ordered]@{ 'Destiny.exe' = $LauncherExe; 'bin/shadPS4/shadPS4.exe' 
 foreach ($n in $ServerExes) { $binaries["bin/servers/$n"] = Join-Path $ServerDir $n }
 foreach ($k in $binaries.Keys) { if (-not (Test-Path -LiteralPath $binaries[$k] -PathType Leaf)) { Fail "missing binary for ${k}: $($binaries[$k])" } }
 
-# Emulator runtime files: everything beside shadPS4.exe except user data, config and debug output.
+# Emulator runtime files: an allow list. shadPS4.exe and top-level *.dll files go in; anything else beside it
+# (backups, notes, user data, config, build leftovers, folders) is refused, never swept in.
 $emuRoot = (Resolve-Path -LiteralPath $EmulatorDir).Path
-$emuExtra = @(Get-ChildItem -LiteralPath $emuRoot -Recurse -File | ForEach-Object {
-    $rel = $_.FullName.Substring($emuRoot.Length).TrimStart('\', '/') -replace '\\', '/'
-    $top = ($rel -split '/')[0]
-    if ($rel -ne 'shadPS4.exe' -and $top -ne 'user' -and $rel -notmatch '(?i)(^|/)config\.json$' -and $rel -notmatch '(?i)\.(pdb|log|ilk|exp|lib)$') {
-        [pscustomobject]@{ Path = "bin/shadPS4/$rel"; Size = $_.Length; Source = $_.FullName }
-    }
-})
+$emuAll = @(Get-ChildItem -LiteralPath $emuRoot -Force)
+$emuUnexpected = @($emuAll | Where-Object { $_.PSIsContainer -or ($_.Name -ne 'shadPS4.exe' -and $_.Extension -ne '.dll') } | ForEach-Object { $_.Name })
+if ($emuUnexpected) { Fail "unexpected file in the emulator folder: $($emuUnexpected -join ', '); add it to the allow list or remove it" }
+$emuExtra = @($emuAll | Where-Object { $_.Name -ne 'shadPS4.exe' } | ForEach-Object {
+    [pscustomobject]@{ Path = "bin/shadPS4/$($_.Name)"; Size = $_.Length; Source = $_.FullName } })
 
 # The repository snapshot, listed from the commit itself.
 $tree = (Invoke-Git ls-tree -r -l -z $Commit) -join ''
@@ -130,7 +130,7 @@ try {
         $exeLines
         ''
         $Licence
-        'Bring your own game: this release contains no game files, keys, captures or third-party scripts. You need your own legally obtained dump of CUSA00219 build 56578. See docs/TESTING.md.'
+        'Bring your own game: this release contains no game files, keys or captures. You need your own legally obtained dump of CUSA00219 build 56578. See docs/TESTING.md.'
         'Not affiliated with Bungie.'
     ) -join "`n"
     $utf8 = New-Object System.Text.UTF8Encoding($false)

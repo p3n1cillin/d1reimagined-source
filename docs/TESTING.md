@@ -12,7 +12,7 @@ before you start.
 ## What you need
 
 - Windows 10 or 11, 64-bit, with a GPU that runs Vulkan.
-- PowerShell 7. Install it with:
+- PowerShell 7.3 or newer. Install it with:
 
   ```
   winget install --id Microsoft.PowerShell
@@ -31,37 +31,49 @@ before you start.
    and emulator commits and a SHA-256 for every program. `SHA256SUMS.txt` lets you check them.
 2. Run `Destiny.exe`. The Setup window opens the first time.
 3. In the Setup window:
-   1. **Choose dump.** Pick the folder with your dump.
-   2. **Prepare game data.** This reads your dump and writes the files the emulator needs into the
-      project's data folder. It never changes your dump.
-   3. **Set up network (administrator).** Windows asks for permission. See below for what it changes.
-   4. Look at the check results. Every line should pass. If one fails, see
-      [Reporting a problem](#reporting-a-problem).
+   1. Fill in the two boxes (use **Browse** or paste a path): the **data folder**, where game data and
+      run files are kept, and **your game dump**, the CUSA00219 folder or the folder that holds it.
+   2. Press **Save and check**. The window runs ten checks and shows one row each: `pwsh`, `game`,
+      `eboot_pin`, `param_sfo`, `packages`, `manifest`, `eboot_elf`, `emulator`, `servers` and
+      `network`. A failed row says how to fix it. Press **Save and check** again after each fix.
+   3. **Prepare game data** appears only when `manifest` or `eboot_elf` fails. It writes two files into
+      your data folder, from your dump: the manifest our servers serve, and the plain ELF unwrapped
+      from your `eboot.bin` (no keys, no decryption). Each is checked against the pinned build, and a
+      file that does not match is deleted. Both files are private to you: never post them. Your dump
+      is not changed. This can take a while.
+   4. **Set up network (administrator)** appears only when `network` fails. Windows asks for permission
+      (UAC). The window waits up to ten minutes, then checks again. See below for what it changes.
+   5. When every row passes, close the window.
 4. Press **Play (orbit)** or **Mission 1**. The launcher starts the local servers and the emulator for you.
    Leave the launcher open while you play. Close the game, then the launcher, when you are done.
 
 ## What the network setup changes
 
-The game refuses to run on a loopback-only network. So the setup (`tools/ps4_setup/d1-lab-net.ps1`) makes
-a private, virtual address that nothing outside your PC can reach. It changes three things:
+The game refuses to run on a loopback-only network. So the setup (`tools/ps4_setup/d1-lab-net.ps1`, started
+by `d1-lab-net.cmd`) makes a private, virtual address that nothing outside your PC can reach. It changes
+three things:
 
 - **A virtual network adapter.** It uses the "Microsoft KM-TEST Loopback Adapter" that ships with Windows.
   If it is not installed, Windows' hardware wizard opens and you add it by hand (the script prints the
-  steps). The adapter is renamed "D1 Lab" and gets the address 10.77.0.2/24, with no gateway and no DNS
-  registration.
-- **A firewall rule.** "D1 shadPS4 - block outbound" stops the emulator from sending anything to any
-  address except 10.77.0.0/24. The emulator can only talk to the project's local servers.
-- **Hosts entries.** A block of lines, between `# >>> D1 local redirects` and `# <<< D1 local redirects`,
-  in `C:\Windows\System32\drivers\etc\hosts`. It points the game's old server names (for example
-  `deadorbit.net`, `gravityshavings.net`, the Demonware STUN names and some PlayStation and Bungie
-  names) at 10.77.0.2, so the game finds our local servers. The script saves a copy of your hosts file
-  first, as `hosts.d1-backup-<date>` in the same folder.
+  steps), then run the setup again. The adapter is renamed "D1 Lab" and gets the address 10.77.0.2/24,
+  with no gateway, no DNS registration, IPv6 off and the lowest priority (metric 9999).
+- **A firewall rule.** "D1 shadPS4 - block outbound" stops the emulator, by the exact path of
+  `bin\shadPS4\shadPS4.exe` in the folder you unzipped to, from sending anything to any address except
+  10.77.0.0/24. The emulator can only talk to the project's local servers. **If you move the folder or
+  unzip a new release somewhere else, the rule no longer matches: undo the old setup first, then run
+  Set up network again.**
+- **Hosts entries.** A block in `C:\Windows\System32\drivers\etc\hosts`. It begins with a line starting
+  `# >>> D1 local redirects (` and ends with `# <<< D1 local redirects`. It points the game's old server
+  names (for example `deadorbit.net`, `gravityshavings.net`, the Demonware STUN names and some PlayStation
+  and Bungie names) at 10.77.0.2, so the game finds our local servers. Each run saves a copy of your
+  hosts file first, as another `hosts.d1-backup-<date>` in the same folder.
 
 Nothing is sent to the internet by this setup.
 
 ### Undo
 
-Run `tools\ps4_setup\d1-lab-net-remove.cmd` as administrator (right-click, Run as administrator). It:
+Run the undo before you move or delete the folder, and use the same folder you set up from, so the
+hosts block is found. Run `tools\ps4_setup\d1-lab-net-remove.cmd` as administrator (right-click, Run as administrator). It:
 
 - removes the 10.77.0.2 address,
 - points the hosts entries back at 127.0.0.1,
@@ -84,6 +96,10 @@ For the current state see [STATUS.md](STATUS.md) and the [roadmap](../ps4/status
 - **The Tower** needs extra setup and is greyed out in this release.
 - Nothing else is playable yet. There is no matchmaking and no other players.
 
+Nobody has yet run this route (your own dump, the prebuilt servers and the launcher) in game outside the
+project's lab. The lab runs behind the status page used scripts, not this launcher. Expect setup problems
+as well as game problems, and report both.
+
 Crashes, stalls and wrong pictures are expected. That is what the report is for.
 
 ## Discord status
@@ -103,12 +119,15 @@ Discord's "Display current activity" setting must be on to see it. The launcher'
 Open a [tester report](https://github.com/p3n1cillin/d1reimagined-source/issues/new?template=tester-report.yml).
 Fill in every field. Please attach:
 
-- the **run folder** of the session that failed, zipped, and
-- the **emulator log** of that run.
+- the **emulator log** of the run, and
+- the **launcher log**, `%LOCALAPPDATA%\d1reimagined\destiny-launcher.log`.
+
+Keep the run folder. We may ask you for parts of it privately.
 
 **Do not post:**
 
 - anything from your dump: its files, or data extracted from them (screenshots of the running game are fine),
+- the manifest or ELF the Setup window wrote,
 - account ids, console ids, keys or tokens,
 - your IP address, user name or home folder path. Look through logs and remove them first.
 
