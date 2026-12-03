@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
+# Synthetic inputs only: the record values, groups and bundle tags below are made up for the tests,
+# not game values.
 import importlib.util
 import tempfile
 import unittest
