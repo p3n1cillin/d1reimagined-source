@@ -340,7 +340,8 @@ class OrbitDryRun(unittest.TestCase):
             ws = Path(tmp) / 'ws'
             (ws / 'capture-rig').mkdir(parents=True)
             (ws / 'd1-server' / 'target' / 'release').mkdir(parents=True)
-            exe = ws / 'd1-server' / 'target' / 'release' / ('d1-oracle' + EXE)
+            # The lab path is unchanged and names d1-oracle.exe on every platform (the lab is Windows).
+            exe = ws / 'd1-server' / 'target' / 'release' / 'd1-oracle.exe'
             exe.write_bytes(b'x')
             (ws / 'capture-rig' / 'builds.json').write_text(json.dumps(
                 {'schema': 1, 'default': 'b', 'builds': {'b': {'eboot': 'dumps/eboot.elf'}}}), encoding='utf-8')
