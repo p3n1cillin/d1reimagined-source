@@ -215,11 +215,38 @@ bool checkFailed(const std::vector<CheckResult>& checks, std::string_view id) {
     return std::any_of(checks.begin(), checks.end(), [&](const CheckResult& c) { return !c.ok && c.id == id; });
 }
 
+std::string toCrlf(std::string_view text) {
+    std::string out;
+    out.reserve(text.size() + text.size() / 16);
+    for (std::size_t i = 0; i < text.size(); ++i) {
+        const char c = text[i];
+        if (c == '\r') {
+            if (i + 1 < text.size() && text[i + 1] == '\n') ++i;
+            out += "\r\n";
+        } else if (c == '\n') {
+            out += "\r\n";
+        } else {
+            out.push_back(c);
+        }
+    }
+    return out;
+}
+
 std::string describeCheck(const CheckResult& c) {
     std::string s = std::string(c.ok ? "\xE2\x9C\x93 " : "\xE2\x9C\x97 ") + c.id;
     if (!c.detail.empty()) s += ": " + c.detail;
     if (!c.ok && !c.fix.empty()) s += "\r\n      Fix: " + c.fix;
     return s;
+}
+
+std::string blockingChecksText(const std::vector<CheckResult>& checks) {
+    std::string out;
+    for (const CheckResult& c : checks) {
+        if (c.ok || c.id == "emulator_config") continue;
+        if (!out.empty()) out += "\n";
+        out += describeCheck(c);
+    }
+    return out;
 }
 
 Offers offersFor(const std::vector<CheckResult>& checks, bool pwshFound) {

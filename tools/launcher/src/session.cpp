@@ -78,6 +78,41 @@ std::string lastLines(std::string_view text, std::size_t count) {
     return out;
 }
 
+std::string runFolderFromLog(std::string_view log) {
+    constexpr std::string_view kKey = "run folder: ";
+    std::string found;
+    std::size_t pos = 0;
+    while (pos < log.size()) {
+        std::size_t end = log.find('\n', pos);
+        if (end == std::string_view::npos) end = log.size();
+        std::string_view line = log.substr(pos, end - pos);
+        pos = end + 1;
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.remove_suffix(1);
+        const std::size_t at = line.find(kKey);
+        if (at == std::string_view::npos) continue;
+        std::string_view rest = line.substr(at + kKey.size());
+        const std::size_t paren = rest.find(" (manifest.json");
+        if (paren != std::string_view::npos) rest = rest.substr(0, paren);
+        if (!rest.empty()) found.assign(rest);
+    }
+    return found;
+}
+
+std::string startFailureText(std::string_view refused, std::string_view bootErr, std::string_view logTail,
+                             std::string_view logPath, bool tester) {
+    std::string refusal = lastLines(refused, 6);
+    if (refusal.empty()) refusal = lastLines(bootErr, 6);
+    std::string out;
+    if (!refusal.empty()) {
+        out += "The start was refused:\n\n" + refusal + "\n\n";
+        if (tester) out += "The Setup window opens next: it shows what to fix. Then try again.\n\n";
+    }
+    out += "The game did not start.";
+    if (!logTail.empty()) out += "\n\n" + std::string(logTail);
+    out += "\n\nFull log: " + std::string(logPath);
+    return out;
+}
+
 const char* sessionId(Session s) {
     switch (s) {
     case Session::Orbit: return "orbit";

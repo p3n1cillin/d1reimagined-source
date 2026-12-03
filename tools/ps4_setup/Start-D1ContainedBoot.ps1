@@ -71,6 +71,19 @@ param(
     [switch]$NoServers
 )
 $ErrorActionPreference = 'Stop'
+# Every refusal (a "Refusing ..." throw, a missing input, a failed setup step) is also written, as plain text, to
+# boot-refused.txt beside the run's boot\ folder (the run folder d1-full-game.ps1 makes; the output folder itself
+# when -OutDir is not given). The launcher reads that file, because boot.err can stay empty when this process is
+# stopped early. `break` keeps the error and the exit code exactly as they were.
+trap {
+    try {
+        $refusedDir = if ($OutDir) { Split-Path $OutDir -Parent } elseif ($out -and (Test-Path -LiteralPath $out -PathType Container)) { $out } else { $null }
+        if ($refusedDir -and (Test-Path -LiteralPath $refusedDir -PathType Container)) {
+            [IO.File]::AppendAllText((Join-Path $refusedDir 'boot-refused.txt'), "$($_.Exception.Message)`r`n")
+        }
+    } catch { }
+    break
+}
 if ($NoEmulator -and $NoServers) { throw '-NoEmulator and -NoServers exclude each other' }
 if (($NoEmulator -or $NoServers -or $ServerBin) -and -not $LabIp) { throw '-NoEmulator, -NoServers and -ServerBin need -LabIp (the Windows servers)' }
 if ($ServerEnvFile) {
@@ -214,7 +227,7 @@ $failed = @($checks.Keys | Where-Object { -not $checks[$_].pass })
 if ($failed.Count) {
     $receipt.refused = $failed
     $receipt | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $out 'receipt.json') -Encoding utf8
-    throw "Refusing launch: $($failed -join '; ')"
+    throw "Refusing launch: $(@($failed | ForEach-Object { $d = $checks[$_].detail; if ($d -is [string] -and $d) { "$_ ($d)" } else { $_ } }) -join '; ')"
 }
 
 # -- servers --------------------------------------------------------------------------------------

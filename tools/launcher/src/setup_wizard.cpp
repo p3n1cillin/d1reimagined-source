@@ -187,11 +187,14 @@ std::wstring savePaths() {
     return {};
 }
 
+// The one place text goes into the results box: an EDIT control shows a line break only as CRLF.
+void setResultsText(const std::wstring& text) { SetWindowTextW(w.results, widen(d1l::toCrlf(narrow(text))).c_str()); }
+
 void showResults(const std::vector<d1l::CheckResult>& checks, const std::wstring& note) {
     std::string t;
-    for (const d1l::CheckResult& c : checks) t += d1l::describeCheck(c) + "\r\n";
-    if (!note.empty()) t += (t.empty() ? "" : "\r\n") + narrow(note) + "\r\n";
-    SetWindowTextW(w.results, widen(t).c_str());
+    for (const d1l::CheckResult& c : checks) t += d1l::describeCheck(c) + "\n";
+    if (!note.empty()) t += (t.empty() ? "" : "\n") + narrow(note) + "\n";
+    setResultsText(widen(t));
 }
 
 void showOffers(const std::vector<d1l::CheckResult>& checks) {
@@ -306,11 +309,11 @@ void run(Job job, const std::wstring& status) {
 void checkNow() {
     const std::wstring problem = savePaths();
     if (!problem.empty()) {
-        SetWindowTextW(w.results, problem.c_str());
+        setResultsText(problem);
         setStatus(L"Fix the folder, then press Save and check.");
         return;
     }
-    SetWindowTextW(w.results, L"");
+    setResultsText(L"");
     run(Job::Check, L"Checking\x2026");
 }
 
@@ -391,6 +394,28 @@ bool testerMode() {
 }
 
 HWND window() { return w.window; }
+
+std::wstring blockingProblems(const std::wstring& root, const std::wstring& pwsh) {
+    JobState j;
+    j.root = root;
+    j.pwsh = pwsh;
+    workCheck(j);  // the wizard's own check run: d1-tester-setup.ps1 -Json, parsed by d1l::parseCheckOutput
+    if (!j.note.empty()) return j.note;
+    if (j.checks.empty()) return L"The setup script printed no check results.";
+    return widen(d1l::blockingChecksText(j.checks));
+}
+
+bool preTranslate(const MSG& msg) {
+    if (!w.window || msg.message != WM_KEYDOWN || msg.wParam != 'A') return false;
+    if ((GetKeyState(VK_CONTROL) & 0x8000) == 0 || (GetKeyState(VK_SHIFT) & 0x8000) != 0 || (GetKeyState(VK_MENU) & 0x8000) != 0) return false;
+    HWND focus = GetFocus();
+    if (!focus || GetParent(focus) != w.window) return false;
+    wchar_t cls[16] = L"";
+    GetClassNameW(focus, cls, static_cast<int>(std::size(cls)));
+    if (_wcsicmp(cls, L"EDIT") != 0) return false;
+    SendMessageW(focus, EM_SETSEL, 0, -1);  // a standard EDIT control does not handle Ctrl+A itself
+    return true;
+}
 
 void open(HWND owner, const std::wstring& root, const std::wstring& pwsh, HFONT font, bool runChecks) {
     if (w.window) {

@@ -286,4 +286,7 @@ foreach ($r in $results) {
         if ($r.fix) { '     fix: ' + $r.fix }
     }
 }
-exit $(if (@($results | Where-Object { -not $_.ok }).Count) { 1 } else { 0 })
+# -MakeManifest's exit code is its own job's (it only reaches here with the ELF and manifest written and
+# pinned; refusals exit 2 and missing prerequisites exit 1 above): the summary may still show other failing
+# checks (the network, say), which the Prepare step is not about.
+exit $(if ($MakeManifest) { 0 } elseif (@($results | Where-Object { -not $_.ok }).Count) { 1 } else { 0 })

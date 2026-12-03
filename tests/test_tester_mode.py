@@ -437,7 +437,7 @@ class TesterSetup(unittest.TestCase):
             lay = Layout(tmp, manifest=None, elf=None)
             stub, payload = self.make_stub(tmp, MANIFEST)
             r = self.run_setup(lay, '-Json', '-MakeManifest', '-PkgExe', str(stub), env=lay.env(D1_STUB_PAYLOAD=str(payload)))
-            self.assertIn(r.returncode, (0, 1), r.stderr)
+            self.assertEqual(r.returncode, 0, r.stderr)  # the job's own result, whatever other checks (network) say
             self.assertEqual(lay.manifest.read_bytes(), MANIFEST)
             self.assertTrue(self.checks(r)['manifest']['ok'])
             self.assertTrue(self.checks(r)['eboot_elf']['ok'])
@@ -521,6 +521,38 @@ class TesterSetup(unittest.TestCase):
 
 
 @unittest.skipUnless(PWSH, 'pwsh is not installed')
+@unittest.skipUnless(PWSH, 'pwsh not installed')
+class BootRefusalRecord(unittest.TestCase):
+    """The contained boot writes every refusal to boot-refused.txt beside the run's boot folder (the launcher shows it)."""
+
+    def test_trap_is_in_the_boot_script_and_keeps_the_error(self):
+        text = BOOT.read_text(encoding='utf-8')
+        m = re.search(r'^trap \{.*?^\}', text, re.S | re.M)
+        self.assertIsNotNone(m, 'a script-level trap records refusals')
+        self.assertIn('boot-refused.txt', m.group(0))
+        self.assertRegex(m.group(0), r'(?m)^\s*break\s*$', 'the error and the exit code stay as they were')
+
+    def test_a_refusal_lands_in_the_file_and_still_fails(self):
+        text = BOOT.read_text(encoding='utf-8')
+        trap = re.search(r'^trap \{.*?^\}', text, re.S | re.M).group(0)
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / 'run'
+            run.mkdir()
+            script = Path(tmp) / 'refuse.ps1'
+            script.write_text("param([string]$OutDir = '')\n$ErrorActionPreference = 'Stop'\n" + trap +
+                              "\nfunction Refuse { throw 'Refusing: simulated containment failure' }\nRefuse\n", encoding='utf-8')
+            r = pwsh(['-File', str(script), '-OutDir', str(run / 'boot')], dict(os.environ))
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn('Refusing: simulated containment failure', r.stderr)
+            self.assertIn('Refusing: simulated containment failure', (run / 'boot-refused.txt').read_text(encoding='utf-8'))
+
+
+class TesterSetupExitCode(unittest.TestCase):
+    def test_make_manifest_exit_code_is_its_own(self):
+        text = TESTER_SETUP.read_text(encoding='utf-8')
+        self.assertRegex(text, r'exit \$\(if \(\$MakeManifest\) \{ 0 \}')
+
+
 class LabCertificate(unittest.TestCase):
     def test_pwsh_writes_pem_cert_and_pkcs8_key(self):
         text = BOOT.read_text(encoding='utf-8')
