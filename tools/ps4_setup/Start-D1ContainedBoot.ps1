@@ -234,6 +234,7 @@ if ($NoServers) {
     if (-not $up.Count) { throw "Refusing: -NoServers but nothing listens on ${LabIp}:443 (start the servers first)" }
     $receipt.serverPids = @($up.OwningProcess | Sort-Object -Unique)
 } elseif ($LabIp) {
+    if (-not $ServerBin -and -not $Repo) { throw 'Refusing: tester mode has no servers to start. Set D1_SERVER_BIN (or "server_bin" in paths.json) to the folder of the prebuilt servers, or pass -ServerBin.' }
     $bin = if ($ServerBin) { (Get-Item -LiteralPath $ServerBin).FullName } else { Join-Path $Repo 'd1-server\target\release' }
     $receipt.serverBin = $bin
     $labNames = @('signon.deadorbit.net', 'signon.gravityshavings.net', 'www1.signon.deadorbit.net', 'www1.signon.gravityshavings.net')

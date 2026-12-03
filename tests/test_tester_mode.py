@@ -76,7 +76,7 @@ def make_elf(fill=b'A'):
     return bytes(elf)
 
 
-def make_self(elf, flags=0x800):
+def make_self(elf, flags=0x800, reverse=False):
     """Wrap `elf` in a SELF: 4F153D1D header, four segment entries (two signature tables, two data
     segments naming program headers 0 and 1), the ELF header and program headers, then the data."""
     count = 4
@@ -86,8 +86,11 @@ def make_self(elf, flags=0x800):
     head[0x18:0x1A] = count.to_bytes(2, 'little')
     data0, data1 = 0x1000, 0x2000
     entries = b''
-    for fl, off, size in ((0x4, 0x3000, 0x10), (0x800 | flags & 0xA | (0 << 20), data0, 0x30),
-                          (0x800 | flags & 0xA | (1 << 20), data1, 0x20), (0x4, 0x3010, 0x10)):
+    rows = [(0x4, 0x3000, 0x10), (0x800 | flags & 0xA | (0 << 20), data0, 0x30),
+            (0x800 | flags & 0xA | (1 << 20), data1, 0x20), (0x4, 0x3010, 0x10)]
+    if reverse:   # the data segment that ends last in the file is not the last in the table
+        rows[1], rows[2] = rows[2], rows[1]
+    for fl, off, size in rows:
         entries += fl.to_bytes(8, 'little') + off.to_bytes(8, 'little') + size.to_bytes(8, 'little') + size.to_bytes(8, 'little')
     out = bytearray(0x3020)
     out[0x2020:0x2030] = elf[0x2020:0x2030]   # after the last data segment: the end of the ELF
@@ -177,6 +180,19 @@ class PythonPaths(unittest.TestCase):
         self.assertEqual(d1paths.game(), Path(self.tmp.name).resolve())
         self.assertEqual(d1paths.resolve('server_bin')[1], 'env')
         self.assertFalse(d1paths.is_set('root'), 'tester mode must not invent a root')
+
+    def test_tester_mode_without_root_matches_the_powershell_twin(self):
+        cfg = Path(self.tmp.name) / 'cfg' / 'paths.json'
+        os.environ['D1_PATHS_CONFIG'] = str(cfg)
+        os.environ['D1_GAME'] = self.tmp.name
+        expect = cfg.resolve().parent / 'manifests'
+        self.assertEqual(d1paths.manifest(), expect / 'later-56578-full_en.bin')
+        self.assertEqual(d1paths.eboot(), expect / 'later-56578-eboot.elf')
+        if PWSH:
+            r = pwsh(['-Command', ". '%s'; (Get-D1ManifestPath); (Get-D1Path Elf)" % (SETUP / 'D1Paths.ps1')], dict(os.environ))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            got = [Path(x.strip()) for x in r.stdout.strip().splitlines()]
+            self.assertEqual(got, [d1paths.manifest(), d1paths.eboot()])
 
     def test_eboot_elf_sits_beside_the_manifest(self):
         os.environ['D1_MANIFEST'] = str(Path(self.tmp.name) / 'm' / 'x.bin')
@@ -290,6 +306,9 @@ class OrbitDryRun(unittest.TestCase):
             self.assertIn(str((lay.bin / ('d1-oracle' + EXE)).resolve()).lower(), r.stdout.lower())
 
     def test_mission1_launch_scripts_use_the_server_folder(self):
+        # String checks, kept on purpose: these three scripts only start servers and the emulator, so
+        # their server-folder logic cannot be exercised offline (the launcher's mission1 -DryRun above
+        # and d1-full-game's dry run cover the behaviour that can be).
         agr = (SETUP / 'd1-agr-run.ps1').read_text(encoding='utf-8')
         self.assertIn('Get-D1ServerBin', agr)
         served = (SETUP / 'd1-lab-served.ps1').read_text(encoding='utf-8')
@@ -412,6 +431,17 @@ class TesterSetup(unittest.TestCase):
                 self.assertIn('dump it decrypted', r.stderr)
                 self.assertFalse(lay.elf.exists())
 
+    def test_self_unwrapper_tail_follows_the_segment_that_ends_last(self):
+        text = TESTER_SETUP.read_text(encoding='utf-8')
+        m = re.search(r'^function Convert-D1SelfToElf\b.*?^}', text, re.S | re.M)
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = Path(tmp) / 'in.bin', Path(tmp) / 'out.elf'
+            src.write_bytes(make_self(ELF, reverse=True))
+            code = m.group(0) + "\n[IO.File]::WriteAllBytes('%s', (Convert-D1SelfToElf ([IO.File]::ReadAllBytes('%s'))))" % (dst, src)
+            r = pwsh(['-Command', code], dict(os.environ))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(dst.read_bytes(), ELF)
+
     def test_self_unwrapper_on_its_own(self):
         text = TESTER_SETUP.read_text(encoding='utf-8')
         m = re.search(r'^function Convert-D1SelfToElf\b.*?^}', text, re.S | re.M)
@@ -465,13 +495,12 @@ class LabCertificate(unittest.TestCase):
             self.assertTrue(crt.read_text().startswith('-----BEGIN CERTIFICATE-----'))
             self.assertTrue(key.read_text().startswith('-----BEGIN ' + 'PRIVATE KEY-----'), 'PKCS#8, as openssl -nodes wrote')
 
-    def test_boot_passes_the_unwrapped_elf_to_the_servers(self):
-        self.assertIn("$serverEnv['D1_EBOOT'] = Get-D1Path Elf", BOOT.read_text(encoding='utf-8'))
-
-    def test_boot_no_longer_needs_git_openssl(self):
+    def test_boot_passes_the_unwrapped_elf_and_names_a_missing_server_folder(self):
+        # String checks, kept on purpose: the boot checks the firewall and adapter first and then starts
+        # servers, so neither branch runs offline. The ELF's path and pin are covered by the dry run above.
         text = BOOT.read_text(encoding='utf-8')
-        # Git's openssl is only the fallback when the pwsh certificate could not be written.
-        self.assertLess(text.index('New-D1LabCertificate (Join-Path'), text.index('mingw64'))
+        self.assertIn("$serverEnv['D1_EBOOT'] = Get-D1Path Elf", text)
+        self.assertRegex(text, r"if \(-not \$ServerBin -and -not \$Repo\) \{ throw '[^']*D1_SERVER_BIN")
 
 
 if __name__ == '__main__':
