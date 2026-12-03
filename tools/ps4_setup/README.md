@@ -181,3 +181,22 @@ synthetic inputs only (`tests/test_mission_objects.py`).
 ```sh
 python tools/ps4_setup/d1-mission-objects.py <world>
 ```
+
+## Tower list for all three areas
+
+`d1-tower-npcs.py --out LIST [--world-table OUT]` extends the hand list of Tower North
+(`sensor-clients-city_tower_default1-squads.txt`, 15 squads) with the records of the plaza and underwatch
+(bundle `0x80c7a31a`, 18 squads) and the hangar (bundle `0x80c7a2ee`, 16 squads) from `worlds/bundles.tsv`, so the
+Gunsmith, Cryptarch, Postmaster, Vanguard and the other characters can be placed. `--world-table OUT` also writes a
+copy of `world-table-tower.txt` whose Tower rows name the new list (keep both files in one folder, and serve with
+`D1_AH_SENSOR_AUTHORITY=3,1,0` in the Tower sessions). It reads the repo's fixtures and writes only where you say.
+
+This is a **diagnostic stand-in, not the original servers' values**: every new squad gets the record the Tower North
+squads have (one member wanted in the first two variants, generation 2, no encounter), and which variant of a vendor
+stands where is a guess. The real values should come from a live Tower capture (the private live captures include
+Tower sessions); replace the stand-in when they are read. Ported from xpbeats00-sudo's `New-TowerNpcList.ps1`
+(Platinum Banner), with their approval. Tests use synthetic inputs (`tests/test_tower_npcs.py`).
+
+```sh
+python tools/ps4_setup/d1-tower-npcs.py --out <dir>/sensor-clients-city_tower_all-areas.txt --world-table <dir>/world-table-tower.txt
+```

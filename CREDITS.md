@@ -41,6 +41,9 @@ Most of the PS4 work here is built on **aknumbers'** Destiny 1 Preservation Proj
 
 ## Destiny research
 
+- **xpbeats00-sudo** (Platinum Banner): `New-TowerNpcList.ps1`, which appends the plaza, underwatch and hangar
+  squads to the Tower record list. `tools/ps4_setup/d1-tower-npcs.py` is a port of it, adapted from their Platinum Banner add-on to this project
+  (diagnostic stand-in values; see the [tools README](tools/ps4_setup/README.md)).
 - **[MontagueM](https://github.com/MontagueM)**: [Charm](https://github.com/MontagueM/Charm)
   (GPL-3.0).
   - Its Destiny 1 tag schemas for activities, bubbles and map data are cited in
