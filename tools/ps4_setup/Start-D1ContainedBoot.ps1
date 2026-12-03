@@ -263,6 +263,8 @@ if ($NoServers) {
         D1_IP = $LabIp; D1_BAP_IP = $LabIp; D1_CLIENT_IP = $LabIp; D1_MANIFEST_FILE = $Manifest
         D1_UPLOAD_DIR = (Join-Path $out 'uploads'); D1_CHARACTER_TRANSCRIPT_DIR = (Join-Path $out 'character-transcripts')
     }
+    # Tester mode: the servers read the plain ELF unwrapped from the tester's dump (d1-tester-setup.ps1 -MakeManifest).
+    if ($Tester) { $serverEnv['D1_EBOOT'] = Get-D1Path Elf }
     if ($ActivityHost) {
         $serverEnv['D1_ACTIVITY_HOST'] = '1'
         $serverEnv['D1_AH_HOST_TOKEN'] = '0xD1A0000000000001'

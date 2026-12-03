@@ -11,17 +11,22 @@ CUSA00219 build 56578 dump, holding eboot.bin, sce_sys\param.sfo and packages\. 
 folder), D1_MANIFEST (the served manifest file). Pins (size, SHA-256) come from the build registry,
 ps4/capture-rig/builds.json, or the file D1_BUILDS names.
 
-One check per line; -Json prints each as {"check","ok","detail","fix"}. Exit 0 when all nine pass, else 1.
-The checks are: pwsh, game, eboot_pin, param_sfo, packages, manifest, emulator, servers, network.
+One check per line; -Json prints each as {"check","ok","detail","fix"}. Exit 0 when all ten pass, else 1.
+The checks are: pwsh, game, eboot_pin, param_sfo, packages, manifest, eboot_elf, emulator, servers, network.
 Nothing on the system is changed, except by -MakeManifest, which writes the manifest file.
 
   d1-tester-setup.ps1                 # readable lines
   d1-tester-setup.ps1 -Json           # one JSON object per line
   d1-tester-setup.ps1 -MakeManifest   # d1-pkg writes the served manifest from Game\packages, then checks its pin
 
--MakeManifest runs ServerBin\d1-pkg.exe (`d1-pkg --dir <Game\packages> manifest -o <file>`, the default
-policy the registry's manifest pin was made with). A file that does not match the pin is deleted and the
-script exits 2; a good one replaces the manifest file.
+-MakeManifest ("Prepare game data") does two things from the tester's own dump:
+  - writes the plain ELF the servers read (D1_EBOOT, default beside the manifest) from Game\eboot.bin with
+    this script's own SELF unwrapper (Convert-D1SelfToElf: the public SELF layout, no keys, no
+    decryption; an encrypted or compressed dump is refused), and checks it against the registry's
+    eboot_sha256 and eboot_bytes;
+  - runs ServerBin\d1-pkg.exe (`d1-pkg --dir <Game\packages> manifest -o <file>`, the default policy the
+    registry's manifest pin was made with) and checks the manifest pin.
+A file that does not match its pin is deleted and the script exits 2; a good one replaces the old file.
 #>
 [CmdletBinding()]
 param(
@@ -31,6 +36,7 @@ param(
     [string]$PkgExe = ''
 )
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)   # piped -Json output is UTF-8
 . (Join-Path $PSScriptRoot 'D1Paths.ps1')
 $IsWin = ($PSVersionTable.PSEdition -eq 'Desktop') -or $IsWindows
 $Exe = if ($IsWin) { '.exe' } else { '' }
@@ -44,12 +50,61 @@ function Add-Check([string]$Id, [bool]$Ok, [string]$Detail, [string]$Fix = '') {
 function Try-Path([string]$Name) { try { Get-D1Path $Name } catch { $null } }
 function Get-Sha([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant() }
 
+# A SELF (the console's signed executable wrapper) unwrapped to the plain ELF, from the public layout:
+#   0x00 magic 4F 15 3D 1D;  0x18 u16 segment count;  0x20 segment entries of 0x20 bytes
+#   { flags u64, offset u64, encrypted_size u64, decrypted_size u64 };  after the entries, the ELF header
+#   and program headers.  Entry flags: 0x2 encrypted, 0x4 signed, 0x8 compressed, 0x800 blocked (a data
+#   segment), bits 20..31 the index of the program header the data belongs to.
+# Each data segment goes to its program header's p_offset; the rest is zero. The bytes after the last
+# data segment's end in the SELF are the end of the ELF image (program headers that no segment names,
+# e.g. the dynlib tables): they continue the ELF where the last segment stopped. Nothing is decrypted: a
+# segment marked encrypted or compressed is refused. Returns the ELF bytes.
+function Convert-D1SelfToElf([byte[]]$Self) {
+    if ($Self.Length -lt 0x40 -or [BitConverter]::ToUInt32($Self, 0) -ne 0x1D3D154F) { throw 'not a SELF file (no 4F 15 3D 1D magic)' }
+    $count = [BitConverter]::ToUInt16($Self, 0x18)
+    $elf = 0x20 + 0x20 * $count
+    if ($elf + 0x40 -gt $Self.Length -or [BitConverter]::ToUInt32($Self, $elf) -ne 0x464C457F) { throw 'the SELF has no ELF header after its segment table' }
+    $phoff = [BitConverter]::ToUInt64($Self, $elf + 0x20)
+    $phentsize = [BitConverter]::ToUInt16($Self, $elf + 0x36)
+    $phnum = [BitConverter]::ToUInt16($Self, $elf + 0x38)
+    $headEnd = [long]$phoff + [long]$phentsize * $phnum
+    if ($phentsize -lt 0x38 -or $elf + $headEnd -gt $Self.Length) { throw 'the ELF program header table is outside the file' }
+    $ph = @(for ($j = 0; $j -lt $phnum; $j++) {
+        $o = $elf + $phoff + $j * $phentsize
+        [pscustomobject]@{ Offset = [long][BitConverter]::ToUInt64($Self, $o + 8); FileSize = [long][BitConverter]::ToUInt64($Self, $o + 0x20) }
+    })
+    $size = $headEnd
+    foreach ($p in $ph) { if ($p.FileSize -gt 0 -and $p.Offset + $p.FileSize -gt $size) { $size = $p.Offset + $p.FileSize } }
+    if ($size -gt 512MB) { throw 'the ELF would be implausibly large' }
+    $out = New-Object byte[] $size
+    [Buffer]::BlockCopy($Self, $elf, $out, 0, [int]$headEnd)
+    $elfEnd = -1; $selfEnd = -1
+    for ($i = 0; $i -lt $count; $i++) {
+        $e = 0x20 + 0x20 * $i
+        $flags = [BitConverter]::ToUInt64($Self, $e)
+        if (-not ($flags -band 0x800)) { continue }   # signature and digest tables, not part of the image
+        if ($flags -band 0xA) { throw "this dump's eboot.bin is still encrypted or compressed (segment $i, flags 0x$($flags.ToString('X'))); dump it decrypted" }
+        $idx = [int]($flags -shr 20)
+        if ($idx -ge $phnum) { throw "segment $i names program header $idx of $phnum" }
+        $off = [long][BitConverter]::ToUInt64($Self, $e + 8)
+        $len = [Math]::Min($ph[$idx].FileSize, [long][BitConverter]::ToUInt64($Self, $e + 0x18))
+        if ($len -le 0) { continue }
+        if ($off + $len -gt $Self.Length) { throw "segment $i is outside the file" }
+        [Buffer]::BlockCopy($Self, [int]$off, $out, [int]$ph[$idx].Offset, [int]$len)
+        $elfEnd = $ph[$idx].Offset + $len; $selfEnd = $off + $len
+    }
+    $tail = [Math]::Min($size - $elfEnd, $Self.Length - $selfEnd)
+    if ($elfEnd -ge 0 -and $tail -gt 0) { [Buffer]::BlockCopy($Self, [int]$selfEnd, $out, [int]$elfEnd, [int]$tail) }
+    , $out
+}
+
 # The registry entry the pins come from.
 $entry = $null; $registryNote = ''
 try { $reg = Get-D1BuildRegistry; $entry = $reg.Entry; if ($null -eq $entry) { $registryNote = "the build registry has no build '$($reg.Build)'" } }
 catch { $registryNote = $_.Exception.Message }
 $game = Try-Path 'Game'
 $manifestPath = try { Get-D1ManifestPath } catch { $null }
+$elfPath = Try-Path 'Elf'
 $serverBin = Try-Path 'ServerBin'
 
 # -- -MakeManifest ----------------------------------------------------------------------------------
@@ -59,10 +114,29 @@ if ($MakeManifest) {
     elseif (-not $entry) { $fail = "no build pins ($registryNote)" }
     elseif (-not $entry.manifest_sha256) { $fail = 'the registry has no manifest pin for this build' }
     elseif (-not (Test-Path -LiteralPath (Join-Path $game 'packages') -PathType Container)) { $fail = "no packages folder in D1_GAME: $(Join-Path $game 'packages')" }
-    elseif (-not $manifestPath) { $fail = 'D1_MANIFEST is not set and there is no D1_ROOT to default below' }
+    elseif (-not $manifestPath -or -not $elfPath) { $fail = 'D1_MANIFEST is not set and there is no D1_ROOT to default below' }
     $pkg = if ($PkgExe) { $PkgExe } elseif ($serverBin) { Join-Path $serverBin "d1-pkg$Exe" } else { $null }
     if (-not $fail -and (-not $pkg -or -not (Test-Path -LiteralPath $pkg -PathType Leaf))) { $fail = "d1-pkg not found ($pkg): set D1_SERVER_BIN to the prebuilt servers" }
+    if (-not $fail -and -not $entry.eboot_sha256) { $fail = 'the registry has no eboot pin for this build' }
+    if (-not $fail -and -not (Test-Path -LiteralPath (Join-Path $game 'eboot.bin') -PathType Leaf)) { $fail = "missing $(Join-Path $game 'eboot.bin')" }
     if ($fail) { [Console]::Error.WriteLine("d1-tester-setup -MakeManifest: $fail"); exit 1 }
+    # The plain ELF first (no tools needed), checked against the registry's eboot pin.
+    New-Item -ItemType Directory -Force (Split-Path $elfPath -Parent) | Out-Null
+    $elfTmp = "$elfPath.new"
+    Remove-Item -LiteralPath $elfTmp -Force -ErrorAction SilentlyContinue
+    try {
+        $elfBytes = Convert-D1SelfToElf ([IO.File]::ReadAllBytes((Join-Path $game 'eboot.bin')))
+        [IO.File]::WriteAllBytes($elfTmp, $elfBytes)
+        $elfOk = $elfBytes.Length -eq $entry.eboot_bytes -and (Get-Sha $elfTmp) -eq $entry.eboot_sha256
+        $elfWhy = 'the unwrapped ELF does not match the pin (a different build, or a dump that is not the final 56578 eboot)'
+    } catch { $elfOk = $false; $elfWhy = $_.Exception.Message }
+    if (-not $elfOk) {
+        Remove-Item -LiteralPath $elfTmp -Force -ErrorAction SilentlyContinue
+        [Console]::Error.WriteLine("d1-tester-setup -MakeManifest: refused: $elfWhy; no ELF was written")
+        exit 2
+    }
+    Move-Item -LiteralPath $elfTmp -Destination $elfPath -Force
+    [Console]::Error.WriteLine("d1-tester-setup -MakeManifest: wrote $elfPath (pin ok)")
     New-Item -ItemType Directory -Force (Split-Path $manifestPath -Parent) | Out-Null
     $tmp = "$manifestPath.new"
     Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
@@ -125,6 +199,17 @@ else {
     $sha = Get-Sha $manifestPath
     $ok = $sha -eq $entry.manifest_sha256 -and (-not $entry.manifest_bytes -or $len -eq $entry.manifest_bytes)
     Add-Check 'manifest' $ok $(if ($ok) { "$manifestPath, pin ok ($len bytes)" } else { "$manifestPath is not the pinned manifest ($len bytes, sha256 $sha)" }) $mfix
+}
+
+$efix = 'Run Prepare game data (tools\ps4_setup\d1-tester-setup.ps1 -MakeManifest): it unwraps your eboot.bin to the plain ELF the servers read.'
+if (-not $entry -or -not $entry.eboot_sha256) { Add-Check 'eboot_elf' $false 'no eboot pin in the build registry' 'Use the repository as released.' }
+elseif (-not $elfPath) { Add-Check 'eboot_elf' $false 'D1_EBOOT is not set and there is no D1_ROOT to default below' 'Set D1_EBOOT (or D1_MANIFEST) to where the files should live, then run -MakeManifest.' }
+elseif (-not (Test-Path -LiteralPath $elfPath -PathType Leaf)) { Add-Check 'eboot_elf' $false "missing $elfPath" $efix }
+else {
+    $len = (Get-Item -LiteralPath $elfPath).Length
+    $sha = Get-Sha $elfPath
+    $ok = $sha -eq $entry.eboot_sha256 -and $len -eq $entry.eboot_bytes
+    Add-Check 'eboot_elf' $ok $(if ($ok) { "$elfPath, pin ok ($len bytes)" } else { "$elfPath is not the pinned ELF ($len bytes, sha256 $sha)" }) $efix
 }
 
 # -- the emulator and the servers ---------------------------------------------------------------------

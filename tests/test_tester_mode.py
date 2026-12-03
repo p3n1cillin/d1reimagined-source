@@ -35,7 +35,7 @@ TESTER_SETUP = SETUP / 'd1-tester-setup.ps1'
 BOOT = SETUP / 'Start-D1ContainedBoot.ps1'
 SESSION_PROFILE = REPO / 'tools' / 'launcher' / 'session-base.env'
 SERVERS = ('d1-responder', 'd1-activity-host', 'shadnet-server', 'd1-oracle', 'd1-pkg')
-IDS = ['pwsh', 'game', 'eboot_pin', 'param_sfo', 'packages', 'manifest', 'emulator', 'servers', 'network']
+IDS = ['pwsh', 'game', 'eboot_pin', 'param_sfo', 'packages', 'manifest', 'eboot_elf', 'emulator', 'servers', 'network']
 EXE = '.exe' if os.name == 'nt' else ''
 
 
@@ -51,14 +51,63 @@ def knob_names():
     return ' '.join(sorted(names)).encode()
 
 
-EBOOT = b'dummy eboot, not game material'
 MANIFEST = b'dummy manifest, not game material'
+
+
+def make_elf(fill=b'A'):
+    """A tiny synthetic ELF: header, two program headers, two data areas (no game bytes)."""
+    head = bytearray(0x40)
+    head[0:4] = b'\x7fELF'
+    head[0x20:0x28] = (0x40).to_bytes(8, 'little')    # e_phoff
+    head[0x36:0x38] = (0x38).to_bytes(2, 'little')    # e_phentsize
+    head[0x38:0x3A] = (3).to_bytes(2, 'little')       # e_phnum
+    phdrs = b''
+    for off, size in ((0x1000, 0x30), (0x2000, 0x20), (0x2020, 0x10)):   # the third has no segment of its own
+        ph = bytearray(0x38)
+        ph[0:4] = (1).to_bytes(4, 'little')
+        ph[8:16] = off.to_bytes(8, 'little')
+        ph[0x20:0x28] = size.to_bytes(8, 'little')
+        phdrs += bytes(ph)
+    elf = bytearray(0x2030)
+    elf[:0x40 + len(phdrs)] = bytes(head) + phdrs
+    elf[0x1000:0x1030] = fill * 0x30
+    elf[0x2000:0x2020] = bytes(range(0x20))
+    elf[0x2020:0x2030] = b'TAIL' * 4
+    return bytes(elf)
+
+
+def make_self(elf, flags=0x800):
+    """Wrap `elf` in a SELF: 4F153D1D header, four segment entries (two signature tables, two data
+    segments naming program headers 0 and 1), the ELF header and program headers, then the data."""
+    count = 4
+    elf_at = 0x20 + 0x20 * count
+    head = bytearray(0x20)
+    head[0:4] = bytes.fromhex('4f153d1d')
+    head[0x18:0x1A] = count.to_bytes(2, 'little')
+    data0, data1 = 0x1000, 0x2000
+    entries = b''
+    for fl, off, size in ((0x4, 0x3000, 0x10), (0x800 | flags & 0xA | (0 << 20), data0, 0x30),
+                          (0x800 | flags & 0xA | (1 << 20), data1, 0x20), (0x4, 0x3010, 0x10)):
+        entries += fl.to_bytes(8, 'little') + off.to_bytes(8, 'little') + size.to_bytes(8, 'little') + size.to_bytes(8, 'little')
+    out = bytearray(0x3020)
+    out[0x2020:0x2030] = elf[0x2020:0x2030]   # after the last data segment: the end of the ELF
+    out[:0x20] = head
+    out[0x20:0x20 + len(entries)] = entries
+    out[elf_at:elf_at + 0x40 + 0xA8] = elf[:0x40 + 0xA8]
+    out[data0:data0 + 0x30] = elf[0x1000:0x1030]
+    out[data1:data1 + 0x20] = elf[0x2000:0x2020]
+    out[0x3000:0x3020] = b'\xee' * 0x20   # signature tables: never copied into the ELF
+    return bytes(out)
+
+
+ELF = make_elf()
+EBOOT = make_self(ELF)
 
 
 class Layout:
     """A fake tester install under a temp dir; .env() is a clean environment pointing at it."""
 
-    def __init__(self, tmp, with_servers=True, eboot=EBOOT, manifest=MANIFEST):
+    def __init__(self, tmp, with_servers=True, eboot=EBOOT, manifest=MANIFEST, elf=ELF, pinned_elf=ELF):
         self.tmp = Path(tmp)
         self.game = self.tmp / 'my dump'
         (self.game / 'sce_sys').mkdir(parents=True)
@@ -78,12 +127,16 @@ class Layout:
         self.manifest.parent.mkdir()
         if manifest is not None:
             self.manifest.write_bytes(manifest)
+        self.elf = self.manifest.parent / 'later-56578-eboot.elf'
+        if elf is not None:
+            self.elf.write_bytes(elf)
         self.registry = self.tmp / 'builds.json'
         self.registry.write_text(json.dumps({
             'schema': 1, 'default': 'later-56578', 'reference': '01.29',
             'builds': {'later-56578': {
                 'build_label': 'test-build', 'title_id': 'CUSA00219',
                 'launch': 'eboot.bin', 'launch_bytes': len(EBOOT), 'launch_sha256': sha(EBOOT),
+                'eboot_bytes': len(pinned_elf), 'eboot_sha256': sha(pinned_elf),
                 'manifest': 'm.bin', 'manifest_bytes': len(MANIFEST), 'manifest_sha256': sha(MANIFEST),
                 'addresses_valid': False}}}), encoding='utf-8')
 
@@ -124,6 +177,12 @@ class PythonPaths(unittest.TestCase):
         self.assertEqual(d1paths.game(), Path(self.tmp.name).resolve())
         self.assertEqual(d1paths.resolve('server_bin')[1], 'env')
         self.assertFalse(d1paths.is_set('root'), 'tester mode must not invent a root')
+
+    def test_eboot_elf_sits_beside_the_manifest(self):
+        os.environ['D1_MANIFEST'] = str(Path(self.tmp.name) / 'm' / 'x.bin')
+        self.assertEqual(d1paths.eboot(), Path(self.tmp.name).resolve() / 'm' / 'later-56578-eboot.elf')
+        os.environ['D1_EBOOT'] = str(Path(self.tmp.name) / 'e.elf')
+        self.assertEqual(d1paths.resolve('eboot')[1], 'env')
 
     def test_manifest_defaults_below_root_and_can_be_set(self):
         os.environ['D1_ROOT'] = self.tmp.name
@@ -192,6 +251,7 @@ class OrbitDryRun(unittest.TestCase):
             self.assertTrue(pins['eboot']['ok'])
             self.assertIn('pin ok', pins['eboot']['detail'])
             self.assertTrue(pins['served manifest']['ok'])
+            self.assertTrue(pins['plain ELF for the servers (D1_EBOOT)']['ok'])
             self.assertTrue(pins['content (param.sfo beside the eboot)']['ok'])
             self.assertIn(str(lay.game.resolve()), pins['eboot']['path'])
 
@@ -203,12 +263,13 @@ class OrbitDryRun(unittest.TestCase):
 
     def test_wrong_eboot_and_manifest_are_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
-            lay = Layout(tmp, eboot=b'some other build', manifest=b'some other manifest')
+            lay = Layout(tmp, eboot=b'some other build', manifest=b'some other manifest', elf=b'some other ELF')
             m = self.dry(lay)
             self.assertFalse(m['ready'])
             text = ' | '.join(m['problems'])
             self.assertIn("not build later-56578's pinned image", text)
             self.assertIn('not the pinned manifest', text)
+            self.assertIn("not build later-56578's pinned ELF", text)
 
     def test_missing_server_is_a_problem(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -217,6 +278,16 @@ class OrbitDryRun(unittest.TestCase):
             m = self.dry(lay)
             self.assertFalse(m['ready'])
             self.assertTrue(any('d1-oracle' in p for p in m['problems']))
+
+    def test_mission1_dry_run_on_the_tester_layout(self):
+        launcher = REPO / 'tools' / 'launcher' / 'Start-D1Session.ps1'
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = Layout(tmp)
+            r = pwsh(['-File', str(launcher), '-Session', 'mission1', '-Name', 'tester2', '-DryRun'], lay.env())
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            self.assertNotIn('MISSING', r.stdout)
+            self.assertRegex(r.stdout, r'(?m)^\s*ok\s+d1-oracle \(vendor purchases\)')
+            self.assertIn(str((lay.bin / ('d1-oracle' + EXE)).resolve()).lower(), r.stdout.lower())
 
     def test_mission1_launch_scripts_use_the_server_folder(self):
         agr = (SETUP / 'd1-agr-run.ps1').read_text(encoding='utf-8')
@@ -256,16 +327,17 @@ class TesterSetup(unittest.TestCase):
 
     def test_failures_name_their_fix(self):
         with tempfile.TemporaryDirectory() as tmp:
-            lay = Layout(tmp, with_servers=False, eboot=b'other', manifest=None)
+            lay = Layout(tmp, with_servers=False, eboot=b'other', manifest=None, elf=None)
             (lay.game / 'sce_sys' / 'param.sfo').unlink()
             (lay.game / 'packages' / 'x.pkg').unlink()
             r = self.run_setup(lay, '-Json')
             self.assertEqual(r.returncode, 1)
             checks = self.checks(r)
-            for i in ('eboot_pin', 'param_sfo', 'packages', 'manifest', 'servers'):
+            for i in ('eboot_pin', 'param_sfo', 'packages', 'manifest', 'eboot_elf', 'servers'):
                 self.assertFalse(checks[i]['ok'], i)
                 self.assertTrue(checks[i]['fix'], i)
             self.assertIn('-MakeManifest', checks['manifest']['fix'])
+            self.assertIn('-MakeManifest', checks['eboot_elf']['fix'])
             self.assertTrue(checks['game']['ok'])
             self.assertTrue(checks['emulator']['ok'])
 
@@ -295,12 +367,15 @@ class TesterSetup(unittest.TestCase):
 
     def test_make_manifest_keeps_a_pinned_file(self):
         with tempfile.TemporaryDirectory() as tmp:
-            lay = Layout(tmp, manifest=None)
+            lay = Layout(tmp, manifest=None, elf=None)
             stub, payload = self.make_stub(tmp, MANIFEST)
             r = self.run_setup(lay, '-Json', '-MakeManifest', '-PkgExe', str(stub), env=lay.env(D1_STUB_PAYLOAD=str(payload)))
             self.assertIn(r.returncode, (0, 1), r.stderr)
             self.assertEqual(lay.manifest.read_bytes(), MANIFEST)
             self.assertTrue(self.checks(r)['manifest']['ok'])
+            self.assertTrue(self.checks(r)['eboot_elf']['ok'])
+            self.assertEqual(lay.elf.read_bytes(), ELF, 'the unwrapped ELF is the original, byte for byte')
+            self.assertFalse(Path(str(lay.elf) + '.new').exists())
             args = Path(str(lay.manifest) + '.new.args').read_text().strip()
             self.assertIn('manifest|-o', args)
             self.assertIn('--dir', args)
@@ -308,7 +383,7 @@ class TesterSetup(unittest.TestCase):
 
     def test_make_manifest_refuses_and_deletes_a_mismatch(self):
         with tempfile.TemporaryDirectory() as tmp:
-            lay = Layout(tmp, manifest=None)
+            lay = Layout(tmp, manifest=None, elf=None)
             stub, payload = self.make_stub(tmp, b'a different package set')
             r = self.run_setup(lay, '-MakeManifest', '-PkgExe', str(stub), env=lay.env(D1_STUB_PAYLOAD=str(payload)))
             self.assertEqual(r.returncode, 2, r.stderr)
@@ -316,9 +391,46 @@ class TesterSetup(unittest.TestCase):
             self.assertFalse(lay.manifest.exists())
             self.assertFalse(Path(str(lay.manifest) + '.new').exists())
 
+    def test_make_manifest_refuses_an_elf_that_misses_its_pin(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = Layout(tmp, manifest=None, elf=None, pinned_elf=make_elf(b'B'))
+            stub, payload = self.make_stub(tmp, MANIFEST)
+            r = self.run_setup(lay, '-MakeManifest', '-PkgExe', str(stub), env=lay.env(D1_STUB_PAYLOAD=str(payload)))
+            self.assertEqual(r.returncode, 2, r.stderr)
+            self.assertIn('does not match the pin', r.stderr)
+            self.assertFalse(lay.elf.exists())
+            self.assertFalse(lay.manifest.exists(), 'nothing else is written after a refusal')
+
+    def test_make_manifest_refuses_an_encrypted_or_compressed_dump(self):
+        for flags, name in ((0x2, 'encrypted'), (0x8, 'compressed')):
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                lay = Layout(tmp, manifest=None, elf=None, eboot=make_self(ELF, flags))
+                stub, payload = self.make_stub(tmp, MANIFEST)
+                r = self.run_setup(lay, '-MakeManifest', '-PkgExe', str(stub), env=lay.env(D1_STUB_PAYLOAD=str(payload)))
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn('still encrypted or compressed', r.stderr)
+                self.assertIn('dump it decrypted', r.stderr)
+                self.assertFalse(lay.elf.exists())
+
+    def test_self_unwrapper_on_its_own(self):
+        text = TESTER_SETUP.read_text(encoding='utf-8')
+        m = re.search(r'^function Convert-D1SelfToElf\b.*?^}', text, re.S | re.M)
+        self.assertTrue(m, 'Convert-D1SelfToElf not found')
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = Path(tmp) / 'in.bin', Path(tmp) / 'out.elf'
+            src.write_bytes(EBOOT)
+            code = m.group(0) + "\n[IO.File]::WriteAllBytes('%s', (Convert-D1SelfToElf ([IO.File]::ReadAllBytes('%s'))))" % (dst, src)
+            r = pwsh(['-Command', code], dict(os.environ))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(dst.read_bytes(), ELF)
+            src.write_bytes(b'\x7fELF' + b'\0' * 100)   # already an ELF: not a SELF
+            r = pwsh(['-Command', code], dict(os.environ))
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn('not a SELF', r.stderr)
+
     def test_make_manifest_without_d1_pkg_is_a_clear_failure(self):
         with tempfile.TemporaryDirectory() as tmp:
-            lay = Layout(tmp, with_servers=False, manifest=None)
+            lay = Layout(tmp, with_servers=False, manifest=None, elf=None)
             r = self.run_setup(lay, '-MakeManifest')
             self.assertEqual(r.returncode, 1)
             self.assertIn('d1-pkg not found', r.stderr)
@@ -352,6 +464,9 @@ class LabCertificate(unittest.TestCase):
             self.assertAlmostEqual(float(days.replace(',', '.')), 2.0, delta=0.1)
             self.assertTrue(crt.read_text().startswith('-----BEGIN CERTIFICATE-----'))
             self.assertTrue(key.read_text().startswith('-----BEGIN ' + 'PRIVATE KEY-----'), 'PKCS#8, as openssl -nodes wrote')
+
+    def test_boot_passes_the_unwrapped_elf_to_the_servers(self):
+        self.assertIn("$serverEnv['D1_EBOOT'] = Get-D1Path Elf", BOOT.read_text(encoding='utf-8'))
 
     def test_boot_no_longer_needs_git_openssl(self):
         text = BOOT.read_text(encoding='utf-8')
