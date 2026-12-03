@@ -33,9 +33,12 @@ before you start.
 3. In the Setup window:
    1. Fill in the two boxes (use **Browse** or paste a path): the **data folder**, where game data and
       run files are kept, and **your game dump**, the CUSA00219 folder or the folder that holds it.
-   2. Press **Save and check**. The window runs ten checks and shows one row each: `pwsh`, `game`,
-      `eboot_pin`, `param_sfo`, `packages`, `manifest`, `eboot_elf`, `emulator`, `servers` and
-      `network`. A failed row says how to fix it. Press **Save and check** again after each fix.
+   2. Press **Save and check**. The window runs eleven checks and shows one row each: `pwsh`, `game`,
+      `eboot_pin`, `param_sfo`, `packages`, `manifest`, `eboot_elf`, `emulator`, `emulator_config`,
+      `servers` and `network`. A failed row says how to fix it. Press **Save and check** again after
+      each fix. `emulator_config` passes when the emulator has no settings file yet: it is created the
+      first time you press Play. If it fails, press **Play** once (see "What the launcher changes in the
+      emulator's settings" below).
    3. **Prepare game data** appears only when `manifest` or `eboot_elf` fails. It writes two files into
       your data folder, from your dump: the manifest our servers serve, and the plain ELF unwrapped
       from your `eboot.bin` (no keys, no decryption). Each is checked against the pinned build, and a
@@ -87,6 +90,20 @@ It does **not** delete the adapter, the hosts block or the firewall rule. To rem
    administrator PowerShell.
 3. In Device Manager, under Network adapters, uninstall "Microsoft KM-TEST Loopback Adapter".
 
+## What the launcher changes in the emulator's settings
+
+When a session starts, the release writes these settings into `bin\shadPS4\user\config.json`. It creates
+the file if it is missing, and leaves every other setting as it is:
+
+- the local shadNet server on (`127.0.0.1:31313`, web API `http://127.0.0.1:31315`), `connected_to_network`
+  on and UPnP off, so the game talks only to the local servers;
+- window and internal resolution 1920x1080;
+- the Vulkan pipeline cache on.
+
+They are set again at every start, so a different value for one of these that you choose inside the
+emulator does not stay. If `config.json` is not valid JSON, the session stops and says so: delete the file
+and start again.
+
 ## What works and what does not
 
 For the current state see [STATUS.md](STATUS.md) and the [roadmap](../ps4/status/ROADMAP.md). In short:
@@ -96,9 +113,12 @@ For the current state see [STATUS.md](STATUS.md) and the [roadmap](../ps4/status
 - **The Tower** needs extra setup and is greyed out in this release.
 - Nothing else is playable yet. There is no matchmaking and no other players.
 
-Nobody has yet run this route (your own dump, the prebuilt servers and the launcher) in game outside the
-project's lab. The lab runs behind the status page used scripts, not this launcher. Expect setup problems
-as well as game problems, and report both.
+This route has been tested end to end once: a release zip built by `tools/release/New-TesterRelease.ps1`,
+with a dump checked against the pins and the prebuilt servers, reached orbit on the project's own PC (run
+e2e1, 3 December 2026), using that PC's emulator folder and network setup. Not tested yet: a fresh PC with
+nothing of ours installed, the Setup window itself (its buttons were not pressed), and Mission 1 started
+from a release. The status page's other runs used scripts, not this launcher. Expect setup problems as
+well as game problems, and report both.
 
 Crashes, stalls and wrong pictures are expected. That is what the report is for.
 
@@ -122,7 +142,7 @@ Fill in every field. Please attach:
 - the **emulator log** of the run, and
 - the **launcher log**, `%LOCALAPPDATA%\d1reimagined\destiny-launcher.log`.
 
-Keep the run folder. We may ask you for parts of it privately.
+Keep the run folder, but never attach or post it. We may ask you for parts of it privately.
 
 **Do not post:**
 
