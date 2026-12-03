@@ -84,5 +84,17 @@ class Snap(unittest.TestCase):
         self.assertEqual(items, [{'handle': 1}])
 
 
+class FaceStep(unittest.TestCase):
+    def test_arg_keeps_a_negative_x_in_one_token(self):
+        self.assertEqual(approach.face_arg((-12.345, 6.0, 1.0)), '--face=-12.35,6.00')
+
+    def test_parse_face_line(self):
+        self.assertEqual(approach.parse_face_line('faced (1.0, 2.0, 3.0) yaw_err=4.2 after 0.6 s'), (True, 4.2))
+        self.assertEqual(approach.parse_face_line('face timeout (1.0, 2.0, 3.0) yaw_err=-40.0 after 4.0 s'),
+                         (False, -40.0))
+        self.assertEqual(approach.parse_face_line('stopped: unit changed'), (False, None))
+        self.assertEqual(approach.parse_face_line('?'), (False, None))
+
+
 if __name__ == '__main__':
     unittest.main()
