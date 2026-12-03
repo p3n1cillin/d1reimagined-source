@@ -48,3 +48,7 @@ aqtinstall.log
 # Personal scrub patterns for tools/import_lab_history.py (see tools/scrub-patterns.example.txt).
 /tools/scrub-patterns.local.txt
 /lab/tower-route/*.png
+
+# The launcher's build output (tools/launcher/build.ps1).
+/tools/launcher/build/
+/tools/launcher/.generated/

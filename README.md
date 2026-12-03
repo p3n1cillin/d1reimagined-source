@@ -66,6 +66,7 @@ This is a research repository, not a ready-to-play installer. The `data/` direct
 | `patches/` | Scoped source increments for a separately obtained RPCS3 tree |
 | `tools/content_capture/` | Optional private evidence capture and durable handoff tools |
 | `tools/ps4_setup/` | Original preparation helpers and narrow patches for the PS4 runtime |
+| `tools/launcher/` | `Destiny.exe`: the one-click Windows launcher and its Settings window, over the scripts in `tools/ps4_setup/` |
 | `tests/` | Additional regression cases |
 | `ps4/` | Active Rust preservation services, tools, research docs and canonical harness |
 | `docs/` | Current contributor checkpoint, full-game coverage matrix and publication provenance |

@@ -1,0 +1,142 @@
+// SPDX-FileCopyrightText: Copyright 2026 xpbeats00-sudo (Platinum Banner)
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Unit tests for the launcher's portable core (no game files, no Windows calls). Run: build.ps1 -Test
+#include <cstdio>
+#include <cstdlib>
+#include <string>
+
+#include "d1l/bindings.h"
+#include "d1l/json.h"
+#include "d1l/session.h"
+
+namespace {
+int failures = 0;
+void expect(bool ok, const char* what, int line) {
+    if (!ok) {
+        std::fprintf(stderr, "FAIL line %d: %s\n", line, what);
+        ++failures;
+    }
+}
+#define EXPECT(cond) expect((cond), #cond, __LINE__)
+}  // namespace
+
+int main() {
+    using namespace d1l;
+
+    // quoteArg follows CommandLineToArgvW.
+    EXPECT(quoteArg("plain") == "plain");
+    EXPECT(quoteArg("a b") == "\"a b\"");
+    EXPECT(quoteArg("") == "\"\"");
+    EXPECT(quoteArg("say \"hi\"") == "\"say \\\"hi\\\"\"");
+    EXPECT(quoteArg("dir with space\\") == "\"dir with space\\\\\"");
+
+    // lastLines drops blank lines and terminal colour codes.
+    EXPECT(lastLines("a\n\n\x1b[31mred\x1b[0m\r\nb\n", 2) == "red\nb");
+    EXPECT(lastLines("", 3).empty());
+
+    // The session commands: every session, the script's own -Session values, dry run and settings.
+    const Command orbit = sessionCommand(Session::Orbit, "pwsh.exe", "repo/Start-D1Session.ps1", "play-1", "", false);
+    EXPECT(orbit.line() == "pwsh.exe -NoProfile -ExecutionPolicy Bypass -File repo/Start-D1Session.ps1 -Session orbit -Name play-1");
+    const Command tower = sessionCommand(Session::Tower, "pwsh.exe", "s.ps1", "n", "my dir/launcher.env", true);
+    EXPECT(tower.line() == "pwsh.exe -NoProfile -ExecutionPolicy Bypass -File s.ps1 -Session tower -Name n -Settings \"my dir/launcher.env\" -DryRun");
+    EXPECT(std::string(sessionId(Session::Mission1)) == "mission1");
+    EXPECT(runName(2026, 12, 3, 4, 5, 6) == "play-20261203-040506");
+
+    // The settings file.
+    const auto knobs = parseKnobs("# c\nD1_FPS=120\n\nD1_PC_LAYOUT=\nnot a knob\nD1_X = 2 \nlower_case=1\n");
+    EXPECT(knobs.size() == 3);
+    EXPECT(knobs.at("D1_FPS") == "120" && knobs.at("D1_PC_LAYOUT").empty() && knobs.at("D1_X") == "2");
+    EXPECT(parseKnobs(writeKnobs(knobs)) == knobs);
+    EXPECT(parseKnobs("D1_LAST=1").at("D1_LAST") == "1");  // no trailing newline
+
+    // The settings file is read tolerantly: a BOM, blanks around key and value, bad lines and out-of-range numbers.
+    {
+        std::vector<std::string> warnings;
+        const auto t = parseKnobs("\xEF\xBB\xBF  D1_FPS \t=  60  \r\nD1_FPS_FLOOR = 5\r\nD1_LAUNCHER_WIDTH=100000\r\nD1_LAUNCHER_HEIGHT=1440\r\n"
+                                  "garbage\r\nD1_MOUSE_LOOK_SENS=0\r\nD1_MOUSE_ADS_SENS=0.7\r\nD1_FULLSCREEN=sideways\r\nD1_FPS_FAST_GUARD=3\r\n",
+                                  &warnings);
+        EXPECT(t.at("D1_FPS") == "60" && t.at("D1_LAUNCHER_HEIGHT") == "1440" && t.at("D1_MOUSE_ADS_SENS") == "0.7");
+        EXPECT(!t.count("D1_FPS_FLOOR") && !t.count("D1_LAUNCHER_WIDTH") && !t.count("D1_MOUSE_LOOK_SENS") && !t.count("D1_FULLSCREEN") &&
+               !t.count("D1_FPS_FAST_GUARD"));
+        EXPECT(warnings.size() == 6);  // five out-of-range or invalid values and the garbage line
+        EXPECT(knobProblem("D1_FPS", "0").empty() && knobProblem("D1_FPS", "9") != "" && knobProblem("D1_FPS", "1001") != "" &&
+               knobProblem("D1_FPS", "abc") != "");
+        EXPECT(knobProblem("D1_LAUNCHER_WIDTH", "640").empty() && knobProblem("D1_LAUNCHER_WIDTH", "7680").empty() &&
+               !knobProblem("D1_LAUNCHER_WIDTH", "639").empty() && !knobProblem("D1_LAUNCHER_HEIGHT", "4321").empty() &&
+               knobProblem("D1_LAUNCHER_HEIGHT", "360").empty());
+        // Out-of-range sizes in a map handed straight to settingsFromKnobs fall back to the default size.
+        const auto bad = settingsFromKnobs({{"D1_LAUNCHER_WIDTH", "99999"}, {"D1_LAUNCHER_HEIGHT", "10"}});
+        EXPECT(bad.width == 1920 && bad.height == 1080);
+    }
+
+    // Settings to knobs and back.
+    LauncherSettings s;
+    s.fps = 144;
+    s.guard = 2;
+    s.floorFps = 24;
+    s.fullscreen = "borderless";
+    s.width = 2560;
+    s.height = 1440;
+    s.showFps = true;
+    s.lookSens = "0.8";
+    const auto k = settingsToKnobs(s);
+    EXPECT(k.at("D1_FPS") == "144" && k.at("D1_FPS_FAST_GUARD") == "2" && k.at("D1_FPS_FLOOR") == "24");
+    EXPECT(k.at("D1_FULLSCREEN") == "borderless" && k.at("D1_OVERLAY") == "1" && k.at("D1_VIDEO") == "1");
+    EXPECT(k.at("D1_PC_LAYOUT") == "1" && k.at("D1_MOUSE_LOOK") == "1" && k.at("D1_MOUSE_LOOK_SENS") == "0.8");
+    EXPECT(k.at("D1_KBM_PROMPTS").empty() && k.at("D1_MOUSE_INVERT_Y").empty());
+    const LauncherSettings back = settingsFromKnobs(k);
+    EXPECT(back.fps == 144 && back.guard == 2 && back.floorFps == 24 && back.fullscreen == "borderless" && back.showFps);
+    EXPECT(back.pcLayout && !back.kbmPrompts && back.lookSens == "0.8");
+    // Defaults: the lab's own (video controls off, the title's rate, no guard) and the layout on.
+    const auto d = settingsToKnobs(LauncherSettings{});
+    EXPECT(d.at("D1_VIDEO") == "0" && d.at("D1_FPS").empty() && d.at("D1_FPS_FAST_GUARD").empty());
+    EXPECT(settingsFromKnobs({}).pcLayout && settingsFromKnobs({}).fps == -1);
+    // Layout off unsets everything it brings, and uncapped is 0 (not unset).
+    LauncherSettings off;
+    off.pcLayout = false;
+    off.kbmPrompts = true;
+    off.fps = 0;
+    const auto o = settingsToKnobs(off);
+    EXPECT(o.at("D1_PC_LAYOUT").empty() && o.at("D1_MOUSE_CURSOR").empty() && o.at("D1_KBM_PROMPTS").empty() && o.at("D1_FPS") == "0");
+    EXPECT(!settingsFromKnobs(o).pcLayout && settingsFromKnobs(o).fps == 0);
+    EXPECT(validSensitivity("") && validSensitivity("0.6") && !validSensitivity("0") && !validSensitivity("x") && !validSensitivity("101"));
+
+    // Key bindings: defaults round trip, a changed key is kept and takes its place in the file.
+    auto keys = parseBindings("");
+    EXPECT(keys.at("jump") == "space" && keys.at("sprint") == "lshift");
+    EXPECT(parseBindings(writeBindingsIni(keys)) == keys);
+    keys["jump"] = "x";
+    const std::string ini = writeBindingsIni(keys);
+    EXPECT(parseBindings(ini) == keys);
+    EXPECT(ini.find("cross = x    # d1l:jump") != std::string::npos);
+    EXPECT(ini.find("cross = enter") != std::string::npos);  // the fixed extras stay
+    EXPECT(ini.find("l1 = f    # d1l:super") != std::string::npos && ini.find("r1 = f    # d1l:super") != std::string::npos);
+    // The fork's own default layout is untagged, so it reads back as the defaults.
+    EXPECT(parseBindings("cross = space            # jump\nl3 = lshift\n") == parseBindings(""));
+    EXPECT(writePromptLabelsIni(keys).find("E002=R") != std::string::npos);
+    // Reserved keys: Esc, function keys, Delete, keypad + and - cannot be bound.
+    EXPECT(keyNameFromVirtualKey('Q', false) == "q" && keyNameFromVirtualKey(0x20, false) == "space");
+    EXPECT(keyNameFromVirtualKey(0x1B, false).empty() && keyNameFromVirtualKey(0x73, false).empty());
+    EXPECT(keyNameFromVirtualKey(0x2E, false).empty() && keyNameFromVirtualKey(0x6B, false).empty());
+    EXPECT(keyLabel("lshift") == "Left Shift" && keyLabel("q") == "Q");
+
+    // JSON: a config.json read, edited and written back keeps its other members and number text.
+    Json cfg;
+    std::string err;
+    EXPECT(Json::parse("{\"GPU\":{\"window_width\":1920,\"x\":1.50},\"D1Video\":{\"fps\":60}}", cfg, err));
+    cfg["D1Video"]["width"] = Json::number(2560);
+    const std::string dumped = cfg.dump();
+    Json again;
+    EXPECT(Json::parse(dumped, again, err));
+    EXPECT(again.find("GPU") && again.find("GPU")->find("x") && dumped.find("1.50") != std::string::npos);
+    EXPECT(again.find("D1Video")->find("fps")->asInt() == 60 && again.find("D1Video")->find("width")->asInt() == 2560);
+    EXPECT(!Json::parse("{\"a\":", again, err) && !err.empty());
+
+    if (failures) {
+        std::fprintf(stderr, "%d failure(s)\n", failures);
+        return 1;
+    }
+    std::puts("launcher_tests: all passed");
+    return 0;
+}
