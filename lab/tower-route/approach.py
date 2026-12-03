@@ -8,7 +8,7 @@ those with a radius of at least --min-radius, nearest first, and for the first -
 point on the interactable's own floor (|dz| < FLOOR_DZ) nearest to it, walks there (`nav.py x,y,z --navmesh
 CACHE --steer smooth --post`, which reports done only on that floor), saves an emulator frame (posted F12),
 holds Square, saves another frame and presses Circle twice. --dry-run lists and plans only: no keys, no
-walking. --out (default: the current folder) receives interactables.json, approach.log and
+walking. --out (default: a new folder under the system temp dir, printed) receives interactables.json, approach.log and
 shot-approach<i>-before/after.png. Frames are copied from --screenshots, default $D1_SHADPS4/user/screenshots;
 without either they are skipped. The log reports each stop's distance to the interactable and whether it is
 inside its radius.
@@ -21,6 +21,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 
@@ -37,12 +38,15 @@ EDGE_PULL = 0.25        # a polygon corner is pulled this far toward its centre 
 WALK_MAX_S = 60
 PROBE_TIMEOUT_S = 60
 SHOT_WAIT_S = 2.0
+SHOT_STABLE_S, SHOT_STABLE_MAX_S = 0.3, 3.0   # a frame file is copied once its size holds across two checks
+IMAGE_EXT = ('.png', '.jpg', '.jpeg', '.bmp')
+INTERACT_SLACK = 1.0    # LAB: a walk that did not end done still interacts within radius + this many m
 
 
 def usable(items, min_radius):
     """Interactables with a position, a distance and a radius of at least min_radius, nearest first."""
     out = [i for i in items if i.get('position') and len(i['position']) >= 3 and i.get('distance') is not None
-           and (i.get('radius') or 0) >= min_radius]
+           and i.get('radius') is not None and i['radius'] >= min_radius]
     return sorted(out, key=lambda i: i['distance'])
 
 
@@ -72,7 +76,7 @@ def goal_arg(pt):
 
 
 def parse_done(line):
-    """(x, y, z) from a walker end line such as 'done (-5.6, 71.0, -4.9) after 12.0 s', else None."""
+    """(x, y, z) from a walker end line such as 'done (1.0, 2.0, 3.0) after 12.0 s' (synthetic), else None."""
     if '(' not in line or ')' not in line:
         return None
     try:
@@ -82,15 +86,45 @@ def parse_done(line):
     return tuple(v) if len(v) == 3 else None
 
 
+def parse_status(line):
+    """The walker's end status (done, stuck, timeout) from its last line, else None."""
+    w = line.split(None, 1)[0] if line.split() else ''
+    return w if w in ('done', 'stuck', 'timeout') else None
+
+
+def may_interact(status, end, pos, radius, floor_dz=FLOOR_DZ, slack=INTERACT_SLACK):
+    """(ok, why): interact after a walk that ended done, or whose final position is within radius + slack
+    of the interactable and within floor_dz in z."""
+    if status == 'done':
+        return True, 'done'
+    if end is None:
+        return False, f'walk ended {status or "unknown"}, no final position'
+    d = math.dist(end[:2], pos[:2])
+    if d <= radius + slack and abs(end[2] - pos[2]) <= floor_dz:
+        return True, f'{status or "unknown"} but {d:.1f} m away, inside radius + {slack:g} m'
+    return False, f'walk ended {status or "unknown"} at ({end[0]:.1f}, {end[1]:.1f}, {end[2]:.1f}), {d:.1f} m away'
+
+
+class NoWindow(Exception):
+    pass
+
+
 def parse_interactables(text):
-    """The interactables list from the probe's output (JSON, possibly after log lines)."""
-    return (json.loads(text[text.index('{'):]).get('interactables')) or []
+    """The interactables list from the probe's output (JSON, possibly after log lines); raises ValueError
+    with the probe's error text, or if the list is not allocated (client not in a world yet)."""
+    d = json.loads(text[text.index('{'):])
+    if d.get('error'):
+        raise ValueError(f'probe error: {d["error"]}')
+    if d.get('interactables') is None:
+        raise ValueError('client not in a world yet (interactable list not allocated)')
+    return d['interactables']
 
 
 class Run:
     def __init__(self, a):
         self.a = a
-        self.out = Path(a.out)
+        self.out = Path(a.out or tempfile.mkdtemp(prefix='approach-'))
+        print(f'output folder: {self.out}', flush=True)
         self.out.mkdir(parents=True, exist_ok=True)
         self.log = open(self.out / 'approach.log', 'a', encoding='utf-8')
         sh = a.screenshots or (os.environ.get('D1_SHADPS4') and str(Path(os.environ['D1_SHADPS4']) / 'user' / 'screenshots'))
@@ -103,7 +137,13 @@ class Run:
         self.log.flush()
 
     def pad(self, keys):
-        subprocess.run(['powershell', '-NoProfile', '-File', str(PAD), '-Post', keys], capture_output=True)
+        r = subprocess.run(['powershell', '-NoProfile', '-File', str(PAD), '-Post', keys], capture_output=True,
+                           text=True)
+        if r.returncode:
+            err = ((r.stderr or r.stdout).strip().splitlines() or ['?'])[-1]
+            self.note(f'pad {keys}: exit {r.returncode}: {err}')
+            if 'No shadPS4 window' in (r.stderr + r.stdout):
+                raise NoWindow('no shadPS4 window: is the emulator running?')
 
     def shot(self, tag):
         if self.shots is None:
@@ -112,9 +152,19 @@ class Run:
         t = time.time()
         self.pad('F12')
         time.sleep(SHOT_WAIT_S)
-        new = [f for f in self.shots.glob('*') if f.is_file() and f.stat().st_mtime >= t - 1]
+        new = [f for f in self.shots.glob('*') if f.is_file() and f.suffix.lower() in IMAGE_EXT
+               and f.stat().st_mtime >= t - 1]
         if new:
-            shutil.copy(max(new, key=lambda f: f.stat().st_mtime), self.out / f'shot-{tag}.png')
+            f = max(new, key=lambda f: f.stat().st_mtime)
+            waited, size = 0.0, -1
+            while waited < SHOT_STABLE_MAX_S:
+                now = f.stat().st_size
+                if now == size:
+                    break
+                size = now
+                time.sleep(SHOT_STABLE_S)
+                waited += SHOT_STABLE_S
+            shutil.copy(f, self.out / f'shot-{tag}{f.suffix.lower()}')
             self.note(f'shot {tag}')
         else:
             self.note(f'shot {tag}: no file')
@@ -130,11 +180,19 @@ class Run:
             (self.out / 'interactables.json').write_text(text, encoding='utf-8')
         try:
             return parse_interactables(text)
-        except ValueError:
-            self.note('no interactables json: ' + text[-300:])
+        except ValueError as e:
+            self.note(str(e) if 'probe error' in str(e) or 'not in a world' in str(e)
+                      else 'no interactables json: ' + text[-300:])
             return None
 
     def go(self):
+        try:
+            return self.visit()
+        except NoWindow as e:
+            self.note(str(e))
+            return 2
+
+    def visit(self):
         a = self.a
         items = self.interactables()
         if items is None:
@@ -145,8 +203,11 @@ class Run:
             f"{i['position']} r={i.get('radius')} d={i['distance']} ref={i.get('ref')}" for i in items[:8]))
         import navmesh
         mesh = navmesh.load_cache(a.navmesh, 0, bridge=0, built_dir=os.path.join(a.navmesh, 'built'))
+        for i in items:
+            if i.get('radius') is None:
+                self.note(f'skipped {i["position"]} ref={i.get("ref")}: radius unknown')
         for k, it in enumerate(usable(items, a.min_radius)[:a.n], 1):
-            pos, r = it['position'], it.get('radius')
+            pos, r = it['position'], it['radius']
             sp = snap(mesh, pos)
             if sp is None:
                 self.note(f'#{k} {pos}: no mesh within {SNAP_MAX:g} m on its floor')
@@ -167,6 +228,10 @@ class Run:
                 d = math.dist(end, pos)
                 where = f'; stopped {d:.1f} m from it ({"inside" if d <= r else "outside"} its radius)'
             self.note(f'{tag}: walked to {goal}: {last}{where}')
+            ok, why = may_interact(parse_status(last), end, pos, r)
+            if not ok:
+                self.note(f'{tag}: skipped: {why}')
+                continue
             self.shot(f'approach{k}-before')
             self.pad(f'Hold:NumPad4:{a.hold_ms}')
             time.sleep(a.hold_ms / 1000 + 1.5)
@@ -186,7 +251,7 @@ def main(argv=None):
     ap.add_argument('--near', type=float, default=40)
     ap.add_argument('--min-radius', type=float, default=1.5)
     ap.add_argument('--hold-ms', type=int, default=1800)
-    ap.add_argument('--out', default='.')
+    ap.add_argument('--out', default=None, help='default: a new folder under the system temp dir')
     ap.add_argument('--screenshots', default=None)
     ap.add_argument('--interactables', default=None, help='a recorded probe JSON instead of running the probe')
     ap.add_argument('--dry-run', action='store_true', help='list and plan only: no keys, no walking')

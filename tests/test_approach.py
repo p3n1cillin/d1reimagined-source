@@ -59,10 +59,27 @@ class Snap(unittest.TestCase):
                  {'position': None, 'radius': 3.0, 'distance': 2}]
         self.assertEqual([i['distance'] for i in approach.usable(items, 1.5)], [3, 9])
 
+    def test_none_radius_is_skipped(self):
+        items = [{'position': [0, 0, 0], 'radius': None, 'distance': 1}]
+        self.assertEqual(approach.usable(items, 0.0), [])
+
+    def test_may_interact(self):
+        pos = (0.0, 0.0, 0.0)
+        self.assertTrue(approach.may_interact('done', None, pos, 1.9)[0])
+        self.assertTrue(approach.may_interact('stuck', (2.5, 0.0, 0.5), pos, 1.9)[0])       # 2.5 <= 1.9 + 1.0
+        self.assertFalse(approach.may_interact('stuck', (3.0, 0.0, 0.0), pos, 1.9)[0])
+        self.assertFalse(approach.may_interact('timeout', (1.0, 0.0, 6.0), pos, 1.9)[0])    # wrong floor
+        self.assertFalse(approach.may_interact('timeout', None, pos, 1.9)[0])
+
     def test_parsers(self):
-        self.assertEqual(approach.goal_arg((-7.84, 53.76, -6.5)), '-7.8,53.8,-6.5')
-        self.assertEqual(approach.parse_done('done (-5.6, 71.0, -4.9) after 12.0 s'), (-5.6, 71.0, -4.9))
+        # synthetic example values, not recorded positions
+        self.assertEqual(approach.goal_arg((1.04, 2.06, 3.0)), '1.0,2.1,3.0')
+        self.assertEqual(approach.parse_done('done (1.0, 2.0, 3.0) after 12.0 s'), (1.0, 2.0, 3.0))
+        self.assertEqual(approach.parse_status('stuck (1.0, 2.0, 3.0) after 1.0 s'), 'stuck')
         self.assertIsNone(approach.parse_done('stuck'))
+        for bad in ('{"error": "no process"}', '{"interactables": null}'):
+            with self.assertRaises(ValueError):
+                approach.parse_interactables(bad)
         items = approach.parse_interactables('log line\n{"interactables":[{"handle":1}]}')
         self.assertEqual(items, [{'handle': 1}])
 
