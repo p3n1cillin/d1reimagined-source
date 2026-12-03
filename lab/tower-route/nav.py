@@ -203,12 +203,14 @@ def main():
         goal_xy = NODES[a.target]
     else:
         goal_xy = tuple(map(float, a.target.split(',')))
+    # x,y,z: the planner uses z to pick the floor, and the smooth walker only reports done on that floor.
+    goal_z = goal_xy[2] if len(goal_xy) > 2 else None
     g, mesh_spec = None, None
     if a.navmesh:
         import navmesh
     if a.graph:
         g = navgraph.build_from_files(a.graph, a.route, None if a.graph_only else (NODES, EDGES))
-        goal_node = g.nearest_node(goal_xy) if a.graph_only or a.target not in NODES else a.target
+        goal_node = g.nearest_node(goal_xy[:2]) if a.graph_only or a.target not in NODES else a.target
     t0, banned, replans, retried_direct = time.time(), set(), 0, False
     while True:
         try:
@@ -217,7 +219,7 @@ def main():
             elif g is not None:
                 path, pts = graph_plan(g, here, g.pos[goal_node][:2], banned)
             else:
-                path, pts = hand_plan(here, goal_xy, a.target, banned)
+                path, pts = hand_plan(here, goal_xy[:2], a.target, banned)
         except KeyError as e:
             if not banned: raise
             if retried_direct:
@@ -234,6 +236,8 @@ def main():
         spec = mesh_spec if a.navmesh else ';'.join(f'{x},{y}' for x, y in pts)
         cmd = [sys.executable, '-u', walker, spec,
                '--max-s', str(left), '--tol', '1.5'] + ([] if a.sprint else ['--walk']) + (['--post'] if d1_keys.post_mode() else []) + (['--recover'] if a.recover else ['--no-recover'] if a.recover is False else [])
+        if goal_z is not None and a.steer == 'smooth':
+            cmd += ['--goal-z', str(goal_z)]
         # The walker honours --max-s; the margin only covers its startup. Never outlive our own caller.
         try:
             r = subprocess.run(cmd, capture_output=True, text=True, timeout=left + 30)

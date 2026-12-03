@@ -18,10 +18,10 @@ PULSE_MIN_S = 0.012      # LAB: shorter key presses are not sent
 MAX_READ_GAPS = 25       # transient unavailable reads ridden out (run.py's limit)
 
 
-def walk(points, io, send, tol=1.5, max_s=60.0, sprint=True, recover=True, dt=steer.TICK, log=print):
+def walk(points, io, send, tol=1.5, max_s=60.0, sprint=True, recover=True, dt=steer.TICK, log=print, goal_z=None):
     """Walk `points` with io (clock/sleep/read) and send(name, down). Returns a result dict:
     end done|stuck|timeout, x y z, path_length, time, avg_speed, ticks, max_tick_s."""
-    st = steer.Steerer(points, tol=tol, sprint=sprint, recover=recover, dt=dt)
+    st = steer.Steerer(points, tol=tol, sprint=sprint, recover=recover, dt=dt, goal_z=goal_z)
     kl = keymod.KeyLayer(send)
     t_start = io.clock()
     deadline, gaps, ticks, max_tick, prev_tick = t_start, 0, 0, 0.0, None
@@ -118,6 +118,8 @@ def main(argv=None):
     ap.add_argument('--route-file', help='a d1-walk route JSON ([x, y, z, jump] per point)')
     ap.add_argument('--tol', type=float, default=1.5)
     ap.add_argument('--max-s', type=float, default=60)
+    ap.add_argument('--goal-z', type=float, default=None,
+                    help='done only when also within steer.ARRIVE_DZ of this z (the goal floor)')
     ap.add_argument('--walk', action='store_true', help='no sprint (L3) taps')
     ap.add_argument('--post', action='store_true', help='post keys to the emulator window (D1_KEYS_POST=1)')
     ap.add_argument('--recover', action=argparse.BooleanOptionalAction, default=None,
@@ -135,7 +137,7 @@ def main(argv=None):
     io = LiveIO()
     focus()
     try:
-        r = walk(pts, io, send, tol=a.tol, max_s=a.max_s, sprint=not a.walk, recover=recover,
+        r = walk(pts, io, send, tol=a.tol, max_s=a.max_s, sprint=not a.walk, recover=recover, goal_z=a.goal_z,
                  log=lambda s: print(s, flush=True))
     except RuntimeError as e:
         print('stopped:', e)
