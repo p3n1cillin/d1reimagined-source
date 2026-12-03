@@ -24,22 +24,40 @@ param(
     # Where the profile goes (default: <Staging>\profile\profile-geared-unlocked.bin).
     [string]$OutFile = '',
     [string]$Fixtures = (& "$PSScriptRoot\D1Paths.ps1" Fixtures),
-    [string]$Workspace = (& "$PSScriptRoot\D1Paths.ps1" Workspace),
+    # The lab workspace (D1_WORKSPACE); empty in tester mode (D1_GAME set), which has none.
+    [string]$Workspace = '',
     [string]$Staging = (& "$PSScriptRoot\D1Paths.ps1" Staging),
-    # The d1-oracle build (ps4/d1-server: cargo build --release -p d1-oracle).
-    [string]$Oracle = (& "$PSScriptRoot\D1Paths.ps1" Workspace 'd1-server\target\release\d1-oracle.exe')
+    # The d1-oracle to run. Default: D1_SERVER_BIN\d1-oracle (the prebuilt servers), else the workspace's cargo build
+    # (ps4/d1-server: cargo build --release -p d1-oracle).
+    [string]$Oracle = '',
+    # Resolve and check the inputs, print them, and run nothing.
+    [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'
+. "$PSScriptRoot\D1Paths.ps1"
+$IsWin = ($PSVersionTable.PSEdition -eq 'Desktop') -or $IsWindows
+$Tester = Test-D1TesterMode
+if (-not $Workspace -and -not $Tester) { $Workspace = Get-D1Path Workspace }
+if (-not $Oracle) {
+    $serverBin = Get-D1ServerBin
+    $Oracle = if ($serverBin) { Join-Path $serverBin "d1-oracle$(if ($IsWin) { '.exe' })" } else { Join-Path $Workspace 'd1-server\target\release\d1-oracle.exe' }
+}
 $stage = Join-Path $Staging 'profile'
 if (-not $OutFile) { $OutFile = Join-Path $stage 'profile-geared-unlocked.bin' }
 if (-not (Test-Path -LiteralPath $Oracle)) { throw "d1-oracle.exe is not built ($Oracle)" }
-$registry = Get-Content -LiteralPath (Join-Path $Workspace 'capture-rig\builds.json') -Raw | ConvertFrom-Json
-$env:D1_EBOOT = Join-Path $Workspace $registry.builds.($registry.default).eboot
+if ($Tester) {
+    # Tester mode: the plain ELF d1-tester-setup.ps1 -MakeManifest wrote (D1_EBOOT), not a workspace dump.
+    $env:D1_EBOOT = Get-D1Path Elf
+} else {
+    $registry = Get-Content -LiteralPath (Join-Path $Workspace 'capture-rig\builds.json') -Raw | ConvertFrom-Json
+    $env:D1_EBOOT = Join-Path $Workspace $registry.builds.($registry.default).eboot
+}
+if ($DryRun) { "oracle: $Oracle"; "eboot: $($env:D1_EBOOT)"; "out: $OutFile"; return }
 if (-not (Test-Path -LiteralPath $env:D1_EBOOT)) { throw "Missing $env:D1_EBOOT" }
 New-Item -ItemType Directory -Force $stage | Out-Null
 $tag = '0x80801743'   # the family-4/type-1 character profile
 function Invoke-Oracle([string[]]$arguments) {
-    Push-Location $Workspace
+    Push-Location $(if ($Workspace) { $Workspace } else { $stage })
     try { $text = & $Oracle @arguments 2>&1 | Out-String } finally { Pop-Location }
     if ($LASTEXITCODE -ne 0) { throw "d1-oracle $($arguments -join ' ') failed:`n$text" }
     $text

@@ -52,6 +52,41 @@ You need the same inputs as any lab run. The launcher checks each one and names 
   ([lab stalls](../notes/ps4-56578-lab-stalls-2026-11-05.md)). The launcher builds before it starts
   anything and refuses to start over a running lab.
 
+## Tester mode
+
+A tester with the release (this repository's files plus the prebuilt servers and emulator) and their own
+PS4 dump of CUSA00219 build 56578 needs no Rust, no cargo, no Git openssl and no lab folder. Set
+(environment variable, or the lowercase key in `paths.json`, see `tools/ps4_setup/paths.example.json`):
+
+| Variable | Key | Holds |
+|---|---|---|
+| `D1_GAME` | `game` | your dump folder: `eboot.bin`, `sce_sys\param.sfo` and `packages\` |
+| `D1_SERVER_BIN` | `server_bin` | the prebuilt `d1-responder`, `d1-activity-host`, `shadnet-server`, `d1-oracle` and `d1-pkg` (`.exe`) |
+| `D1_SHADPS4` | `shadps4` | the emulator folder (`shadPS4.exe`) |
+| `D1_MANIFEST` | `manifest` | where the served manifest file lives (default `D1_ROOT\manifests\later-56578-full_en.bin`) |
+
+`D1_GAME` switches the launcher to tester mode: the eboot is `D1_GAME\eboot.bin`, checked against the pinned
+size and SHA-256 of `ps4/capture-rig/builds.json` (the registry in this repository, or the file
+`D1_BUILDS` names), and the manifest is checked against its pin. With `D1_SERVER_BIN` set nothing runs cargo:
+`d1-full-game.ps1` and the mission1 path (`d1-agr-run.ps1`, `d1-lab-served.ps1`, the contained boot) use
+those binaries as they are. Runs write their folders to `staging` beside `paths.json` unless `D1_STAGING`
+is set. The lab layout (no `D1_GAME`) works as before.
+
+```powershell
+# Every prerequisite, one JSON object per line ({"check","ok","detail","fix"}); exit 0 when all pass.
+pwsh -NoProfile -File tools/ps4_setup/d1-tester-setup.ps1 -Json
+# Write the served manifest from your own packages with the prebuilt d1-pkg; a file that does not match
+# the pin is deleted and the script exits 2.
+pwsh -NoProfile -File tools/ps4_setup/d1-tester-setup.ps1 -MakeManifest
+```
+
+The checks are `pwsh`, `game`, `eboot_pin`, `param_sfo`, `packages`, `manifest`, `eboot_elf`, `emulator`,
+`emulator_config`, `servers` and `network` (the contained boot's own checks, read only; the fix is
+`tools\ps4_setup\d1-lab-net.cmd`, run once as administrator). The script changes nothing except the manifest
+and the plain ELF the servers read (`D1_EBOOT`) with `-MakeManifest`. In tester mode the contained boot also
+sets the network and local shadNet settings of `tools/ps4_setup/shadps4-config.d1.json` in the emulator's
+`user\config.json` before it starts (other keys are kept; lab mode never touches that file).
+
 ## Running it
 
 ```powershell

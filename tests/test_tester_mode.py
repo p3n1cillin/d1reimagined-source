@@ -1,0 +1,654 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Tester mode (offline): the tester's own dump (D1_GAME) and prebuilt servers (D1_SERVER_BIN).
+
+A fake tester layout is built in a temp dir: a dummy eboot, param.sfo, a package file, five stub
+servers, a stub emulator and a registry (D1_BUILDS) whose pins are computed from those dummy files,
+so every pin is tested without any game file. Nothing here starts a server or the emulator.
+
+- D1Paths.ps1 / d1paths.py: Game, ServerBin and Manifest resolve like every location; unset Game and
+  ServerBin are "not in use", never a missing D1_ROOT.
+- d1-full-game.ps1 -DryRun on the tester layout (the orbit session's launch) reports READY without
+  D1_ROOT or cargo, and refuses a wrong eboot or manifest.
+- d1-tester-setup.ps1 prints the eleven checks as JSON lines; -MakeManifest keeps a pinned manifest and
+  deletes a mismatched one (exit 2).
+- Start-D1ContainedBoot.ps1's pwsh certificate is a PEM cert and PKCS#8 key, with the lab names.
+"""
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+REPO = Path(__file__).resolve().parents[1]
+SETUP = REPO / 'tools' / 'ps4_setup'
+sys.path.insert(0, str(SETUP))
+import d1paths  # noqa: E402
+
+PWSH = shutil.which('pwsh')
+FULL_GAME = SETUP / 'd1-full-game.ps1'
+TESTER_SETUP = SETUP / 'd1-tester-setup.ps1'
+BOOT = SETUP / 'Start-D1ContainedBoot.ps1'
+SESSION_PROFILE = REPO / 'tools' / 'launcher' / 'session-base.env'
+SERVERS = ('d1-responder', 'd1-activity-host', 'shadnet-server', 'd1-oracle', 'd1-pkg')
+IDS = ['pwsh', 'game', 'eboot_pin', 'param_sfo', 'packages', 'manifest', 'eboot_elf', 'emulator', 'emulator_config', 'servers', 'network']
+EXE = '.exe' if os.name == 'nt' else ''
+
+
+def norm(path):
+    """A path in one comparable form: real, long (Windows 8.3 names like RUNNER~1 expanded), case-folded."""
+    path = os.path.realpath(str(path))
+    if os.name == 'nt':
+        import ctypes
+        head, tail = path, []
+        while head and not os.path.exists(head) and os.path.dirname(head) != head:
+            head, last = os.path.dirname(head), os.path.basename(head)
+            tail.insert(0, last)
+        buf = ctypes.create_unicode_buffer(32768)
+        if ctypes.windll.kernel32.GetLongPathNameW(head, buf, 32768):
+            head = buf.value
+        path = os.path.join(head, *tail)
+    return os.path.normcase(path)
+
+
+def sha(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def knob_names():
+    """Every D1_ knob the profiles name: the stub binaries carry them so the launcher's knob check passes."""
+    names = set()
+    for p in list((REPO / 'ps4' / 'profiles').glob('*.env')) + [SESSION_PROFILE]:
+        names |= set(re.findall(r'\bD1_[A-Z0-9_]+\b', p.read_text(encoding='utf-8')))
+    return ' '.join(sorted(names)).encode()
+
+
+MANIFEST = b'dummy manifest, not game material'
+
+
+def make_elf(fill=b'A'):
+    """A tiny synthetic ELF: header, two program headers, two data areas (no game bytes)."""
+    head = bytearray(0x40)
+    head[0:4] = b'\x7fELF'
+    head[0x20:0x28] = (0x40).to_bytes(8, 'little')    # e_phoff
+    head[0x36:0x38] = (0x38).to_bytes(2, 'little')    # e_phentsize
+    head[0x38:0x3A] = (3).to_bytes(2, 'little')       # e_phnum
+    phdrs = b''
+    for off, size in ((0x1000, 0x30), (0x2000, 0x20), (0x2020, 0x10)):   # the third has no segment of its own
+        ph = bytearray(0x38)
+        ph[0:4] = (1).to_bytes(4, 'little')
+        ph[8:16] = off.to_bytes(8, 'little')
+        ph[0x20:0x28] = size.to_bytes(8, 'little')
+        phdrs += bytes(ph)
+    elf = bytearray(0x2030)
+    elf[:0x40 + len(phdrs)] = bytes(head) + phdrs
+    elf[0x1000:0x1030] = fill * 0x30
+    elf[0x2000:0x2020] = bytes(range(0x20))
+    elf[0x2020:0x2030] = b'TAIL' * 4
+    return bytes(elf)
+
+
+def make_self(elf, flags=0x800, reverse=False):
+    """Wrap `elf` in a SELF: 4F153D1D header, four segment entries (two signature tables, two data
+    segments naming program headers 0 and 1), the ELF header and program headers, then the data."""
+    count = 4
+    elf_at = 0x20 + 0x20 * count
+    head = bytearray(0x20)
+    head[0:4] = bytes.fromhex('4f153d1d')
+    head[0x18:0x1A] = count.to_bytes(2, 'little')
+    data0, data1 = 0x1000, 0x2000
+    entries = b''
+    rows = [(0x4, 0x3000, 0x10), (0x800 | flags & 0xA | (0 << 20), data0, 0x30),
+            (0x800 | flags & 0xA | (1 << 20), data1, 0x20), (0x4, 0x3010, 0x10)]
+    if reverse:   # the data segment that ends last in the file is not the last in the table
+        rows[1], rows[2] = rows[2], rows[1]
+    for fl, off, size in rows:
+        entries += fl.to_bytes(8, 'little') + off.to_bytes(8, 'little') + size.to_bytes(8, 'little') + size.to_bytes(8, 'little')
+    out = bytearray(0x3020)
+    out[0x2020:0x2030] = elf[0x2020:0x2030]   # after the last data segment: the end of the ELF
+    out[:0x20] = head
+    out[0x20:0x20 + len(entries)] = entries
+    out[elf_at:elf_at + 0x40 + 0xA8] = elf[:0x40 + 0xA8]
+    out[data0:data0 + 0x30] = elf[0x1000:0x1030]
+    out[data1:data1 + 0x20] = elf[0x2000:0x2020]
+    out[0x3000:0x3020] = b'\xee' * 0x20   # signature tables: never copied into the ELF
+    return bytes(out)
+
+
+ELF = make_elf()
+EBOOT = make_self(ELF)
+
+
+class Layout:
+    """A fake tester install under a temp dir; .env() is a clean environment pointing at it."""
+
+    def __init__(self, tmp, with_servers=True, eboot=EBOOT, manifest=MANIFEST, elf=ELF, pinned_elf=ELF):
+        self.tmp = Path(tmp)
+        self.game = self.tmp / 'my dump'
+        (self.game / 'sce_sys').mkdir(parents=True)
+        (self.game / 'packages').mkdir()
+        (self.game / 'eboot.bin').write_bytes(eboot)
+        (self.game / 'sce_sys' / 'param.sfo').write_bytes(b'sfo')
+        (self.game / 'packages' / 'x.pkg').write_bytes(b'pkg')
+        self.bin = self.tmp / 'servers'
+        self.bin.mkdir()
+        if with_servers:
+            for s in SERVERS:
+                (self.bin / (s + EXE)).write_bytes(knob_names())
+        self.emu = self.tmp / 'emulator'
+        self.emu.mkdir()
+        (self.emu / ('shadPS4' + EXE)).write_bytes(knob_names())
+        self.manifest = self.tmp / 'manifests' / 'later-56578-full_en.bin'
+        self.manifest.parent.mkdir()
+        if manifest is not None:
+            self.manifest.write_bytes(manifest)
+        self.elf = self.manifest.parent / 'later-56578-eboot.elf'
+        if elf is not None:
+            self.elf.write_bytes(elf)
+        self.registry = self.tmp / 'builds.json'
+        self.registry.write_text(json.dumps({
+            'schema': 1, 'default': 'later-56578', 'reference': '01.29',
+            'builds': {'later-56578': {
+                'build_label': 'test-build', 'title_id': 'CUSA00219',
+                'launch': 'eboot.bin', 'launch_bytes': len(EBOOT), 'launch_sha256': sha(EBOOT),
+                'eboot_bytes': len(pinned_elf), 'eboot_sha256': sha(pinned_elf),
+                'manifest': 'm.bin', 'manifest_bytes': len(MANIFEST), 'manifest_sha256': sha(MANIFEST),
+                'addresses_valid': False}}}), encoding='utf-8')
+
+    def env(self, **extra):
+        env = {k: v for k, v in os.environ.items() if not k.startswith('D1_') and k not in ('CARGO_TARGET_DIR', 'APPDATA')}
+        env.update(D1_PATHS_CONFIG=str(self.tmp / 'cfg' / 'paths.json'), D1_GAME=str(self.game),
+                   D1_SERVER_BIN=str(self.bin), D1_SHADPS4=str(self.emu), D1_MANIFEST=str(self.manifest),
+                   D1_BUILDS=str(self.registry))
+        env.update(extra)
+        return env
+
+
+def pwsh(args, env, timeout=300):
+    return subprocess.run([PWSH, '-NoProfile', '-NonInteractive', *args], capture_output=True, text=True, env=env, timeout=timeout)
+
+
+class PythonPaths(unittest.TestCase):
+    def setUp(self):
+        self.old = dict(os.environ)
+        for k in list(os.environ):
+            if k.startswith('D1_'):
+                del os.environ[k]
+        self.tmp = tempfile.TemporaryDirectory()
+        os.environ['D1_PATHS_CONFIG'] = str(Path(self.tmp.name) / 'none.json')
+
+    def tearDown(self):
+        os.environ.clear()
+        os.environ.update(self.old)
+        self.tmp.cleanup()
+
+    def test_game_and_server_bin_have_no_default_and_need_no_root(self):
+        self.assertFalse(d1paths.is_set('game'))
+        self.assertFalse(d1paths.is_set('server_bin'))
+        with self.assertRaises(d1paths.D1PathError):
+            d1paths.game()
+        os.environ['D1_GAME'] = self.tmp.name
+        os.environ['D1_SERVER_BIN'] = self.tmp.name
+        self.assertEqual(norm(d1paths.game()), norm(self.tmp.name))
+        self.assertEqual(d1paths.resolve('server_bin')[1], 'env')
+        self.assertFalse(d1paths.is_set('root'), 'tester mode must not invent a root')
+
+    def test_tester_mode_without_root_matches_the_powershell_twin(self):
+        cfg = Path(self.tmp.name) / 'cfg' / 'paths.json'
+        os.environ['D1_PATHS_CONFIG'] = str(cfg)
+        os.environ['D1_GAME'] = self.tmp.name
+        expect = cfg.parent / 'manifests'
+        self.assertEqual(norm(d1paths.manifest()), norm(expect / 'later-56578-full_en.bin'))
+        self.assertEqual(norm(d1paths.eboot()), norm(expect / 'later-56578-eboot.elf'))
+        if PWSH:
+            r = pwsh(['-Command', ". '%s'; (Get-D1ManifestPath); (Get-D1Path Elf)" % (SETUP / 'D1Paths.ps1')], dict(os.environ))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            got = [Path(x.strip()) for x in r.stdout.strip().splitlines()]
+            self.assertEqual([norm(g) for g in got], [norm(d1paths.manifest()), norm(d1paths.eboot())])
+
+    def test_eboot_elf_sits_beside_the_manifest(self):
+        os.environ['D1_MANIFEST'] = str(Path(self.tmp.name) / 'm' / 'x.bin')
+        self.assertEqual(norm(d1paths.eboot()), norm(Path(self.tmp.name) / 'm' / 'later-56578-eboot.elf'))
+        os.environ['D1_EBOOT'] = str(Path(self.tmp.name) / 'e.elf')
+        self.assertEqual(d1paths.resolve('eboot')[1], 'env')
+
+    def test_manifest_defaults_below_root_and_can_be_set(self):
+        os.environ['D1_ROOT'] = self.tmp.name
+        self.assertEqual(norm(d1paths.manifest()), norm(Path(self.tmp.name) / 'manifests' / 'later-56578-full_en.bin'))
+        os.environ['D1_MANIFEST'] = str(Path(self.tmp.name) / 'm.bin')
+        self.assertEqual(d1paths.resolve('manifest')[1], 'env')
+
+    def test_config_file_key_and_tester_staging(self):
+        cfg = Path(self.tmp.name) / 'cfg' / 'paths.json'
+        cfg.parent.mkdir()
+        cfg.write_text(json.dumps({'game': self.tmp.name}), encoding='utf-8')
+        os.environ['D1_PATHS_CONFIG'] = str(cfg)
+        self.assertEqual(d1paths.resolve('game')[1], 'config')
+        self.assertEqual(norm(d1paths.staging()), norm(cfg.parent / 'staging'))
+
+
+@unittest.skipUnless(PWSH, 'pwsh is not installed')
+class PowerShellPaths(unittest.TestCase):
+    def test_locations_resolve_like_the_python_twin(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = Layout(tmp)
+            env = lay.env()
+            code = ". '%s'; (Get-D1Path Game); (Get-D1Path ServerBin); (Get-D1ManifestPath); (Test-D1PathSet Root); (Test-D1TesterMode)" % (SETUP / 'D1Paths.ps1')
+            r = pwsh(['-Command', code], env)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            lines = r.stdout.split('\n')
+            self.assertEqual(norm(lines[0].strip()), norm(lay.game))
+            self.assertEqual(norm(lines[1].strip()), norm(lay.bin))
+            self.assertEqual(norm(lines[2].strip()), norm(lay.manifest))
+            self.assertEqual(lines[3].strip(), 'False')
+            self.assertEqual(lines[4].strip(), 'True')
+
+    def test_unset_game_is_not_tester_mode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = Layout(tmp).env()
+            del env['D1_GAME']
+            r = pwsh(['-Command', ". '%s'; Test-D1TesterMode; (Test-D1PathSet ServerBin)" % (SETUP / 'D1Paths.ps1')], env)
+            self.assertEqual(r.stdout.split(), ['False', 'True'])
+
+
+@unittest.skipUnless(PWSH, 'pwsh is not installed')
+class OrbitDryRun(unittest.TestCase):
+    """d1-full-game.ps1 -DryRun is the orbit session's launch (tools/launcher/Start-D1Session.ps1 -Session orbit)."""
+
+    def dry(self, lay, *args, env=None):
+        before = sorted(p for p in lay.tmp.rglob('*'))
+        r = pwsh(['-File', str(FULL_GAME), '-DryRun', '-Json', '-Profile', str(SESSION_PROFILE), '-Name', 'tester1', *args],
+                 env or lay.env())
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        self.assertEqual(before, sorted(p for p in lay.tmp.rglob('*')), 'a dry run must write nothing')
+        return json.loads(r.stdout)
+
+    def test_ready_on_a_tester_layout_without_root_or_cargo(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = Layout(tmp)
+            env = lay.env()
+            env['PATH'] = os.pathsep.join(p for p in env['PATH'].split(os.pathsep) if not shutil.which('cargo', path=p))
+            m = self.dry(lay, env=env)
+            self.assertEqual(m['problems'], [])
+            self.assertTrue(m['ready'])
+            self.assertFalse(m['buildPlanned'])
+            self.assertIsNone(m['buildCommand'])
+            self.assertEqual({norm(Path(s['path']).parent) for s in m['servers']}, {norm(lay.bin)})
+            self.assertTrue(all(s['exists'] and not s['stale'] for s in m['servers']))
+            pins = {i['what']: i for i in m['inputs']}
+            self.assertTrue(pins['eboot']['ok'])
+            self.assertIn('pin ok', pins['eboot']['detail'])
+            self.assertTrue(pins['served manifest']['ok'])
+            self.assertTrue(pins['plain ELF for the servers (D1_EBOOT)']['ok'])
+            self.assertTrue(pins['content (param.sfo beside the eboot)']['ok'])
+            self.assertEqual(norm(pins['eboot']['path']), norm(lay.game / 'eboot.bin'))
+
+    def test_build_flag_is_ignored_with_prebuilt_servers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            m = self.dry(Layout(tmp), '-Build')
+            self.assertFalse(m['buildPlanned'])
+            self.assertTrue(any('-Build is ignored' in w for w in m['warnings']))
+
+    def test_wrong_eboot_and_manifest_are_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = Layout(tmp, eboot=b'some other build', manifest=b'some other manifest', elf=b'some other ELF')
+            m = self.dry(lay)
+            self.assertFalse(m['ready'])
+            text = ' | '.join(m['problems'])
+            self.assertIn("not build later-56578's pinned image", text)
+            self.assertIn('not the pinned manifest', text)
+            self.assertIn("not build later-56578's pinned ELF", text)
+
+    def test_missing_server_is_a_problem(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = Layout(tmp)
+            (lay.bin / ('d1-oracle' + EXE)).unlink()
+            m = self.dry(lay)
+            self.assertFalse(m['ready'])
+            self.assertTrue(any('d1-oracle' in p for p in m['problems']))
+
+    def test_mission1_dry_run_on_the_tester_layout(self):
+        launcher = REPO / 'tools' / 'launcher' / 'Start-D1Session.ps1'
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = Layout(tmp)
+            r = pwsh(['-File', str(launcher), '-Session', 'mission1', '-Name', 'tester2', '-DryRun'], lay.env())
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            self.assertNotIn('MISSING', r.stdout)
+            self.assertRegex(r.stdout, r'(?m)^\s*ok\s+d1-oracle \(vendor purchases\)')
+            oracle_line = next(l for l in r.stdout.splitlines() if 'd1-oracle (vendor purchases)' in l)
+            self.assertEqual(norm(oracle_line.split(': ', 1)[1]), norm(lay.bin / ('d1-oracle' + EXE)))
+
+    def test_geared_profile_script_uses_the_server_folder_oracle_and_the_unwrapped_elf(self):
+        script = SETUP / 'd1-geared-profile-flags.ps1'
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = Layout(tmp)
+            r = pwsh(['-File', str(script), '-DryRun'], lay.env())
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            lines = dict(l.split(': ', 1) for l in r.stdout.splitlines() if ': ' in l)
+            self.assertEqual(norm(lines['oracle']), norm(lay.bin / ('d1-oracle' + EXE)))
+            self.assertEqual(norm(lines['eboot']), norm(lay.elf))
+            self.assertNotIn('target', lines['oracle'])
+            self.assertTrue(norm(lines['out']).startswith(norm(Path(tmp) / 'cfg')), 'output goes to the tester staging folder')
+
+    def test_geared_profile_script_lab_mode_still_uses_the_workspace_build(self):
+        script = SETUP / 'd1-geared-profile-flags.ps1'
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp) / 'ws'
+            (ws / 'capture-rig').mkdir(parents=True)
+            (ws / 'd1-server' / 'target' / 'release').mkdir(parents=True)
+            # The lab path is unchanged and names d1-oracle.exe on every platform (the lab is Windows).
+            exe = ws / 'd1-server' / 'target' / 'release' / 'd1-oracle.exe'
+            exe.write_bytes(b'x')
+            (ws / 'capture-rig' / 'builds.json').write_text(json.dumps(
+                {'schema': 1, 'default': 'b', 'builds': {'b': {'eboot': 'dumps/eboot.elf'}}}), encoding='utf-8')
+            env = {k: v for k, v in os.environ.items() if not k.startswith('D1_')}
+            env.update(D1_ROOT=tmp, D1_WORKSPACE=str(ws), D1_PATHS_CONFIG=str(Path(tmp) / 'none.json'))
+            r = pwsh(['-File', str(script), '-DryRun'], env)
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            lines = dict(l.split(': ', 1) for l in r.stdout.splitlines() if ': ' in l)
+            self.assertEqual(norm(lines['oracle']), norm(exe))
+            self.assertEqual(norm(lines['eboot']), norm(ws / 'dumps' / 'eboot.elf'))
+
+    def test_mission1_launch_scripts_use_the_server_folder(self):
+        # String checks, kept on purpose: these three scripts only start servers and the emulator, so
+        # their server-folder logic cannot be exercised offline (the launcher's mission1 -DryRun above
+        # and d1-full-game's dry run cover the behaviour that can be).
+        agr = (SETUP / 'd1-agr-run.ps1').read_text(encoding='utf-8')
+        self.assertIn('Get-D1ServerBin', agr)
+        served = (SETUP / 'd1-lab-served.ps1').read_text(encoding='utf-8')
+        self.assertIn("'-ServerBin', $serverBin", served)
+        boot = BOOT.read_text(encoding='utf-8')
+        self.assertIn('Get-D1ServerBin', boot)
+
+
+@unittest.skipUnless(PWSH, 'pwsh is not installed')
+class TesterSetup(unittest.TestCase):
+    def run_setup(self, lay, *args, env=None):
+        return pwsh(['-File', str(TESTER_SETUP), *args], env or lay.env())
+
+    def checks(self, r):
+        return {c['check']: c for c in (json.loads(l) for l in r.stdout.splitlines() if l.strip())}
+
+    def test_eleven_checks_as_json_lines(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = Layout(tmp)
+            r = self.run_setup(lay, '-Json')
+            checks = self.checks(r)
+            self.assertEqual(list(checks), IDS)
+            for c in checks.values():
+                self.assertEqual(set(c), {'check', 'ok', 'detail', 'fix'})
+                self.assertIsInstance(c['ok'], bool)
+                self.assertTrue(c['ok'] or c['fix'], c)
+            for i in IDS[:-1]:   # the network check depends on this machine's lab adapter
+                self.assertTrue(checks[i]['ok'], checks[i])
+            if checks['network']['ok']:
+                self.assertEqual(r.returncode, 0)
+            else:
+                self.assertEqual(r.returncode, 1)
+                self.assertIn('d1-lab-net.cmd', checks['network']['fix'])
+                self.assertIn('administrator', checks['network']['fix'])
+
+    def test_failures_name_their_fix(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = Layout(tmp, with_servers=False, eboot=b'other', manifest=None, elf=None)
+            (lay.game / 'sce_sys' / 'param.sfo').unlink()
+            (lay.game / 'packages' / 'x.pkg').unlink()
+            r = self.run_setup(lay, '-Json')
+            self.assertEqual(r.returncode, 1)
+            checks = self.checks(r)
+            for i in ('eboot_pin', 'param_sfo', 'packages', 'manifest', 'eboot_elf', 'servers'):
+                self.assertFalse(checks[i]['ok'], i)
+                self.assertTrue(checks[i]['fix'], i)
+            self.assertIn('-MakeManifest', checks['manifest']['fix'])
+            self.assertIn('-MakeManifest', checks['eboot_elf']['fix'])
+            self.assertTrue(checks['game']['ok'])
+            self.assertTrue(checks['emulator']['ok'])
+
+    def test_nothing_set_still_prints_every_check(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            env = {k: v for k, v in os.environ.items() if not k.startswith('D1_')}
+            env['D1_PATHS_CONFIG'] = str(Path(tmp) / 'none.json')
+            r = pwsh(['-File', str(TESTER_SETUP), '-Json'], env)
+            self.assertEqual(r.returncode, 1)
+            self.assertEqual(list(self.checks(r)), IDS)
+            self.assertFalse(self.checks(r)['game']['ok'])
+
+    def test_readable_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = self.run_setup(Layout(tmp)).stdout
+            self.assertRegex(out, r'(?m)^ok\s+eboot_pin\b')
+            self.assertNotIn('{', out)
+
+    def make_stub(self, tmp, payload):
+        stub = Path(tmp) / 'stub-d1-pkg.ps1'
+        stub.write_text("$o = $args[[array]::IndexOf($args, '-o') + 1]\n"
+                        "[IO.File]::WriteAllBytes($o, [IO.File]::ReadAllBytes($env:D1_STUB_PAYLOAD))\n"
+                        "Set-Content -LiteralPath \"$o.args\" -Value ($args -join '|')\nexit 0\n", encoding='utf-8')
+        payload_file = Path(tmp) / 'payload.bin'
+        payload_file.write_bytes(payload)
+        return stub, payload_file
+
+    def test_make_manifest_keeps_a_pinned_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = Layout(tmp, manifest=None, elf=None)
+            stub, payload = self.make_stub(tmp, MANIFEST)
+            r = self.run_setup(lay, '-Json', '-MakeManifest', '-PkgExe', str(stub), env=lay.env(D1_STUB_PAYLOAD=str(payload)))
+            self.assertIn(r.returncode, (0, 1), r.stderr)
+            self.assertEqual(lay.manifest.read_bytes(), MANIFEST)
+            self.assertTrue(self.checks(r)['manifest']['ok'])
+            self.assertTrue(self.checks(r)['eboot_elf']['ok'])
+            self.assertEqual(lay.elf.read_bytes(), ELF, 'the unwrapped ELF is the original, byte for byte')
+            self.assertFalse(Path(str(lay.elf) + '.new').exists())
+            args = Path(str(lay.manifest) + '.new.args').read_text().strip()
+            self.assertIn('manifest|--allow-overflow|-o', args)
+            self.assertIn('--dir', args)
+            self.assertIn('packages', args)
+
+    def test_make_manifest_refuses_and_deletes_a_mismatch(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = Layout(tmp, manifest=None, elf=None)
+            stub, payload = self.make_stub(tmp, b'a different package set')
+            r = self.run_setup(lay, '-MakeManifest', '-PkgExe', str(stub), env=lay.env(D1_STUB_PAYLOAD=str(payload)))
+            self.assertEqual(r.returncode, 2, r.stderr)
+            self.assertIn('refused', r.stderr)
+            self.assertFalse(lay.manifest.exists())
+            self.assertFalse(Path(str(lay.manifest) + '.new').exists())
+
+    def test_make_manifest_refuses_an_elf_that_misses_its_pin(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = Layout(tmp, manifest=None, elf=None, pinned_elf=make_elf(b'B'))
+            stub, payload = self.make_stub(tmp, MANIFEST)
+            r = self.run_setup(lay, '-MakeManifest', '-PkgExe', str(stub), env=lay.env(D1_STUB_PAYLOAD=str(payload)))
+            self.assertEqual(r.returncode, 2, r.stderr)
+            self.assertIn('does not match the pin', r.stderr)
+            self.assertFalse(lay.elf.exists())
+            self.assertFalse(lay.manifest.exists(), 'nothing else is written after a refusal')
+
+    def test_make_manifest_refuses_an_encrypted_or_compressed_dump(self):
+        for flags, name in ((0x2, 'encrypted'), (0x8, 'compressed')):
+            with self.subTest(name), tempfile.TemporaryDirectory() as tmp:
+                lay = Layout(tmp, manifest=None, elf=None, eboot=make_self(ELF, flags))
+                stub, payload = self.make_stub(tmp, MANIFEST)
+                r = self.run_setup(lay, '-MakeManifest', '-PkgExe', str(stub), env=lay.env(D1_STUB_PAYLOAD=str(payload)))
+                self.assertEqual(r.returncode, 2, r.stderr)
+                self.assertIn('still encrypted or compressed', r.stderr)
+                self.assertIn('dump it decrypted', r.stderr)
+                self.assertFalse(lay.elf.exists())
+
+    def test_self_unwrapper_tail_follows_the_segment_that_ends_last(self):
+        text = TESTER_SETUP.read_text(encoding='utf-8')
+        m = re.search(r'^function Convert-D1SelfToElf\b.*?^}', text, re.S | re.M)
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = Path(tmp) / 'in.bin', Path(tmp) / 'out.elf'
+            src.write_bytes(make_self(ELF, reverse=True))
+            code = m.group(0) + "\n[IO.File]::WriteAllBytes('%s', (Convert-D1SelfToElf ([IO.File]::ReadAllBytes('%s'))))" % (dst, src)
+            r = pwsh(['-Command', code], dict(os.environ))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(dst.read_bytes(), ELF)
+
+    def test_self_unwrapper_on_its_own(self):
+        text = TESTER_SETUP.read_text(encoding='utf-8')
+        m = re.search(r'^function Convert-D1SelfToElf\b.*?^}', text, re.S | re.M)
+        self.assertTrue(m, 'Convert-D1SelfToElf not found')
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = Path(tmp) / 'in.bin', Path(tmp) / 'out.elf'
+            src.write_bytes(EBOOT)
+            code = m.group(0) + "\n[IO.File]::WriteAllBytes('%s', (Convert-D1SelfToElf ([IO.File]::ReadAllBytes('%s'))))" % (dst, src)
+            r = pwsh(['-Command', code], dict(os.environ))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(dst.read_bytes(), ELF)
+            src.write_bytes(b'\x7fELF' + b'\0' * 100)   # already an ELF: not a SELF
+            r = pwsh(['-Command', code], dict(os.environ))
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn('not a SELF', r.stderr)
+
+    def test_make_manifest_without_d1_pkg_is_a_clear_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = Layout(tmp, with_servers=False, manifest=None, elf=None)
+            r = self.run_setup(lay, '-MakeManifest')
+            self.assertEqual(r.returncode, 1)
+            self.assertIn('d1-pkg not found', r.stderr)
+
+    def test_script_changes_nothing_without_make_manifest(self):
+        text = TESTER_SETUP.read_text(encoding='utf-8')
+        body = text[text.index('# -- pwsh'):]
+        for verb in ('Set-Content', 'New-Item', 'Remove-Item', 'Set-Item', 'Out-File', 'Move-Item', 'Copy-Item'):
+            self.assertNotIn(verb, body, f'{verb} after the -MakeManifest section')
+
+
+@unittest.skipUnless(PWSH, 'pwsh is not installed')
+class LabCertificate(unittest.TestCase):
+    def test_pwsh_writes_pem_cert_and_pkcs8_key(self):
+        text = BOOT.read_text(encoding='utf-8')
+        m = re.search(r'^function New-D1LabCertificate\b.*?^}', text, re.S | re.M)
+        self.assertTrue(m, 'New-D1LabCertificate not found')
+        names = ['signon.deadorbit.net', 'signon.gravityshavings.net']
+        with tempfile.TemporaryDirectory() as tmp:
+            crt, key = Path(tmp) / 'tls.crt', Path(tmp) / 'tls.key'
+            code = (m.group(0) + "\n$ok = New-D1LabCertificate '%s' '%s' @('%s','%s')\n"
+                    "$c = [Security.Cryptography.X509Certificates.X509Certificate2]::new('%s')\n"
+                    "\"$ok|$($c.Subject)|$(($c.Extensions | Where-Object { $_.Oid.Value -eq '2.5.29.17' }).Format($false))|$(($c.NotAfter - $c.NotBefore).TotalDays)\"" % (crt, key, names[0], names[1], crt))
+            r = pwsh(['-Command', code], dict(os.environ))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            ok, subject, san, days = r.stdout.strip().split('|')
+            self.assertEqual(ok, 'True')
+            self.assertEqual(subject, 'CN=' + names[0])
+            for n in names:
+                self.assertIn(n, san)
+            self.assertAlmostEqual(float(days.replace(',', '.')), 2.0, delta=0.1)
+            self.assertTrue(crt.read_text().startswith('-----BEGIN CERTIFICATE-----'))
+            self.assertTrue(key.read_text().startswith('-----BEGIN ' + 'PRIVATE KEY-----'), 'PKCS#8, as openssl -nodes wrote')
+
+    def test_boot_passes_the_unwrapped_elf_and_names_a_missing_server_folder(self):
+        # String checks, kept on purpose: the boot checks the firewall and adapter first and then starts
+        # servers, so neither branch runs offline. The ELF's path and pin are covered by the dry run above.
+        text = BOOT.read_text(encoding='utf-8')
+        self.assertIn("$serverEnv['D1_EBOOT'] = Get-D1Path Elf", text)
+        self.assertRegex(text, r"if \(-not \$ServerBin -and -not \$Repo\) \{ throw '[^']*D1_SERVER_BIN")
+
+
+D1_CONFIG = {"Network": {"shad_net_enabled": True, "shadnet_server": "127.0.0.1:31313",
+                         "shadnet_webapi_server": "http://127.0.0.1:31315", "connected_to_network": True, "enable_upnp": False},
+             "GPU": {"window_width": 1920, "window_height": 1080, "internal_screen_width": 1920, "internal_screen_height": 1080},
+             "Vulkan": {"pipeline_cache_enabled": True}}
+
+
+@unittest.skipUnless(PWSH, 'pwsh is not installed')
+class EmulatorConfig(unittest.TestCase):
+    def update(self, config):
+        code = ". '%s'; Update-D1EmulatorConfig '%s'" % (SETUP / 'D1Paths.ps1', config)
+        return pwsh(['-Command', code], dict(os.environ))
+
+    def test_template_is_the_forks_d1_settings(self):
+        self.assertEqual(json.loads((SETUP / 'shadps4-config.d1.json').read_text(encoding='utf-8')), D1_CONFIG)
+
+    def test_absent_file_and_folder_are_created_with_just_these_keys(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / 'emu' / 'user' / 'config.json'
+            r = self.update(cfg)
+            self.assertEqual((r.returncode, r.stdout.strip()), (0, 'created'), r.stderr)
+            self.assertEqual(json.loads(cfg.read_text(encoding='utf-8')), D1_CONFIG)
+
+    def test_other_keys_and_values_survive_and_wrong_ones_are_set(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / 'config.json'
+            # The shape the emulator itself saves after a first run (section and key names as in the fork's
+            # config.json; values are made up): a full Network section with the network off.
+            before = {"General": {"volume_slider": 77, "nested": {"a": [1, 2]}},
+                      "Network": {"connected_to_network": False, "shad_net_enabled": False, "shadnet_server": "elsewhere:1",
+                                  "shadnet_webapi_server": "", "enable_upnp": True, "disable_https": False, "p2p_port": 3658},
+                      "D1Video": {"width": 2560, "height": 1440}, "GPU": {"window_width": 2560, "fullscreen_x": True}, "Top": "x"}
+            cfg.write_text(json.dumps(before, indent=2), encoding='utf-8')
+            r = self.update(cfg)
+            self.assertEqual((r.returncode, r.stdout.strip()), (0, 'updated'), r.stderr)
+            got = json.loads(cfg.read_text(encoding='utf-8'))
+            self.assertEqual(got['D1Video'], before['D1Video'])
+            self.assertEqual(got['Top'], 'x')
+            self.assertEqual(got['General'], before['General'])
+            self.assertEqual((got['Network']['p2p_port'], got['Network']['disable_https']), (3658, False), 'other Network keys stay')
+            self.assertTrue(got['GPU']['fullscreen_x'])
+            for sec, keys in D1_CONFIG.items():
+                for k, v in keys.items():
+                    self.assertEqual(got[sec][k], v, f'{sec}.{k}')
+            self.assertEqual(self.update(cfg).stdout.strip(), 'unchanged')
+
+    def test_stale_general_copies_move_to_network(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / 'config.json'
+            before = {"General": {"connected_to_network": False, "shad_net_enabled": False, "shadnet_server": "x:1",
+                                  "shadnet_webapi_server": "", "enable_upnp": True, "volume_slider": 50, "show_splash": True},
+                      "Vulkan": {"gpu_id": -1}}
+            cfg.write_text(json.dumps(before), encoding='utf-8')
+            self.assertEqual(self.update(cfg).stdout.strip(), 'updated')
+            got = json.loads(cfg.read_text(encoding='utf-8'))
+            self.assertEqual(got['General'], {"volume_slider": 50, "show_splash": True}, 'only the five network keys leave General')
+            self.assertEqual(got['Network'], D1_CONFIG['Network'])
+            self.assertEqual(got['Vulkan'], {"gpu_id": -1, "pipeline_cache_enabled": True})
+            self.assertEqual(self.update(cfg).stdout.strip(), 'unchanged')
+
+    def test_a_file_that_is_not_json_is_left_alone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / 'config.json'
+            cfg.write_text('not json {', encoding='utf-8')
+            r = self.update(cfg)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertEqual(cfg.read_text(encoding='utf-8'), 'not json {')
+
+    def test_setup_check_reports_absent_partial_and_right(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = Layout(tmp)
+            cfg = lay.emu / 'user' / 'config.json'
+
+            def check():
+                r = pwsh(['-File', str(TESTER_SETUP), '-Json'], lay.env())
+                return {c['check']: c for c in (json.loads(l) for l in r.stdout.splitlines() if l.strip())}['emulator_config']
+            absent = check()
+            self.assertTrue(absent['ok'])
+            self.assertIn('created', absent['detail'])
+            cfg.parent.mkdir()
+            cfg.write_text(json.dumps({"Network": {"shad_net_enabled": False}}), encoding='utf-8')
+            wrong = check()
+            self.assertFalse(wrong['ok'])
+            self.assertIn('Network.shad_net_enabled', wrong['detail'])
+            self.assertIn('Start a session', wrong['fix'])
+            before = cfg.read_bytes()
+            self.assertEqual(self.update(cfg).stdout.strip(), 'updated')
+            self.assertTrue(check()['ok'])
+            self.assertNotEqual(cfg.read_bytes(), before)
+
+    def test_setup_check_never_writes_and_lab_mode_never_updates(self):
+        # Behaviour of the boot's call cannot run offline (it starts after the firewall and servers); this
+        # checks it is guarded by tester mode and skipped when only servers start.
+        text = BOOT.read_text(encoding='utf-8')
+        self.assertRegex(text, r"if \(\$Tester -and -not \$NoEmulator\) \{\s*\$receipt\.emulatorConfig = Update-D1EmulatorConfig")
+        self.assertEqual(text.count('Update-D1EmulatorConfig'), 1)
+        setup = TESTER_SETUP.read_text(encoding='utf-8')
+        self.assertNotIn('Update-D1EmulatorConfig', setup)
+
+
+if __name__ == '__main__':
+    unittest.main()
