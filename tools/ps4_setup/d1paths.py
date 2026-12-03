@@ -111,6 +111,9 @@ def resolve(name):
         return REPO.joinpath(*below.split('/')), 'default'
     if parent == 'manifest':
         return resolve('manifest')[0].parent / below, 'default'
+    if name == 'manifest' and is_set('game') and not is_set('root'):
+        # Tester mode (D1_GAME set, no root): a manifests folder beside paths.json, as D1Paths.ps1 does.
+        return config_file().resolve().parent / 'manifests' / 'later-56578-full_en.bin', 'default'
     if parent == 'none':
         raise D1PathError(f'd1paths: {name} is not set. Set the environment variable {env_name(name)} '
                           f'or the "{name}" key in {config_file()}.')
