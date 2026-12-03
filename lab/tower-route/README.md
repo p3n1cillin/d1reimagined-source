@@ -115,7 +115,7 @@ no longer reports done on the terrace above it. (`run.py` ignores z.)
 
 `approach.py` visits the client's interactables to open a vendor unattended:
 
-    python lab/tower-route/approach.py --navmesh <CACHE> [--n 3] [--near 40] [--min-radius 1.5] [--hold-ms 1800]
+    python lab/tower-route/approach.py --navmesh <CACHE> [--n 3] [--near 40] [--min-radius 1.5] [--hold-ms 4000]
         [--out DIR] [--screenshots DIR] [--interactables FILE] [--dry-run]
 
 It reads `d1-world-probe.py interactables --near N --json` (or a recorded file), keeps those with a radius of at
