@@ -84,6 +84,18 @@ int main() {
     const ReleasePaths jose = releasePaths(pathFromUtf8("C:\\Jos\xC3\xA9"));
     EXPECT(jose.shadps4 == "C:/Jos\xC3\xA9/bin/shadPS4" && jose.serverBin == "C:/Jos\xC3\xA9/bin/servers");
     EXPECT(defaultDataRoot("D:\\Jos\xC3\xA9") == "D:/Jos\xC3\xA9/D1Reimagined");
+    // Characters no ANSI code page here can hold (Japanese "nihon"): a dump inside, a sibling beside it, and an
+    // incomplete dump must neither throw nor garble.
+    const std::string nihon = "\xE6\x97\xA5\xE6\x9C\xAC";
+    makeDump(tmp / "cjk" / pathFromUtf8(nihon) / "CUSA00219");
+    fs::create_directories(tmp / "cjk2" / pathFromUtf8(nihon));
+    makeDump(tmp / "cjk2" / "CUSA00219");
+    p = pickDumpFolder(tmp / "cjk" / pathFromUtf8(nihon));
+    EXPECT(p.ok && p.folder.find(nihon + "/CUSA00219") != std::string::npos);
+    EXPECT(pickDumpFolder(tmp / "cjk2").ok);  // scanning a parent whose other child has such a name
+    touch(tmp / "cjk3" / pathFromUtf8(nihon) / "CUSA00219" / "eboot.bin");
+    p = pickDumpFolder(tmp / "cjk3" / pathFromUtf8(nihon));
+    EXPECT(!p.ok && p.error.find(nihon) != std::string::npos);
 
     // paths.json: new file, and a merge that keeps other keys and their order.
     std::string out, err;

@@ -126,7 +126,7 @@ DumpPick pickDumpFolder(const fs::path& chosen) {
         std::vector<fs::path> hits;
         for (fs::directory_iterator it(dump, ec), end; !ec && it != end; it.increment(ec)) {
             std::error_code e2;
-            if (it->is_directory(e2) && equalsNoCase(it->path().filename().string(), kTitleId)) hits.push_back(it->path());
+            if (it->is_directory(e2) && equalsNoCase(forward(it->path().filename()), kTitleId)) hits.push_back(it->path());
         }
         if (hits.size() > 1) {
             r.error = std::string("More than one ") + kTitleId + " folder is in there. Pick the one you want directly.";
@@ -135,14 +135,14 @@ DumpPick pickDumpFolder(const fs::path& chosen) {
         if (hits.empty()) break;
         dump = hits.front();
     }
-    if (!fs::exists(dump / "eboot.bin", ec) && !equalsNoCase(dump.filename().string(), kTitleId)) {
+    if (!fs::exists(dump / "eboot.bin", ec) && !equalsNoCase(forward(dump.filename()), kTitleId)) {
         r.error = std::string("No ") + kTitleId + " folder was found there. Pick the " + kTitleId +
                   " folder (the one holding eboot.bin) or the folder that contains it.";
         return r;
     }
     std::string missing;
     if (!hasDumpFiles(dump, missing)) {
-        r.error = "The " + std::string(kTitleId) + " folder is incomplete: " + missing + " was not found in " + dump.string() + ".";
+        r.error = "The " + std::string(kTitleId) + " folder is incomplete: " + missing + " was not found in " + forward(dump) + ".";
         return r;
     }
     r.ok = true;
