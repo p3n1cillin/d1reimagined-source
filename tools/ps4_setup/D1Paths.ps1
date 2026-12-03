@@ -20,6 +20,8 @@
 #   ServerBin    D1_SERVER_BIN   no default: folder of prebuilt d1-responder, d1-activity-host, shadnet-server,
 #                                d1-oracle and d1-pkg (.exe); when set, nothing runs cargo
 #   Manifest     D1_MANIFEST     Root\manifests\later-56578-full_en.bin (the served manifest file)
+#   Elf          D1_EBOOT        the plain ELF the servers read (key "eboot"): beside the manifest,
+#                                later-56578-eboot.elf; tester mode writes it from Game\eboot.bin (d1-tester-setup.ps1 -MakeManifest)
 #
 # In a script body:        . "$PSScriptRoot/D1Paths.ps1"; Get-D1Path Workspace
 # In a param() default:    [string]$Repo = (& "$PSScriptRoot/D1Paths.ps1" Workspace)
@@ -40,6 +42,7 @@ $script:D1PathLocations = [ordered]@{
     Game        = @{ Key = 'game';        Parent = $null;       Below = $null; NoDefault = $true }
     ServerBin   = @{ Key = 'server_bin';  Parent = $null;       Below = $null; NoDefault = $true }
     Manifest    = @{ Key = 'manifest';    Parent = 'Root';      Below = 'manifests\later-56578-full_en.bin' }
+    Elf         = @{ Key = 'eboot';       Parent = 'Manifest';  Below = 'later-56578-eboot.elf'; Sibling = $true }
 }
 $script:D1RepoRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 
@@ -90,6 +93,10 @@ function Resolve-D1Path {
             "(e.g. D1_ROOT=D:\Games\D1), or create $file containing {`"root`": `"D:/Games/D1`"} " +
             "(see tools/ps4_setup/paths.example.json). Individual locations can be set the same way: $others.")
     }
+    if ($entry.Sibling) {
+        $dir = Split-Path (Get-D1ManifestPath) -Parent
+        return [pscustomobject]@{ Name = $Name; Variable = $envName; Source = 'default'; Path = (Join-Path $dir $entry.Below) }
+    }
     # Tester mode (D1_GAME set, no lab workspace): runs write their folders beside paths.json, not below a
     # D1_ROOT the tester does not have.
     if ($Name -eq 'Staging' -and (Test-D1PathSet Game) -and -not (Test-D1PathSet Workspace)) {
@@ -103,7 +110,7 @@ function Get-D1Path {
     [CmdletBinding()]
     param(
         [Parameter(Mandatory, Position = 0)]
-        [ValidateSet('Root', 'Tools', 'ShadPS4', 'LibOrbisPkg', 'ThirdParty', 'Workspace', 'Staging', 'PkgDir', 'Fixtures', 'Game', 'ServerBin', 'Manifest')]
+        [ValidateSet('Root', 'Tools', 'ShadPS4', 'LibOrbisPkg', 'ThirdParty', 'Workspace', 'Staging', 'PkgDir', 'Fixtures', 'Game', 'ServerBin', 'Manifest', 'Elf')]
         [string]$Name,
         # Optional path below the location, e.g. Get-D1Path Tools 'd1-pad.ps1'.
         [Parameter(Position = 1)][string]$ChildPath
