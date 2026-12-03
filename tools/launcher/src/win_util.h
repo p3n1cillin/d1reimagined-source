@@ -1,0 +1,130 @@
+// SPDX-FileCopyrightText: Copyright 2026 xpbeats00-sudo (Platinum Banner)
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Destiny.exe - small Win32 helpers shared by its windows.
+#pragma once
+
+#include <windows.h>
+
+#include <string>
+#include <string_view>
+#include <iterator>
+
+namespace d1lw {
+
+inline std::wstring widen(std::string_view s) {
+    if (s.empty()) return {};
+    const int n = MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), nullptr, 0);
+    std::wstring w(static_cast<size_t>(n), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, s.data(), static_cast<int>(s.size()), w.data(), n);
+    return w;
+}
+inline std::string narrow(std::wstring_view w) {
+    if (w.empty()) return {};
+    const int n = WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+    std::string s(static_cast<size_t>(n), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, w.data(), static_cast<int>(w.size()), s.data(), n, nullptr, nullptr);
+    return s;
+}
+inline bool exists(const std::wstring& path) { return GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES; }
+
+// Whole file as bytes (shared with writers); empty when it cannot be read.
+inline std::string readFile(const std::wstring& path) {
+    HANDLE f = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                           OPEN_EXISTING, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return {};
+    std::string out;
+    char buf[65536];
+    DWORD got = 0;
+    while (ReadFile(f, buf, sizeof buf, &got, nullptr) && got) out.append(buf, got);
+    CloseHandle(f);
+    return out;
+}
+inline bool writeFile(const std::wstring& path, std::string_view bytes) {
+    HANDLE f = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return false;
+    DWORD put = 0;
+    const BOOL ok = WriteFile(f, bytes.data(), static_cast<DWORD>(bytes.size()), &put, nullptr);
+    CloseHandle(f);
+    return ok && put == bytes.size();
+}
+
+
+// The value of an environment variable ("" when unset).
+inline std::wstring envVar(const wchar_t* name) {
+    wchar_t buf[MAX_PATH * 4];
+    const DWORD n = GetEnvironmentVariableW(name, buf, static_cast<DWORD>(std::size(buf)));
+    return n > 0 && n < std::size(buf) ? std::wstring(buf, n) : std::wstring();
+}
+
+// PowerShell 7 (the lab scripts start `pwsh` themselves), searched on PATH. "" when absent.
+inline std::wstring findPwsh() {
+    wchar_t found[MAX_PATH * 2];
+    if (SearchPathW(nullptr, L"pwsh.exe", nullptr, static_cast<DWORD>(std::size(found)), found, nullptr)) return found;
+    return {};
+}
+
+// Runs a command line hidden, with nothing on stdin, and returns what it wrote to stdout and stderr.
+// False when it could not be started or did not end within `timeoutMs` (it is then terminated).
+inline bool runCapture(const std::wstring& commandLine, const std::wstring& workDir, DWORD timeoutMs, std::string& output,
+                       DWORD& exitCode) {
+    SECURITY_ATTRIBUTES inherit{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
+    HANDLE readEnd = nullptr, writeEnd = nullptr;
+    if (!CreatePipe(&readEnd, &writeEnd, &inherit, 0)) return false;
+    SetHandleInformation(readEnd, HANDLE_FLAG_INHERIT, 0);
+    HANDLE nul = CreateFileW(L"NUL", GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, &inherit, OPEN_EXISTING, 0, nullptr);
+    STARTUPINFOW si{};
+    si.cb = sizeof si;
+    si.dwFlags = STARTF_USESTDHANDLES;
+    si.hStdInput = nul;
+    si.hStdOutput = writeEnd;
+    si.hStdError = writeEnd;
+    PROCESS_INFORMATION pi{};
+    std::wstring mutableLine = commandLine;
+    const BOOL ok = CreateProcessW(nullptr, mutableLine.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr,
+                                   workDir.empty() ? nullptr : workDir.c_str(), &si, &pi);
+    CloseHandle(writeEnd);
+    if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
+    if (!ok) {
+        CloseHandle(readEnd);
+        return false;
+    }
+    CloseHandle(pi.hThread);
+    const ULONGLONG started = GetTickCount64();
+    bool finished = false;
+    for (;;) {
+        DWORD avail = 0;
+        while (PeekNamedPipe(readEnd, nullptr, 0, nullptr, &avail, nullptr) && avail > 0) {
+            char buf[8192];
+            DWORD got = 0;
+            if (!ReadFile(readEnd, buf, static_cast<DWORD>(sizeof buf), &got, nullptr) || got == 0) break;
+            output.append(buf, got);
+        }
+        if (WaitForSingleObject(pi.hProcess, 50) == WAIT_OBJECT_0) {
+            finished = true;
+            // Whatever was written just before it ended.
+            while (PeekNamedPipe(readEnd, nullptr, 0, nullptr, &avail, nullptr) && avail > 0) {
+                char buf[8192];
+                DWORD got = 0;
+                if (!ReadFile(readEnd, buf, static_cast<DWORD>(sizeof buf), &got, nullptr) || got == 0) break;
+                output.append(buf, got);
+            }
+            break;
+        }
+        if (GetTickCount64() - started > timeoutMs) break;
+    }
+    if (!finished) TerminateProcess(pi.hProcess, 1);
+    exitCode = 1;
+    GetExitCodeProcess(pi.hProcess, &exitCode);
+    CloseHandle(pi.hProcess);
+    CloseHandle(readEnd);
+    return finished;
+}
+
+// Creates a folder and the ones above it (like mkdir -p). Existing folders are fine.
+inline void makeDirs(const std::wstring& path) {
+    for (size_t i = 3; i <= path.size(); ++i) {
+        if (i == path.size() || path[i] == L'\\' || path[i] == L'/') CreateDirectoryW(path.substr(0, i).c_str(), nullptr);
+    }
+}
+
+}  // namespace d1lw

@@ -1,0 +1,150 @@
+<!-- SPDX-FileCopyrightText: Copyright 2026 xpbeats00-sudo (Platinum Banner) -->
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+# Destiny.exe: the one-click launcher
+
+A small Windows program that starts D1 Reimagined the way the lab does, without a console window: the
+servers, the emulator and the game, one double-click. It stops everything it started when the game window
+closes. It is a front end for this repository's own scripts. It does not replace them, and it does not
+change what they check (the contained boot still refuses to start unless the lab network is in place).
+
+It is adapted from the launcher of **Platinum Banner** by
+[xpbeats00-sudo](https://github.com/xpbeats00-sudo) (the window, the job object, the game-window watch, the
+error dialogs, the key-binding editor and the PowerShell session logic are theirs). See [CREDITS.md](../../CREDITS.md)
+and [THIRD_PARTY.md](../../THIRD_PARTY.md). The parts that came from D1 Reimagined stay GPL-2.0-or-later, and so
+does this folder.
+
+## What you need
+
+- The lab set up as in [tools/ps4_setup/README.md](../ps4_setup/README.md): your own 56578 copy, the project's
+  shadPS4 fork, `D1_ROOT` (or `%APPDATA%\d1reimagined\paths.json`), and the contained lab network
+  (`tools/ps4_setup/d1-lab-net.cmd`, run once by you; see [docs/full-game-test.md](../../docs/full-game-test.md)).
+  Destiny.exe changes none of that: no administrator rights, no firewall rule, no hosts entry.
+- PowerShell 7 (`pwsh.exe`) on `PATH`: the lab scripts start `pwsh` themselves.
+- To build it: the Visual Studio (or Build Tools) C++ workload. Nothing else is installed.
+
+## Build
+
+```powershell
+pwsh tools/launcher/build.ps1 -Test
+```
+
+It finds Visual Studio with `vswhere`, loads the x64 build environment into that one process, configures
+CMake with Ninja (the ones on `PATH`, or the ones Visual Studio ships) and builds at BelowNormal priority.
+The result is `tools/launcher/build/Release/bin/Destiny.exe`; `-Test` also builds and runs
+`launcher_tests` (the portable core: settings, session commands, key bindings, JSON). `-Config Debug` or
+`RelWithDebInfo` builds those instead.
+
+`Destiny.exe` finds the repository by looking up from its own folder for `tools/launcher/Start-D1Session.ps1`,
+so keep it inside the checkout (or set `D1_REPO` to it). A shortcut works from anywhere.
+
+## Use
+
+| Start | What it runs |
+|---|---|
+| double-click, then choose | the start window: **Play (orbit)**, **Mission 1**, **The Tower**, **Settings** |
+| `Destiny.exe --orbit` | at once: the geared Guardian at orbit, the Director open |
+| `Destiny.exe --mission1` | at once: A Guardian Rises, hand-played |
+| `Destiny.exe --tower` | at once: the Tower, by the route lab run ec1 proved |
+| `Destiny.exe --dry-run [--orbit \| --mission1 \| --tower]` | prints the exact commands each session would run (all three by default), starts nothing |
+
+The sessions, and the scripts behind each (all in `tools/launcher/Start-D1Session.ps1`):
+
+- **orbit**: `tools/ps4_setup/d1-full-game.ps1 -Profile tools/launcher/session-base.env`. That profile is
+  `ps4/profiles/lab-base.env` (the geared Guardian, vendors, the Activity Host following the launched
+  activity) with the PC client's emulator knobs `full-game.env` also gives the emulator. It needs none of the script
+  bridge's inputs. The geared profile is first given its missing completion flags once with
+  `tools/ps4_setup/d1-geared-profile-flags.ps1` (so the character screen draws the Guardian); if that cannot be
+  built, the stock geared profile is served. The first start builds the servers (cargo on `PATH`), which takes a while.
+- **mission1**: `tools/ps4_setup/d1-agr-run.ps1` with `ps4/fixtures/56578/mission/agr-steps-hand-played.txt`, and
+  `tools/ps4_setup/d1-agr-postgame-watch.ps1` beside it so the post-game screens fill. Take the pad when the
+  mission starts; hold CONTINUE (triangle, about 3 s) at the post-game screens to leave for the Tower.
+- **tower**: the route lab run ec1 proved (build 56578, emulator fork d1 b5088541): A Guardian Rises started at its
+  last phase, its real scripted completion, the rewards screen, CONTINUE, the reveal (165), Tower North. It is
+  `tools/ps4_setup/d1-full-game.ps1` on `ps4/profiles/full-game.env` (the script bridge), with
+  `D1_AH_SCRIPTS_START_PHASE=164:6`, `D1_AH_SCRIPTS_LIST_RETRY=0`, `D1_AH_SCRIPTS_START_DELAY=5` and the tutorial
+  Guardian served as the lab's `gh2.ps1` serves it. **It needs the full-game profile's inputs**: node, the tiger
+  checkout, and the private bundle export (`D1_BUNDLES_DIR`); the start check says which is missing. The start-phase
+  activity table is the committed `ps4/fixtures/56578/scripts/activities.txt` with `regions=5:104,6:105` (the bridge's own
+  phase-log regions for A Guardian Rises' phases 5 and 6, as in `docs/STATUS.md`) added to its row 164, written to the
+  staging folder; if that row is not found the start stops and says so. Cutscenes are skippable as usual; hold CONTINUE
+  (triangle, about 3 s) on the rewards screen. **Tower characters (experimental)** in Settings also places the characters of all
+  three Tower areas: `tools/ps4_setup/d1-tower-npcs.py` (PR #438) writes the list into a staged copy of the mission folder whose
+  `world-table-cine-live.txt` Tower rows name it, and the session adds `D1_AH_WORLD_TABLE` (the staged table) and
+  `D1_AH_SENSOR_AUTHORITY=3,1,0`. A checkout without that script says so and does not start.
+
+Each start checks first (the lab's path resolver, then the session's own `-DryRun`) and shows a dialog naming what
+is missing: PowerShell, `D1_ROOT`, the emulator, an input file, a running lab. It then runs the session hidden in
+a job object with kill-on-close, shows a start window with the last line of the start log, and hides it when the
+game window appears. Closing the game window ends the job: every server, helper and the emulator it started. Closing
+the start window or pressing Cancel does the same, and so does the launcher being killed.
+The log is `%LOCALAPPDATA%\d1reimagined\destiny-launcher.log`; the lab's own run folders hold the rest.
+
+## Settings
+
+The Settings window writes `%APPDATA%/d1reimagined/launcher.env`, next to the lab's `paths.json`: one
+`D1_KEY=VALUE` line per emulator knob (an empty value unsets the knob), and three launcher-only keys,
+`D1_LAUNCHER_WIDTH`, `D1_LAUNCHER_HEIGHT` (the render size) and `D1_LAUNCHER_TOWER_NPCS`, which are not passed on.
+`Start-D1Session.ps1` gives the emulator knobs to `d1-full-game.ps1` as the optional (`?`) lines of a generated
+profile that includes the session's own, so an emulator build that lacks a knob drops it and reports it instead of
+refusing to start; the mission1 session sets them as environment variables of the emulator. Nothing else is stored.
+The knob names are the fork's (`d1/README.md`, `d1/PC-CONTROLS.md`).
+
+| Setting | Knob | Notes |
+|---|---|---|
+| Render size (1920x1080, 2560x1440, 3840x2160) | `D1_VIDEO=1` with `D1_LAUNCHER_WIDTH`/`HEIGHT`, applied as `D1Video.width`/`height` in the emulator's `user/config.json` **for one session** | The fork's D1 Video controls read the size from `D1Video`; the lab keeps them off (`D1_VIDEO=0`). Only when a size other than 1920x1080 is chosen, the launcher saves the original `config.json` bytes beside it (`config.json.d1launcher-backup`), writes the size, and when the session ends (game closed, Cancel, an error, the job kill) waits for the emulator to be gone and puts the original bytes back, checking the hash. If the launcher itself is killed, the backup is restored at the next start. With no size chosen, `config.json` is never touched. |
+| Window mode | `D1_FULLSCREEN` = `off`, `borderless`, `exclusive` (unset: the emulator's own setting) | |
+| Frame rate target | `D1_FPS` (unset: the title's 30; `0`: uncapped) | |
+| Show the frame rate | `D1_OVERLAY=1` | |
+| Keep game speed | `D1_FPS_FAST_GUARD` (`1` or `2`) and `D1_FPS_FLOOR` (10 to 60) | The guard from `d1/README.md`: `2` keeps game time at real time without lowering the frame rate. |
+| The PC layout | `D1_PC_LAYOUT=1` with `D1_MOUSE_CURSOR`, `D1_MOUSE_BUTTONS`, `D1_MOUSE_LOOK`, `D1_PAD_KEEP_KEYBOARD` | Off unsets all five. |
+| Keyboard keys in the game's prompts | `D1_KBM_PROMPTS=1` | Experimental in the fork. |
+| Look and aim sensitivity, invert look | `D1_MOUSE_LOOK_SENS`, `D1_MOUSE_ADS_SENS`, `D1_MOUSE_INVERT_Y=1` | Empty is the fork's default. |
+| Key bindings | `%APPDATA%/d1reimagined/input/d1-pc.ini` and `d1-kbm-prompts.ini` (the launcher's own copies), applied to the emulator's `user/input_config` for the session | The files the fork reads (F8 reloads them in game). Nothing is stored in the emulator's folder: at the start of a session the launcher copies your two files into `user/input_config` only if they differ from what is there, after saving the originals (or the fact that a file was absent) beside them, and puts the originals back byte for byte when the session ends. Back at the default keys, your copies are removed and the emulator's files are never touched. Esc, F2-F12, Delete, keypad + and - cannot be bound (the emulator's own hotkeys). |
+
+The emulator's folder is where `tools/ps4_setup/D1Paths.ps1 ShadPS4` puts it. The fork's `d1/README.md` lists `D1_OVERLAY`,
+`D1_FULLSCREEN`, `D1_FPS_FAST_GUARD` and `D1_FPS_FLOOR`; an older emulator build drops any it lacks.
+
+## The emulator's files stay as they were
+
+`user/config.json` (the render size) and the two `user/input_config` ini files (your key bindings) are the deployed
+emulator's own. A session changes them only through `FileGuard` (`include/d1l/file_guard.h`): the original bytes (or the
+fact that the file was absent) go beside the file with their length and hash, every write is to a temporary name, flushed
+to disk and renamed, and when the session ends (game closed, Cancel, an error, the job kill, Windows shutting down)
+the launcher waits for every process of the job to be gone (up to 30 s) and then puts the originals back and checks
+length and hash. If the launcher itself is killed, the next start restores them, but only when the stored length and
+hash of the backup verify: a partial, empty or mismatching backup leaves the file alone and keeps the backup for a person
+to look at. The start window says when a recovery ran, and `%LOCALAPPDATA%/d1reimagined/destiny-launcher-events.log`
+keeps a line for it, for a settings value that was ignored, and for a restore that failed.
+
+## Settings file and paths
+
+- `launcher.env` is read tolerantly by both sides: a BOM and blanks around the key and the value are ignored, a line that is
+  not `D1_KEY=VALUE` is skipped with a warning, and a number out of range is ignored with a warning (frame rate 0 or 10 to
+  1000, lowest frame rate 10 to 60, guard 1 or 2, sensitivity above 0 and up to 100, width 640 to 7680, height 360 to 4320).
+- A lab or repository path with blanks: `d1-full-game.ps1`'s `@include` takes no blanks, so the launcher's generated profile
+  sits in `tools/launcher/.generated` (git-ignored, removed after the start) and includes the session profile by a relative
+  name. `d1-agr-run.ps1` passes its paths to child processes unquoted, so the mission1 session gives it the 8.3 short names of
+  the fixtures, staging and workspace folders and of the scripts; if a drive has no 8.3 names it stops and says so. The lab
+  scripts themselves are not changed.
+- Not supported: a checkout reached through a WSL path (a UNC path such as `//wsl$/Ubuntu/...`, or `/mnt/c/...` seen from Windows tools). The scripts,
+  the job object and the 8.3 names all assume a local drive path. Keep the repository and the lab on a Windows drive.
+
+## What this is not
+
+- Not an installer, and not a way around the lab network: it never touches the firewall, adapters or the hosts
+  file. If the contained boot refuses, set up the lab network as documented and start again.
+- Not a different runtime: the game still runs in the shadPS4 fork, served by this repository's servers.
+- Offline results only, until someone plays it: the unit tests cover the core, `--dry-run` shows the commands. That
+  the window, the job object and each session work in game is shown in a lab run, not by these.
+
+## Files
+
+| File | |
+|---|---|
+| `src/destiny_main.cpp` | the start window, the checks, the job object, the game-window watch, `--dry-run` |
+| `src/destiny_settings.cpp` | the Settings window |
+| `src/session.cpp`, `src/bindings.cpp`, `src/json.cpp` | the portable core (`include/d1l/`), unit tested |
+| `Start-D1Session.ps1` | chooses and runs the lab scripts for a session (`-DryRun` prints, starts nothing) |
+| `src/file_guard.cpp` | the session's changes to the emulator's files, and their restore |
+| `session-base.env`, `session-tower.env` | the launch profiles of the orbit and Tower sessions |
+| `build.ps1`, `CMakeLists.txt`, `tests/` | the build and its tests (`launcher_tests`, `guard_tests`) |
