@@ -76,6 +76,7 @@ function Warn([string]$m) { $warnings.Add($m) }
 
 # -- locations ------------------------------------------------------------------------------------
 . (Join-Path $PSScriptRoot 'D1Paths.ps1')
+. (Join-Path $PSScriptRoot 'D1Sfo.ps1')
 $loc = [ordered]@{ REPO = $Repo; PROFILES = $Profiles }
 # Tester mode (D1_GAME set): the tester's own dump and, when set, prebuilt servers stand in for the lab
 # folder, so an unset D1_ROOT (and the Tools and Workspace below it) is not a problem.
@@ -376,8 +377,9 @@ if ($registry) {
         $eboot = if ($Tester) { Join-Path (Get-D1Path Game) 'eboot.bin' } else { Join-Path $loc.WORKSPACE $entry.launch }
         $ok = Test-Path -LiteralPath $eboot -PathType Leaf
         $pin = if ($ok) { $i = Get-Item -LiteralPath $eboot; $i.Length -eq $entry.launch_bytes -and (Get-FileHash -LiteralPath $eboot).Hash.ToLowerInvariant() -eq $entry.launch_sha256 } else { $false }
-        Need 'eboot' $eboot ($ok -and $pin) $(if (-not $ok) { "build $buildId" } elseif (-not $pin) { "not build $buildId's pinned image" } else { "build $buildId ($($entry.build_label)), pin ok" })
         $sfo = Join-Path (Split-Path $eboot) 'sce_sys/param.sfo'
+        $dumpMismatch = if ($Tester -and (Test-Path -LiteralPath $sfo -PathType Leaf)) { Get-D1DumpMismatch $sfo $entry } else { $null }
+        Need 'eboot' $eboot ($ok -and $pin) $(if (-not $ok) { "build $buildId" } elseif (-not $pin) { "not build $buildId's pinned image$(if ($dumpMismatch) { "; $($dumpMismatch.Hint)" })" } else { "build $buildId ($($entry.build_label)), pin ok" })
         Need 'content (param.sfo beside the eboot)' $sfo (Test-Path -LiteralPath $sfo -PathType Leaf)
         $man = if ($Tester) { Get-D1ManifestPath } else { Join-Path $loc.WORKSPACE $entry.manifest }
         $mok = Test-Path -LiteralPath $man -PathType Leaf

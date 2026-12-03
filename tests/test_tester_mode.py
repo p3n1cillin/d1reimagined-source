@@ -123,16 +123,37 @@ ELF = make_elf()
 EBOOT = make_self(ELF)
 
 
+def make_sfo(title_id='CUSA00219', version='01.33', app_ver='01.00', category='gd', attribute=0):
+    """A synthetic param.sfo: the public SFO layout with text entries and one integer (no game bytes)."""
+    rows = [('APP_VER', app_ver), ('ATTRIBUTE', attribute), ('CATEGORY', category), ('TITLE_ID', title_id), ('VERSION', version)]
+    keys, data, ents = b'', b'', b''
+    for k, v in rows:
+        if isinstance(v, int):
+            fmt, raw, mx = 0x0404, v.to_bytes(4, 'little'), 4
+        else:
+            raw = v.encode() + b'\0'
+            fmt, mx = 0x0204, 8 if len(raw) <= 8 else len(raw)
+            raw = raw.ljust(mx, b'\0')
+        ents += (len(keys)).to_bytes(2, 'little') + fmt.to_bytes(2, 'little') + (4 if fmt == 0x0404 else len(v) + 1).to_bytes(4, 'little') \
+            + mx.to_bytes(4, 'little') + len(data).to_bytes(4, 'little')
+        keys += k.encode() + b'\0'
+        data += raw
+    key_start = 20 + len(ents)
+    data_start = key_start + len(keys)
+    head = b'\0PSF' + (0x101).to_bytes(4, 'little') + key_start.to_bytes(4, 'little') + data_start.to_bytes(4, 'little') + len(rows).to_bytes(4, 'little')
+    return head + ents + keys + data
+
+
 class Layout:
     """A fake tester install under a temp dir; .env() is a clean environment pointing at it."""
 
-    def __init__(self, tmp, with_servers=True, eboot=EBOOT, manifest=MANIFEST, elf=ELF, pinned_elf=ELF):
+    def __init__(self, tmp, with_servers=True, eboot=EBOOT, manifest=MANIFEST, elf=ELF, pinned_elf=ELF, sfo=None):
         self.tmp = Path(tmp)
         self.game = self.tmp / 'my dump'
         (self.game / 'sce_sys').mkdir(parents=True)
         (self.game / 'packages').mkdir()
         (self.game / 'eboot.bin').write_bytes(eboot)
-        (self.game / 'sce_sys' / 'param.sfo').write_bytes(b'sfo')
+        (self.game / 'sce_sys' / 'param.sfo').write_bytes(make_sfo() if sfo is None else sfo)
         (self.game / 'packages' / 'x.pkg').write_bytes(b'pkg')
         self.bin = self.tmp / 'servers'
         self.bin.mkdir()
@@ -153,7 +174,7 @@ class Layout:
         self.registry.write_text(json.dumps({
             'schema': 1, 'default': 'later-56578', 'reference': '01.29',
             'builds': {'later-56578': {
-                'build_label': 'test-build', 'title_id': 'CUSA00219',
+                'build_label': 'test-build', 'title_id': 'CUSA00219', 'package_version': '01.33',
                 'launch': 'eboot.bin', 'launch_bytes': len(EBOOT), 'launch_sha256': sha(EBOOT),
                 'eboot_bytes': len(pinned_elf), 'eboot_sha256': sha(pinned_elf),
                 'manifest': 'm.bin', 'manifest_bytes': len(MANIFEST), 'manifest_sha256': sha(MANIFEST),
@@ -680,6 +701,83 @@ class EmulatorConfig(unittest.TestCase):
         self.assertEqual(text.count('Update-D1EmulatorConfig'), 1)
         setup = TESTER_SETUP.read_text(encoding='utf-8')
         self.assertNotIn('Update-D1EmulatorConfig', setup)
+
+
+@unittest.skipUnless(PWSH, 'pwsh is not installed')
+class DumpRegion(unittest.TestCase):
+    """The setup check and the readiness check name a wrong region or update (synthetic param.sfo files)."""
+
+    def read(self, sfo_bytes):
+        with tempfile.TemporaryDirectory() as tmp:
+            f = Path(tmp) / 'param.sfo'
+            f.write_bytes(sfo_bytes)
+            code = ". '%s'; Read-D1Sfo '%s' | ConvertTo-Json -Compress -Depth 3" % (SETUP / 'D1Sfo.ps1', f)
+            r = pwsh(['-Command', code], dict(os.environ))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            return json.loads(r.stdout)
+
+    def test_an_integer_with_the_top_bit_set_reads(self):
+        # u32 fields such as ATTRIBUTE can use all 32 bits; the reader must not overflow an Int32.
+        r = self.read(make_sfo(attribute=0xFFFFFFFF))
+        self.assertTrue(r['Ok'], r)
+        self.assertEqual(r['Values']['ATTRIBUTE'], 0xFFFFFFFF)
+        self.assertEqual(r['TitleId'], 'CUSA00219')
+
+    def setup_checks(self, sfo):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = Layout(tmp, sfo=sfo)
+            r = pwsh(['-File', str(TESTER_SETUP), '-Json'], lay.env())
+            return {c['check']: c for c in (json.loads(l) for l in r.stdout.splitlines() if l.startswith('{'))}
+
+    def test_reader_reads_the_four_fields(self):
+        v = self.read(make_sfo())
+        self.assertTrue(v['Ok'])
+        self.assertEqual((v['TitleId'], v['Version'], v['AppVer'], v['Category']), ('CUSA00219', '01.33', '01.00', 'gd'))
+        self.assertEqual(v['Values']['ATTRIBUTE'], 0)
+
+    def test_reader_refuses_garbage_without_reading_past_the_file(self):
+        good = make_sfo()
+        for bad in (b'sfo', b'', good[:30], good[:len(good) - 6], b'\0PSF' + b'\xff' * 40, b'x' * 100):
+            v = self.read(bad)
+            self.assertFalse(v['Ok'], bad)
+            self.assertIn('unreadable param.sfo', v['Error'])
+
+    def test_supported_dump_passes_and_reports_title_and_update(self):
+        c = self.setup_checks(make_sfo())
+        self.assertTrue(c['param_sfo']['ok'], c['param_sfo'])
+        self.assertIn('CUSA00219, update 01.33', c['param_sfo']['detail'])
+
+    def test_eu_dump_is_named(self):
+        c = self.setup_checks(make_sfo(title_id='CUSA00568'))
+        self.assertFalse(c['param_sfo']['ok'])
+        self.assertEqual(c['param_sfo']['detail'], 'this dump is CUSA00568 (Europe/Germany); the project supports only the US release CUSA00219, update 01.33, for now')
+        self.assertEqual(c['param_sfo']['fix'], 'Use a dump of the US version (CUSA00219) with update 01.33.')
+
+    def test_unknown_title_is_named_without_a_region(self):
+        c = self.setup_checks(make_sfo(title_id='CUSA99999'))
+        self.assertTrue(c['param_sfo']['detail'].startswith('this dump is CUSA99999; the project supports only'))
+
+    def test_wrong_update_is_named_and_the_pin_failure_repeats_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = Layout(tmp, sfo=make_sfo(version='01.32'), eboot=b'other')
+            r = pwsh(['-File', str(TESTER_SETUP), '-Json'], lay.env())
+            c = {x['check']: x for x in (json.loads(l) for l in r.stdout.splitlines() if l.startswith('{'))}
+            self.assertEqual(c['param_sfo']['detail'], 'update 01.32, the project needs 01.33')
+            self.assertFalse(c['eboot_pin']['ok'])
+            self.assertTrue(c['eboot_pin']['detail'].endswith('; update 01.32, the project needs 01.33'), c['eboot_pin']['detail'])
+
+    def test_garbage_sfo_fails_param_sfo_check(self):
+        c = self.setup_checks(b'sfo')
+        self.assertFalse(c['param_sfo']['ok'])
+        self.assertIn('unreadable param.sfo', c['param_sfo']['detail'])
+
+    def test_readiness_check_adds_the_title_to_a_pin_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = Layout(tmp, eboot=b'some other build', sfo=make_sfo(title_id='CUSA00568'))
+            r = pwsh(['-File', str(FULL_GAME), '-DryRun', '-Json', '-Profile', str(SESSION_PROFILE), '-Name', 'tester1'], lay.env())
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            text = ' | '.join(json.loads(r.stdout)['problems'])
+            self.assertIn("not build later-56578's pinned image; this dump is CUSA00568 (Europe/Germany)", text)
 
 
 if __name__ == '__main__':

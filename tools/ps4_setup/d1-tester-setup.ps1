@@ -45,6 +45,7 @@ $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)   # piped -Json output is UTF-8
 . (Join-Path $PSScriptRoot 'D1Paths.ps1')
 . (Join-Path $PSScriptRoot 'd1-lab-net.ps1')   # dot-sourced: only the server firewall functions (rule specs, rule check); nothing runs
+. (Join-Path $PSScriptRoot 'D1Sfo.ps1')
 $IsWin = ($PSVersionTable.PSEdition -eq 'Desktop') -or $IsWindows
 $Exe = if ($IsWin) { '.exe' } else { '' }
 $ServerNames = @('d1-responder', 'd1-activity-host', 'shadnet-server', 'd1-oracle', 'd1-pkg')
@@ -173,6 +174,10 @@ elseif (-not (Test-Path -LiteralPath $game -PathType Container)) { Add-Check 'ga
 else { Add-Check 'game' $true $game }
 $haveGame = $game -and (Test-Path -LiteralPath $game -PathType Container)
 
+# Which title and update the dump is (param.sfo), so a wrong region or update is named, not just a failed pin.
+$sfoPath = if ($haveGame) { Join-Path $game 'sce_sys/param.sfo' } else { $null }
+$dumpMismatch = if ($sfoPath -and (Test-Path -LiteralPath $sfoPath -PathType Leaf)) { Get-D1DumpMismatch $sfoPath $entry } else { $null }
+
 if (-not $entry) { Add-Check 'eboot_pin' $false $(if ($registryNote) { $registryNote } else { 'no build registry entry' }) 'Use the repository as released: ps4/capture-rig/builds.json holds the pins.' }
 elseif (-not $haveGame) { Add-Check 'eboot_pin' $false 'no D1_GAME folder to read eboot.bin from' $setGame }
 else {
@@ -182,13 +187,19 @@ else {
         $len = (Get-Item -LiteralPath $eboot).Length
         $sha = Get-Sha $eboot
         $ok = $len -eq $entry.launch_bytes -and $sha -eq $entry.launch_sha256
-        Add-Check 'eboot_pin' $ok $(if ($ok) { "build $($reg.Build) ($($entry.build_label)): $len bytes, pin ok" } else { "not build $($reg.Build)'s pinned image: $len bytes, sha256 $sha (expected $($entry.launch_bytes) bytes, $($entry.launch_sha256))" }) `
+        Add-Check 'eboot_pin' $ok $(if ($ok) { "build $($reg.Build) ($($entry.build_label)): $len bytes, pin ok" } else { "not build $($reg.Build)'s pinned image: $len bytes, sha256 $sha (expected $($entry.launch_bytes) bytes, $($entry.launch_sha256))$(if ($dumpMismatch) { "; $($dumpMismatch.Hint)" })" }) `
             "Only CUSA00219 build $($entry.build_label)$(if ($entry.package_version) { " (package version $($entry.package_version))" }) is supported. Update the game on your console to the final version and dump it again."
     }
 }
 
 $sfo = if ($haveGame) { Join-Path $game 'sce_sys/param.sfo' } else { $null }
-if ($sfo -and (Test-Path -LiteralPath $sfo -PathType Leaf)) { Add-Check 'param_sfo' $true $sfo }
+if ($sfo -and (Test-Path -LiteralPath $sfo -PathType Leaf)) {
+    if ($dumpMismatch) { Add-Check 'param_sfo' $false $dumpMismatch.Detail $dumpMismatch.Fix }
+    else {
+        $si = Read-D1Sfo $sfo
+        Add-Check 'param_sfo' $true "$sfo ($($si.TitleId), update $($si.Version))"
+    }
+}
 else { Add-Check 'param_sfo' $false $(if ($sfo) { "missing $sfo" } else { 'no D1_GAME folder' }) 'The dump must include its sce_sys folder (sce_sys\param.sfo) beside eboot.bin.' }
 
 $pkgDir = if ($haveGame) { Join-Path $game 'packages' } else { $null }
