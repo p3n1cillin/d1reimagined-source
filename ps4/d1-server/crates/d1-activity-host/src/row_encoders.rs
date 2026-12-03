@@ -493,7 +493,8 @@ pub struct MappedRef {
 pub const HARD_WIPE_SIZE: usize = 32;
 
 /// The countdown timer's constants in the hard-wipe row (`+8`, `+0xC`), identical in both wipes of
-/// the live capture (private analysis, not in the repository). LAB: 51539 test targets; their meaning is open.
+/// the live capture (private analysis, not in the repository): single-session test targets (one capture,
+/// two wipes), not constants of the game; their meaning is open. LAB.
 pub const HARD_WIPE_TIMER_A: u32 = 0xDA67_FA46;
 pub const HARD_WIPE_TIMER_B: u32 = 0x2598_0646;
 /// The countdown's length in deciseconds (`+0x14`): 7.0 s. LAB: a 51539 test target (both captured wipes).
@@ -1784,6 +1785,19 @@ mod tests {
         assert_eq!(u(&img, 0x14), 0);
         set_hard_wipe(&mut img, true, true, None);
         assert_eq!(&img[..2], [1, 1]);
+    }
+
+    #[test]
+    fn hard_wipe_countdown_image_survives_the_native_codec() {
+        if std::env::var("D1_EBOOT").map_or(true, |p| !std::path::Path::new(&p).is_file()) {
+            eprintln!("SKIP: set D1_EBOOT to the owned 56578 executable");
+            return;
+        }
+        let mut img = vec![0u8; HARD_WIPE_SIZE];
+        set_hard_wipe(&mut img, true, true, Some(1234));
+        let enc = d1_rsat::encode(TAG_HARD_WIPE, &img).expect("encode");
+        let dec = d1_rsat::decode(TAG_HARD_WIPE, &enc.payload).expect("decode");
+        assert_eq!(&dec.object[..HARD_WIPE_SIZE], img.as_slice());
     }
 
     #[test]

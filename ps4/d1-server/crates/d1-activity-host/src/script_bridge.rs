@@ -1843,6 +1843,7 @@ pub struct ScriptBridge {
     encounters: u32,
     pair_phase: Option<u32>,
     wipe_row_warned: bool,
+    index_overflow_logged: bool,
     /// Stream O2: the scripts' phases, wipes and completion as activity-framework events, for the
     /// instance's `activity_driver::RunDriver` ([`Self::take_framework_events`]).
     framework_events: Vec<crate::encounter_framework::Event>,
@@ -2015,6 +2016,7 @@ impl ScriptBridge {
             encounters: 0,
             pair_phase: None,
             wipe_row_warned: false,
+            index_overflow_logged: false,
             framework_events: Vec::new(),
             scoreboard: scoreboard_knob(),
             status: crate::status_file::StatusFile::from_env(Instant::now()),
@@ -2026,12 +2028,12 @@ impl ScriptBridge {
         self.status = path.map(|p| crate::status_file::StatusFile::new(p, Instant::now()));
     }
 
-    /// Lab/tests: replaces the knob (`D1_AH_SCRIPTS_SCOREBOARD`).
     /// Lab/tests: replaces the knob (`D1_AH_HARD_WIPE`).
     pub fn set_hard_wipe(&mut self, on: bool) {
         self.hard_wipe = on;
     }
 
+    /// Lab/tests: replaces the knob (`D1_AH_SCRIPTS_SCOREBOARD`).
     pub fn set_scoreboard(&mut self, on: bool) {
         self.scoreboard = on;
     }
@@ -2639,6 +2641,16 @@ impl ScriptBridge {
         if self.scoreboard {
             self.count_reports(image, n);
         }
+        if self.hard_wipe {
+            let ids: Vec<u32> = (0..n.min(8) as usize)
+                .filter_map(|k| image.get(4 + 4 * k..8 + 4 * k).map(|b| u32::from_le_bytes(b.try_into().unwrap())))
+                .collect();
+            self.wipe_image(
+                ids.contains(&known::PLAYER_DIED.index),
+                ids.iter().any(|&t| t == known::PLAYER_SPAWNED.index || t == INCIDENT_PLAYER_RESURRECTED),
+                now,
+            );
+        }
         for k in 0..n.min(8) as usize {
             let Some(t) = image.get(4 + 4 * k..8 + 4 * k).map(|b| u32::from_le_bytes(b.try_into().unwrap())) else { break };
             if let Some(status) = self.status.as_mut() {
@@ -2646,9 +2658,6 @@ impl ScriptBridge {
             }
             if t == known::TUTORIAL_WEAPON_SPECIAL.index {
                 self.tutorial_special_weapon();
-            }
-            if self.hard_wipe {
-                self.wipe_incident(t, now);
             }
             if t == known::PLAYER_TRIGGER.index {
                 if let Some((group, kind, index)) = crate::state::trigger_report(image) {
@@ -3081,28 +3090,59 @@ impl ScriptBridge {
         Some(counter)
     }
 
-    /// A client incident while the knob is on: a death (2079) counts, a respawn answers one, and the
-    /// last member's death starts the wipe; the respawn after the wipe's lifetime 3 ends it.
+    /// One client incident image (one udt 18 message) while the knob is on: it counts at most ONE death
+    /// and at most ONE revival, however many ids it carries (a respawn report is [566, 3615, 2014]).
+    /// The last member's death starts the wipe; a respawn after the wipe's lifetime 3 ends it.
     /// ⚠ The report names no member (the bridge sees every member's messages as one), so "every member
-    /// present" is as many deaths as joined players, and a respawn answers one death. LAB.
-    fn wipe_incident(&mut self, t: u32, now: Instant) {
-        if t == known::PLAYER_DIED.index {
-            self.wipe_dead += 1;
-            if self.wipe_dead as usize >= self.players.len().max(1) {
-                self.wipe_begin(now);
-            }
-        } else if t == known::PLAYER_SPAWNED.index || t == known::PLAYER_SPAWNED_INITIAL.index || t == INCIDENT_PLAYER_RESURRECTED {
+    /// present" is as many deaths as joined players, and a revival answers one death. A lone 2014
+    /// (`player_spawned_initial`, which a member who never died also sends on joining) is neither a
+    /// revival nor the end of a wipe; only 566 or 3615 are. LAB: 51539 test target.
+    fn wipe_image(&mut self, died: bool, revived: bool, now: Instant) {
+        if revived {
             match self.wipe {
                 // After the lifetime 3: the client's respawn is the end of the wipe. Before it, a
                 // spawn report is not the wipe's (the scene is still the dark one).
-                Some(w) if w.step >= WIPE_STEPS.len() => {
-                    tracing::info!("⭐ script bridge: the client reports its respawn (incident {t}): the hard wipe is over (D1_AH_HARD_WIPE)");
-                    self.wipe = None;
-                    self.wipe_dead = 0;
-                }
+                Some(w) if w.step >= WIPE_STEPS.len() => self.wipe_end("the client reports its respawn"),
                 Some(_) => {}
                 None => self.wipe_dead = self.wipe_dead.saturating_sub(1),
             }
+        }
+        if died && self.wipe.is_none() {
+            self.wipe_dead = (self.wipe_dead + 1).min(self.players.len().max(1) as u32);
+            self.wipe_check(now);
+        }
+    }
+
+    /// Start the wipe when every member present is dead.
+    fn wipe_check(&mut self, now: Instant) {
+        if self.wipe_dead > 0 && self.wipe_dead as usize >= self.players.len().max(1) {
+            self.wipe_begin(now);
+        }
+    }
+
+    fn wipe_end(&mut self, why: &str) {
+        if self.wipe.take().is_some() {
+            tracing::info!("⭐ script bridge: the hard wipe is over: {why} (D1_AH_HARD_WIPE)");
+        }
+        self.wipe_dead = 0;
+    }
+
+    /// A member left the instance (its connection closed): the count of members present shrinks, and
+    /// if every remaining member is dead the countdown starts. Not yet called by the shared-instance
+    /// registry (it passes no member identity), so only tests and a later wiring use it. LAB.
+    pub fn player_left(&mut self, c: &CharacterRef, now: Instant) {
+        self.players.retain(|p| p != c);
+        self.wipe_dead = self.wipe_dead.min(self.players.len() as u32);
+        if self.hard_wipe && self.wipe.is_none() {
+            self.wipe_check(now);
+        }
+    }
+
+    /// The 4-bit checkpoint index overflowed (more than 7 encounters): logged once.
+    fn index_overflow(&mut self, i: u32) {
+        if !self.index_overflow_logged {
+            self.index_overflow_logged = true;
+            tracing::info!("script bridge: checkpoint index {i} does not fit the 4-bit field; no more insertion_point incidents will be sent for it (D1_AH_HARD_WIPE)");
         }
     }
 
@@ -3160,7 +3200,7 @@ impl ScriptBridge {
                     let first = self.encounters.saturating_mul(2);
                     // A wipe re-sends the FIRST index of the current encounter's pair.
                     if self.queue_wipe_incident(known::INSERTION_POINT.index, |c| insertion_point_body(c, first, key)).is_none() {
-                        tracing::warn!("script bridge: checkpoint index {first} does not fit the 4-bit field; no insertion_point sent");
+                        self.index_overflow(first);
                     }
                 }
                 1 => {
@@ -3189,6 +3229,13 @@ impl ScriptBridge {
             w.step += 1;
         }
         self.wipe = Some(w);
+        // LAB: no respawn 10 s after the lifetime 3 (the live one came 4.6-4.8 s after): do not hold the
+        // wipe, and with it the lifetime and later wipes, forever.
+        if w.step >= WIPE_STEPS.len() && tick >= w.start + WIPE_STEPS[WIPE_STEPS.len() - 1] + WIPE_RESPAWN_DEADLINE {
+            tracing::warn!("script bridge: no respawn {WIPE_RESPAWN_DEADLINE} deciseconds after the wipe's lifetime 3; ending the hard wipe (D1_AH_HARD_WIPE, LAB)");
+            self.wipe_end("the respawn deadline passed");
+            return;
+        }
         self.wipe_row(w.start, tick);
     }
 
@@ -3206,7 +3253,7 @@ impl ScriptBridge {
         let key = wipe_incident_key(self.host_id);
         for i in [2 * n, 2 * n + 1] {
             if self.queue_wipe_incident(known::INSERTION_POINT.index, |c| insertion_point_body(c, i, key)).is_none() {
-                tracing::warn!("script bridge: checkpoint index {i} does not fit the 4-bit field; no insertion_point sent");
+                self.index_overflow(i);
             }
         }
     }
@@ -3563,6 +3610,9 @@ impl ScriptBridge {
                     if armed { "armed" } else { "disarmed" }
                 );
                 self.wipe_armed = armed;
+                if !armed && self.wipe.is_some() {
+                    self.wipe_end("the scripts disarmed the zone");
+                }
             }
             SidecarMsg::AllDead {} => {
                 // D1_AH_HARD_WIPE: the scripts' own `all_dead` starts the timed wipe too, when our
@@ -4028,6 +4078,7 @@ pub fn wipe_incident_key(host_id: u64) -> [u8; 8] {
     host_id.to_be_bytes()
 }
 
+/// A single-session test target ("one capture, two wipes"), not a constant of the game.
 /// The first 40 bits of the 3732 packed field of the W1 capture's encounter (the Gorgons): bits 0-10
 /// are the constant 00000001100, bits 11-39 the bubble's 29-bit constant.
 /// LAB: the constant is per bubble and not decodable yet, so every bubble is sent this one (a 51539
@@ -4083,6 +4134,9 @@ pub const WIPE_ROW_DELAY: u32 = 6;
 /// LAB: the contract puts the reset list "+0.4 s after the incidents" but stamps it start + 72
 /// (+0.2 s); the stamp is pinned to 72 and the list goes out when it is due. 51539 test target.
 pub const WIPE_STEPS: [u32; 4] = [70, 72, 87, 96];
+/// Deciseconds after the lifetime 3 by which the client's respawn must have come (10 s; the capture's
+/// was 4.6-4.8 s). LAB: ours.
+pub const WIPE_RESPAWN_DEADLINE: u32 = 100;
 /// From this tick after the start the hard-wipe row is back at +0 = 1, +1 = 1 with an idle timer
 /// ("shortly after" the lifetime 3). LAB: two deciseconds is a guess within that.
 pub const WIPE_IDLE_ROW: u32 = 98;
@@ -7208,5 +7262,98 @@ mod tests {
         assert!(rig.frames().iter().all(|f| f.2 == gen0 && !(f.3 && f.4 == Some(0))), "no reset list");
         assert_eq!(rig.b.rows.get(&RowKey { group: rig.group, kind: 34, index: 1 }).cloned(), before);
         assert!(!shared.lock().unwrap().sent.contains(&HostMsg::HardWipe));
+    }
+
+    #[test]
+    fn one_revival_image_counts_one_revival_not_three() {
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let mut rig = WipeRig::new(&shared, true);
+        for id in [8, 9] {
+            rig.b.on_client_message(&join(id), 165, HOST, rig.t);
+        }
+        assert_eq!(rig.b.players.len(), 3);
+        let t = rig.t;
+        rig.b.on_client_message(&incident(2079, None), 165, HOST, t); // A dies
+        rig.b.on_client_message(&incident(2079, None), 165, HOST, t); // B dies
+        assert_eq!(rig.b.wipe_dead, 2);
+        rig.b.on_client_message(&chain(&[566, 3615, 2014]), 165, HOST, t); // A revives: one, not three
+        assert_eq!(rig.b.wipe_dead, 1);
+        rig.b.on_client_message(&incident(2079, None), 165, HOST, t); // C dies: B and C dead, A alive
+        assert_eq!((rig.b.wipe_dead, rig.b.wipe), (2, None), "A is alive: no wipe");
+        rig.b.on_client_message(&chain(&[566, 3615, 2014]), 165, HOST, t); // B revives
+        assert_eq!(rig.b.wipe_dead, 1);
+        rig.b.on_client_message(&incident(2079, None), 165, HOST, t); // B dies again
+        assert_eq!(rig.b.wipe, None);
+        rig.b.on_client_message(&chain(&[2079, 2079]), 165, HOST, t); // one image, one death (A)
+        assert_eq!(rig.b.wipe_dead, 3);
+        assert!(rig.b.wipe.is_some(), "all three dead");
+    }
+
+    #[test]
+    fn a_duplicate_death_report_does_not_over_count_past_the_members() {
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let mut rig = WipeRig::new(&shared, true);
+        rig.b.on_client_message(&join(8), 165, HOST, rig.t);
+        rig.b.apply(SidecarMsg::HardWipeArmed { armed: false }, rig.t);
+        let t = rig.t;
+        for _ in 0..5 {
+            rig.b.on_client_message(&incident(2079, None), 165, HOST, t);
+        }
+        assert_eq!(rig.b.wipe_dead, 2, "clamped to the two members");
+        // One revival leaves one dead, not a negative or a stale count.
+        rig.b.on_client_message(&incident(566, None), 165, HOST, t);
+        assert_eq!(rig.b.wipe_dead, 1);
+    }
+
+    #[test]
+    fn a_leave_that_makes_every_remaining_member_dead_starts_the_wipe() {
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let mut rig = WipeRig::new(&shared, true);
+        rig.b.on_client_message(&join(8), 165, HOST, rig.t);
+        let t = rig.t;
+        rig.b.on_client_message(&incident(2079, None), 165, HOST, t);
+        assert_eq!(rig.b.wipe, None, "one of two");
+        let alive = rig.b.players[1].clone();
+        rig.b.player_left(&alive, t);
+        assert_eq!(rig.b.players.len(), 1);
+        assert!(rig.b.wipe.is_some(), "the one left is dead");
+    }
+
+    #[test]
+    fn a_lone_initial_spawn_does_not_end_the_wipe() {
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let mut rig = WipeRig::new(&shared, true);
+        rig.b.on_client_message(&incident(2079, None), 165, HOST, rig.t);
+        rig.step(11.0, &shared);
+        assert!(rig.b.wipe.is_some_and(|w| w.step == 4));
+        rig.b.on_client_message(&incident(2014, None), 165, HOST, rig.t); // a new joiner's initial spawn
+        assert!(rig.b.wipe.is_some(), "only 566 / 3615 are a respawn");
+    }
+
+    #[test]
+    fn a_wipe_with_no_respawn_ends_at_its_deadline_and_a_later_one_can_start() {
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let mut rig = WipeRig::new(&shared, true);
+        let s = rig.tick() + WIPE_ROW_DELAY;
+        rig.b.on_client_message(&incident(2079, None), 165, HOST, rig.t);
+        rig.step(0.1 * (WIPE_ROW_DELAY + 96 + WIPE_RESPAWN_DEADLINE - 2) as f32, &shared);
+        assert!(rig.b.wipe.is_some(), "not yet");
+        rig.step(0.5, &shared);
+        assert!(rig.tick() >= s + 96 + WIPE_RESPAWN_DEADLINE);
+        assert_eq!(rig.b.wipe, None, "the deadline ended it");
+        assert_eq!(rig.b.wipe_dead, 0);
+        rig.b.on_client_message(&incident(2079, None), 165, HOST, rig.t);
+        assert!(rig.b.wipe.is_some(), "a later wipe is not blocked");
+    }
+
+    #[test]
+    fn disarming_the_zone_ends_the_wipe() {
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let mut rig = WipeRig::new(&shared, true);
+        rig.b.on_client_message(&incident(2079, None), 165, HOST, rig.t);
+        rig.step(2.0, &shared);
+        assert!(rig.b.wipe.is_some());
+        rig.b.apply(SidecarMsg::HardWipeArmed { armed: false }, rig.t);
+        assert_eq!(rig.b.wipe, None);
     }
 }
