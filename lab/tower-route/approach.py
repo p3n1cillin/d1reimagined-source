@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Visit the client's interactables and hold Square at each (build 56578), e.g. to open a Tower vendor.
 
-    approach.py --navmesh CACHE [--n 3] [--near 40] [--min-radius 1.5] [--hold-ms 1800] [--out DIR]
+    approach.py --navmesh CACHE [--n 3] [--near 40] [--min-radius 1.5] [--hold-ms 4000] [--out DIR]
                 [--screenshots DIR] [--interactables FILE] [--dry-run]
 Lists the interactables (d1-world-probe.py interactables --near N --json, or --interactables FILE), keeps
 those with a radius of at least --min-radius, nearest first, and for the first --n of them: finds the mesh
@@ -41,6 +41,8 @@ SHOT_WAIT_S = 2.0
 SHOT_STABLE_S, SHOT_STABLE_MAX_S = 0.3, 3.0   # a frame file is copied once its size holds across two checks
 IMAGE_EXT = ('.png', '.jpg', '.jpeg', '.bmp')
 INTERACT_SLACK = 1.0    # LAB: a walk that did not end done still interacts within radius + this many m
+HOLD_MS = 4000          # LAB: posted Square hold. Runs tc8-tc11 (build 56578): 1.8 s opened a kiosk but no character
+                        # vendor's Approach; 4.0 s opened Eva Levante's screen (tc11).
 
 
 def usable(items, min_radius):
@@ -250,7 +252,8 @@ def main(argv=None):
     ap.add_argument('--n', type=int, default=3)
     ap.add_argument('--near', type=float, default=40)
     ap.add_argument('--min-radius', type=float, default=1.5)
-    ap.add_argument('--hold-ms', type=int, default=1800)
+    ap.add_argument('--hold-ms', type=int, default=HOLD_MS,
+                    help='how long Square is held (posted keys); see HOLD_MS')
     ap.add_argument('--out', default=None, help='default: a new folder under the system temp dir')
     ap.add_argument('--screenshots', default=None)
     ap.add_argument('--interactables', default=None, help='a recorded probe JSON instead of running the probe')
