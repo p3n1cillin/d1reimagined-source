@@ -20,6 +20,16 @@ std::string quoteArg(std::string_view arg);
 // and terminal colour sequences (ESC [ ... letter) removed.
 std::string lastLines(std::string_view text, std::size_t count);
 
+// The run folder d1-full-game.ps1 reports in the start log ("run folder: <path> (manifest.json, ...)"; the last
+// such line wins; a timestamp in front of it is fine). "" when the log has no such line.
+std::string runFolderFromLog(std::string_view log);
+
+// The text of the "game did not start" dialog. A refusal of the contained boot comes first: the lines of
+// boot-refused.txt (`refused`), else the last lines of boot.err (`bootErr`); then, in tester mode, the Setup
+// guidance; then the start log's tail (`logTail`) and the log's path.
+std::string startFailureText(std::string_view refused, std::string_view bootErr, std::string_view logTail,
+                             std::string_view logPath, bool tester);
+
 // The three starts of the launcher.
 enum class Session { Orbit, Mission1, Tower };
 const char* sessionId(Session s);  // "orbit", "mission1", "tower": the script's -Session values

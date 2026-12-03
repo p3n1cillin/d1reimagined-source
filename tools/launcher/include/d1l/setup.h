@@ -67,8 +67,15 @@ bool allChecksPassed(const std::vector<CheckResult>& checks, unsigned long exitC
 // True when the check with this id is present and failed.
 bool checkFailed(const std::vector<CheckResult>& checks, std::string_view id);
 
+// Line ends for a multi-line Win32 EDIT control, which needs CRLF: every lone LF or lone CR becomes CRLF, existing CRLF is kept.
+std::string toCrlf(std::string_view text);
+
 // A row for the wizard: "[ok] id: detail" / "[x] id: detail" with the fix on the next line when it failed.
 std::string describeCheck(const CheckResult& c);
+
+// The failed checks that must stop a start, one describeCheck row each ("" when none): every failed check except
+// emulator_config, which a session start writes itself (the script reports it ok while the file is absent).
+std::string blockingChecksText(const std::vector<CheckResult>& checks);
 
 // Which actions the wizard offers for a set of results.
 struct Offers {

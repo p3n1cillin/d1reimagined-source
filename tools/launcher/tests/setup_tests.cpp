@@ -179,6 +179,25 @@ int main() {
     EXPECT(parseCheckOutput("log: {\"check\":\"pwsh\",\"ok\":true}\n").empty());
     EXPECT(parseCheckOutput("{\"check\":\"pwsh\",\"ok\":1}\n{\"check\":\"game\",\"ok\":null}\n{\"check\":\"x\",\"ok\":true} trailing\n").empty());
 
+    // Text for the results box (an EDIT control) gets CRLF line ends.
+    EXPECT(toCrlf("") == "");
+    EXPECT(toCrlf("a\nb") == "a\r\nb");
+    EXPECT(toCrlf("a\r\nb\r\n") == "a\r\nb\r\n");
+    EXPECT(toCrlf("a\n\nb\rc\n") == "a\r\n\r\nb\r\nc\r\n");
+    EXPECT(toCrlf("one line") == "one line");
+
+    // What stops a start: any failed check but emulator_config.
+    {
+        std::vector<CheckResult> rs = {{"pwsh", true, "ok", ""}, {"emulator_config", false, "differs", "start once"}};
+        EXPECT(blockingChecksText(rs).empty());
+        rs.push_back({"network", false, "no block rule", "Set up network"});
+        const std::string text = blockingChecksText(rs);
+        EXPECT(text.find("network") != std::string::npos && text.find("Set up network") != std::string::npos);
+        EXPECT(text.find("emulator_config") == std::string::npos && text.find("pwsh") == std::string::npos);
+        rs.push_back({"manifest", false, "missing", ""});
+        EXPECT(blockingChecksText(rs).find("manifest") != std::string::npos);
+    }
+
     // Commands.
     EXPECT(setupCheckCommand("pwsh.exe", "C:/my repo/tools/ps4_setup/d1-tester-setup.ps1").line() ==
            "pwsh.exe -NoProfile -ExecutionPolicy Bypass -File \"C:/my repo/tools/ps4_setup/d1-tester-setup.ps1\" -Json");

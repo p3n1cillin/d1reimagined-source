@@ -19,7 +19,15 @@ bool testerMode();
 // start window found the setup incomplete.
 void open(HWND owner, const std::wstring& root, const std::wstring& pwsh, HFONT font, bool runChecks);
 
+// Runs the setup checks (d1-tester-setup.ps1 -Json) and returns the failed ones, each with its fix, except
+// emulator_config (a session start writes that file). "" when nothing blocks a start. Blocks: use a worker thread.
+std::wstring blockingProblems(const std::wstring& root, const std::wstring& pwsh);
+
 // For IsDialogMessage in the message loop: the window, or null.
 HWND window();
+
+// Before IsDialogMessage in the message loop: Ctrl+A selects all the text of the focused edit box of the
+// window (a plain EDIT control does not). True when the message was handled.
+bool preTranslate(const MSG& msg);
 
 }  // namespace d1l_wizard
