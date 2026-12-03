@@ -19,7 +19,8 @@ before you start.
   ```
 
 - A decrypted dump of Destiny (PS4, CUSA00219) at **build 56578** (package 01.33). The dump folder holds
-  `eboot.bin`, `sce_sys\` and `packages\`. Other builds do not work. The Setup window checks your
+  `eboot.bin`, `sce_sys\` and `packages\`. Only the US release, CUSA00219 at update 01.33, is supported; the
+  EU/German release (CUSA00568) and other regions or updates are not supported yet. Other builds do not work. The Setup window checks your
   `eboot.bin` against the pinned build and tells you if it is the wrong one.
 - Plenty of free disk space: the dump, plus the prepared game data the Setup window writes.
 - Administrator rights, once, for the network setup.
