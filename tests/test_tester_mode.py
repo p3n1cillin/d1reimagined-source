@@ -521,7 +521,6 @@ class TesterSetup(unittest.TestCase):
 
 
 @unittest.skipUnless(PWSH, 'pwsh is not installed')
-@unittest.skipUnless(PWSH, 'pwsh not installed')
 class BootRefusalRecord(unittest.TestCase):
     """The contained boot writes every refusal to boot-refused.txt beside the run's boot folder (the launcher shows it)."""
 
@@ -553,6 +552,7 @@ class TesterSetupExitCode(unittest.TestCase):
         self.assertRegex(text, r'exit \$\(if \(\$MakeManifest\) \{ 0 \}')
 
 
+@unittest.skipUnless(PWSH, 'pwsh is not installed')
 class LabCertificate(unittest.TestCase):
     def test_pwsh_writes_pem_cert_and_pkcs8_key(self):
         text = BOOT.read_text(encoding='utf-8')
