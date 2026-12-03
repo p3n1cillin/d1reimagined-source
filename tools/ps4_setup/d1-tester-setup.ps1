@@ -1,0 +1,289 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+<#
+.SYNOPSIS
+Checks what a tester needs before the launcher can start the orbit and A Guardian Rises sessions with
+the tester's own dump and the prebuilt servers, and says how to fix what is missing.
+
+.DESCRIPTION
+Tester mode is D1_GAME (environment variable or "game" in paths.json): the folder of the tester's own
+CUSA00219 build 56578 dump, holding eboot.bin, sce_sys\param.sfo and packages\. The other locations
+(tools/ps4_setup/D1Paths.ps1): D1_SERVER_BIN (folder of the prebuilt servers), D1_SHADPS4 (the emulator
+folder), D1_MANIFEST (the served manifest file). Pins (size, SHA-256) come from the build registry,
+ps4/capture-rig/builds.json, or the file D1_BUILDS names.
+
+One check per line; -Json prints each as {"check","ok","detail","fix"}. Exit 0 when all eleven pass, else 1.
+The checks are: pwsh, game, eboot_pin, param_sfo, packages, manifest, eboot_elf, emulator, emulator_config, servers, network.
+Nothing on the system is changed, except by -MakeManifest, which writes the manifest file.
+
+  d1-tester-setup.ps1                 # readable lines
+  d1-tester-setup.ps1 -Json           # one JSON object per line
+  d1-tester-setup.ps1 -MakeManifest   # d1-pkg writes the served manifest from Game\packages, then checks its pin
+
+-MakeManifest ("Prepare game data") does two things from the tester's own dump:
+  - writes the plain ELF the servers read (D1_EBOOT, default beside the manifest) from Game\eboot.bin with
+    this script's own SELF unwrapper (Convert-D1SelfToElf: the public SELF layout, no keys, no
+    decryption; an encrypted or compressed dump is refused), and checks it against the registry's
+    eboot_sha256 and eboot_bytes;
+  - runs ServerBin\d1-pkg.exe (`d1-pkg --dir <Game\packages> manifest --allow-overflow -o <file>`, the default
+    policy the registry's manifest pin was made with) and checks the manifest pin. --allow-overflow is
+    needed: the pinned manifest itself has 1392 entries, above the 1325-descriptor cap d1-pkg checks (that cap
+    was measured on the 01.29 client; 56578's is not measured, see manifest_note in the registry), so
+    d1-pkg refuses without it. The pin check, not the cap, decides whether the output is right.
+A file that does not match its pin is deleted and the script exits 2; a good one replaces the old file.
+#>
+[CmdletBinding()]
+param(
+    [switch]$Json,
+    [switch]$MakeManifest,
+    # The d1-pkg to run for -MakeManifest (default: ServerBin\d1-pkg.exe).
+    [string]$PkgExe = ''
+)
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)   # piped -Json output is UTF-8
+. (Join-Path $PSScriptRoot 'D1Paths.ps1')
+$IsWin = ($PSVersionTable.PSEdition -eq 'Desktop') -or $IsWindows
+$Exe = if ($IsWin) { '.exe' } else { '' }
+$ServerNames = @('d1-responder', 'd1-activity-host', 'shadnet-server', 'd1-oracle', 'd1-pkg')
+$LabIp = '10.77.0.2'
+
+$results = [Collections.Generic.List[object]]::new()
+function Add-Check([string]$Id, [bool]$Ok, [string]$Detail, [string]$Fix = '') {
+    $results.Add([ordered]@{ check = $Id; ok = $Ok; detail = $Detail; fix = $(if ($Ok) { '' } else { $Fix }) })
+}
+function Try-Path([string]$Name) { try { Get-D1Path $Name } catch { $null } }
+function Get-Sha([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant() }
+
+# A SELF (the console's signed executable wrapper) unwrapped to the plain ELF, from the public layout:
+#   0x00 magic 4F 15 3D 1D;  0x18 u16 segment count;  0x20 segment entries of 0x20 bytes
+#   { flags u64, offset u64, encrypted_size u64, decrypted_size u64 };  after the entries, the ELF header
+#   and program headers.  Entry flags: 0x2 encrypted, 0x4 signed, 0x8 compressed, 0x800 blocked (a data
+#   segment), bits 20..31 the index of the program header the data belongs to.
+# Each data segment goes to its program header's p_offset; the rest is zero. The bytes after the last
+# data segment's end (the one ending last in the SELF) are the end of the ELF image (program headers that no segment names,
+# e.g. the dynlib tables): they continue the ELF where the last segment stopped. Nothing is decrypted: a
+# segment marked encrypted or compressed is refused. Returns the ELF bytes.
+function Convert-D1SelfToElf([byte[]]$Self) {
+    if ($Self.Length -lt 0x40 -or [BitConverter]::ToUInt32($Self, 0) -ne 0x1D3D154F) { throw 'not a SELF file (no 4F 15 3D 1D magic)' }
+    $count = [BitConverter]::ToUInt16($Self, 0x18)
+    $elf = 0x20 + 0x20 * $count
+    if ($elf + 0x40 -gt $Self.Length -or [BitConverter]::ToUInt32($Self, $elf) -ne 0x464C457F) { throw 'the SELF has no ELF header after its segment table' }
+    $phoff = [BitConverter]::ToUInt64($Self, $elf + 0x20)
+    $phentsize = [BitConverter]::ToUInt16($Self, $elf + 0x36)
+    $phnum = [BitConverter]::ToUInt16($Self, $elf + 0x38)
+    $headEnd = [long]$phoff + [long]$phentsize * $phnum
+    if ($phentsize -lt 0x38 -or $elf + $headEnd -gt $Self.Length) { throw 'the ELF program header table is outside the file' }
+    $ph = @(for ($j = 0; $j -lt $phnum; $j++) {
+        $o = $elf + $phoff + $j * $phentsize
+        [pscustomobject]@{ Offset = [long][BitConverter]::ToUInt64($Self, $o + 8); FileSize = [long][BitConverter]::ToUInt64($Self, $o + 0x20) }
+    })
+    $size = $headEnd
+    foreach ($p in $ph) { if ($p.FileSize -gt 0 -and $p.Offset + $p.FileSize -gt $size) { $size = $p.Offset + $p.FileSize } }
+    if ($size -gt 512MB) { throw 'the ELF would be implausibly large' }
+    $out = New-Object byte[] $size
+    [Buffer]::BlockCopy($Self, $elf, $out, 0, [int]$headEnd)
+    $elfEnd = -1; $selfEnd = -1   # of the data segment that ends last in the SELF
+    for ($i = 0; $i -lt $count; $i++) {
+        $e = 0x20 + 0x20 * $i
+        $flags = [BitConverter]::ToUInt64($Self, $e)
+        if (-not ($flags -band 0x800)) { continue }   # signature and digest tables, not part of the image
+        if ($flags -band 0xA) { throw "this dump's eboot.bin is still encrypted or compressed (segment $i, flags 0x$($flags.ToString('X'))); dump it decrypted" }
+        $idx = [int]($flags -shr 20)
+        if ($idx -ge $phnum) { throw "segment $i names program header $idx of $phnum" }
+        $off = [long][BitConverter]::ToUInt64($Self, $e + 8)
+        $len = [Math]::Min($ph[$idx].FileSize, [long][BitConverter]::ToUInt64($Self, $e + 0x18))
+        if ($len -le 0) { continue }
+        if ($off + $len -gt $Self.Length) { throw "segment $i is outside the file" }
+        [Buffer]::BlockCopy($Self, [int]$off, $out, [int]$ph[$idx].Offset, [int]$len)
+        if ($off + $len -gt $selfEnd) { $elfEnd = $ph[$idx].Offset + $len; $selfEnd = $off + $len }
+    }
+    $tail = [Math]::Min($size - $elfEnd, $Self.Length - $selfEnd)
+    if ($elfEnd -ge 0 -and $tail -gt 0) { [Buffer]::BlockCopy($Self, [int]$selfEnd, $out, [int]$elfEnd, [int]$tail) }
+    , $out
+}
+
+# The registry entry the pins come from.
+$entry = $null; $registryNote = ''
+try { $reg = Get-D1BuildRegistry; $entry = $reg.Entry; if ($null -eq $entry) { $registryNote = "the build registry has no build '$($reg.Build)'" } }
+catch { $registryNote = $_.Exception.Message }
+$game = Try-Path 'Game'
+$manifestPath = try { Get-D1ManifestPath } catch { $null }
+$elfPath = Try-Path 'Elf'
+$serverBin = Try-Path 'ServerBin'
+
+# -- -MakeManifest ----------------------------------------------------------------------------------
+if ($MakeManifest) {
+    $fail = $null
+    if (-not $game) { $fail = 'D1_GAME is not set' }
+    elseif (-not $entry) { $fail = "no build pins ($registryNote)" }
+    elseif (-not $entry.manifest_sha256) { $fail = 'the registry has no manifest pin for this build' }
+    elseif (-not (Test-Path -LiteralPath (Join-Path $game 'packages') -PathType Container)) { $fail = "no packages folder in D1_GAME: $(Join-Path $game 'packages')" }
+    elseif (-not $manifestPath -or -not $elfPath) { $fail = 'D1_MANIFEST is not set and there is no D1_ROOT to default below' }
+    $pkg = if ($PkgExe) { $PkgExe } elseif ($serverBin) { Join-Path $serverBin "d1-pkg$Exe" } else { $null }
+    if (-not $fail -and (-not $pkg -or -not (Test-Path -LiteralPath $pkg -PathType Leaf))) { $fail = "d1-pkg not found ($pkg): set D1_SERVER_BIN to the prebuilt servers" }
+    if (-not $fail -and -not $entry.eboot_sha256) { $fail = 'the registry has no eboot pin for this build' }
+    if (-not $fail -and -not (Test-Path -LiteralPath (Join-Path $game 'eboot.bin') -PathType Leaf)) { $fail = "missing $(Join-Path $game 'eboot.bin')" }
+    if ($fail) { [Console]::Error.WriteLine("d1-tester-setup -MakeManifest: $fail"); exit 1 }
+    # The plain ELF first (no tools needed), checked against the registry's eboot pin.
+    New-Item -ItemType Directory -Force (Split-Path $elfPath -Parent) | Out-Null
+    $elfTmp = "$elfPath.new"
+    Remove-Item -LiteralPath $elfTmp -Force -ErrorAction SilentlyContinue
+    try {
+        $elfBytes = Convert-D1SelfToElf ([IO.File]::ReadAllBytes((Join-Path $game 'eboot.bin')))
+        [IO.File]::WriteAllBytes($elfTmp, $elfBytes)
+        $elfOk = $elfBytes.Length -eq $entry.eboot_bytes -and (Get-Sha $elfTmp) -eq $entry.eboot_sha256
+        $elfWhy = 'the unwrapped ELF does not match the pin (a different build, or a dump that is not the final 56578 eboot)'
+    } catch { $elfOk = $false; $elfWhy = $_.Exception.Message }
+    if (-not $elfOk) {
+        Remove-Item -LiteralPath $elfTmp -Force -ErrorAction SilentlyContinue
+        [Console]::Error.WriteLine("d1-tester-setup -MakeManifest: refused: $elfWhy; no ELF was written")
+        exit 2
+    }
+    Move-Item -LiteralPath $elfTmp -Destination $elfPath -Force
+    [Console]::Error.WriteLine("d1-tester-setup -MakeManifest: wrote $elfPath (pin ok)")
+    New-Item -ItemType Directory -Force (Split-Path $manifestPath -Parent) | Out-Null
+    $tmp = "$manifestPath.new"
+    Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+    & $pkg --dir (Join-Path $game 'packages') manifest --allow-overflow -o $tmp | ForEach-Object { [Console]::Error.WriteLine($_) }
+    $code = $LASTEXITCODE
+    $made = Test-Path -LiteralPath $tmp -PathType Leaf
+    $good = $code -eq 0 -and $made -and (Get-Item -LiteralPath $tmp).Length -eq $entry.manifest_bytes -and (Get-Sha $tmp) -eq $entry.manifest_sha256
+    if (-not $good) {
+        $why = if ($code -ne 0) { "d1-pkg exited $code" } elseif (-not $made) { 'd1-pkg wrote no file' } else { 'the manifest does not match the pin (a different package set or build)' }
+        Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
+        [Console]::Error.WriteLine("d1-tester-setup -MakeManifest: refused: $why; the output was deleted")
+        exit 2
+    }
+    Move-Item -LiteralPath $tmp -Destination $manifestPath -Force
+    [Console]::Error.WriteLine("d1-tester-setup -MakeManifest: wrote $manifestPath (pin ok)")
+}
+
+# -- pwsh -------------------------------------------------------------------------------------------
+$v = $PSVersionTable.PSVersion
+Add-Check 'pwsh' (($PSVersionTable.PSEdition -eq 'Core') -and $v -ge [version]'7.3') "PowerShell $v ($($PSVersionTable.PSEdition))" `
+    'Install PowerShell 7.3 or newer (winget install Microsoft.PowerShell) and run the launcher from pwsh.'
+
+# -- the dump -----------------------------------------------------------------------------------------
+$setGame = 'Set D1_GAME (or "game" in paths.json) to your CUSA00219 build 56578 dump folder: the one holding eboot.bin, sce_sys and packages.'
+if (-not $game) { Add-Check 'game' $false 'D1_GAME is not set' $setGame }
+elseif (-not (Test-Path -LiteralPath $game -PathType Container)) { Add-Check 'game' $false "not a folder: $game" $setGame }
+else { Add-Check 'game' $true $game }
+$haveGame = $game -and (Test-Path -LiteralPath $game -PathType Container)
+
+if (-not $entry) { Add-Check 'eboot_pin' $false $(if ($registryNote) { $registryNote } else { 'no build registry entry' }) 'Use the repository as released: ps4/capture-rig/builds.json holds the pins.' }
+elseif (-not $haveGame) { Add-Check 'eboot_pin' $false 'no D1_GAME folder to read eboot.bin from' $setGame }
+else {
+    $eboot = Join-Path $game 'eboot.bin'
+    if (-not (Test-Path -LiteralPath $eboot -PathType Leaf)) { Add-Check 'eboot_pin' $false "missing $eboot" 'Dump your own copy of the game from your PS4; eboot.bin must sit directly in the D1_GAME folder.' }
+    else {
+        $len = (Get-Item -LiteralPath $eboot).Length
+        $sha = Get-Sha $eboot
+        $ok = $len -eq $entry.launch_bytes -and $sha -eq $entry.launch_sha256
+        Add-Check 'eboot_pin' $ok $(if ($ok) { "build $($reg.Build) ($($entry.build_label)): $len bytes, pin ok" } else { "not build $($reg.Build)'s pinned image: $len bytes, sha256 $sha (expected $($entry.launch_bytes) bytes, $($entry.launch_sha256))" }) `
+            "Only CUSA00219 build $($entry.build_label)$(if ($entry.package_version) { " (package version $($entry.package_version))" }) is supported. Update the game on your console to the final version and dump it again."
+    }
+}
+
+$sfo = if ($haveGame) { Join-Path $game 'sce_sys/param.sfo' } else { $null }
+if ($sfo -and (Test-Path -LiteralPath $sfo -PathType Leaf)) { Add-Check 'param_sfo' $true $sfo }
+else { Add-Check 'param_sfo' $false $(if ($sfo) { "missing $sfo" } else { 'no D1_GAME folder' }) 'The dump must include its sce_sys folder (sce_sys\param.sfo) beside eboot.bin.' }
+
+$pkgDir = if ($haveGame) { Join-Path $game 'packages' } else { $null }
+$pkgs = @(if ($pkgDir -and (Test-Path -LiteralPath $pkgDir -PathType Container)) { Get-ChildItem -LiteralPath $pkgDir -Filter '*.pkg' -File -ErrorAction SilentlyContinue })
+Add-Check 'packages' ($pkgs.Count -gt 0) $(if ($pkgs.Count) { "$($pkgs.Count) package file(s) in $pkgDir" } elseif ($pkgDir) { "no .pkg files in $pkgDir" } else { 'no D1_GAME folder' }) `
+    'The dump must include its packages folder (the game''s .pkg content files) beside eboot.bin.'
+
+# -- the served manifest ----------------------------------------------------------------------------
+$mfix = 'Run tools\ps4_setup\d1-tester-setup.ps1 -MakeManifest (needs D1_SERVER_BIN and your dump) to generate it from your own packages.'
+if (-not $entry -or -not $entry.manifest_sha256) { Add-Check 'manifest' $false 'no manifest pin in the build registry' 'Use the repository as released.' }
+elseif (-not $manifestPath) { Add-Check 'manifest' $false 'D1_MANIFEST is not set and there is no D1_ROOT to default below' 'Set D1_MANIFEST to where the manifest file should live, then run -MakeManifest.' }
+elseif (-not (Test-Path -LiteralPath $manifestPath -PathType Leaf)) { Add-Check 'manifest' $false "missing $manifestPath" $mfix }
+else {
+    $len = (Get-Item -LiteralPath $manifestPath).Length
+    $sha = Get-Sha $manifestPath
+    $ok = $sha -eq $entry.manifest_sha256 -and (-not $entry.manifest_bytes -or $len -eq $entry.manifest_bytes)
+    Add-Check 'manifest' $ok $(if ($ok) { "$manifestPath, pin ok ($len bytes)" } else { "$manifestPath is not the pinned manifest ($len bytes, sha256 $sha)" }) $mfix
+}
+
+$efix = 'Run Prepare game data (tools\ps4_setup\d1-tester-setup.ps1 -MakeManifest): it unwraps your eboot.bin to the plain ELF the servers read.'
+if (-not $entry -or -not $entry.eboot_sha256) { Add-Check 'eboot_elf' $false 'no eboot pin in the build registry' 'Use the repository as released.' }
+elseif (-not $elfPath) { Add-Check 'eboot_elf' $false 'D1_EBOOT is not set and there is no D1_ROOT to default below' 'Set D1_EBOOT (or D1_MANIFEST) to where the files should live, then run -MakeManifest.' }
+elseif (-not (Test-Path -LiteralPath $elfPath -PathType Leaf)) { Add-Check 'eboot_elf' $false "missing $elfPath" $efix }
+else {
+    $len = (Get-Item -LiteralPath $elfPath).Length
+    $sha = Get-Sha $elfPath
+    $ok = $sha -eq $entry.eboot_sha256 -and $len -eq $entry.eboot_bytes
+    Add-Check 'eboot_elf' $ok $(if ($ok) { "$elfPath, pin ok ($len bytes)" } else { "$elfPath is not the pinned ELF ($len bytes, sha256 $sha)" }) $efix
+}
+
+# -- the emulator and the servers ---------------------------------------------------------------------
+$emuDir = Try-Path 'ShadPS4'
+$emuExe = if ($emuDir) { Join-Path $emuDir "shadPS4$Exe" } else { $null }
+Add-Check 'emulator' ([bool]$emuExe -and (Test-Path -LiteralPath $emuExe -PathType Leaf)) $(if ($emuExe) { $emuExe } else { 'D1_SHADPS4 is not set' }) `
+    'Unpack the release''s emulator folder and set D1_SHADPS4 (or "shadps4" in paths.json) to the folder holding shadPS4.exe.'
+
+# The emulator's settings (network and the local shadNet on): tester mode writes them into user\config.json at
+# every session start; an absent file is fine, it is created then. Read only here.
+$cfgFix = 'Start a session once: tester mode writes these settings (shadps4-config.d1.json) into the emulator''s user\config.json before it starts.'
+if (-not $emuDir) { Add-Check 'emulator_config' $false 'D1_SHADPS4 is not set' 'Set D1_SHADPS4 first.' }
+else {
+    $cfgPath = Join-Path (Join-Path $emuDir 'user') 'config.json'
+    if (-not (Test-Path -LiteralPath $cfgPath -PathType Leaf)) { Add-Check 'emulator_config' $true "no $cfgPath yet: it is created, with these settings, at the first start" }
+    else {
+        try {
+            $diff = @(Get-D1EmulatorConfigDiff $cfgPath)
+            Add-Check 'emulator_config' ($diff.Count -eq 0) $(if ($diff.Count) { "$cfgPath differs from shadps4-config.d1.json in: $($diff -join ', ')" } else { "$cfgPath has the settings" }) $cfgFix
+        } catch { Add-Check 'emulator_config' $false "could not read ${cfgPath}: $($_.Exception.Message)" 'Fix or remove the emulator''s user\config.json (it must be a JSON object).' }
+    }
+}
+
+if (-not $serverBin) { Add-Check 'servers' $false 'D1_SERVER_BIN is not set' 'Unpack the release''s server folder and set D1_SERVER_BIN (or "server_bin" in paths.json) to it.' }
+else {
+    $missingBins = @($ServerNames | Where-Object { -not (Test-Path -LiteralPath (Join-Path $serverBin "$_$Exe") -PathType Leaf) })
+    Add-Check 'servers' ($missingBins.Count -eq 0) $(if ($missingBins.Count) { "missing in ${serverBin}: $(($missingBins | ForEach-Object { "$_$Exe" }) -join ', ')" } else { "all $($ServerNames.Count) servers in $serverBin" }) `
+        'Use the server folder from the release unchanged: d1-responder, d1-activity-host, shadnet-server, d1-oracle and d1-pkg.'
+}
+
+# -- the lab network: the same checks as Start-D1ContainedBoot.ps1's containment, read only -----------------
+function Get-NetworkProblems {
+    if (-not $IsWin -or -not (Get-Command Get-NetFirewallProfile -ErrorAction SilentlyContinue)) { return @('the lab network is Windows only') }
+    $p = [Collections.Generic.List[string]]::new()
+    $profiles = Get-NetFirewallProfile
+    if (@($profiles | Where-Object { -not $_.Enabled }).Count) { $p.Add('all firewall profiles enabled') }
+    $blocks = @()
+    if ($emuExe -and (Test-Path -LiteralPath $emuExe -PathType Leaf)) {
+        $exeFull = (Get-Item -LiteralPath $emuExe).FullName
+        $blocks = @(Get-NetFirewallRule -PolicyStore ActiveStore -Direction Outbound -Action Block -Enabled True -ErrorAction SilentlyContinue |
+            Where-Object { $_.Profile -eq 'Any' -and (($_ | Get-NetFirewallApplicationFilter).Program -eq $exeFull) })
+    }
+    if (-not $blocks.Count) { $p.Add('enabled outbound block for the exact emulator, all profiles') }
+    $labAddr = Get-NetIPAddress -IPAddress $LabIp -AddressFamily IPv4 -ErrorAction SilentlyContinue
+    $nic = if ($labAddr) { Get-NetAdapter -InterfaceIndex $labAddr.InterfaceIndex -IncludeHidden -ErrorAction SilentlyContinue } else { $null }
+    if (-not ($nic -and $nic.InterfaceDescription -like 'Microsoft KM-TEST Loopback Adapter*')) { $p.Add("lab address $LabIp on the virtual KM-TEST adapter") }
+    if ($labAddr -and @(Get-NetRoute -InterfaceIndex $labAddr.InterfaceIndex -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue).Count) { $p.Add('lab adapter has no default route') }
+    if ($blocks.Count) {
+        $ranges = @(foreach ($b in $blocks) { ($b | Get-NetFirewallAddressFilter).RemoteAddress }) | Sort-Object -Unique
+        $expected = @('0.0.0.0-10.76.255.255', '10.78.0.0-255.255.255.255', '::-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff') | Sort-Object
+        if ((@($ranges) -join ',') -ne ($expected -join ',')) { $p.Add('emulator block covers everything except 10.77.0.0/24') }
+    }
+    $hostsFile = Join-Path $PSScriptRoot 'd1-hosts.txt'
+    $hostsText = Get-Content -LiteralPath "$env:SystemRoot\System32\drivers\etc\hosts" -ErrorAction SilentlyContinue
+    $wanted = @(Get-Content -LiteralPath $hostsFile | Where-Object { $_ -match '^\s*127\.0\.0\.1\s+(\S+)' } | ForEach-Object { ($_ -split '\s+')[1] })
+    $missing = @($wanted | Where-Object { $n = $_; -not ($hostsText | Where-Object { $_ -match "^\s*$([regex]::Escape($LabIp))\s+$([regex]::Escape($n))\s*$" }) })
+    if ($missing.Count) { $p.Add("hosts redirects applied ($($missing.Count) of $($wanted.Count) missing)") }
+    $p
+}
+$netFix = 'Run tools\ps4_setup\d1-lab-net.cmd as administrator (once): it adds the lab adapter, the emulator''s firewall block and the hosts redirects.'
+try {
+    $netProblems = @(Get-NetworkProblems)
+    Add-Check 'network' ($netProblems.Count -eq 0) $(if ($netProblems.Count) { "failing: $($netProblems -join '; ')" } else { "lab network ready ($LabIp, firewall block, hosts)" }) $netFix
+} catch { Add-Check 'network' $false "could not check: $($_.Exception.Message)" $netFix }
+
+# -- report ---------------------------------------------------------------------------------------------
+foreach ($r in $results) {
+    if ($Json) { $r | ConvertTo-Json -Compress }
+    else {
+        '{0,-4} {1,-10} {2}' -f $(if ($r.ok) { 'ok' } else { 'FAIL' }), $r.check, $r.detail
+        if ($r.fix) { '     fix: ' + $r.fix }
+    }
+}
+exit $(if (@($results | Where-Object { -not $_.ok }).Count) { 1 } else { 0 })

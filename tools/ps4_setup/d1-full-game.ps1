@@ -77,10 +77,17 @@ function Warn([string]$m) { $warnings.Add($m) }
 # -- locations ------------------------------------------------------------------------------------
 . (Join-Path $PSScriptRoot 'D1Paths.ps1')
 $loc = [ordered]@{ REPO = $Repo; PROFILES = $Profiles }
+# Tester mode (D1_GAME set): the tester's own dump and, when set, prebuilt servers stand in for the lab
+# folder, so an unset D1_ROOT (and the Tools and Workspace below it) is not a problem.
+$Tester = Test-D1TesterMode
+$ServerBinDir = Get-D1ServerBin
 foreach ($pair in @(@('ROOT', 'Root'), @('TOOLS', 'Tools'), @('WORKSPACE', 'Workspace'), @('STAGING', 'Staging'),
         @('FIXTURES', 'Fixtures'), @('SHADPS4', 'ShadPS4'))) {
     try { $loc[$pair[0]] = Get-D1Path $pair[1] }
-    catch { $loc[$pair[0]] = "<unresolved $($pair[1])>"; Problem "location $($pair[1]): $($_.Exception.Message)" }
+    catch {
+        $loc[$pair[0]] = "<unresolved $($pair[1])>"
+        if (-not ($Tester -and $pair[1] -in 'Root', 'Tools', 'Workspace')) { Problem "location $($pair[1]): $($_.Exception.Message)" }
+    }
 }
 $stamp = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')
 $runRoot = if ($RunRoot) { $RunRoot } else { Join-Path $loc.STAGING 'full-game' }
@@ -193,7 +200,9 @@ if (-not $TargetDir) {
         Warn "CARGO_TARGET_DIR ($env:CARGO_TARGET_DIR) is ignored: building into this checkout's $TargetDir (pass -TargetDir to choose)"
     }
 }
-$release = Join-Path $TargetDir 'release'
+# Prebuilt servers (D1_SERVER_BIN): used as they are, never built, never judged against sources.
+$release = if ($ServerBinDir) { $ServerBinDir } else { Join-Path $TargetDir 'release' }
+if ($ServerBinDir -and $Build) { Warn 'D1_SERVER_BIN is set: -Build is ignored, nothing runs cargo' }
 $crateRoot = (Join-Path $Repo 'ps4/d1-server/crates').ToLowerInvariant().Replace('\', '/')
 function Get-DepFiles([string]$depInfo) {
     # cargo's dep-info: "<target>: <dep> <dep> ...", spaces in paths escaped as "\ ".
@@ -207,7 +216,8 @@ function Get-ServerState([string]$bin) {
     $path = Join-Path $release "$bin$Exe"
     $s = [ordered]@{ name = $bin; path = $path; exists = (Test-Path -LiteralPath $path -PathType Leaf); built = $null
         builtFrom = $null; stale = @(); sha256 = $null }
-    if (-not $s.exists) { $s.stale = @('not built'); return $s }
+    if (-not $s.exists) { $s.stale = @(if ($ServerBinDir) { 'not in D1_SERVER_BIN' } else { 'not built' }); return $s }
+    if ($ServerBinDir) { $s.built = (Get-Item -LiteralPath $path).LastWriteTimeUtc.ToString('o'); return $s }
     $exeTime = (Get-Item -LiteralPath $path).LastWriteTimeUtc
     $s.built = $exeTime.ToString('o')
     $d = Join-Path $release "$bin.d"
@@ -231,7 +241,7 @@ function Get-ServerState([string]$bin) {
 $serverState = [ordered]@{}
 foreach ($b in $Servers) { $serverState[$b] = Get-ServerState $b }
 $stale = @($Servers | Where-Object { $serverState[$_].stale.Count })
-$wantBuild = ($Only -ne 'emulator') -and ($Build -or $stale.Count)
+$wantBuild = ($Only -ne 'emulator') -and -not $ServerBinDir -and ($Build -or $stale.Count)
 $buildCmd = "cargo build --release $(($Servers | ForEach-Object { "-p $_" }) -join ' ')"
 if ($wantBuild -and $NoBuild) { Problem "the servers are stale ($(($stale | ForEach-Object { "${_}: $($serverState[$_].stale -join '; ')" }) -join ' | ')) and -NoBuild was given" }
 
@@ -351,23 +361,32 @@ function Need([string]$what, [string]$path, [bool]$ok, [string]$detail = '', [sw
     if (-not $ok) { if ($Soft) { Warn "${what}: $detail $path" } else { Problem "missing ${what}: $path$(if ($detail) { " ($detail)" })" } }
 }
 $buildId = $null
-$registryPath = Join-Path $loc.WORKSPACE 'capture-rig/builds.json'
-if (Test-Path -LiteralPath $registryPath) {
-    $registry = Get-Content -LiteralPath $registryPath -Raw | ConvertFrom-Json
-    $buildId = if ($env:D1_BUILD) { $env:D1_BUILD } else { $registry.default }
-    $entry = $registry.builds.$buildId
+# The registry: WORKSPACE\capture-rig\builds.json, or this repository's own when there is none (tester mode).
+$registryPath = $null; $registry = $null
+try { $reg = Get-D1BuildRegistry; $registryPath = $reg.Path; $registry = $reg.Registry } catch { $registryPath = "<$($_.Exception.Message)>" }
+if ($registry) {
+    $buildId = $reg.Build
+    $entry = $reg.Entry
     if ($null -eq $entry) { Problem "the build registry has no build '$buildId'" }
     else {
-        $eboot = Join-Path $loc.WORKSPACE $entry.launch
+        # Tester mode: the tester's own dump (D1_GAME) and the manifest file (D1_MANIFEST), checked against the same pins.
+        $eboot = if ($Tester) { Join-Path (Get-D1Path Game) 'eboot.bin' } else { Join-Path $loc.WORKSPACE $entry.launch }
         $ok = Test-Path -LiteralPath $eboot -PathType Leaf
         $pin = if ($ok) { $i = Get-Item -LiteralPath $eboot; $i.Length -eq $entry.launch_bytes -and (Get-FileHash -LiteralPath $eboot).Hash.ToLowerInvariant() -eq $entry.launch_sha256 } else { $false }
         Need 'eboot' $eboot ($ok -and $pin) $(if (-not $ok) { "build $buildId" } elseif (-not $pin) { "not build $buildId's pinned image" } else { "build $buildId ($($entry.build_label)), pin ok" })
         $sfo = Join-Path (Split-Path $eboot) 'sce_sys/param.sfo'
         Need 'content (param.sfo beside the eboot)' $sfo (Test-Path -LiteralPath $sfo -PathType Leaf)
-        $man = Join-Path $loc.WORKSPACE $entry.manifest
+        $man = if ($Tester) { Get-D1ManifestPath } else { Join-Path $loc.WORKSPACE $entry.manifest }
         $mok = Test-Path -LiteralPath $man -PathType Leaf
         $mpin = $mok -and (-not $entry.manifest_sha256 -or (Get-FileHash -LiteralPath $man).Hash.ToLowerInvariant() -eq $entry.manifest_sha256)
         Need 'served manifest' $man ($mok -and $mpin) $(if ($mok -and -not $mpin) { 'not the pinned manifest' } else { '' })
+        if ($Tester) {
+            # The plain ELF the servers read (D1_EBOOT; d1-tester-setup.ps1 -MakeManifest writes it from the dump).
+            $elf = Get-D1Path Elf
+            $eok = Test-Path -LiteralPath $elf -PathType Leaf
+            $epin = $eok -and (Get-Item -LiteralPath $elf).Length -eq $entry.eboot_bytes -and (Get-FileHash -LiteralPath $elf).Hash.ToLowerInvariant() -eq $entry.eboot_sha256
+            Need 'plain ELF for the servers (D1_EBOOT)' $elf ($eok -and $epin) $(if (-not $eok) { 'run d1-tester-setup.ps1 -MakeManifest' } elseif (-not $epin) { "not build $buildId's pinned ELF" } else { 'pin ok' })
+        }
     }
 } else { Need 'build registry' $registryPath $false }
 Need 'emulator' $emuExe (Test-Path -LiteralPath $emuExe -PathType Leaf)
@@ -454,7 +473,7 @@ foreach ($k in @($knobs.Keys)) {
 }
 
 # Variables inherited from this shell that the profile does not set reach the servers and emulator.
-$pathVars = @('D1_ROOT', 'D1_TOOLS', 'D1_SHADPS4', 'D1_LIBORBISPKG', 'D1_WORKSPACE', 'D1_STAGING', 'D1_PKG_DIR', 'D1_FIXTURES', 'D1_PATHS_CONFIG')
+$pathVars = @('D1_GAME', 'D1_SERVER_BIN', 'D1_MANIFEST', 'D1_EBOOT', 'D1_ROOT', 'D1_TOOLS', 'D1_SHADPS4', 'D1_LIBORBISPKG', 'D1_WORKSPACE', 'D1_STAGING', 'D1_PKG_DIR', 'D1_FIXTURES', 'D1_PATHS_CONFIG')
 $inherited = @(Get-ChildItem env: | Where-Object { $_.Name -like 'D1_*' -and -not $knobs.Contains($_.Name) -and $pathVars -notcontains $_.Name } | ForEach-Object { "$($_.Name)=$($_.Value)" })
 foreach ($i in $inherited) { Warn "inherited from this shell, not in the profile: $i" }
 
@@ -514,7 +533,7 @@ function Show {
         }
     }
     ''
-    "servers (cargo target $release)"
+    "servers ($(if ($ServerBinDir) { 'prebuilt, D1_SERVER_BIN' } else { 'cargo target' }) $release)"
     foreach ($b in $Servers) {
         $s = $serverState[$b]
         $what = if (-not $s.exists) { 'NOT BUILT' } elseif ($s.stale.Count) { "STALE: $($s.stale -join '; ')" } else { 'fresh' }
