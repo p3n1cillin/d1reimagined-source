@@ -41,7 +41,10 @@ $envs = @(
     "D1_INVENTORY=$B\inventory", 'D1_FAMILY42=1', 'D1_UNLOCKS=key',
     'D1_AH_TEAM0_ACTIVITIES=410,416', "D1_AH_WORLD_TABLE=$M\world-table.txt"
 ) + $Extra
+# Prebuilt servers (D1_SERVER_BIN, tester mode): the boot starts them from that folder; unset, from the workspace's build.
+$bootBin = @(); $serverBin = Get-D1ServerBin
+if ($serverBin) { $bootBin = @('-ServerBin', $serverBin) }
 & (Join-Path $PSScriptRoot 'Start-D1ContainedBoot.ps1') -Name $Name -LabIp 10.77.0.2 -Minutes $Minutes -OperatorInput -ActivityHost `
-    -Activity $World -ClientPatch $ClientPatch `
+    -Activity $World -ClientPatch $ClientPatch @bootBin `
     -ExtraServerEnv $envs *> "$S\$Name.console"
 "done exit=$LASTEXITCODE"

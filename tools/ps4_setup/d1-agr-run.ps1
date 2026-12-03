@@ -51,7 +51,9 @@ Set-Content -LiteralPath $LaunchLog -Value "launch $(Get-Date -Format o) $Name"
 function Say($m) { $m; Add-Content -LiteralPath $LaunchLog -Value $m }
 $L = Get-D1Path ShadPS4 'user\log\shad_log.txt'
 $pad = (Join-Path $PSScriptRoot 'd1-pad.ps1')
-$hostExe = Get-D1Path Workspace 'd1-server\target\release\d1-activity-host.exe'
+# Prebuilt servers (D1_SERVER_BIN, tester mode) run from that folder (d1-lab-served.ps1 passes it on); else the workspace's build.
+$serverBin = Get-D1ServerBin
+$hostExe = if ($serverBin) { Join-Path (Get-Item -LiteralPath $serverBin).FullName 'd1-activity-host.exe' } else { Get-D1Path Workspace 'd1-server\target\release\d1-activity-host.exe' }
 # The Breach props (lights, barrier, rifle) are created by the client only while it holds their
 # authority block: every block assigned to machine 3 (the client's machine in bubble 3), not yet
 # applied, so the client acknowledges it and keeps it (notes 26 Oct).
