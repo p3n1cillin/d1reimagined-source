@@ -63,7 +63,11 @@ std::wstring exeDir() {
     return std::filesystem::path(exe).parent_path().wstring();
 }
 
+// The same file tools/ps4_setup/D1Paths.ps1 reads: D1_PATHS_CONFIG when set (a developer who also tests keeps
+// their lab's own paths.json apart), else %APPDATA%\d1reimagined\paths.json.
 std::wstring pathsJsonFile() {
+    const std::wstring custom = d1lw::envVar(L"D1_PATHS_CONFIG");
+    if (!custom.empty()) return custom;
     const std::wstring appdata = d1lw::envVar(L"APPDATA");
     return appdata.empty() ? std::wstring() : appdata + L"\\d1reimagined\\paths.json";
 }
