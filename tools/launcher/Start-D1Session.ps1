@@ -311,6 +311,7 @@ function Get-ShortPath([string]$Path) {
     }
 }
 foreach ($pair in @(@('Fixtures', 'D1_FIXTURES'), @('Staging', 'D1_STAGING'), @('Workspace', 'D1_WORKSPACE'))) {
+    if ($pair[0] -eq 'Workspace' -and (Test-D1TesterMode) -and -not (Test-D1PathSet Workspace)) { continue }   # tester mode has no lab workspace
     $full = Get-Loc $pair[0]
     $short = Get-ShortPath $full
     if ($short -ne $full) { Set-Item -Path "env:$($pair[1])" -Value $short }
@@ -321,7 +322,9 @@ $S = Get-Loc Staging
 $mission = Join-Path $Fix 'mission'
 $steps = Join-Path $mission 'agr-steps-hand-played.txt'
 $unlock = '98,308,419,440,834,2668,3391,5021,5998,6029,433,2539,2549,3558,3587,3520,3527,3531,3533,3534,3535,3536,3544,3568,3594,3595,305,2669,2670,3389'
-$oracle = Get-Loc Workspace 'd1-server\target\release\d1-oracle.exe'
+# Prebuilt servers (D1_SERVER_BIN, tester mode) hold d1-oracle too; else the lab workspace's build.
+$serverBin = Get-D1ServerBin
+$oracle = if ($serverBin) { Join-Path $serverBin 'd1-oracle.exe' } else { Get-Loc Workspace 'd1-server\target\release\d1-oracle.exe' }
 $V = Join-Path $Fix 'vendor'
 $extra = @(
     "D1_AH_WORLD_TABLE=$(Join-Path $mission 'world-table-tower.txt')",
