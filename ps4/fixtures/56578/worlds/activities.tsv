@@ -28,17 +28,17 @@ index	hash	name	type	world	start_region	start_source	start_public	private_start	
 25	0xde63ee77	Weekly Nightfall Strike	Strike	venus_portal_1	120	capture of 309 (same world)	1	0	0xf29221f5	generated	client's activity definition names it; 2014 table, same hash
 26	0x115da802	Weekly Nightfall Strike	Strike	cosmo_portal_2	88	capture of 303 (same world)	1	8	0x4786c0e0	generated	client's activity definition names it
 27	0xca475a4c	Prison of Elders	ARENA	arena_champion	8	capture	0	8	0x24c67333	cross-checked	live capture batch 2026-11b (51539); client's activity definition agrees
-28	0x7ba82b47	The Forever Eater	ARENA_CHALLENGE	arena_champion	8	capture of 27 (same world)	0	8	0x24c67333	generated	client's activity definition names it
-29	0x7ba82b44	The Forever Eater	ARENA_CHALLENGE	arena_champion	8	capture of 27 (same world)	0	8	0x24c67333	generated	client's activity definition names it
+28	0x7ba82b47	The Forever Eater	ARENA_CHALLENGE	arena_champion	8	capture	0	8	0x24c67333	cross-checked	live capture batch 2026-12a (51539); client's activity definition agrees
+29	0x7ba82b44	The Forever Eater	ARENA_CHALLENGE	arena_champion	8	capture of 28	0	8	0x24c67333	generated	same name and destination as 28 (cross-checked); client's activity definition names it
 30	0xf32a659d	Broken Legion	ARENA_CHALLENGE	arena_champion	8	capture of 27 (same world)	0	8	0x24c67333	generated	client's activity definition names it
 31	0xf32a659e	Broken Legion	ARENA_CHALLENGE	arena_champion	8	capture of 27 (same world)	0	8	0x24c67333	generated	client's activity definition names it
-32	0x4801f56c	Machine Wrath	ARENA_CHALLENGE	arena_champion	8	capture of 27 (same world)	0	8	0x24c67333	generated	client's activity definition names it
-33	0x4801f56f	Machine Wrath	ARENA_CHALLENGE	arena_champion	8	capture of 27 (same world)	0	8	0x24c67333	generated	client's activity definition names it
+32	0x4801f56c	Machine Wrath	ARENA_CHALLENGE	arena_champion	8	capture of 33	0	8	0x24c67333	generated	same name and destination as 33 (cross-checked); client's activity definition names it
+33	0x4801f56f	Machine Wrath	ARENA_CHALLENGE	arena_champion	8	capture	0	8	0x24c67333	cross-checked	live capture batch 2026-12a (51539); client's activity definition agrees
 34	0xd119cfe9	Cult of the Worm	ARENA_CHALLENGE	arena_champion	8	capture of 27 (same world)	0	8	0x24c67333	generated	client's activity definition names it
 35	0xd119cfea	Cult of the Worm	ARENA_CHALLENGE	arena_champion	8	capture of 27 (same world)	0	8	0x24c67333	generated	client's activity definition names it
 36	0x55ea7c27	Urrox's Grudge	ARENA_CHALLENGE	arena_champion	8	capture of 27 (same world)	0	8	0x24c67333	generated	client's activity definition names it
 37	0x55ea7c24	Urrox's Grudge	ARENA_CHALLENGE	arena_champion	8	capture of 27 (same world)	0	8	0x24c67333	generated	client's activity definition names it
-38	0x8aa7cde7	Skolas's Revenge	ARENA_CHALLENGE	arena_champion	8	capture of 27 (same world)	0	8	0x24c67333	generated	client's activity definition names it
+38	0x8aa7cde7	Skolas's Revenge	ARENA_CHALLENGE	arena_champion	8	capture	0	8	0x24c67333	cross-checked	live capture batch 2026-12a (51539); client's activity definition agrees
 39	0x52dc2b59	Vestian Outpost	ACTIVITY_TYPE_SOCIAL	social_landing	0	stand-in: first private slice set	0	0	0x40aebf90	cross-checked	live capture Eye-of-a-Gate-Lord; client's activity definition agrees
 40	0x334b32bc	The Lighthouse	ACTIVITY_TYPE_SOCIAL	mercury_social	0	stand-in: first slice set (all public)	1	-	0x40aebf90	generated	client's activity definition names it
 41	0x610c8e85	Weekly Heroic Strike	Strike	venus_portal_2	24	capture of 310 (same world)	0	0	0x4786c0e0	generated	client's activity definition names it
@@ -226,7 +226,7 @@ index	hash	name	type	world	start_region	start_source	start_public	private_start	
 223	0xd5230014	Wolves' Gambit	ACTIVITY_TYPE_STORY	quest_safari	80	capture	1	0	0x4786c0e0	cross-checked	live capture Wolves-Gambit; client's activity definition agrees
 224	0x4e0d9a1e	Wolves' Gambit	ACTIVITY_TYPE_STORY	quest_safari	80	capture of 223	1	0	0x4786c0e0	generated	client's activity definition names it
 225	0x69ab63e9	Tenebrous Tunnels	QUEST	quest_apollo	192	capture	1	0	0x4786c0e0	cross-checked	live capture batch 2026-11 (51539); client's activity definition agrees
-226	0x076413cb	Shadows at Twilight	QUEST_SOLO	pvp_city_defense_carbon	0	only slice set	0	0	0x4786c0e0	generated	client's activity definition names it
+226	0x076413cb	Shadows at Twilight	QUEST_SOLO	pvp_city_defense_carbon	0	capture	0	0	0x4786c0e0	cross-checked	live capture batch 2026-12a (51539); client's activity definition agrees
 227	0xdd0fe691	Entropy's Pinnacle	QUEST	quest_catalyst	24	capture	0	0	0x4786c0e0	cross-checked	live capture batch 2026-11 (51539); client's activity definition agrees
 228	0x8ea9471d	Entropy's Pinnacle	QUEST	quest_catalyst	24	capture of 227	0	0	0x4786c0e0	generated	client's activity definition names it
 229	0x0f0a84cb	Hangar Stakes	CREDITS	cine_hangar	17	capture	0	0	0x4786c0e0	cross-checked	live capture Caydes-Stash; client's activity definition agrees
@@ -239,7 +239,7 @@ index	hash	name	type	world	start_region	start_source	start_public	private_start	
 236	0x32e38fed	The Coming War	ACTIVITY_TYPE_STORY	mission_darksnow	25	capture of 235	0	0	0x4786c0e0	generated	client's activity definition names it
 237	0x7c3c011b	Dread Patrol	QUEST	quest_deadflower	8	capture	0	0	0x4786c0e0	cross-checked	live capture Dread-Patrol; client's activity definition agrees
 238	0x4f2ca5ee	Lost to Light	ACTIVITY_TYPE_STORY	mission_deja	40	capture	0	24	0x4786c0e0	cross-checked	live capture Lost-to-Light; client's activity definition agrees
-239	0x9b45060c	Lost to Light	ACTIVITY_TYPE_STORY	mission_deja	40	capture of 238	0	24	0x4786c0e0	generated	client's activity definition names it
+239	0x9b45060c	Lost to Light	ACTIVITY_TYPE_STORY	mission_deja	40	capture	0	24	0x4786c0e0	cross-checked	live capture batch 2026-12a (51539); client's activity definition agrees
 240	0xadfb06fb	Summoner's Circle	ACTIVITY_TYPE_STORY	mission_destroyer	8	capture	1	0	0x4786c0e0	cross-checked	live capture batch 2026-11 (51539); client's activity definition agrees
 241	0xf3a68342	Cayde's Stash	ACTIVITY_TYPE_STORY	mission_elevator	16	capture	0	8	0x4786c0e0	cross-checked	live capture Caydes-Stash; client's activity definition agrees
 242	0x49205c00	Cayde's Stash	ACTIVITY_TYPE_STORY	mission_elevator	16	capture of 241	0	8	0x4786c0e0	generated	client's activity definition names it
@@ -253,7 +253,7 @@ index	hash	name	type	world	start_region	start_source	start_public	private_start	
 250	0x8b1a7813	Fear's Embrace	QUEST	mission_microwave	8	capture	0	0	0x4786c0e0	cross-checked	live capture batch 2026-11 (51539); client's activity definition agrees
 251	0x9bf38b3d	Fear's Embrace	QUEST	mission_microwave	8	capture of 250	0	0	0x4786c0e0	generated	client's activity definition names it
 252	0xf12e5790	Fear's Embrace	QUEST	mission_microwave	8	capture of 250	0	0	0x4786c0e0	generated	client's activity definition names it
-253	0x3fac5eaa	Blood in the Garden	QUEST	quest_nitrogen	0	stand-in: first private slice set	0	0	0x4786c0e0	generated	client's activity definition names it
+253	0x3fac5eaa	Blood in the Garden	QUEST	quest_nitrogen	200	capture	0	0	0x4786c0e0	cross-checked	live capture batch 2026-12a (51539); client's activity definition agrees
 254	0xece80ead	Enemy of My Enemy	ACTIVITY_TYPE_STORY	mission_omen	8	capture	0	0	0x4786c0e0	cross-checked	live capture Enemy-of-My-Enemy; client's activity definition agrees
 255	0xbec09a19	Enemy of My Enemy	ACTIVITY_TYPE_STORY	mission_omen	8	capture of 254	0	0	0x4786c0e0	generated	client's activity definition names it
 256	0x64834dbc	A New Den	QUEST	quest_oxygen	208	capture	1	0	0x4786c0e0	cross-checked	live capture batch 2026-11b (51539); client's activity definition agrees
