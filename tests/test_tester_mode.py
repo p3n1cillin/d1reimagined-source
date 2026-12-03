@@ -35,8 +35,24 @@ TESTER_SETUP = SETUP / 'd1-tester-setup.ps1'
 BOOT = SETUP / 'Start-D1ContainedBoot.ps1'
 SESSION_PROFILE = REPO / 'tools' / 'launcher' / 'session-base.env'
 SERVERS = ('d1-responder', 'd1-activity-host', 'shadnet-server', 'd1-oracle', 'd1-pkg')
-IDS = ['pwsh', 'game', 'eboot_pin', 'param_sfo', 'packages', 'manifest', 'eboot_elf', 'emulator', 'servers', 'network']
+IDS = ['pwsh', 'game', 'eboot_pin', 'param_sfo', 'packages', 'manifest', 'eboot_elf', 'emulator', 'emulator_config', 'servers', 'network']
 EXE = '.exe' if os.name == 'nt' else ''
+
+
+def norm(path):
+    """A path in one comparable form: real, long (Windows 8.3 names like RUNNER~1 expanded), case-folded."""
+    path = os.path.realpath(str(path))
+    if os.name == 'nt':
+        import ctypes
+        head, tail = path, []
+        while head and not os.path.exists(head) and os.path.dirname(head) != head:
+            head, last = os.path.dirname(head), os.path.basename(head)
+            tail.insert(0, last)
+        buf = ctypes.create_unicode_buffer(32768)
+        if ctypes.windll.kernel32.GetLongPathNameW(head, buf, 32768):
+            head = buf.value
+        path = os.path.join(head, *tail)
+    return os.path.normcase(path)
 
 
 def sha(data):
@@ -125,7 +141,7 @@ class Layout:
                 (self.bin / (s + EXE)).write_bytes(knob_names())
         self.emu = self.tmp / 'emulator'
         self.emu.mkdir()
-        (self.emu / 'shadPS4.exe').write_bytes(knob_names())
+        (self.emu / ('shadPS4' + EXE)).write_bytes(knob_names())
         self.manifest = self.tmp / 'manifests' / 'later-56578-full_en.bin'
         self.manifest.parent.mkdir()
         if manifest is not None:
@@ -177,7 +193,7 @@ class PythonPaths(unittest.TestCase):
             d1paths.game()
         os.environ['D1_GAME'] = self.tmp.name
         os.environ['D1_SERVER_BIN'] = self.tmp.name
-        self.assertEqual(d1paths.game(), Path(self.tmp.name).resolve())
+        self.assertEqual(norm(d1paths.game()), norm(self.tmp.name))
         self.assertEqual(d1paths.resolve('server_bin')[1], 'env')
         self.assertFalse(d1paths.is_set('root'), 'tester mode must not invent a root')
 
@@ -185,24 +201,24 @@ class PythonPaths(unittest.TestCase):
         cfg = Path(self.tmp.name) / 'cfg' / 'paths.json'
         os.environ['D1_PATHS_CONFIG'] = str(cfg)
         os.environ['D1_GAME'] = self.tmp.name
-        expect = cfg.resolve().parent / 'manifests'
-        self.assertEqual(d1paths.manifest(), expect / 'later-56578-full_en.bin')
-        self.assertEqual(d1paths.eboot(), expect / 'later-56578-eboot.elf')
+        expect = cfg.parent / 'manifests'
+        self.assertEqual(norm(d1paths.manifest()), norm(expect / 'later-56578-full_en.bin'))
+        self.assertEqual(norm(d1paths.eboot()), norm(expect / 'later-56578-eboot.elf'))
         if PWSH:
             r = pwsh(['-Command', ". '%s'; (Get-D1ManifestPath); (Get-D1Path Elf)" % (SETUP / 'D1Paths.ps1')], dict(os.environ))
             self.assertEqual(r.returncode, 0, r.stderr)
             got = [Path(x.strip()) for x in r.stdout.strip().splitlines()]
-            self.assertEqual(got, [d1paths.manifest(), d1paths.eboot()])
+            self.assertEqual([norm(g) for g in got], [norm(d1paths.manifest()), norm(d1paths.eboot())])
 
     def test_eboot_elf_sits_beside_the_manifest(self):
         os.environ['D1_MANIFEST'] = str(Path(self.tmp.name) / 'm' / 'x.bin')
-        self.assertEqual(d1paths.eboot(), Path(self.tmp.name).resolve() / 'm' / 'later-56578-eboot.elf')
+        self.assertEqual(norm(d1paths.eboot()), norm(Path(self.tmp.name) / 'm' / 'later-56578-eboot.elf'))
         os.environ['D1_EBOOT'] = str(Path(self.tmp.name) / 'e.elf')
         self.assertEqual(d1paths.resolve('eboot')[1], 'env')
 
     def test_manifest_defaults_below_root_and_can_be_set(self):
         os.environ['D1_ROOT'] = self.tmp.name
-        self.assertEqual(d1paths.manifest(), Path(self.tmp.name).resolve() / 'manifests' / 'later-56578-full_en.bin')
+        self.assertEqual(norm(d1paths.manifest()), norm(Path(self.tmp.name) / 'manifests' / 'later-56578-full_en.bin'))
         os.environ['D1_MANIFEST'] = str(Path(self.tmp.name) / 'm.bin')
         self.assertEqual(d1paths.resolve('manifest')[1], 'env')
 
@@ -212,7 +228,7 @@ class PythonPaths(unittest.TestCase):
         cfg.write_text(json.dumps({'game': self.tmp.name}), encoding='utf-8')
         os.environ['D1_PATHS_CONFIG'] = str(cfg)
         self.assertEqual(d1paths.resolve('game')[1], 'config')
-        self.assertEqual(d1paths.staging(), cfg.resolve().parent / 'staging')
+        self.assertEqual(norm(d1paths.staging()), norm(cfg.parent / 'staging'))
 
 
 @unittest.skipUnless(PWSH, 'pwsh is not installed')
@@ -225,9 +241,9 @@ class PowerShellPaths(unittest.TestCase):
             r = pwsh(['-Command', code], env)
             self.assertEqual(r.returncode, 0, r.stderr)
             lines = r.stdout.split('\n')
-            self.assertEqual(Path(lines[0].strip()), lay.game.resolve())
-            self.assertEqual(Path(lines[1].strip()), lay.bin.resolve())
-            self.assertEqual(Path(lines[2].strip()), lay.manifest.resolve())
+            self.assertEqual(norm(lines[0].strip()), norm(lay.game))
+            self.assertEqual(norm(lines[1].strip()), norm(lay.bin))
+            self.assertEqual(norm(lines[2].strip()), norm(lay.manifest))
             self.assertEqual(lines[3].strip(), 'False')
             self.assertEqual(lines[4].strip(), 'True')
 
@@ -261,7 +277,7 @@ class OrbitDryRun(unittest.TestCase):
             self.assertTrue(m['ready'])
             self.assertFalse(m['buildPlanned'])
             self.assertIsNone(m['buildCommand'])
-            self.assertEqual({Path(s['path']).parent for s in m['servers']}, {lay.bin.resolve()})
+            self.assertEqual({norm(Path(s['path']).parent) for s in m['servers']}, {norm(lay.bin)})
             self.assertTrue(all(s['exists'] and not s['stale'] for s in m['servers']))
             pins = {i['what']: i for i in m['inputs']}
             self.assertTrue(pins['eboot']['ok'])
@@ -269,7 +285,7 @@ class OrbitDryRun(unittest.TestCase):
             self.assertTrue(pins['served manifest']['ok'])
             self.assertTrue(pins['plain ELF for the servers (D1_EBOOT)']['ok'])
             self.assertTrue(pins['content (param.sfo beside the eboot)']['ok'])
-            self.assertIn(str(lay.game.resolve()), pins['eboot']['path'])
+            self.assertEqual(norm(pins['eboot']['path']), norm(lay.game / 'eboot.bin'))
 
     def test_build_flag_is_ignored_with_prebuilt_servers(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -303,7 +319,8 @@ class OrbitDryRun(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
             self.assertNotIn('MISSING', r.stdout)
             self.assertRegex(r.stdout, r'(?m)^\s*ok\s+d1-oracle \(vendor purchases\)')
-            self.assertIn(str((lay.bin / ('d1-oracle' + EXE)).resolve()).lower(), r.stdout.lower())
+            oracle_line = next(l for l in r.stdout.splitlines() if 'd1-oracle (vendor purchases)' in l)
+            self.assertEqual(norm(oracle_line.split(': ', 1)[1]), norm(lay.bin / ('d1-oracle' + EXE)))
 
     def test_mission1_launch_scripts_use_the_server_folder(self):
         # String checks, kept on purpose: these three scripts only start servers and the emulator, so
@@ -396,7 +413,7 @@ class TesterSetup(unittest.TestCase):
             self.assertEqual(lay.elf.read_bytes(), ELF, 'the unwrapped ELF is the original, byte for byte')
             self.assertFalse(Path(str(lay.elf) + '.new').exists())
             args = Path(str(lay.manifest) + '.new.args').read_text().strip()
-            self.assertIn('manifest|-o', args)
+            self.assertIn('manifest|--allow-overflow|-o', args)
             self.assertIn('--dir', args)
             self.assertIn('packages', args)
 
@@ -501,6 +518,87 @@ class LabCertificate(unittest.TestCase):
         text = BOOT.read_text(encoding='utf-8')
         self.assertIn("$serverEnv['D1_EBOOT'] = Get-D1Path Elf", text)
         self.assertRegex(text, r"if \(-not \$ServerBin -and -not \$Repo\) \{ throw '[^']*D1_SERVER_BIN")
+
+
+D1_CONFIG = {"General": {"shad_net_enabled": True, "shadnet_server": "127.0.0.1:31313",
+                         "shadnet_webapi_server": "http://127.0.0.1:31315", "connected_to_network": True, "enable_upnp": False},
+             "GPU": {"window_width": 1920, "window_height": 1080, "internal_screen_width": 1920, "internal_screen_height": 1080},
+             "Vulkan": {"pipeline_cache_enabled": True}}
+
+
+@unittest.skipUnless(PWSH, 'pwsh is not installed')
+class EmulatorConfig(unittest.TestCase):
+    def update(self, config):
+        code = ". '%s'; Update-D1EmulatorConfig '%s'" % (SETUP / 'D1Paths.ps1', config)
+        return pwsh(['-Command', code], dict(os.environ))
+
+    def test_template_is_the_forks_d1_settings(self):
+        self.assertEqual(json.loads((SETUP / 'shadps4-config.d1.json').read_text(encoding='utf-8')), D1_CONFIG)
+
+    def test_absent_file_and_folder_are_created_with_just_these_keys(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / 'emu' / 'user' / 'config.json'
+            r = self.update(cfg)
+            self.assertEqual((r.returncode, r.stdout.strip()), (0, 'created'), r.stderr)
+            self.assertEqual(json.loads(cfg.read_text(encoding='utf-8')), D1_CONFIG)
+
+    def test_other_keys_and_values_survive_and_wrong_ones_are_set(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / 'config.json'
+            before = {"General": {"shad_net_enabled": False, "shadnet_server": "elsewhere:1", "volume": 77, "nested": {"a": [1, 2]}},
+                      "D1Video": {"width": 2560, "height": 1440}, "GPU": {"window_width": 2560, "fullscreen": True}, "Top": "x"}
+            cfg.write_text(json.dumps(before, indent=2), encoding='utf-8')
+            r = self.update(cfg)
+            self.assertEqual((r.returncode, r.stdout.strip()), (0, 'updated'), r.stderr)
+            got = json.loads(cfg.read_text(encoding='utf-8'))
+            self.assertEqual(got['D1Video'], before['D1Video'])
+            self.assertEqual(got['Top'], 'x')
+            self.assertEqual(got['General']['volume'], 77)
+            self.assertEqual(got['General']['nested'], {"a": [1, 2]})
+            self.assertTrue(got['GPU']['fullscreen'])
+            for sec, keys in D1_CONFIG.items():
+                for k, v in keys.items():
+                    self.assertEqual(got[sec][k], v, f'{sec}.{k}')
+            self.assertEqual(self.update(cfg).stdout.strip(), 'unchanged')
+
+    def test_a_file_that_is_not_json_is_left_alone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / 'config.json'
+            cfg.write_text('not json {', encoding='utf-8')
+            r = self.update(cfg)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertEqual(cfg.read_text(encoding='utf-8'), 'not json {')
+
+    def test_setup_check_reports_absent_partial_and_right(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = Layout(tmp)
+            cfg = lay.emu / 'user' / 'config.json'
+
+            def check():
+                r = pwsh(['-File', str(TESTER_SETUP), '-Json'], lay.env())
+                return {c['check']: c for c in (json.loads(l) for l in r.stdout.splitlines() if l.strip())}['emulator_config']
+            absent = check()
+            self.assertTrue(absent['ok'])
+            self.assertIn('created', absent['detail'])
+            cfg.parent.mkdir()
+            cfg.write_text(json.dumps({"General": {"shad_net_enabled": False}}), encoding='utf-8')
+            wrong = check()
+            self.assertFalse(wrong['ok'])
+            self.assertIn('General.shad_net_enabled', wrong['detail'])
+            self.assertIn('Start a session', wrong['fix'])
+            before = cfg.read_bytes()
+            self.assertEqual(self.update(cfg).stdout.strip(), 'updated')
+            self.assertTrue(check()['ok'])
+            self.assertNotEqual(cfg.read_bytes(), before)
+
+    def test_setup_check_never_writes_and_lab_mode_never_updates(self):
+        # Behaviour of the boot's call cannot run offline (it starts after the firewall and servers); this
+        # checks it is guarded by tester mode and skipped when only servers start.
+        text = BOOT.read_text(encoding='utf-8')
+        self.assertRegex(text, r"if \(\$Tester -and -not \$NoEmulator\) \{\s*\$receipt\.emulatorConfig = Update-D1EmulatorConfig")
+        self.assertEqual(text.count('Update-D1EmulatorConfig'), 1)
+        setup = TESTER_SETUP.read_text(encoding='utf-8')
+        self.assertNotIn('Update-D1EmulatorConfig', setup)
 
 
 if __name__ == '__main__':

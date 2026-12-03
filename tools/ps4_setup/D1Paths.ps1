@@ -158,6 +158,49 @@ function Get-D1ManifestPath {
     }
 }
 
+# The emulator settings tester mode needs (tools/ps4_setup/shadps4-config.d1.json: the fork's d1/config.d1.json):
+# a stock shadPS4 has network and the local shadNet off. Returns the settings that differ in the config file,
+# as "Section.key" strings ($null-free: an empty array when all are right; the file being absent is reported
+# by -Absent, not as differences).
+function Get-D1EmulatorConfigDiff([string]$ConfigPath, [string]$TemplatePath = (Join-Path $PSScriptRoot 'shadps4-config.d1.json')) {
+    $want = Get-Content -LiteralPath $TemplatePath -Raw | ConvertFrom-Json
+    $have = Get-Content -LiteralPath $ConfigPath -Raw | ConvertFrom-Json
+    foreach ($sec in $want.PSObject.Properties) {
+        foreach ($k in $sec.Value.PSObject.Properties) {
+            $cur = if ($have.PSObject.Properties[$sec.Name]) { $have.($sec.Name).PSObject.Properties[$k.Name] } else { $null }
+            if (-not $cur -or $cur.Value -ne $k.Value) { "$($sec.Name).$($k.Name)" }
+        }
+    }
+}
+
+# Tester mode only (callers check): set exactly those settings in <ShadPS4>\user\config.json. A missing file or
+# folder is created with just these keys; an existing file keeps every other key and value (the launcher's video
+# size and window choices). Returns 'created', 'updated' or 'unchanged'. A file that is not a JSON object is
+# an error and is left alone.
+function Update-D1EmulatorConfig([string]$ConfigPath, [string]$TemplatePath = (Join-Path $PSScriptRoot 'shadps4-config.d1.json')) {
+    $want = Get-Content -LiteralPath $TemplatePath -Raw | ConvertFrom-Json
+    $exists = Test-Path -LiteralPath $ConfigPath -PathType Leaf
+    if ($exists) {
+        $text = Get-Content -LiteralPath $ConfigPath -Raw
+        try { $have = $text | ConvertFrom-Json -ErrorAction Stop } catch { throw "D1Paths: $ConfigPath is not valid JSON ($($_.Exception.Message)); not changed" }
+        if ($have -isnot [pscustomobject]) { throw "D1Paths: $ConfigPath is not a JSON object; not changed" }
+    } else { $have = [pscustomobject]@{} }
+    $changed = $false
+    foreach ($sec in $want.PSObject.Properties) {
+        if (-not $have.PSObject.Properties[$sec.Name] -or $have.($sec.Name) -isnot [pscustomobject]) {
+            $have | Add-Member -NotePropertyName $sec.Name -NotePropertyValue ([pscustomobject]@{}) -Force; $changed = $true
+        }
+        foreach ($k in $sec.Value.PSObject.Properties) {
+            $cur = $have.($sec.Name).PSObject.Properties[$k.Name]
+            if (-not $cur -or $cur.Value -ne $k.Value) { $have.($sec.Name) | Add-Member -NotePropertyName $k.Name -NotePropertyValue $k.Value -Force; $changed = $true }
+        }
+    }
+    if (-not $changed) { return 'unchanged' }
+    New-Item -ItemType Directory -Force (Split-Path $ConfigPath -Parent) | Out-Null
+    [IO.File]::WriteAllText($ConfigPath, ($have | ConvertTo-Json -Depth 32) + "`n", [Text.UTF8Encoding]::new($false))
+    if ($exists) { 'updated' } else { 'created' }
+}
+
 # Called (not dot-sourced) with a name: print that location, e.g. & D1Paths.ps1 Staging 'x.txt'.
 # Called with no arguments: list every location and its source.
 if ($MyInvocation.InvocationName -ne '.') {

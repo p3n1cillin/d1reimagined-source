@@ -11,8 +11,8 @@ CUSA00219 build 56578 dump, holding eboot.bin, sce_sys\param.sfo and packages\. 
 folder), D1_MANIFEST (the served manifest file). Pins (size, SHA-256) come from the build registry,
 ps4/capture-rig/builds.json, or the file D1_BUILDS names.
 
-One check per line; -Json prints each as {"check","ok","detail","fix"}. Exit 0 when all ten pass, else 1.
-The checks are: pwsh, game, eboot_pin, param_sfo, packages, manifest, eboot_elf, emulator, servers, network.
+One check per line; -Json prints each as {"check","ok","detail","fix"}. Exit 0 when all eleven pass, else 1.
+The checks are: pwsh, game, eboot_pin, param_sfo, packages, manifest, eboot_elf, emulator, emulator_config, servers, network.
 Nothing on the system is changed, except by -MakeManifest, which writes the manifest file.
 
   d1-tester-setup.ps1                 # readable lines
@@ -24,8 +24,11 @@ Nothing on the system is changed, except by -MakeManifest, which writes the mani
     this script's own SELF unwrapper (Convert-D1SelfToElf: the public SELF layout, no keys, no
     decryption; an encrypted or compressed dump is refused), and checks it against the registry's
     eboot_sha256 and eboot_bytes;
-  - runs ServerBin\d1-pkg.exe (`d1-pkg --dir <Game\packages> manifest -o <file>`, the default policy the
-    registry's manifest pin was made with) and checks the manifest pin.
+  - runs ServerBin\d1-pkg.exe (`d1-pkg --dir <Game\packages> manifest --allow-overflow -o <file>`, the default
+    policy the registry's manifest pin was made with) and checks the manifest pin. --allow-overflow is
+    needed: the pinned manifest itself has 1392 entries, above the 1325-descriptor cap d1-pkg checks (that cap
+    was measured on the 01.29 client; 56578's is not measured, see manifest_note in the registry), so
+    d1-pkg refuses without it. The pin check, not the cap, decides whether the output is right.
 A file that does not match its pin is deleted and the script exits 2; a good one replaces the old file.
 #>
 [CmdletBinding()]
@@ -140,7 +143,7 @@ if ($MakeManifest) {
     New-Item -ItemType Directory -Force (Split-Path $manifestPath -Parent) | Out-Null
     $tmp = "$manifestPath.new"
     Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
-    & $pkg --dir (Join-Path $game 'packages') manifest -o $tmp | ForEach-Object { [Console]::Error.WriteLine($_) }
+    & $pkg --dir (Join-Path $game 'packages') manifest --allow-overflow -o $tmp | ForEach-Object { [Console]::Error.WriteLine($_) }
     $code = $LASTEXITCODE
     $made = Test-Path -LiteralPath $tmp -PathType Leaf
     $good = $code -eq 0 -and $made -and (Get-Item -LiteralPath $tmp).Length -eq $entry.manifest_bytes -and (Get-Sha $tmp) -eq $entry.manifest_sha256
@@ -214,9 +217,24 @@ else {
 
 # -- the emulator and the servers ---------------------------------------------------------------------
 $emuDir = Try-Path 'ShadPS4'
-$emuExe = if ($emuDir) { Join-Path $emuDir 'shadPS4.exe' } else { $null }
+$emuExe = if ($emuDir) { Join-Path $emuDir "shadPS4$Exe" } else { $null }
 Add-Check 'emulator' ([bool]$emuExe -and (Test-Path -LiteralPath $emuExe -PathType Leaf)) $(if ($emuExe) { $emuExe } else { 'D1_SHADPS4 is not set' }) `
     'Unpack the release''s emulator folder and set D1_SHADPS4 (or "shadps4" in paths.json) to the folder holding shadPS4.exe.'
+
+# The emulator's settings (network and the local shadNet on): tester mode writes them into user\config.json at
+# every session start; an absent file is fine, it is created then. Read only here.
+$cfgFix = 'Start a session once: tester mode writes these settings (shadps4-config.d1.json) into the emulator''s user\config.json before it starts.'
+if (-not $emuDir) { Add-Check 'emulator_config' $false 'D1_SHADPS4 is not set' 'Set D1_SHADPS4 first.' }
+else {
+    $cfgPath = Join-Path (Join-Path $emuDir 'user') 'config.json'
+    if (-not (Test-Path -LiteralPath $cfgPath -PathType Leaf)) { Add-Check 'emulator_config' $true "no $cfgPath yet: it is created, with these settings, at the first start" }
+    else {
+        try {
+            $diff = @(Get-D1EmulatorConfigDiff $cfgPath)
+            Add-Check 'emulator_config' ($diff.Count -eq 0) $(if ($diff.Count) { "$cfgPath differs from shadps4-config.d1.json in: $($diff -join ', ')" } else { "$cfgPath has the settings" }) $cfgFix
+        } catch { Add-Check 'emulator_config' $false "could not read ${cfgPath}: $($_.Exception.Message)" 'Fix or remove the emulator''s user\config.json (it must be a JSON object).' }
+    }
+}
 
 if (-not $serverBin) { Add-Check 'servers' $false 'D1_SERVER_BIN is not set' 'Unpack the release''s server folder and set D1_SERVER_BIN (or "server_bin" in paths.json) to it.' }
 else {

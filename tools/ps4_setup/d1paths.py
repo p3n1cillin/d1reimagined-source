@@ -113,7 +113,7 @@ def resolve(name):
         return resolve('manifest')[0].parent / below, 'default'
     if name == 'manifest' and is_set('game') and not is_set('root'):
         # Tester mode (D1_GAME set, no root): a manifests folder beside paths.json, as D1Paths.ps1 does.
-        return config_file().resolve().parent / 'manifests' / 'later-56578-full_en.bin', 'default'
+        return Path(os.path.abspath(config_file())).parent / 'manifests' / 'later-56578-full_en.bin', 'default'
     if parent == 'none':
         raise D1PathError(f'd1paths: {name} is not set. Set the environment variable {env_name(name)} '
                           f'or the "{name}" key in {config_file()}.')
@@ -125,7 +125,7 @@ def resolve(name):
             'can be set the same way: ' + ', '.join(env_name(n) for n in LOCATIONS if LOCATIONS[n][0]) + '.')
     if name == 'staging' and is_set('game') and not is_set('workspace'):
         # Tester mode (D1_GAME set, no lab workspace): runs write beside paths.json.
-        return config_file().resolve().parent / 'staging', 'default'
+        return Path(os.path.abspath(config_file())).parent / 'staging', 'default'
     return resolve(parent)[0].joinpath(*below.split('/')), 'default'
 
 
