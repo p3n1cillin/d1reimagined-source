@@ -322,6 +322,36 @@ class OrbitDryRun(unittest.TestCase):
             oracle_line = next(l for l in r.stdout.splitlines() if 'd1-oracle (vendor purchases)' in l)
             self.assertEqual(norm(oracle_line.split(': ', 1)[1]), norm(lay.bin / ('d1-oracle' + EXE)))
 
+    def test_geared_profile_script_uses_the_server_folder_oracle_and_the_unwrapped_elf(self):
+        script = SETUP / 'd1-geared-profile-flags.ps1'
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = Layout(tmp)
+            r = pwsh(['-File', str(script), '-DryRun'], lay.env())
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            lines = dict(l.split(': ', 1) for l in r.stdout.splitlines() if ': ' in l)
+            self.assertEqual(norm(lines['oracle']), norm(lay.bin / ('d1-oracle' + EXE)))
+            self.assertEqual(norm(lines['eboot']), norm(lay.elf))
+            self.assertNotIn('target', lines['oracle'])
+            self.assertTrue(norm(lines['out']).startswith(norm(Path(tmp) / 'cfg')), 'output goes to the tester staging folder')
+
+    def test_geared_profile_script_lab_mode_still_uses_the_workspace_build(self):
+        script = SETUP / 'd1-geared-profile-flags.ps1'
+        with tempfile.TemporaryDirectory() as tmp:
+            ws = Path(tmp) / 'ws'
+            (ws / 'capture-rig').mkdir(parents=True)
+            (ws / 'd1-server' / 'target' / 'release').mkdir(parents=True)
+            exe = ws / 'd1-server' / 'target' / 'release' / ('d1-oracle' + EXE)
+            exe.write_bytes(b'x')
+            (ws / 'capture-rig' / 'builds.json').write_text(json.dumps(
+                {'schema': 1, 'default': 'b', 'builds': {'b': {'eboot': 'dumps/eboot.elf'}}}), encoding='utf-8')
+            env = {k: v for k, v in os.environ.items() if not k.startswith('D1_')}
+            env.update(D1_ROOT=tmp, D1_WORKSPACE=str(ws), D1_PATHS_CONFIG=str(Path(tmp) / 'none.json'))
+            r = pwsh(['-File', str(script), '-DryRun'], env)
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            lines = dict(l.split(': ', 1) for l in r.stdout.splitlines() if ': ' in l)
+            self.assertEqual(norm(lines['oracle']), norm(exe))
+            self.assertEqual(norm(lines['eboot']), norm(ws / 'dumps' / 'eboot.elf'))
+
     def test_mission1_launch_scripts_use_the_server_folder(self):
         # String checks, kept on purpose: these three scripts only start servers and the emulator, so
         # their server-folder logic cannot be exercised offline (the launcher's mission1 -DryRun above
