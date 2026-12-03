@@ -133,7 +133,7 @@ AGPL projects are not used and not read ([licensing](ps4/design/licensing.md)). 
   - the d1-oracle test guards.
 - **[xpbeats00-sudo](https://github.com/xpbeats00-sudo)** (XP): the hand-played A Guardian Rises schedule and
   post-game watch (source #437), the geared profile's completion flags (source #436), and fork #20, #25 and #26.
-- **Platinum Banner**, by xpbeats00-sudo, an add-on to this project; the project owner approved its use. Its launcher is the
+- **Platinum Banner**, by xpbeats00-sudo, an add-on to this project. Its launcher is the
   base of `Destiny.exe` ([`tools/launcher/`](tools/launcher/README.md)): the start window, job object, game-window
   watch, error dialogs, Settings window, key-binding editor and PowerShell session logic, adapted here to call this
   repository's scripts. The files keep their copyright line and are GPL-2.0-or-later.

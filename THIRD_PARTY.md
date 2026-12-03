@@ -70,7 +70,7 @@ in this repository. The settings generator is project code derived from the nati
 ## The one-click launcher (`tools/launcher/`)
 
 `Destiny.exe` is adapted from the launcher of **Platinum Banner**, by
-[xpbeats00-sudo](https://github.com/xpbeats00-sudo): an add-on to this project, whose use the project owner approved. The
+[xpbeats00-sudo](https://github.com/xpbeats00-sudo): an add-on to this project. The
 window, job object, game-window watch, Settings window, key-binding writer, JSON reader and the
 PowerShell session logic come from it (`SPDX-FileCopyrightText: Copyright 2026 xpbeats00-sudo (Platinum Banner)` in
 each file). Its parts derived from D1 Reimagined are GPL-2.0-or-later, and so is the adaptation. What it dropped:
