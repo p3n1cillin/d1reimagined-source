@@ -1,0 +1,155 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+<#
+.SYNOPSIS
+  Assembles a tester release zip from a clean committed tree and already-built binaries.
+.DESCRIPTION
+  Layout of D1Reimagined-tester-<Version>.zip (the zip root is the repository snapshot):
+    <repo files from `git archive <Commit>`>
+    Destiny.exe
+    bin/shadPS4/shadPS4.exe (+ the fork build's runtime files, never user/ or config.json)
+    bin/servers/{d1-responder,d1-activity-host,shadnet-server,d1-oracle,d1-pkg}.exe
+    RELEASE.txt, SHA256SUMS.txt
+  It builds nothing, never touches the network and never uploads. It refuses a dirty tracked tree, a missing
+  binary, and anything game-shaped (packages, eboot, captures, config.json, keys, files over -MaxFileMB).
+  -DryRun lists what would go in and writes nothing.
+.EXAMPLE
+  pwsh tools/release/New-TesterRelease.ps1 -Version 0.1.0 -LauncherExe <Destiny.exe> -EmulatorDir <fork build folder> `
+    -ServerDir <folder with the five server exes> -ForkCommit <fork sha> -Out <folder>
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][ValidatePattern('^\d+\.\d+\.\d+([-+.][0-9A-Za-z.-]+)?$')][string]$Version,
+    [string]$Commit = 'HEAD',
+    [Parameter(Mandatory)][string]$LauncherExe,
+    [Parameter(Mandatory)][string]$EmulatorDir,
+    [Parameter(Mandatory)][string]$ServerDir,
+    [Parameter(Mandatory)][Alias('FortCommit')][string]$ForkCommit,
+    [string]$Out = (Join-Path (Get-Location) 'dist'),
+    [string]$Repo = (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)),
+    [int]$MaxFileMB = 50,
+    [switch]$DryRun
+)
+$ErrorActionPreference = 'Stop'
+
+$ServerExes = 'd1-responder.exe', 'd1-activity-host.exe', 'shadnet-server.exe', 'd1-oracle.exe', 'd1-pkg.exe'
+$Licence = 'Licence: GPL-2.0-or-later. The source for everything in this zip is in this zip (the repository snapshot) and at https://github.com/p3n1cillin/d1reimagined-source ; the emulator is https://github.com/p3n1cillin/d1reimagined-shadps4 (branch d1).'
+# Names that must never ship, matched on the file name or a folder name of the relative path.
+$ForbiddenName = '(?i)\.(pkg|pcap|pcapng|rif|pfs|key|pem|pfx|p12)$|^eboot(\.[^/]*)?$|^config\.json$|^param\.sfo$'
+$ForbiddenDir = '(?i)^(sce_sys|\.git)$'
+
+function Fail([string]$m) { throw "New-TesterRelease: $m" }
+function Invoke-Git { $o = & git -C $Repo @args 2>&1; if ($LASTEXITCODE -ne 0) { Fail "git $($args -join ' ') failed: $o" }; $o }
+
+# Returns the offending entries of (relative path, size) pairs.
+function Get-Forbidden($entries) {
+    $limit = [int64]$MaxFileMB * 1MB
+    foreach ($e in $entries) {
+        $parts = $e.Path -split '/'
+        $why = $null
+        if ($parts[-1] -match $ForbiddenName) { $why = 'game-shaped or private file name' }
+        elseif ($parts.Count -gt 1 -and ($parts[0..($parts.Count - 2)] | Where-Object { $_ -match $ForbiddenDir })) { $why = 'game-shaped or private folder' }
+        elseif ($e.Size -gt $limit) { $why = "larger than $MaxFileMB MB" }
+        if ($why) { "$($e.Path) ($why)" }
+    }
+}
+
+# Checks first, so nothing is written for a refused run.
+$Repo = (Resolve-Path -LiteralPath $Repo).Path
+$sha = (Invoke-Git rev-parse "$Commit^{commit}" | Select-Object -First 1).Trim()
+$dirty = Invoke-Git status --porcelain --untracked-files=no
+if ($dirty) { Fail "the tracked tree has uncommitted changes; commit or stash them first:`n$($dirty -join "`n")" }
+
+$binaries = [ordered]@{ 'Destiny.exe' = $LauncherExe; 'bin/shadPS4/shadPS4.exe' = (Join-Path $EmulatorDir 'shadPS4.exe') }
+foreach ($n in $ServerExes) { $binaries["bin/servers/$n"] = Join-Path $ServerDir $n }
+foreach ($k in $binaries.Keys) { if (-not (Test-Path -LiteralPath $binaries[$k] -PathType Leaf)) { Fail "missing binary for ${k}: $($binaries[$k])" } }
+
+# Emulator runtime files: everything beside shadPS4.exe except user data, config and debug output.
+$emuRoot = (Resolve-Path -LiteralPath $EmulatorDir).Path
+$emuExtra = @(Get-ChildItem -LiteralPath $emuRoot -Recurse -File | ForEach-Object {
+    $rel = $_.FullName.Substring($emuRoot.Length).TrimStart('\', '/') -replace '\\', '/'
+    $top = ($rel -split '/')[0]
+    if ($rel -ne 'shadPS4.exe' -and $top -ne 'user' -and $rel -notmatch '(?i)(^|/)config\.json$' -and $rel -notmatch '(?i)\.(pdb|log|ilk|exp|lib)$') {
+        [pscustomobject]@{ Path = "bin/shadPS4/$rel"; Size = $_.Length; Source = $_.FullName }
+    }
+})
+
+# The repository snapshot, listed from the commit itself.
+$tree = (Invoke-Git ls-tree -r -l -z $Commit) -join ''
+$repoEntries = foreach ($rec in ($tree -split "`0" | Where-Object { $_ })) {
+    if ($rec -match '^\d+ (blob|commit) \S+\s+(\S+)\t(.+)$') { [pscustomobject]@{ Path = $Matches[3]; Size = $(if ($Matches[2] -eq '-') { 0 } else { [int64]$Matches[2] }) } }
+}
+$bad = @(Get-Forbidden (@($repoEntries) + @($emuExtra)))
+if ($bad) { Fail "refusing: forbidden content would be published:`n  $($bad -join "`n  ")" }
+
+$zipName = "D1Reimagined-tester-$Version.zip"
+if ($DryRun) {
+    Write-Host "Dry run: $zipName from $($sha.Substring(0, 12)) (nothing written)"
+    Write-Host "  repository snapshot: $(@($repoEntries).Count) files"
+    foreach ($k in $binaries.Keys) { Write-Host "  $k  <-  $(Split-Path -Leaf $binaries[$k])" }
+    foreach ($x in $emuExtra) { Write-Host "  $($x.Path)" }
+    Write-Host '  RELEASE.txt'; Write-Host '  SHA256SUMS.txt'
+    return
+}
+
+New-Item -ItemType Directory -Force -Path $Out | Out-Null
+$Out = (Resolve-Path -LiteralPath $Out).Path
+$stage = Join-Path $Out ".stage-$([guid]::NewGuid().ToString('N'))"
+$tmpZip = Join-Path $Out ".snapshot-$([guid]::NewGuid().ToString('N')).zip"
+try {
+    Invoke-Git archive --format=zip -o $tmpZip $Commit | Out-Null
+    Expand-Archive -LiteralPath $tmpZip -DestinationPath $stage
+    Remove-Item -LiteralPath $tmpZip -Force
+
+    foreach ($x in $emuExtra) {
+        $dest = Join-Path $stage $x.Path
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dest) | Out-Null
+        Copy-Item -LiteralPath $x.Source -Destination $dest
+    }
+    # Last look at the staged tree before the executables go in.
+    $stageRoot = (Resolve-Path -LiteralPath $stage).Path
+    $staged = Get-ChildItem -LiteralPath $stage -Recurse -File | ForEach-Object {
+        [pscustomobject]@{ Path = ($_.FullName.Substring($stageRoot.Length).TrimStart('\', '/') -replace '\\', '/'); Size = $_.Length } }
+    $bad = @(Get-Forbidden $staged)
+    if ($bad) { Fail "refusing: forbidden content in the staging tree:`n  $($bad -join "`n  ")" }
+
+    foreach ($k in $binaries.Keys) {
+        $dest = Join-Path $stage $k
+        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $dest) | Out-Null
+        Copy-Item -LiteralPath $binaries[$k] -Destination $dest
+    }
+
+    $exeLines = foreach ($k in $binaries.Keys) { '{0}  {1}' -f (Get-FileHash -LiteralPath (Join-Path $stage $k) -Algorithm SHA256).Hash.ToLowerInvariant(), $k }
+    $release = @(
+        "D1 Reimagined tester release $Version"
+        ''
+        "Source commit (d1reimagined-source): $sha"
+        "Emulator commit (d1reimagined-shadps4, branch d1): $ForkCommit"
+        "Build date (UTC): $([DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))"
+        ''
+        'SHA-256 of every executable:'
+        $exeLines
+        ''
+        $Licence
+        'Bring your own game: this release contains no game files, keys, captures or third-party scripts. You need your own legally obtained dump of CUSA00219 build 56578. See docs/TESTING.md.'
+        'Not affiliated with Bungie.'
+    ) -join "`n"
+    $utf8 = New-Object System.Text.UTF8Encoding($false)
+    [IO.File]::WriteAllText((Join-Path $stage 'RELEASE.txt'), $release + "`n", $utf8)
+
+    # SHA256SUMS.txt: every file we added to the snapshot (binaries, runtime files, RELEASE.txt).
+    $added = @($binaries.Keys) + @($emuExtra.Path) + 'RELEASE.txt' | Sort-Object -Unique
+    $sums = foreach ($p in $added) { '{0}  {1}' -f (Get-FileHash -LiteralPath (Join-Path $stage $p) -Algorithm SHA256).Hash.ToLowerInvariant(), $p }
+    [IO.File]::WriteAllText((Join-Path $stage 'SHA256SUMS.txt'), ($sums -join "`n") + "`n", $utf8)
+
+    $zip = Join-Path $Out $zipName
+    if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip, [IO.Compression.CompressionLevel]::Optimal, $false)
+    $zipSha = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+    Write-Host $zip
+    Write-Host "sha256 $zipSha"
+}
+finally {
+    if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
+    if (Test-Path -LiteralPath $tmpZip) { Remove-Item -LiteralPath $tmpZip -Force }
+}
