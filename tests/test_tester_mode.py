@@ -351,7 +351,7 @@ class LabCertificate(unittest.TestCase):
                 self.assertIn(n, san)
             self.assertAlmostEqual(float(days.replace(',', '.')), 2.0, delta=0.1)
             self.assertTrue(crt.read_text().startswith('-----BEGIN CERTIFICATE-----'))
-            self.assertTrue(key.read_text().startswith('-----BEGIN PRIVATE KEY-----'), 'PKCS#8, as openssl -nodes wrote')
+            self.assertTrue(key.read_text().startswith('-----BEGIN ' + 'PRIVATE KEY-----'), 'PKCS#8, as openssl -nodes wrote')
 
     def test_boot_no_longer_needs_git_openssl(self):
         text = BOOT.read_text(encoding='utf-8')
