@@ -23,15 +23,15 @@ if(MSVC)
     target_compile_options(d1l_options INTERFACE /W4 /permissive- /utf-8 /EHsc)
 endif()
 
-# Portable core (unit tested): JSON, settings knobs, session commands, key bindings.
-add_library(d1l_core STATIC src/json.cpp src/session.cpp src/bindings.cpp src/file_guard.cpp)
+# Portable core (unit tested): JSON, settings knobs, session commands, key bindings, first-run setup.
+add_library(d1l_core STATIC src/json.cpp src/session.cpp src/bindings.cpp src/file_guard.cpp src/setup.cpp)
 target_include_directories(d1l_core PUBLIC include)
 target_link_libraries(d1l_core PRIVATE d1l_options)
 
 # Destiny.exe: the one program to double-click.
-add_executable(destiny_launcher WIN32 src/destiny_main.cpp src/destiny_settings.cpp)
+add_executable(destiny_launcher WIN32 src/destiny_main.cpp src/destiny_settings.cpp src/setup_wizard.cpp)
 set_target_properties(destiny_launcher PROPERTIES OUTPUT_NAME Destiny)
-target_link_libraries(destiny_launcher PRIVATE d1l_core d1l_options user32 gdi32 shell32 advapi32)
+target_link_libraries(destiny_launcher PRIVATE d1l_core d1l_options user32 gdi32 shell32 advapi32 ole32)
 
 if(D1L_BUILD_TESTS)
     enable_testing()
@@ -41,4 +41,7 @@ if(D1L_BUILD_TESTS)
     add_executable(guard_tests tests/guard_tests.cpp)
     target_link_libraries(guard_tests PRIVATE d1l_core d1l_options)
     add_test(NAME guard_tests COMMAND guard_tests)
+    add_executable(setup_tests tests/setup_tests.cpp)
+    target_link_libraries(setup_tests PRIVATE d1l_core d1l_options)
+    add_test(NAME setup_tests COMMAND setup_tests)
 endif()

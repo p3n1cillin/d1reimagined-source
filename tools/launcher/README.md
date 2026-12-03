@@ -18,9 +18,36 @@ does this folder.
 - The lab set up as in [tools/ps4_setup/README.md](../ps4_setup/README.md): your own 56578 copy, the project's
   shadPS4 fork, `D1_ROOT` (or `%APPDATA%\d1reimagined\paths.json`), and the contained lab network
   (`tools/ps4_setup/d1-lab-net.cmd`, run once by you; see [docs/full-game-test.md](../../docs/full-game-test.md)).
-  Destiny.exe changes none of that: no administrator rights, no firewall rule, no hosts entry.
+  Destiny.exe changes none of that: no firewall rule, no hosts entry. Destiny.exe never elevates itself; in a tester release the Setup window can start tools\ps4_setup\d1-lab-net.cmd as administrator through Windows' own UAC prompt, only when the tester presses "Set up network (administrator)".
 - PowerShell 7 (`pwsh.exe`) on `PATH`: the lab scripts start `pwsh` themselves.
 - To build it: the Visual Studio (or Build Tools) C++ workload. Nothing else is installed.
+
+## First run (tester release)
+
+The tester release is a zip whose root is a snapshot of this repository with `Destiny.exe` at the root, plus
+`bin\shadPS4\shadPS4.exe` and `bin\servers\*.exe` (our prebuilt binaries). When `bin\shadPS4\shadPS4.exe` sits next
+to `Destiny.exe` the launcher is in **tester mode**. You bring your own PS4 dump of CUSA00219 build 56578; nothing
+of the game is in the zip.
+
+1. Unzip anywhere and run `Destiny.exe`. If the setup is not finished, the **Setup** window opens by itself
+   (it is also the **Setup** button on the start window, to run it again).
+2. **Data folder**: where game data and run files go (default `%LOCALAPPDATA%\D1Reimagined`).
+   **Game dump**: the `CUSA00219` folder (it holds `eboot.bin`, `sce_sys\param.sfo` and `packages\`), or the folder
+   that contains exactly one `CUSA00219` folder. Press **Save and check**: the launcher writes
+   `%APPDATA%\d1reimagined\paths.json` (`root`, `game`, `shadps4`, `server_bin`; other keys already in it are kept) and runs
+   `pwsh -NoProfile -ExecutionPolicy Bypass -File tools\ps4_setup\d1-tester-setup.ps1 -Json`. Each check (pwsh, game, eboot_pin, param_sfo,
+   packages, manifest, eboot_elf, emulator, servers, network; an id the launcher does not know is shown as a plain row) is a row: a tick or a cross, what was found, and the fix.
+3. **Prepare game data** appears when the manifest or eboot_elf check fails (it runs the same script with `-MakeManifest`; it can take a
+   while, the window stays responsive).
+4. **Set up network (administrator)** appears when the network check fails. It runs `tools\ps4_setup\d1-lab-net.cmd`
+   with the Windows administrator prompt (you approve it), waits, then checks again. Destiny.exe never elevates itself; in a tester release the Setup window can start tools\ps4_setup\d1-lab-net.cmd as administrator through Windows' own UAC prompt, only when the tester presses "Set up network (administrator)".
+5. If PowerShell 7 is missing the window shows `winget install --id Microsoft.PowerShell` to copy; install it and press
+   **Save and check** again. The launcher does not run it for you.
+6. When every row passes, close the window and press **Play (orbit)** or **Mission 1**. In tester mode **The Tower** is
+   greyed out ("The Tower needs extra setup (coming later)").
+
+The portable logic (dump-folder pick, `paths.json` merge, check-line parsing, tester-mode detection) is in
+`src/setup.cpp` and tested by `tests/setup_tests.cpp`; the window is `src/setup_wizard.cpp`.
 
 ## Build
 

@@ -1,0 +1,247 @@
+// SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// D1 Reimagined launcher - first-run setup logic (see d1l/setup.h).
+#include "d1l/setup.h"
+
+#include <algorithm>
+#include <cctype>
+#include <system_error>
+
+#include "d1l/json.h"
+
+namespace d1l {
+
+namespace fs = std::filesystem;
+
+namespace {
+
+// UTF-8, whatever the ANSI code page: paths.json and the rest of the launcher's strings are UTF-8.
+std::string forward(const fs::path& p) {
+    const std::u8string u = p.generic_u8string();
+    return std::string(u.begin(), u.end());
+}
+
+bool equalsNoCase(const std::string& a, std::string_view b) {
+    return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](char x, char y) {
+               return std::tolower(static_cast<unsigned char>(x)) == std::tolower(static_cast<unsigned char>(y));
+           });
+}
+
+bool hasDumpFiles(const fs::path& dir, std::string& missing) {
+    std::error_code ec;
+    if (!fs::is_regular_file(dir / "eboot.bin", ec)) {
+        missing = "eboot.bin";
+        return false;
+    }
+    if (!fs::is_regular_file(dir / "sce_sys" / "param.sfo", ec)) {
+        missing = "sce_sys\\param.sfo";
+        return false;
+    }
+    return true;
+}
+
+constexpr const char* kTitleId = "CUSA00219";
+
+}  // namespace
+
+bool testerModeAt(const fs::path& exeDir) {
+    std::error_code ec;
+    return !exeDir.empty() && fs::is_regular_file(exeDir / "bin" / "shadPS4" / "shadPS4.exe", ec);
+}
+
+ReleasePaths releasePaths(const fs::path& exeDir) {
+    return {forward(exeDir / "bin" / "shadPS4"), forward(exeDir / "bin" / "servers")};
+}
+
+std::string defaultDataRoot(std::string_view localAppData) {
+    if (localAppData.empty()) return {};
+    return forward(pathFromUtf8(localAppData) / "D1Reimagined");
+}
+
+std::string cleanPathInput(std::string_view text) {
+    const auto blank = [](char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
+    for (;;) {
+        while (!text.empty() && blank(text.front())) text.remove_prefix(1);
+        while (!text.empty() && blank(text.back())) text.remove_suffix(1);
+        if (text.size() >= 2 && text.front() == '"' && text.back() == '"') {
+            text.remove_prefix(1);
+            text.remove_suffix(1);
+            continue;
+        }
+        break;
+    }
+    return std::string(text);
+}
+
+fs::path pathFromUtf8(std::string_view utf8) { return fs::path(std::u8string(utf8.begin(), utf8.end())); }
+
+bool isValidUtf8(std::string_view s) {
+    size_t i = 0;
+    while (i < s.size()) {
+        const unsigned char c = static_cast<unsigned char>(s[i]);
+        size_t extra = 0;
+        unsigned min = 0, cp = 0;
+        if (c < 0x80) { ++i; continue; }
+        if (c >= 0xC2 && c <= 0xDF) { extra = 1; min = 0x80; cp = c & 0x1F; }
+        else if (c >= 0xE0 && c <= 0xEF) { extra = 2; min = 0x800; cp = c & 0x0F; }
+        else if (c >= 0xF0 && c <= 0xF4) { extra = 3; min = 0x10000; cp = c & 0x07; }
+        else return false;
+        if (i + extra >= s.size()) return false;
+        for (size_t k = 1; k <= extra; ++k) {
+            const unsigned char cc = static_cast<unsigned char>(s[i + k]);
+            if ((cc & 0xC0) != 0x80) return false;
+            cp = (cp << 6) | (cc & 0x3F);
+        }
+        if (cp < min || cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) return false;
+        i += extra + 1;
+    }
+    return true;
+}
+
+DumpPick pickDumpFolderText(std::string_view text) {
+    const std::string cleaned = cleanPathInput(text);
+    if (cleaned.empty()) {
+        DumpPick r;
+        r.error = "Choose your game dump folder.";
+        return r;
+    }
+    return pickDumpFolder(pathFromUtf8(cleaned));
+}
+
+DumpPick pickDumpFolder(const fs::path& chosen) {
+    DumpPick r;
+    std::error_code ec;
+    if (chosen.empty() || !chosen.is_absolute()) {
+        r.error = "Give the full path of the folder (for example D:/dumps/CUSA00219), not a relative one.";
+        return r;
+    }
+    if (!fs::is_directory(chosen, ec)) {
+        r.error = "That folder does not exist.";
+        return r;
+    }
+    // Descend through single CUSA00219 children (the folder itself, its parent, or D:\CUSA00219\CUSA00219) until eboot.bin shows.
+    fs::path dump = chosen.has_filename() ? chosen : chosen.parent_path();  // "...\CUSA00219\" -> "...\CUSA00219"
+    for (int depth = 0; depth < 3 && !fs::exists(dump / "eboot.bin", ec); ++depth) {
+        std::vector<fs::path> hits;
+        for (fs::directory_iterator it(dump, ec), end; !ec && it != end; it.increment(ec)) {
+            std::error_code e2;
+            if (it->is_directory(e2) && equalsNoCase(forward(it->path().filename()), kTitleId)) hits.push_back(it->path());
+        }
+        if (hits.size() > 1) {
+            r.error = std::string("More than one ") + kTitleId + " folder is in there. Pick the one you want directly.";
+            return r;
+        }
+        if (hits.empty()) break;
+        dump = hits.front();
+    }
+    if (!fs::exists(dump / "eboot.bin", ec) && !equalsNoCase(forward(dump.filename()), kTitleId)) {
+        r.error = std::string("No ") + kTitleId + " folder was found there. Pick the " + kTitleId +
+                  " folder (the one holding eboot.bin) or the folder that contains it.";
+        return r;
+    }
+    std::string missing;
+    if (!hasDumpFiles(dump, missing)) {
+        r.error = "The " + std::string(kTitleId) + " folder is incomplete: " + missing + " was not found in " + forward(dump) + ".";
+        return r;
+    }
+    r.ok = true;
+    r.folder = forward(dump);
+    return r;
+}
+
+bool mergePathsJson(std::string_view existing, std::string_view root, std::string_view game, std::string_view shadps4,
+                    std::string_view serverBin, std::string& out, std::string& error) {
+    Json doc = Json::object();
+    const bool blank = std::all_of(existing.begin(), existing.end(), [](char c) { return std::isspace(static_cast<unsigned char>(c)) != 0; });
+    if (!blank) {
+        std::string_view text = existing;
+        if (text.substr(0, 3) == "\xEF\xBB\xBF") text.remove_prefix(3);
+        if (!Json::parse(text, doc, error)) {
+            error = "the existing paths.json is not valid JSON (" + error + ")";
+            return false;
+        }
+        if (!doc.isObject()) {
+            error = "the existing paths.json is not a JSON object";
+            return false;
+        }
+    }
+    doc["root"] = Json::string(std::string(root));
+    doc["game"] = Json::string(std::string(game));
+    doc["shadps4"] = Json::string(std::string(shadps4));
+    doc["server_bin"] = Json::string(std::string(serverBin));
+    out = doc.dump() + "\n";
+    return true;
+}
+
+bool parseCheckLine(std::string_view line, CheckResult& out) {
+    while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) line.remove_suffix(1);
+    if (line.substr(0, 3) == "\xEF\xBB\xBF") line.remove_prefix(3);
+    while (!line.empty() && (line.front() == ' ' || line.front() == '\t')) line.remove_prefix(1);
+    if (line.empty() || line.front() != '{') return false;
+    Json j;
+    std::string err;
+    if (!Json::parse(line, j, err) || !j.isObject()) return false;
+    const Json* id = j.find("check");
+    const Json* ok = j.find("ok");
+    if (!id || !id->isString() || id->asString().empty() || !ok || ok->type() != Json::Type::Bool) return false;
+    CheckResult c;
+    c.id = id->asString();
+    c.ok = ok->asBool();
+    if (const Json* d = j.find("detail"); d && d->isString()) c.detail = d->asString();
+    if (const Json* f = j.find("fix"); f && f->isString()) c.fix = f->asString();
+    out = std::move(c);
+    return true;
+}
+
+std::vector<CheckResult> parseCheckOutput(std::string_view text) {
+    std::vector<CheckResult> all;
+    size_t pos = 0;
+    while (pos <= text.size()) {
+        size_t end = text.find('\n', pos);
+        if (end == std::string_view::npos) end = text.size();
+        CheckResult c;
+        if (parseCheckLine(text.substr(pos, end - pos), c)) all.push_back(std::move(c));
+        pos = end + 1;
+    }
+    return all;
+}
+
+bool allChecksPassed(const std::vector<CheckResult>& checks, unsigned long exitCode) {
+    return exitCode == 0 && !checks.empty() && std::all_of(checks.begin(), checks.end(), [](const CheckResult& c) { return c.ok; });
+}
+
+bool checkFailed(const std::vector<CheckResult>& checks, std::string_view id) {
+    return std::any_of(checks.begin(), checks.end(), [&](const CheckResult& c) { return !c.ok && c.id == id; });
+}
+
+std::string describeCheck(const CheckResult& c) {
+    std::string s = std::string(c.ok ? "\xE2\x9C\x93 " : "\xE2\x9C\x97 ") + c.id;
+    if (!c.detail.empty()) s += ": " + c.detail;
+    if (!c.ok && !c.fix.empty()) s += "\r\n      Fix: " + c.fix;
+    return s;
+}
+
+Offers offersFor(const std::vector<CheckResult>& checks, bool pwshFound) {
+    Offers o;
+    o.installPwsh = !pwshFound || checkFailed(checks, "pwsh");
+    if (pwshFound) {
+        o.prepareData = checkFailed(checks, "manifest") || checkFailed(checks, "eboot_elf");
+        o.network = checkFailed(checks, "network");
+    }
+    return o;
+}
+
+Command setupCheckCommand(std::string_view pwsh, std::string_view script) {
+    Command c;
+    c.words = {std::string(pwsh), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", std::string(script), "-Json"};
+    return c;
+}
+
+Command setupMakeManifestCommand(std::string_view pwsh, std::string_view script) {
+    Command c;
+    c.words = {std::string(pwsh), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", std::string(script), "-MakeManifest"};
+    return c;
+}
+
+}  // namespace d1l

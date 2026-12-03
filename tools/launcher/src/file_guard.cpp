@@ -60,7 +60,12 @@ bool writeFlushed(const std::filesystem::path& p, std::string_view bytes) {
 #endif
 }
 
-std::string sidecar(const std::filesystem::path& p, const char* suffix) { return p.string() + suffix; }
+// Appends on the path itself (wide on Windows), so a non-ASCII folder never goes through the ANSI code page.
+std::filesystem::path sidecar(const std::filesystem::path& p, const char* suffix) {
+    std::filesystem::path s = p;
+    s += suffix;
+    return s;
+}
 
 std::map<std::string, std::string> readMeta(const std::filesystem::path& p) {
     std::map<std::string, std::string> m;
@@ -81,7 +86,8 @@ std::map<std::string, std::string> readMeta(const std::filesystem::path& p) {
 }  // namespace
 
 bool writeDurable(const std::filesystem::path& path, std::string_view bytes) {
-    const std::filesystem::path tmp = std::filesystem::path(path.string() + ".tmp");
+    std::filesystem::path tmp = path;
+    tmp += ".tmp";
     if (!writeFlushed(tmp, bytes)) {
         std::error_code ec;
         std::filesystem::remove(tmp, ec);
