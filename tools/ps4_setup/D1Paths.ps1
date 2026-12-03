@@ -158,16 +158,21 @@ function Get-D1ManifestPath {
     }
 }
 
-# The emulator settings tester mode needs (tools/ps4_setup/shadps4-config.d1.json: the fork's d1/config.d1.json):
-# a stock shadPS4 has network and the local shadNet off. Returns the settings that differ in the config file,
-# as "Section.key" strings ($null-free: an empty array when all are right; the file being absent is reported
-# by -Absent, not as differences).
+# The emulator settings tester mode needs (tools/ps4_setup/shadps4-config.d1.json: the fork's d1/config.d1.json).
+# A stock shadPS4 has the network and the local shadNet off. Schema: the fork's src/core/emulator_settings.h,
+# NetworkSettings (connected_to_network, shad_net_enabled, shadnet_server, shadnet_webapi_server, enable_upnp)
+# lives in the "Network" section; EmulatorSettings::Load() only migrates those keys from "General" when "Network"
+# lacks them, and Save() writes the full "Network" section and erases them from "General". So the keys are read
+# and written under Network, and stale General copies are removed.
+$script:D1NetworkKeys = @('connected_to_network', 'shad_net_enabled', 'shadnet_server', 'shadnet_webapi_server', 'enable_upnp')
+
+# The settings that differ in the config file, as "Section.key" strings (an empty array when all are right).
 function Get-D1EmulatorConfigDiff([string]$ConfigPath, [string]$TemplatePath = (Join-Path $PSScriptRoot 'shadps4-config.d1.json')) {
     $want = Get-Content -LiteralPath $TemplatePath -Raw | ConvertFrom-Json
     $have = Get-Content -LiteralPath $ConfigPath -Raw | ConvertFrom-Json
     foreach ($sec in $want.PSObject.Properties) {
         foreach ($k in $sec.Value.PSObject.Properties) {
-            $cur = if ($have.PSObject.Properties[$sec.Name]) { $have.($sec.Name).PSObject.Properties[$k.Name] } else { $null }
+            $cur = if ($have.PSObject.Properties[$sec.Name] -and $have.($sec.Name) -is [pscustomobject]) { $have.($sec.Name).PSObject.Properties[$k.Name] } else { $null }
             if (-not $cur -or $cur.Value -ne $k.Value) { "$($sec.Name).$($k.Name)" }
         }
     }
@@ -175,8 +180,9 @@ function Get-D1EmulatorConfigDiff([string]$ConfigPath, [string]$TemplatePath = (
 
 # Tester mode only (callers check): set exactly those settings in <ShadPS4>\user\config.json. A missing file or
 # folder is created with just these keys; an existing file keeps every other key and value (the launcher's video
-# size and window choices). Returns 'created', 'updated' or 'unchanged'. A file that is not a JSON object is
-# an error and is left alone.
+# size and window choices), except that the five network keys are removed from "General" where an older file
+# kept them (the emulator's own Save() does the same). Returns 'created', 'updated' or 'unchanged'. A file that is
+# not a JSON object is an error and is left alone.
 function Update-D1EmulatorConfig([string]$ConfigPath, [string]$TemplatePath = (Join-Path $PSScriptRoot 'shadps4-config.d1.json')) {
     $want = Get-Content -LiteralPath $TemplatePath -Raw | ConvertFrom-Json
     $exists = Test-Path -LiteralPath $ConfigPath -PathType Leaf
@@ -193,6 +199,12 @@ function Update-D1EmulatorConfig([string]$ConfigPath, [string]$TemplatePath = (J
         foreach ($k in $sec.Value.PSObject.Properties) {
             $cur = $have.($sec.Name).PSObject.Properties[$k.Name]
             if (-not $cur -or $cur.Value -ne $k.Value) { $have.($sec.Name) | Add-Member -NotePropertyName $k.Name -NotePropertyValue $k.Value -Force; $changed = $true }
+        }
+    }
+    $general = $have.PSObject.Properties['General']
+    if ($general -and $general.Value -is [pscustomobject]) {
+        foreach ($k in $script:D1NetworkKeys) {
+            if ($general.Value.PSObject.Properties[$k]) { $general.Value.PSObject.Properties.Remove($k); $changed = $true }
         }
     }
     if (-not $changed) { return 'unchanged' }

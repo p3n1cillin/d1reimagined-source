@@ -9,7 +9,7 @@ so every pin is tested without any game file. Nothing here starts a server or th
   ServerBin are "not in use", never a missing D1_ROOT.
 - d1-full-game.ps1 -DryRun on the tester layout (the orbit session's launch) reports READY without
   D1_ROOT or cargo, and refuses a wrong eboot or manifest.
-- d1-tester-setup.ps1 prints the nine checks as JSON lines; -MakeManifest keeps a pinned manifest and
+- d1-tester-setup.ps1 prints the eleven checks as JSON lines; -MakeManifest keeps a pinned manifest and
   deletes a mismatched one (exit 2).
 - Start-D1ContainedBoot.ps1's pwsh certificate is a PEM cert and PKCS#8 key, with the lab names.
 """
@@ -372,7 +372,7 @@ class TesterSetup(unittest.TestCase):
     def checks(self, r):
         return {c['check']: c for c in (json.loads(l) for l in r.stdout.splitlines() if l.strip())}
 
-    def test_nine_checks_as_json_lines(self):
+    def test_eleven_checks_as_json_lines(self):
         with tempfile.TemporaryDirectory() as tmp:
             lay = Layout(tmp)
             r = self.run_setup(lay, '-Json')
@@ -550,7 +550,7 @@ class LabCertificate(unittest.TestCase):
         self.assertRegex(text, r"if \(-not \$ServerBin -and -not \$Repo\) \{ throw '[^']*D1_SERVER_BIN")
 
 
-D1_CONFIG = {"General": {"shad_net_enabled": True, "shadnet_server": "127.0.0.1:31313",
+D1_CONFIG = {"Network": {"shad_net_enabled": True, "shadnet_server": "127.0.0.1:31313",
                          "shadnet_webapi_server": "http://127.0.0.1:31315", "connected_to_network": True, "enable_upnp": False},
              "GPU": {"window_width": 1920, "window_height": 1080, "internal_screen_width": 1920, "internal_screen_height": 1080},
              "Vulkan": {"pipeline_cache_enabled": True}}
@@ -575,20 +575,38 @@ class EmulatorConfig(unittest.TestCase):
     def test_other_keys_and_values_survive_and_wrong_ones_are_set(self):
         with tempfile.TemporaryDirectory() as tmp:
             cfg = Path(tmp) / 'config.json'
-            before = {"General": {"shad_net_enabled": False, "shadnet_server": "elsewhere:1", "volume": 77, "nested": {"a": [1, 2]}},
-                      "D1Video": {"width": 2560, "height": 1440}, "GPU": {"window_width": 2560, "fullscreen": True}, "Top": "x"}
+            # The shape the emulator itself saves after a first run (section and key names as in the fork's
+            # config.json; values are made up): a full Network section with the network off.
+            before = {"General": {"volume_slider": 77, "nested": {"a": [1, 2]}},
+                      "Network": {"connected_to_network": False, "shad_net_enabled": False, "shadnet_server": "elsewhere:1",
+                                  "shadnet_webapi_server": "", "enable_upnp": True, "disable_https": False, "p2p_port": 3658},
+                      "D1Video": {"width": 2560, "height": 1440}, "GPU": {"window_width": 2560, "fullscreen_x": True}, "Top": "x"}
             cfg.write_text(json.dumps(before, indent=2), encoding='utf-8')
             r = self.update(cfg)
             self.assertEqual((r.returncode, r.stdout.strip()), (0, 'updated'), r.stderr)
             got = json.loads(cfg.read_text(encoding='utf-8'))
             self.assertEqual(got['D1Video'], before['D1Video'])
             self.assertEqual(got['Top'], 'x')
-            self.assertEqual(got['General']['volume'], 77)
-            self.assertEqual(got['General']['nested'], {"a": [1, 2]})
-            self.assertTrue(got['GPU']['fullscreen'])
+            self.assertEqual(got['General'], before['General'])
+            self.assertEqual((got['Network']['p2p_port'], got['Network']['disable_https']), (3658, False), 'other Network keys stay')
+            self.assertTrue(got['GPU']['fullscreen_x'])
             for sec, keys in D1_CONFIG.items():
                 for k, v in keys.items():
                     self.assertEqual(got[sec][k], v, f'{sec}.{k}')
+            self.assertEqual(self.update(cfg).stdout.strip(), 'unchanged')
+
+    def test_stale_general_copies_move_to_network(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / 'config.json'
+            before = {"General": {"connected_to_network": False, "shad_net_enabled": False, "shadnet_server": "x:1",
+                                  "shadnet_webapi_server": "", "enable_upnp": True, "volume_slider": 50, "show_splash": True},
+                      "Vulkan": {"gpu_id": -1}}
+            cfg.write_text(json.dumps(before), encoding='utf-8')
+            self.assertEqual(self.update(cfg).stdout.strip(), 'updated')
+            got = json.loads(cfg.read_text(encoding='utf-8'))
+            self.assertEqual(got['General'], {"volume_slider": 50, "show_splash": True}, 'only the five network keys leave General')
+            self.assertEqual(got['Network'], D1_CONFIG['Network'])
+            self.assertEqual(got['Vulkan'], {"gpu_id": -1, "pipeline_cache_enabled": True})
             self.assertEqual(self.update(cfg).stdout.strip(), 'unchanged')
 
     def test_a_file_that_is_not_json_is_left_alone(self):
@@ -611,10 +629,10 @@ class EmulatorConfig(unittest.TestCase):
             self.assertTrue(absent['ok'])
             self.assertIn('created', absent['detail'])
             cfg.parent.mkdir()
-            cfg.write_text(json.dumps({"General": {"shad_net_enabled": False}}), encoding='utf-8')
+            cfg.write_text(json.dumps({"Network": {"shad_net_enabled": False}}), encoding='utf-8')
             wrong = check()
             self.assertFalse(wrong['ok'])
-            self.assertIn('General.shad_net_enabled', wrong['detail'])
+            self.assertIn('Network.shad_net_enabled', wrong['detail'])
             self.assertIn('Start a session', wrong['fix'])
             before = cfg.read_bytes()
             self.assertEqual(self.update(cfg).stdout.strip(), 'updated')

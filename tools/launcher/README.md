@@ -36,7 +36,7 @@ of the game is in the zip.
    that contains exactly one `CUSA00219` folder. Press **Save and check**: the launcher writes
    `%APPDATA%\d1reimagined\paths.json`, or the file `D1_PATHS_CONFIG` names as in `tools/ps4_setup/D1Paths.ps1` (`root`, `game`, `shadps4`, `server_bin`; other keys already in it are kept) and runs
    `pwsh -NoProfile -ExecutionPolicy Bypass -File tools\ps4_setup\d1-tester-setup.ps1 -Json`. Each check (pwsh, game, eboot_pin, param_sfo,
-   packages, manifest, eboot_elf, emulator, servers, network; an id the launcher does not know is shown as a plain row) is a row: a tick or a cross, what was found, and the fix.
+   packages, manifest, eboot_elf, emulator, emulator_config, servers, network; an id the launcher does not know is shown as a plain row) is a row: a tick or a cross, what was found, and the fix.
 3. **Prepare game data** appears when the manifest or eboot_elf check fails (it runs the same script with `-MakeManifest`; it can take a
    while, the window stays responsive).
 4. **Set up network (administrator)** appears when the network check fails. It runs `tools\ps4_setup\d1-lab-net.cmd`
