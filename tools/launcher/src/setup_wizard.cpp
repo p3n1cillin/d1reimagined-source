@@ -44,6 +44,7 @@ struct JobState {
     std::vector<d1l::CheckResult> checks;
     unsigned long exitCode = 1;
     std::wstring note;  // a problem that stopped the job (script missing, UAC declined...)
+    bool networkLeftRunning = false;  // the elevated network setup outlived the wait
 };
 
 struct Wizard {
@@ -52,6 +53,7 @@ struct Wizard {
     HFONT font = nullptr;
     std::wstring root, pwsh;
     bool busy = false;  // UI thread only: set by run(), cleared by done()
+    bool networkLeftRunning = false;  // UI thread only: never start a second elevated setup while one may run
     std::shared_ptr<JobState> state;
 } w;
 
@@ -270,8 +272,9 @@ void workNetwork(JobState& j) {
         GetExitCodeProcess(sei.hProcess, &code);
         CloseHandle(sei.hProcess);
         if (waited != WAIT_OBJECT_0) {
+            j.networkLeftRunning = true;
             j.note = L"The network setup is still running after ten minutes. Destiny stopped waiting but did not stop it. "
-                     L"When it has finished, press Save and check.";
+                     L"When it has finished, press Save and check. To run it again, restart Destiny.";
         } else {
             workCheck(j);
             if (code != 0 && j.note.empty()) j.note = L"The network setup ended with exit code " + std::to_wstring(code) + L".";
@@ -313,6 +316,8 @@ void done() {
     const JobState& j = *w.state;
     showResults(j.checks, j.note);
     showOffers(j.checks);
+    if (j.networkLeftRunning) w.networkLeftRunning = true;
+    if (w.networkLeftRunning) EnableWindow(w.network, FALSE);
     if (d1l::allChecksPassed(j.checks, j.exitCode) && j.note.empty()) {
         setStatus(L"Everything is ready. Close this window and press Play (orbit) or Mission 1.");
     } else if (j.note.empty()) {

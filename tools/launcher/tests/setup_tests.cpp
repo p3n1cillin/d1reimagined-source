@@ -75,6 +75,16 @@ int main() {
     EXPECT(!pickDumpFolder(tmp / "does-not-exist").ok);
     EXPECT(!pickDumpFolder(fs::path()).ok);
 
+    // Non-ASCII folders come back as UTF-8, whatever the ANSI code page (u-umlaut = C3 BC, e-acute = C3 A9).
+    const fs::path uml = tmp / pathFromUtf8("J\xC3\xBCrgen") / "CUSA00219";
+    makeDump(uml);
+    p = pickDumpFolder(uml.parent_path());
+    EXPECT(p.ok && p.folder.find("J\xC3\xBCrgen/CUSA00219") != std::string::npos);
+    EXPECT(pickDumpFolder(pathFromUtf8(p.folder)).ok);  // and round-trips
+    const ReleasePaths jose = releasePaths(pathFromUtf8("C:\\Jos\xC3\xA9"));
+    EXPECT(jose.shadps4 == "C:/Jos\xC3\xA9/bin/shadPS4" && jose.serverBin == "C:/Jos\xC3\xA9/bin/servers");
+    EXPECT(defaultDataRoot("D:\\Jos\xC3\xA9") == "D:/Jos\xC3\xA9/D1Reimagined");
+
     // paths.json: new file, and a merge that keeps other keys and their order.
     std::string out, err;
     EXPECT(mergePathsJson("", "D:/data", "E:/CUSA00219", "C:/rel/bin/shadPS4", "C:/rel/bin/servers", out, err));

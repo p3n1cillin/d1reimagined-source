@@ -16,8 +16,10 @@ namespace fs = std::filesystem;
 
 namespace {
 
+// UTF-8, whatever the ANSI code page: paths.json and the rest of the launcher's strings are UTF-8.
 std::string forward(const fs::path& p) {
-    return p.generic_string();
+    const std::u8string u = p.generic_u8string();
+    return std::string(u.begin(), u.end());
 }
 
 bool equalsNoCase(const std::string& a, std::string_view b) {
@@ -54,7 +56,7 @@ ReleasePaths releasePaths(const fs::path& exeDir) {
 
 std::string defaultDataRoot(std::string_view localAppData) {
     if (localAppData.empty()) return {};
-    return forward(fs::path(std::string(localAppData)) / "D1Reimagined");
+    return forward(pathFromUtf8(localAppData) / "D1Reimagined");
 }
 
 std::string cleanPathInput(std::string_view text) {
