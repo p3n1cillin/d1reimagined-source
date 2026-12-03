@@ -438,6 +438,12 @@ $userDir = Join-Path (Split-Path $exe) 'user'
 # a stock build ignores it and falls back to its blocked 1.1.1.1 probe.
 if ($LabIp) { $env:D1_GUEST_IP = $LabIp } else { Remove-Item env:D1_GUEST_IP -ErrorAction SilentlyContinue }
 $receipt.guestIpOverride = $env:D1_GUEST_IP
+# Tester mode only: a fresh shadPS4 has the network and the local shadNet off, so it could not reach these servers.
+# Only the settings in shadps4-config.d1.json are set; every other key stays. Lab mode never touches config.json.
+# (The launcher saves config.json before this and restores it after the session, so these keys are set again each start.)
+if ($Tester -and -not $NoEmulator) {
+    $receipt.emulatorConfig = Update-D1EmulatorConfig (Join-Path $userDir 'config.json')
+}
 $started = Get-Date
 $emu = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru `
     -ArgumentList ($(if ($ClientPatch) { @('-p', "`"$((Get-Item -LiteralPath $ClientPatch).FullName)`"") } else { @('-i') }) + @('-g', "`"$launch`""))
