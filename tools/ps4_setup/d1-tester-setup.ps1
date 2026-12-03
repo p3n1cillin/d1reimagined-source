@@ -179,7 +179,7 @@ else {
         $sha = Get-Sha $eboot
         $ok = $len -eq $entry.launch_bytes -and $sha -eq $entry.launch_sha256
         Add-Check 'eboot_pin' $ok $(if ($ok) { "build $($reg.Build) ($($entry.build_label)): $len bytes, pin ok" } else { "not build $($reg.Build)'s pinned image: $len bytes, sha256 $sha (expected $($entry.launch_bytes) bytes, $($entry.launch_sha256))" }) `
-            'Only CUSA00219 build 56578 (package version 01.33) is supported. Update the game on your console to the final version and dump it again.'
+            "Only CUSA00219 build $($entry.build_label)$(if ($entry.package_version) { " (package version $($entry.package_version))" }) is supported. Update the game on your console to the final version and dump it again."
     }
 }
 

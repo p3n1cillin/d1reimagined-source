@@ -80,9 +80,12 @@ pwsh -NoProfile -File tools/ps4_setup/d1-tester-setup.ps1 -Json
 pwsh -NoProfile -File tools/ps4_setup/d1-tester-setup.ps1 -MakeManifest
 ```
 
-The checks are `pwsh`, `game`, `eboot_pin`, `param_sfo`, `packages`, `manifest`, `emulator`, `servers` and
-`network` (the contained boot's own checks, read only; the fix is `tools\ps4_setup\d1-lab-net.cmd`, run
-once as administrator). The script changes nothing except the manifest file with `-MakeManifest`.
+The checks are `pwsh`, `game`, `eboot_pin`, `param_sfo`, `packages`, `manifest`, `eboot_elf`, `emulator`,
+`emulator_config`, `servers` and `network` (the contained boot's own checks, read only; the fix is
+`tools\ps4_setup\d1-lab-net.cmd`, run once as administrator). The script changes nothing except the manifest
+and the plain ELF the servers read (`D1_EBOOT`) with `-MakeManifest`. In tester mode the contained boot also
+sets the network and local shadNet settings of `tools/ps4_setup/shadps4-config.d1.json` in the emulator's
+`user\config.json` before it starts (other keys are kept; lab mode never touches that file).
 
 ## Running it
 
