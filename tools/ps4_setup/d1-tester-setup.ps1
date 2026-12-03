@@ -11,6 +11,9 @@ CUSA00219 build 56578 dump, holding eboot.bin, sce_sys\param.sfo and packages\. 
 folder), D1_MANIFEST (the served manifest file). Pins (size, SHA-256) come from the build registry,
 ps4/capture-rig/builds.json, or the file D1_BUILDS names.
 
+The network check also needs, for d1-responder, d1-activity-host and shadnet-server in ServerBin, an enabled
+inbound Allow rule covering 10.77.0.2 (made by d1-lab-net.ps1) and no enabled inbound Block rule for them.
+
 One check per line; -Json prints each as {"check","ok","detail","fix"}. Exit 0 when all eleven pass, else 1.
 The checks are: pwsh, game, eboot_pin, param_sfo, packages, manifest, eboot_elf, emulator, emulator_config, servers, network.
 Nothing on the system is changed, except by -MakeManifest, which writes the manifest file.
@@ -41,6 +44,7 @@ param(
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)   # piped -Json output is UTF-8
 . (Join-Path $PSScriptRoot 'D1Paths.ps1')
+. (Join-Path $PSScriptRoot 'd1-lab-net.ps1')   # dot-sourced: only the server firewall functions (rule specs, rule check); nothing runs
 $IsWin = ($PSVersionTable.PSEdition -eq 'Desktop') -or $IsWindows
 $Exe = if ($IsWin) { '.exe' } else { '' }
 $ServerNames = @('d1-responder', 'd1-activity-host', 'shadnet-server', 'd1-oracle', 'd1-pkg')
@@ -265,6 +269,11 @@ function Get-NetworkProblems {
         $expected = @('0.0.0.0-10.76.255.255', '10.78.0.0-255.255.255.255', '::-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff') | Sort-Object
         if ((@($ranges) -join ',') -ne ($expected -join ',')) { $p.Add('emulator block covers everything except 10.77.0.0/24') }
     }
+    # The release's servers: an enabled inbound Allow rule covering the lab address for each, and no Block rule.
+    if ($serverBin -and (Test-Path -LiteralPath $serverBin -PathType Container)) {
+        $programs = @($D1ServerExes | ForEach-Object { Join-Path (Get-Item -LiteralPath $serverBin).FullName $_ } | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
+        foreach ($m in @(Get-D1ServerFirewallProblems @(Get-D1ServerFirewallRules $programs) $programs $LabIp)) { $p.Add($m) }
+    }
     $hostsFile = Join-Path $PSScriptRoot 'd1-hosts.txt'
     $hostsText = Get-Content -LiteralPath "$env:SystemRoot\System32\drivers\etc\hosts" -ErrorAction SilentlyContinue
     $wanted = @(Get-Content -LiteralPath $hostsFile | Where-Object { $_ -match '^\s*127\.0\.0\.1\s+(\S+)' } | ForEach-Object { ($_ -split '\s+')[1] })
@@ -272,7 +281,7 @@ function Get-NetworkProblems {
     if ($missing.Count) { $p.Add("hosts redirects applied ($($missing.Count) of $($wanted.Count) missing)") }
     $p
 }
-$netFix = 'Run tools\ps4_setup\d1-lab-net.cmd as administrator (once): it adds the lab adapter, the emulator''s firewall block and the hosts redirects.'
+$netFix = 'Run tools\ps4_setup\d1-lab-net.cmd as administrator (the launcher''s Set up network (administrator) button) again: it adds the lab adapter, the emulator''s firewall block, the hosts redirects and, when this release''s bin\servers folder exists, the allow rules for its servers (and removes the block rules Windows made when its prompt for them was cancelled). A Block rule you made yourself for a server must be removed by hand.'
 try {
     $netProblems = @(Get-NetworkProblems)
     Add-Check 'network' ($netProblems.Count -eq 0) $(if ($netProblems.Count) { "failing: $($netProblems -join '; ')" } else { "lab network ready ($LabIp, firewall block, hosts)" }) $netFix
