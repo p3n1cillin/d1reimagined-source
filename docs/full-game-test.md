@@ -55,7 +55,8 @@ You need the same inputs as any lab run. The launcher checks each one and names 
 ## Tester mode
 
 A tester with the release (this repository's files plus the prebuilt servers and emulator) and their own
-PS4 dump of CUSA00219 build 56578 needs no Rust, no cargo, no Git openssl and no lab folder. Set
+PS4 dump of CUSA00219 build 56578 (US, update 01.33 only; the EU/German release CUSA00568 and other regions or
+updates are not supported yet) needs no Rust, no cargo, no Git openssl and no lab folder. Set
 (environment variable, or the lowercase key in `paths.json`, see `tools/ps4_setup/paths.example.json`):
 
 | Variable | Key | Holds |
