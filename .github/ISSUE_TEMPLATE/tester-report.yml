@@ -1,0 +1,79 @@
+name: Tester report
+description: Report what happened when you ran a tester release (Destiny.exe).
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing. Read [docs/TESTING.md](https://github.com/p3n1cillin/d1reimagined-source/blob/main/docs/TESTING.md) first. Please don't attach or paste anything from your game dump, account ids, keys, your IP address or personal paths. Reports that include them are removed.
+  - type: input
+    id: release
+    attributes:
+      label: Release version
+      description: The version in `RELEASE.txt` (the first line), with the source commit.
+      placeholder: "0.1.0, source commit abc1234"
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version
+      description: For example Windows 11 24H2 (run `winver`).
+    validations:
+      required: true
+  - type: input
+    id: gpu
+    attributes:
+      label: GPU and driver
+      description: Model and driver version.
+    validations:
+      required: true
+  - type: dropdown
+    id: session
+    attributes:
+      label: Which session
+      options:
+        - Orbit
+        - Mission 1 (A Guardian Rises)
+        - Setup window
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: checks
+    attributes:
+      label: Setup window check results
+      description: Paste the results shown in the Setup window.
+      render: text
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Attach the emulator log and the launcher log (%LOCALAPPDATA%\d1reimagined\destiny-launcher.log) by dragging the files here. Remove your IP address, user name and any path with your name in it first. Never attach the run folder, the data folder's files, or anything from your dump.
+  - type: textarea
+    id: screenshots
+    attributes:
+      label: Screenshots (optional)
+      description: Screenshots of the game are fine. Don't include account or console ids.
+  - type: checkboxes
+    id: inputs
+    attributes:
+      label: Inputs
+      options:
+        - label: This report contains nothing from my game dump, no keys, no account or console ids, no IP address and no personal paths.
+          required: true
