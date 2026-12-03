@@ -1,0 +1,165 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Checks on tools/launcher (Destiny.exe, the one-click launcher) that need no compiler and no game files.
+
+The C++ core has its own unit tests (tools/launcher/build.ps1 -Test). Here: every source file carries the
+SPDX header and the contributor's copyright line, the README documents every knob the Settings window
+writes, no launcher source changes the system (admin, firewall, hosts), and the session script parses and,
+on Windows, prints a dry run for each session without starting anything.
+"""
+import os
+import re
+import shutil
+import subprocess
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+LAUNCHER = ROOT / "tools" / "launcher"
+SOURCES = [p for p in LAUNCHER.rglob("*") if p.is_file() and "build" not in p.relative_to(LAUNCHER).parts
+           and p.suffix in {".cpp", ".h", ".ps1", ".txt", ".env", ".md"}]
+PWSH = shutil.which("pwsh")
+
+
+class LauncherFiles(unittest.TestCase):
+    def test_every_file_has_the_licence_and_the_contributor_line(self):
+        self.assertTrue(SOURCES, "no launcher files found")
+        for p in SOURCES:
+            head = p.read_text(encoding="utf-8")[:600]
+            self.assertIn("SPDX-License-Identifier: GPL-2.0-or-later", head, p.name)
+            self.assertIn("Copyright 2026 xpbeats00-sudo (Platinum Banner)", head, p.name)
+
+    def test_the_readme_documents_every_knob_the_settings_write(self):
+        written = set(re.findall(r'k\["(D1_[A-Z0-9_]+)"\]', (LAUNCHER / "src" / "session.cpp").read_text(encoding="utf-8")))
+        self.assertGreater(len(written), 10)
+        readme = (LAUNCHER / "README.md").read_text(encoding="utf-8")
+        self.assertEqual([k for k in sorted(written) if k not in readme], [])
+        for key in ("D1_LAUNCHER_WIDTH", "D1_LAUNCHER_HEIGHT", "D1_LAUNCHER_TOWER_NPCS"):
+            self.assertIn(key, readme)
+
+    def test_nothing_changes_the_system(self):
+        # The contributor's launcher carried admin helpers and a hosts check; this one points at the lab's own setup.
+        banned = re.compile(r"RunAs|netsh|New-NetFirewall|drivers[\\/]+etc|Set-DnsClient|Add-Content[^\n]*hosts|requireAdministrator", re.I)
+        for p in SOURCES:
+            if p.suffix == ".md":
+                continue
+            self.assertIsNone(banned.search(p.read_text(encoding="utf-8")), p.name)
+
+    def test_the_knobs_the_script_defaults_to_exist_in_the_profiles(self):
+        # The orbit profile is lab-base.env plus optional PC-client knobs, each with a comment line above it.
+        text = (LAUNCHER / "session-base.env").read_text(encoding="utf-8").splitlines()
+        self.assertTrue(any(line.startswith("@include ../../ps4/profiles/lab-base.env") for line in text))
+        self.assertTrue((ROOT / "ps4" / "profiles" / "lab-base.env").is_file())
+        for i, line in enumerate(text):
+            if re.match(r"^\??D1_[A-Z0-9_]+=", line):
+                self.assertTrue(line.startswith("?"), f"{line}: a launcher knob must be optional (?)")
+                self.assertTrue(text[i - 1].startswith("# "), f"{line}: needs a comment line above")
+
+
+@unittest.skipUnless(PWSH, "pwsh is not installed: the session script is not parsed or run")
+class SessionScript(unittest.TestCase):
+    def test_it_parses(self):
+        script = str(LAUNCHER / "Start-D1Session.ps1")
+        cmd = ("$e=$null;$t=$null;[void][System.Management.Automation.Language.Parser]::ParseFile($env:D1_SCRIPT,[ref]$t,[ref]$e);"
+               "if($e){$e|ForEach-Object{$_.Message};exit 1}")
+        out = subprocess.run([PWSH, "-NoProfile", "-Command", cmd], capture_output=True, text=True,
+                             env={**os.environ, "D1_SCRIPT": script})
+        self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+
+    def _dry(self, session, settings_text):
+        env = dict(os.environ)
+        with tempfile.TemporaryDirectory() as lab:
+            env["D1_ROOT"] = lab
+            settings = Path(lab) / "launcher.env"
+            settings.write_text(settings_text, encoding="utf-8")
+            out = subprocess.run(
+                [PWSH, "-NoProfile", "-File", str(LAUNCHER / "Start-D1Session.ps1"), "-Session", session, "-Name", "t-" + session,
+                 "-Settings", str(settings), "-DryRun"], capture_output=True, text=True, env=env, timeout=180)
+            self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+            self.assertFalse(Path(lab, "d1preservation-main").exists(), "a dry run wrote into the lab folder")
+            return out.stdout
+
+    @unittest.skipUnless(os.name == "nt", "the lab scripts' dry runs are Windows paths")
+    def test_mission1_dry_run_names_the_lab_scripts_and_starts_nothing(self):
+        text = self._dry("mission1", "D1_FPS=120\nD1_PC_LAYOUT=\nD1_MOUSE_LOOK_SENS=0.7\nD1_LAUNCHER_WIDTH=2560\n")
+        self.assertIn("d1-agr-run.ps1", text)
+        self.assertIn("d1-agr-postgame-watch.ps1", text)
+        self.assertIn("agr-steps-hand-played.txt", text)
+        self.assertIn("D1_FPS                     120", text)
+        self.assertIn("D1_PC_LAYOUT               (unset)", text)
+        self.assertIn("D1_MOUSE_LOOK_SENS         0.7", text)
+        self.assertNotIn("D1_LAUNCHER", text)  # launcher-only keys are not emulator knobs
+        self.assertIn("-Name t-mission1", text)
+
+    @unittest.skipUnless(os.name == "nt", "the lab scripts' dry runs are Windows paths")
+    def test_tower_dry_run_is_the_start_phase_route(self):
+        text = self._dry("tower", "D1_FPS=120\nD1_LAUNCHER_WIDTH=2560\n")
+        for expected in ("d1-full-game.ps1", "D1_AH_SCRIPTS_START_PHASE=164:6", "activities-start-phase-6.txt", "regions=5:104,6:105",
+                         "D1_AH_SCRIPTS_LIST_RETRY=0", "D1_AH_SCRIPTS_START_DELAY=5", "profile-tutorial-t.bin"):
+            self.assertIn(expected, text)
+        self.assertNotIn("d1-agr-postgame-watch.ps1", text)
+        self.assertNotIn("D1_LAUNCHER", text)
+        self.assertRegex(text, r"D1_FPS\s+=\s+120")  # the setting reached the emulator section, as an optional knob
+        self.assertNotIn("d1-tower-npcs.py", text)  # characters are off unless the setting is on
+        self.assertNotIn("D1_AH_SENSOR_AUTHORITY=3,1,0", text)
+
+    @unittest.skipUnless(os.name == "nt", "the lab scripts' dry runs are Windows paths")
+    def test_tower_characters_variant_stages_the_list_and_swaps_the_world_table(self):
+        text = self._dry("tower", "D1_LAUNCHER_TOWER_NPCS=1\n")
+        self.assertIn("d1-tower-npcs.py", text)
+        self.assertIn("world-table-cine-live.txt", text)
+        self.assertIn("D1_AH_SENSOR_AUTHORITY=3,1,0", text)
+        self.assertIn("sensor-clients-city_tower_all-areas.txt", text)
+        if not (ROOT / "tools" / "ps4_setup" / "d1-tower-npcs.py").is_file():
+            self.assertIn("MISSING tools/ps4_setup/d1-tower-npcs.py", text)  # said clearly when the tool is not in the checkout
+
+    def test_the_tower_rows_the_variant_swaps_exist_twice(self):
+        table = (ROOT / "ps4" / "fixtures" / "56578" / "mission" / "world-table-cine-live.txt").read_text(encoding="utf-8")
+        self.assertEqual(table.count("sensor-clients-city_tower_default1-squads.txt"), 2)
+
+    def test_the_start_phase_table_has_the_row_the_tower_session_extends(self):
+        table = (ROOT / "ps4" / "fixtures" / "56578" / "scripts" / "activities.txt").read_text(encoding="utf-8")
+        rows = [l for l in table.splitlines() if l.startswith("164 act_cosmo_m0_highway ") and "start=113" in l]
+        self.assertTrue(rows and all("regions=" not in l for l in rows))
+
+    def _dry_raw(self, session, settings_bytes, lab_name="lab"):
+        env = dict(os.environ)
+        with tempfile.TemporaryDirectory() as tmp:
+            lab = Path(tmp) / lab_name
+            lab.mkdir()
+            env["D1_ROOT"] = str(lab)
+            settings = Path(tmp) / "launcher.env"
+            settings.write_bytes(settings_bytes)
+            out = subprocess.run(
+                [PWSH, "-NoProfile", "-File", str(LAUNCHER / "Start-D1Session.ps1"), "-Session", session, "-Name", "t-" + session,
+                 "-Settings", str(settings), "-DryRun"], capture_output=True, text=True, env=env, timeout=180)
+            self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+            self.assertFalse((LAUNCHER / ".generated" / ("settings-t-" + session + ".env")).exists(), "the generated profile was left behind")
+            return out.stdout + out.stderr
+
+    @unittest.skipUnless(os.name == "nt", "the lab scripts' dry runs are Windows paths")
+    def test_settings_file_is_read_tolerantly(self):
+        raw = (b"\xef\xbb\xbf  D1_FPS \t=  60  \r\nD1_FPS_FLOOR = 5\r\nD1_LAUNCHER_WIDTH=100000\r\nnot a knob\r\n"
+               b"D1_MOUSE_LOOK_SENS=0\r\nD1_MOUSE_ADS_SENS = 0.7 \r\n")
+        text = self._dry_raw("mission1", raw)
+        self.assertRegex(text, r"D1_FPS\s+60")                      # the BOM and the blanks were handled
+        self.assertRegex(text, r"D1_MOUSE_ADS_SENS\s+0\.7")
+        self.assertNotRegex(text, r"D1_FPS_FLOOR\s+5")              # out of range: ignored
+        self.assertNotRegex(text, r"D1_MOUSE_LOOK_SENS\s+0\b")
+        for warning in ("line 2: D1_FPS_FLOOR", "line 3: D1_LAUNCHER_WIDTH", "line 4: ignored", "line 5: D1_MOUSE_LOOK_SENS"):
+            self.assertIn(warning, text)
+
+    @unittest.skipUnless(os.name == "nt", "the lab scripts' dry runs are Windows paths")
+    def test_a_lab_path_with_blanks_gets_through_every_session(self):
+        for session in ("orbit", "tower", "mission1"):
+            text = self._dry_raw(session, b"D1_FPS=120\r\n", lab_name="my lab folder")
+            # mission1 hands d1-agr-run.ps1 the 8.3 short names (it passes paths on unquoted); the others keep the folder name
+            self.assertIn("MYLABF~1" if session == "mission1" else "my lab folder", text)
+            if session != "mission1":
+                # the generated profile includes the session profile by a relative name (the lab's @include takes no blanks)
+                self.assertIn("@include ../session-" + ("tower" if session == "tower" else "base") + ".env", text)
+                self.assertRegex(text, r"D1_FPS\s+=\s+120")           # d1-full-game.ps1 read the generated profile
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -67,5 +67,16 @@ in this repository. The settings generator is project code derived from the nati
 - Bungie's Destiny 1 manifest, as [DIM](https://github.com/DestinyItemManager/DIM) distributes it,
   and the mobile world database: a local input to `tools/ps4_setup/d1-activities-export.py`.
 
+## The one-click launcher (`tools/launcher/`)
+
+`Destiny.exe` is adapted from the launcher of **Platinum Banner**, by
+[xpbeats00-sudo](https://github.com/xpbeats00-sudo): an add-on to this project. The
+window, job object, game-window watch, Settings window, key-binding writer, JSON reader and the
+PowerShell session logic come from it (`SPDX-FileCopyrightText: Copyright 2026 xpbeats00-sudo (Platinum Banner)` in
+each file). Its parts derived from D1 Reimagined are GPL-2.0-or-later, and so is the adaptation. What it dropped:
+its own copy of the lab's start-up, its hosts-file check and its administrator helper scripts; the contained boot
+and the documented lab network setup do that work here. Platinum Banner's other source (its native-port
+experiments and emulator patches) is not part of this repository.
+
 Each upstream project retains its own licence. Consult that project's licence before copying
 or redistributing its implementation; these links do not grant additional rights.
