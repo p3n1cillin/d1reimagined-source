@@ -361,7 +361,7 @@ function Need([string]$what, [string]$path, [bool]$ok, [string]$detail = '', [sw
     if (-not $ok) { if ($Soft) { Warn "${what}: $detail $path" } else { Problem "missing ${what}: $path$(if ($detail) { " ($detail)" })" } }
 }
 $buildId = $null
-# The registry: WORKSPACE\capture-riguilds.json, or this repository's own when there is none (tester mode).
+# The registry: WORKSPACE\capture-rig\builds.json, or this repository's own when there is none (tester mode).
 $registryPath = $null; $registry = $null
 try { $reg = Get-D1BuildRegistry; $registryPath = $reg.Path; $registry = $reg.Registry } catch { $registryPath = "<$($_.Exception.Message)>" }
 if ($registry) {

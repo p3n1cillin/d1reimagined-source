@@ -56,7 +56,7 @@ function Get-Sha([string]$Path) { (Get-FileHash -LiteralPath $Path -Algorithm SH
 #   and program headers.  Entry flags: 0x2 encrypted, 0x4 signed, 0x8 compressed, 0x800 blocked (a data
 #   segment), bits 20..31 the index of the program header the data belongs to.
 # Each data segment goes to its program header's p_offset; the rest is zero. The bytes after the last
-# data segment's end in the SELF are the end of the ELF image (program headers that no segment names,
+# data segment's end (the one ending last in the SELF) are the end of the ELF image (program headers that no segment names,
 # e.g. the dynlib tables): they continue the ELF where the last segment stopped. Nothing is decrypted: a
 # segment marked encrypted or compressed is refused. Returns the ELF bytes.
 function Convert-D1SelfToElf([byte[]]$Self) {
@@ -78,7 +78,7 @@ function Convert-D1SelfToElf([byte[]]$Self) {
     if ($size -gt 512MB) { throw 'the ELF would be implausibly large' }
     $out = New-Object byte[] $size
     [Buffer]::BlockCopy($Self, $elf, $out, 0, [int]$headEnd)
-    $elfEnd = -1; $selfEnd = -1
+    $elfEnd = -1; $selfEnd = -1   # of the data segment that ends last in the SELF
     for ($i = 0; $i -lt $count; $i++) {
         $e = 0x20 + 0x20 * $i
         $flags = [BitConverter]::ToUInt64($Self, $e)
@@ -91,7 +91,7 @@ function Convert-D1SelfToElf([byte[]]$Self) {
         if ($len -le 0) { continue }
         if ($off + $len -gt $Self.Length) { throw "segment $i is outside the file" }
         [Buffer]::BlockCopy($Self, [int]$off, $out, [int]$ph[$idx].Offset, [int]$len)
-        $elfEnd = $ph[$idx].Offset + $len; $selfEnd = $off + $len
+        if ($off + $len -gt $selfEnd) { $elfEnd = $ph[$idx].Offset + $len; $selfEnd = $off + $len }
     }
     $tail = [Math]::Min($size - $elfEnd, $Self.Length - $selfEnd)
     if ($elfEnd -ge 0 -and $tail -gt 0) { [Buffer]::BlockCopy($Self, [int]$selfEnd, $out, [int]$elfEnd, [int]$tail) }
