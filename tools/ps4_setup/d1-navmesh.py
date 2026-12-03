@@ -125,11 +125,13 @@ def tag_arg(tag):
     return '%02x%02x%02x%02x' % (tag & 255, (tag >> 8) & 255, (tag >> 16) & 255, tag >> 24)
 
 
-def list_tags(packages, family=None):
+def list_tags(packages, family=None, every=False):
     """Nav-mesh tags in the packages folder: list of (tag, package family, package file). Reads each
-    destination package's entry table, newest patch of each package only. family filters by substring."""
+    destination package's entry table (every=True: every package, e.g. mission-only areas such as A Guardian
+    Rises' highway, which no destination package covers), newest patch of each package only. family filters
+    by substring."""
     best = {}
-    for p in glob.glob(os.path.join(str(packages), 'ps4_*destination*_????_?.pkg')):
+    for p in glob.glob(os.path.join(str(packages), 'ps4_*_????_?.pkg' if every else 'ps4_*destination*_????_?.pkg')):
         m = re.match(r'(ps4_.*)_([0-9a-f]{4})_(\d)\.pkg$', os.path.basename(p))
         if not m or (family and family not in m.group(1)):
             continue
@@ -226,7 +228,7 @@ def cmd_extract(a):
     if a.tag:
         tags = [int(t, 16) for t in a.tag]
     else:
-        tags = [t for t, _, _ in list_tags(packages, a.family)]
+        tags = [t for t, _, _ in list_tags(packages, a.family, a.every_package)]
     if a.list:
         for t in tags:
             print('0x%08x' % t)
@@ -277,6 +279,7 @@ def main(argv=None):
     e = sub.add_parser('extract', help='unpack nav tags from the packages into the cache folder')
     e.add_argument('--family', help='only packages whose name contains this (e.g. cosmo)')
     e.add_argument('--tag', action='append', help='a tag hash (0x80c98053); repeatable')
+    e.add_argument('--every-package', action='store_true', help='scan every package, not only *_destination_* ones')
     e.add_argument('--list', action='store_true', help='list the tags and stop')
     for p in (e, sub.add_parser('info'), sub.add_parser('path')):
         p.add_argument('--cache', help='cache folder (D1_NAVMESH_CACHE; default <D1_ROOT>/private/navmesh-cache)')
