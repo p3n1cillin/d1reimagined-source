@@ -8,7 +8,8 @@
 # key_table_start + key_offset; data sits at data_table_start + data_offset. data_fmt 0x0004 and 0x0204
 # are UTF-8 text, 0x0404 is a u32. Nothing is read beyond the file; anything out of range is "unreadable".
 
-# Regions the project can name by title id (a hint for a tester, not a support list).
+# Regions the project can name by title id (a hint for a tester, not a support list). From the public
+# PlayStation Store listings: UP0002-CUSA00219 (US; the Asia English edition uses it too), EP0002-CUSA00568 (Europe).
 $script:D1KnownTitles = @{ 'CUSA00568' = 'Europe/Germany'; 'CUSA00219' = 'US' }
 
 # Returns [pscustomobject]@{ Ok; Error; TitleId; Version; AppVer; Category; Values } (Values: key -> string or int).
@@ -37,7 +38,7 @@ function Read-D1Sfo([string]$Path) {
         if ($d0 + $len -gt $b.Length) { $r.Error = $bad; return $r }
         if ($fmt -eq 0x0404) {
             if ($len -lt 4) { $r.Error = $bad; return $r }
-            $r.Values[$key] = [int][BitConverter]::ToUInt32($b, [int]$d0)
+            $r.Values[$key] = [long][BitConverter]::ToUInt32($b, [int]$d0)   # u32: any value fits a long
         } elseif ($fmt -eq 0x0004 -or $fmt -eq 0x0204) {
             $s = [Text.Encoding]::UTF8.GetString($b, [int]$d0, [int]$len)
             $r.Values[$key] = $s.TrimEnd([char]0)
@@ -59,7 +60,8 @@ function Get-D1DumpMismatch([string]$SfoPath, $Entry) {
     $supported = "the project supports only the US release $wantTitle, update $wantVer, for now"
     if ($wantTitle -and $sfo.TitleId -ne $wantTitle) {
         $name = if ($script:D1KnownTitles.ContainsKey([string]$sfo.TitleId)) { " ($($script:D1KnownTitles[[string]$sfo.TitleId]))" } else { '' }
-        $d = "this dump is $($sfo.TitleId)$name; $supported"
+        $id = if ($sfo.TitleId) { $sfo.TitleId } else { 'a dump with no TITLE_ID' }
+        $d = "this dump is $id$name; $supported"
         return [pscustomobject]@{ Detail = $d; Fix = "Use a dump of the US version ($wantTitle) with update $wantVer."; Hint = $d }
     }
     if ($wantVer -and $sfo.Version -ne $wantVer) {

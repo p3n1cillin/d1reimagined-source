@@ -123,9 +123,9 @@ ELF = make_elf()
 EBOOT = make_self(ELF)
 
 
-def make_sfo(title_id='CUSA00219', version='01.33', app_ver='01.00', category='gd'):
+def make_sfo(title_id='CUSA00219', version='01.33', app_ver='01.00', category='gd', attribute=0):
     """A synthetic param.sfo: the public SFO layout with text entries and one integer (no game bytes)."""
-    rows = [('APP_VER', app_ver), ('ATTRIBUTE', 0), ('CATEGORY', category), ('TITLE_ID', title_id), ('VERSION', version)]
+    rows = [('APP_VER', app_ver), ('ATTRIBUTE', attribute), ('CATEGORY', category), ('TITLE_ID', title_id), ('VERSION', version)]
     keys, data, ents = b'', b'', b''
     for k, v in rows:
         if isinstance(v, int):
@@ -715,6 +715,13 @@ class DumpRegion(unittest.TestCase):
             r = pwsh(['-Command', code], dict(os.environ))
             self.assertEqual(r.returncode, 0, r.stderr)
             return json.loads(r.stdout)
+
+    def test_an_integer_with_the_top_bit_set_reads(self):
+        # u32 fields such as ATTRIBUTE can use all 32 bits; the reader must not overflow an Int32.
+        r = self.read(make_sfo(attribute=0xFFFFFFFF))
+        self.assertTrue(r['Ok'], r)
+        self.assertEqual(r['Values']['ATTRIBUTE'], 0xFFFFFFFF)
+        self.assertEqual(r['TitleId'], 'CUSA00219')
 
     def setup_checks(self, sfo):
         with tempfile.TemporaryDirectory() as tmp:
