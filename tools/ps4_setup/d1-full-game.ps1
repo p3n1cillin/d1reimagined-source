@@ -96,6 +96,9 @@ $loc['RUN'] = Join-Path $runRoot "$stamp-$Name"
 # so a new folder per run asked again on every run (6 Nov 2026). Only one lab runs at a time (the
 # launcher refuses over a running one), and each manifest records the SHA-256 of what it ran.
 $loc['BIN'] = Join-Path (Join-Path $loc.STAGING 'full-game') 'bin'
+# Tester mode (D1_SERVER_BIN): the servers run from that folder itself, never from a copy: its path is
+# stable, so the firewall rules d1-lab-net.ps1 makes for those exact programs keep matching.
+if ($ServerBinDir) { $loc['BIN'] = if (Test-Path -LiteralPath $ServerBinDir -PathType Container) { (Get-Item -LiteralPath $ServerBinDir).FullName } else { $ServerBinDir } }
 
 # -- the profile ----------------------------------------------------------------------------------
 function Resolve-ProfilePath([string]$p, [string]$base) {
@@ -255,7 +258,7 @@ if (-not $DryRun) {
     if ($Only -ne 'emulator' -and $running.Count) { Write-Error "d1-full-game: a lab run is active (process ids $($running.Id -join ', ')); end it first"; exit 2 }
     if ($Only -eq 'emulator' -and @($running | Where-Object ProcessName -eq 'shadPS4').Count) { Write-Error 'd1-full-game: an emulator is already running'; exit 2 }
     if ($problems.Count) { $problems | ForEach-Object { Write-Error "d1-full-game: $_" -ErrorAction Continue }; exit 2 }
-    New-Item -ItemType Directory -Force $loc.RUN, $loc.BIN | Out-Null
+    New-Item -ItemType Directory -Force $(if ($ServerBinDir) { $loc.RUN } else { $loc.RUN, $loc.BIN }) | Out-Null
     Say "d1-full-game $Name ($Only), profile $profilePath"
     if ($wantBuild) {
         if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) { Say 'cargo is not on PATH'; exit 3 }
@@ -561,6 +564,11 @@ if ($DryRun) {
 if ($problems.Count) { Show; exit 2 }
 if ($Only -ne 'emulator') {
     foreach ($b in $Servers) {
+        if ($ServerBinDir) {   # run in place: no copy (the firewall rules are per exact program path)
+            $serverState[$b].sha256 = (Get-FileHash -LiteralPath $serverState[$b].path).Hash.ToLowerInvariant()
+            Say "  $b.exe runs in place from $($loc.BIN) (sha256 $($serverState[$b].sha256.Substring(0, 12)))"
+            continue
+        }
         $dest = Join-Path $loc.BIN "$b.exe"
         Copy-Item -LiteralPath $serverState[$b].path -Destination $dest
         $serverState[$b].sha256 = (Get-FileHash -LiteralPath $dest).Hash.ToLowerInvariant()
