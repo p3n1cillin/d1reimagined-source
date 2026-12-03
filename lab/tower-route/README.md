@@ -121,7 +121,9 @@ no longer reports done on the terrace above it. (`run.py` ignores z.)
 It reads `d1-world-probe.py interactables --near N --json` (or a recorded file), keeps those with a radius of at
 least `--min-radius`, nearest first, and for the first `--n`: snaps each onto the mesh on its own floor (the mesh
 point nearest it, polygon centres and pulled-in corners, within 6 m), walks there with `nav.py x,y,z --post`,
-saves an emulator frame (posted F12, copied from `--screenshots` or `$D1_SHADPS4/user/screenshots`), holds
+turns in place to face the interactable (`bot/walk.py --face=X,Y --post`: only the right stick, until the facing is within
+12 degrees or 4 s pass, LAB; a character vendor's Approach prompt shows only while the player looks at them; a failed
+turn is logged and the hold still happens), saves an emulator frame (posted F12, copied from `--screenshots` or `$D1_SHADPS4/user/screenshots`), holds
 Square (`d1-pad.ps1 -Post Hold:NumPad4:<ms>`), saves another frame and presses Circle twice. `approach.log`
 records the distance of each stop (and skips an interactable when the walk did not end `done` and stopped farther than radius + 1 m, LAB) to the interactable and whether it is inside the radius. `--dry-run` lists
 and plans without keys or walking. Tested offline only (`tests/test_approach.py`).

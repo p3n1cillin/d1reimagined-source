@@ -186,5 +186,45 @@ class Pure(unittest.TestCase):
         self.fail('no jump before the step')
 
 
+class Face(unittest.TestCase):
+    def test_step_sign_and_tolerance(self):
+        turn, err = walk.face_step(0, 0, 0.0, (0, 10))         # target to the left (CCW)
+        self.assertGreater(turn, 0)
+        self.assertAlmostEqual(err, 90, places=3)
+        self.assertLess(walk.face_step(0, 0, 0.0, (0, -10))[0], 0)
+        self.assertEqual(walk.face_step(0, 0, math.radians(85), (0, 10), tol_deg=12)[0], 0.0)
+        self.assertEqual(walk.face_step(0, 0, 0.0, (10, 0))[0], 0.0)
+
+    def face(self, yaw, target, **kw):
+        sim = S.Sim(0.0, 0.0, yaw)
+        io = S.SimIO(sim)
+        return walk.face(target, io, io.send, **kw), sim, io
+
+    def test_turns_in_place_to_the_bearing_without_movement_keys(self):
+        for yaw in (math.radians(170), math.radians(-120), 0.3):
+            r, sim, io = self.face(yaw, (0.0, 10.0))
+            self.assertEqual(r['end'], 'faced', r)
+            self.assertLessEqual(abs(r['yaw_err_deg']), walk.FACE_TOL_DEG)
+            self.assertTrue({n for _, n, down in io.sent if down} <= {'J', 'L'}, io.sent)   # release_all lifts every key
+            self.assertAlmostEqual((sim.x, sim.y), (0.0, 0.0), places=6)
+            self.assertFalse(sim.keys)                         # every key released
+
+    def test_already_facing_sends_nothing(self):
+        r, sim, io = self.face(math.pi / 2, (0.0, 10.0))
+        self.assertEqual((r['end'], r['ticks']), ('faced', 1))
+        self.assertFalse([1 for _, _, down in io.sent if down], io.sent)
+
+    def test_timeout_reports_the_error_and_releases_keys(self):
+        r, sim, io = self.face(math.pi, (10.0, 0.0), max_s=0.1)
+        self.assertEqual(r['end'], 'timeout')
+        self.assertGreater(abs(r['yaw_err_deg']), walk.FACE_TOL_DEG)
+        self.assertFalse(sim.keys)
+
+    def test_parse_face(self):
+        self.assertEqual(walk.parse_face('-12.5,3'), (-12.5, 3.0))
+        with self.assertRaises(ValueError):
+            walk.parse_face('1,2,3')
+
+
 if __name__ == '__main__':
     unittest.main()

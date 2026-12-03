@@ -6,9 +6,11 @@
 Lists the interactables (d1-world-probe.py interactables --near N --json, or --interactables FILE), keeps
 those with a radius of at least --min-radius, nearest first, and for the first --n of them: finds the mesh
 point on the interactable's own floor (|dz| < FLOOR_DZ) nearest to it, walks there (`nav.py x,y,z --navmesh
-CACHE --steer smooth --post`, which reports done only on that floor), saves an emulator frame (posted F12),
-holds Square, saves another frame and presses Circle twice. --dry-run lists and plans only: no keys, no
-walking. --out (default: a new folder under the system temp dir, printed) receives interactables.json, approach.log and
+CACHE --steer smooth --post`, which reports done only on that floor),
+turns the Guardian in place to face the interactable (`bot/walk.py --face=X,Y --post`; a character vendor's
+Approach prompt shows only while the player looks at them), then saves an emulator frame (posted F12), holds
+Square, saves another frame and presses Circle twice. A face that times out is logged and the hold still happens.
+--dry-run lists and plans only: no keys, no walking. --out (default: a new folder under the system temp dir, printed) receives interactables.json, approach.log and
 shot-approach<i>-before/after.png. Frames are copied from --screenshots, default $D1_SHADPS4/user/screenshots;
 without either they are skipped. The log reports each stop's distance to the interactable and whether it is
 inside its radius.
@@ -41,6 +43,7 @@ SHOT_WAIT_S = 2.0
 SHOT_STABLE_S, SHOT_STABLE_MAX_S = 0.3, 3.0   # a frame file is copied once its size holds across two checks
 IMAGE_EXT = ('.png', '.jpg', '.jpeg', '.bmp')
 INTERACT_SLACK = 1.0    # LAB: a walk that did not end done still interacts within radius + this many m
+FACE_MAX_S = 4.0        # LAB: seconds the face step may turn before the hold starts anyway
 HOLD_MS = 4000          # LAB: posted Square hold. Runs tc8-tc11 (build 56578): 1.8 s opened a kiosk but no character
                         # vendor's Approach; 4.0 s opened Eva Levante's screen (tc11).
 
@@ -92,6 +95,23 @@ def parse_status(line):
     """The walker's end status (done, stuck, timeout) from its last line, else None."""
     w = line.split(None, 1)[0] if line.split() else ''
     return w if w in ('done', 'stuck', 'timeout') else None
+
+
+def face_arg(pos):
+    return f'--face={pos[0]:.2f},{pos[1]:.2f}'
+
+
+def parse_face_line(line):
+    """(faced, yaw_err in degrees or None) from walk.py --face's last line, e.g. 'faced (1.0, 2.0, 3.0) yaw_err=4.2
+    after 0.6 s' or 'face timeout (...) yaw_err=-40.0 after 4.0 s' (synthetic); (False, None) for anything else."""
+    faced = line.startswith('faced')
+    err = None
+    if 'yaw_err=' in line:
+        try:
+            err = float(line.split('yaw_err=', 1)[1].split()[0])
+        except (ValueError, IndexError):
+            err = None
+    return (faced, err) if faced or line.startswith('face timeout') else (False, None)
 
 
 def may_interact(status, end, pos, radius, floor_dz=FLOOR_DZ, slack=INTERACT_SLACK):
@@ -171,6 +191,15 @@ class Run:
         else:
             self.note(f'shot {tag}: no file')
 
+    def face(self, tag, pos):
+        """Turn toward the interactable's x,y; log the walker's last line. The hold happens either way."""
+        res = subprocess.run([sys.executable, str(HERE / 'bot' / 'walk.py'), face_arg(pos), '--post',
+                              '--max-s', str(FACE_MAX_S)], cwd=HERE, capture_output=True, text=True)
+        last = (res.stdout.strip().splitlines() or ['?'])[-1]
+        faced, err = parse_face_line(last)
+        self.note(f'{tag}: {last}' + ('' if faced else '; not facing it, holding anyway'))
+        return faced
+
     def interactables(self):
         a = self.a
         if a.interactables:
@@ -234,6 +263,7 @@ class Run:
             if not ok:
                 self.note(f'{tag}: skipped: {why}')
                 continue
+            self.face(tag, pos)
             self.shot(f'approach{k}-before')
             self.pad(f'Hold:NumPad4:{a.hold_ms}')
             time.sleep(a.hold_ms / 1000 + 1.5)
