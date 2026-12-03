@@ -46,7 +46,7 @@ pub mod known {
     /// 1851 with this one; the host's answer was the special weapon's push).
     pub const TUTORIAL_WEAPON_SPECIAL: Known = Known { index: 1131, hash: 0x4BE0_1A52, name: "tutorial_weapon_special" };
 
-    /// D1_AH_HARD_WIPE: the host's wipe incidents (wipe contract: 51539 ids translated by exact name hash).
+    /// D1_AH_HARD_WIPE: the host's wipe incidents (private capture analysis, not in the repository: 51539 ids translated by exact name hash).
     pub const HARD_WIPE: Known = Known { index: 3026, hash: 0xC446_E77C, name: "hard_wipe" };
     pub const INSERTION_POINT: Known = Known { index: 3732, hash: 0xF41E_F26B, name: "insertion_point" };
     /// Unnamed in the catalogue; the host sends it with the wipe's lifetime 3 and at the Gorgons start.

@@ -222,7 +222,7 @@ impl RowTable {
     }
 
     /// D1_AH_HARD_WIPE: the live host's wipe bumped the row-table generation (gen + 1, wrapping)
-    /// and sent a full list (wipe contract, step 3). The client drops what it held of the old one.
+    /// and sent a full list (private capture analysis, wipe step 3). The client drops what it held of the old one.
     pub fn bump_generation(&mut self) -> u8 {
         self.gen = self.gen.wrapping_add(1);
         self.request_full();
@@ -234,7 +234,7 @@ impl RowTable {
         self.gen
     }
 
-    /// D1_AH_HARD_WIPE: every row a wipe resets (wipe contract, step 3), in the images the table
+    /// D1_AH_HARD_WIPE: every row a wipe resets (private capture analysis, wipe step 3), in the images the table
     /// holds; the next full list carries them. Sequences: start -1, step 0xFF. Trigger groups:
     /// state 0. Player bundles (kind 12, A and B): `+8..+15` zeroed. Objectives and timers keep
     /// their values (the full list resends them); the hard-wipe row and the lifetime are the

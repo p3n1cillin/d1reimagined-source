@@ -3147,6 +3147,7 @@ impl ScriptBridge {
     /// Run the wipe's steps that are due at `now` (see [`WIPE_STEPS`]).
     fn wipe_due(&mut self, now: Instant) {
         let Some(mut w) = self.wipe else { return };
+        let key = wipe_incident_key(self.host_id);
         let tick = self.rows.tick(now);
         while let Some(&after) = WIPE_STEPS.get(w.step) {
             if tick < w.start + after {
@@ -3155,10 +3156,10 @@ impl ScriptBridge {
             self.wipe_row(w.start, w.start + after);
             match w.step {
                 0 => {
-                    self.queue_wipe_incident(known::HARD_WIPE.index, |c| Some(hard_wipe_body(c)));
+                    self.queue_wipe_incident(known::HARD_WIPE.index, |c| Some(hard_wipe_body(c, key)));
                     let first = self.encounters.saturating_mul(2);
                     // A wipe re-sends the FIRST index of the current encounter's pair.
-                    if self.queue_wipe_incident(known::INSERTION_POINT.index, |c| insertion_point_body(c, first)).is_none() {
+                    if self.queue_wipe_incident(known::INSERTION_POINT.index, |c| insertion_point_body(c, first, key)).is_none() {
                         tracing::warn!("script bridge: checkpoint index {first} does not fit the 4-bit field; no insertion_point sent");
                     }
                 }
@@ -3181,7 +3182,7 @@ impl ScriptBridge {
                         run.lifetime_unsent = true;
                     }
                     self.set_lifetime();
-                    self.queue_wipe_incident(known::RESTART_370.index, |c| Some(restart_body(c)));
+                    self.queue_wipe_incident(known::RESTART_370.index, |c| Some(restart_body(c, key)));
                     self.send(HostMsg::HardWipe);
                 }
             }
@@ -3202,8 +3203,9 @@ impl ScriptBridge {
         self.pair_phase = Some(index);
         self.encounters += 1;
         let n = self.encounters;
+        let key = wipe_incident_key(self.host_id);
         for i in [2 * n, 2 * n + 1] {
-            if self.queue_wipe_incident(known::INSERTION_POINT.index, |c| insertion_point_body(c, i)).is_none() {
+            if self.queue_wipe_incident(known::INSERTION_POINT.index, |c| insertion_point_body(c, i, key)).is_none() {
                 tracing::warn!("script bridge: checkpoint index {i} does not fit the 4-bit field; no insertion_point sent");
             }
         }
@@ -4018,10 +4020,13 @@ pub fn hard_wipe_knob() -> bool {
 /// `player_spawned_initial` 2014 are [`known`]): with them, the end of a wipe.
 const INCIDENT_PLAYER_RESURRECTED: u32 = 3615;
 
-/// Wipe contract: the 8-byte key of every incident body, constant for the whole captured run.
-/// LAB: a 51539 value; whose id it is (host, session or member) is unknown, so it is sent as captured.
-/// The player key the host uses elsewhere (identity `+0x18`) is not shown to be this one.
-pub const WIPE_INCIDENT_KEY: [u8; 8] = [0x00, 0x1E, 0x26, 0xE9, 0x76, 0x64, 0xDA, 0x00];
+/// Wipe contract: every incident body carries an 8-byte key that stayed constant for a whole live run.
+/// Whose id it is (host, session or member) is unknown, so ours is derived from this host's id: constant
+/// for the run, as observed. The captured value is NOT used: it may identify a live session or player.
+/// LAB: replace with the right id once the field is identified.
+pub fn wipe_incident_key(host_id: u64) -> [u8; 8] {
+    host_id.to_be_bytes()
+}
 
 /// The first 40 bits of the 3732 packed field of the W1 capture's encounter (the Gorgons): bits 0-10
 /// are the constant 00000001100, bits 11-39 the bubble's 29-bit constant.
@@ -4030,33 +4035,33 @@ pub const WIPE_INCIDENT_KEY: [u8; 8] = [0x00, 0x1E, 0x26, 0xE9, 0x76, 0x64, 0xDA
 pub const INSERTION_PACKED_PREFIX: u64 = 0x01_9500_9905;
 
 /// `[u32 big-endian counter][0x60][8-byte key]`: the head of every wipe incident body (13 bytes).
-pub fn incident_head(counter: u32) -> Vec<u8> {
+pub fn incident_head(counter: u32, key: [u8; 8]) -> Vec<u8> {
     let mut b = counter.to_be_bytes().to_vec();
     b.push(0x60);
-    b.extend_from_slice(&WIPE_INCIDENT_KEY);
+    b.extend_from_slice(&key);
     b
 }
 
 /// Incident 3026 `hard_wipe`: the head and 8 zero bytes (21 bytes).
-pub fn hard_wipe_body(counter: u32) -> Vec<u8> {
-    let mut b = incident_head(counter);
+pub fn hard_wipe_body(counter: u32, key: [u8; 8]) -> Vec<u8> {
+    let mut b = incident_head(counter, key);
     b.extend_from_slice(&[0; 8]);
     b
 }
 
 /// Incident 370: the head alone (13 bytes).
-pub fn restart_body(counter: u32) -> Vec<u8> {
-    incident_head(counter)
+pub fn restart_body(counter: u32, key: [u8; 8]) -> Vec<u8> {
+    incident_head(counter, key)
 }
 
 /// Incident 3732 `insertion_point`: the head, the key plus 0x10, and the 6-byte packed field with
 /// the 4-bit checkpoint `index` at bits 40-43 (27 bytes). `None` when the index does not fit 4 bits.
-pub fn insertion_point_body(counter: u32, index: u32) -> Option<Vec<u8>> {
+pub fn insertion_point_body(counter: u32, index: u32, key: [u8; 8]) -> Option<Vec<u8>> {
     if index > 0xF {
         return None;
     }
-    let mut b = incident_head(counter);
-    b.extend_from_slice(&u64::from_be_bytes(WIPE_INCIDENT_KEY).wrapping_add(0x10).to_be_bytes());
+    let mut b = incident_head(counter, key);
+    b.extend_from_slice(&u64::from_be_bytes(key).wrapping_add(0x10).to_be_bytes());
     let packed = (INSERTION_PACKED_PREFIX << 8) | u64::from(index << 4);
     b.extend_from_slice(&packed.to_be_bytes()[2..]);
     Some(b)
@@ -6917,8 +6922,9 @@ mod tests {
 
     // ── D1_AH_HARD_WIPE: the live host's timed wipe (wipe contract) ──
 
+    /// The bodies' key in tests: what `wipe_incident_key` makes of the test bridge's host id.
     fn wipe_key() -> [u8; 8] {
-        WIPE_INCIDENT_KEY
+        wipe_incident_key(HOST)
     }
 
     /// The incident ids and body bytes of a udt 18 struct image (`incident_image`'s layout).
@@ -7030,20 +7036,20 @@ mod tests {
             v.extend_from_slice(&key);
             v
         };
-        assert_eq!(key, [0x00, 0x1E, 0x26, 0xE9, 0x76, 0x64, 0xDA, 0x00]);
-        let b = hard_wipe_body(60);
+        assert_eq!(key, HOST.to_be_bytes(), "the key is this host's id, never the captured one");
+        let b = hard_wipe_body(60, key);
         assert_eq!((b.len(), &b[..13], &b[13..]), (21, head(60).as_slice(), &[0u8; 8][..]));
-        assert_eq!(restart_body(61), head(61));
-        assert_eq!(restart_body(61).len(), 13);
+        assert_eq!(restart_body(61, key), head(61));
+        assert_eq!(restart_body(61, key).len(), 13);
         // W1's Gorgons pair: indices 2 and 3 with the captured prefix 01 95 00 99 05.
-        let p = insertion_point_body(62, 2).unwrap();
+        let p = insertion_point_body(62, 2, key).unwrap();
         assert_eq!(p.len(), 27);
         assert_eq!(&p[..13], head(62).as_slice());
-        assert_eq!(&p[13..21], [0x00, 0x1E, 0x26, 0xE9, 0x76, 0x64, 0xDA, 0x10], "key + 0x10");
+        assert_eq!(&p[13..21], u64::from_be_bytes(key).wrapping_add(0x10).to_be_bytes(), "key + 0x10");
         assert_eq!(&p[21..], [0x01, 0x95, 0x00, 0x99, 0x05, 0x20], "W1 Gorgons: 019500990520");
-        assert_eq!(insertion_point_body(1, 3).unwrap()[26], 0x30);
-        assert_eq!(&insertion_point_body(1, 15).unwrap()[21..], [0x01, 0x95, 0x00, 0x99, 0x05, 0xF0]);
-        assert!(insertion_point_body(1, 16).is_none(), "the checkpoint index is 4 bits");
+        assert_eq!(insertion_point_body(1, 3, key).unwrap()[26], 0x30);
+        assert_eq!(&insertion_point_body(1, 15, key).unwrap()[21..], [0x01, 0x95, 0x00, 0x99, 0x05, 0xF0]);
+        assert!(insertion_point_body(1, 16, key).is_none(), "the checkpoint index is 4 bits");
     }
 
     #[test]
@@ -7083,9 +7089,9 @@ mod tests {
         let inc = rig.incidents();
         let ids: Vec<(u32, u32)> = inc.iter().map(|(t, id, _)| (*t, *id)).collect();
         assert_eq!(ids, [(s + 70, 3026), (s + 70, 3732), (s + 96, 370)]);
-        assert_eq!(inc[0].2, hard_wipe_body(host_counter));
-        assert_eq!(inc[1].2, insertion_point_body(host_counter + 1, 0).unwrap(), "no encounter yet: index 0");
-        assert_eq!(inc[2].2, restart_body(host_counter + 2));
+        assert_eq!(inc[0].2, hard_wipe_body(host_counter, wipe_key()));
+        assert_eq!(inc[1].2, insertion_point_body(host_counter + 1, 0, wipe_key()).unwrap(), "no encounter yet: index 0");
+        assert_eq!(inc[2].2, restart_body(host_counter + 2, wipe_key()));
 
         // The frames: the countdown row, then the reset list with generation + 1 and lifetime 0, its
         // repeat, lifetime 3, and the idle row.
@@ -7170,8 +7176,8 @@ mod tests {
         let a = unpack(&rig.b.take_incident().unwrap());
         let b = unpack(&rig.b.take_incident().unwrap());
         assert!(rig.b.take_incident().is_none());
-        assert_eq!(a, (3732, insertion_point_body(c0, 2).unwrap()));
-        assert_eq!(b, (3732, insertion_point_body(c0 + 1, 3).unwrap()));
+        assert_eq!(a, (3732, insertion_point_body(c0, 2, wipe_key()).unwrap()));
+        assert_eq!(b, (3732, insertion_point_body(c0 + 1, 3, wipe_key()).unwrap()));
         assert_eq!(&a.1[21..], [0x01, 0x95, 0x00, 0x99, 0x05, 0x20], "the W1 Gorgons bytes");
         rig.b.apply(phase(2, "next"), rig.t);
         assert_eq!(unpack(&rig.b.take_incident().unwrap()).1[26], 0x40);
@@ -7181,7 +7187,7 @@ mod tests {
         rig.step(8.0, &shared);
         let inc = rig.incidents();
         assert_eq!(inc[1].1, 3732);
-        assert_eq!(inc[1].2, insertion_point_body(c0 + 4 + 1, 4).unwrap());
+        assert_eq!(inc[1].2, insertion_point_body(c0 + 4 + 1, 4, wipe_key()).unwrap());
     }
 
     /// With the knob off the same inputs produce the same wire output as before: no incidents, no

@@ -493,16 +493,16 @@ pub struct MappedRef {
 pub const HARD_WIPE_SIZE: usize = 32;
 
 /// The countdown timer's constants in the hard-wipe row (`+8`, `+0xC`), identical in both wipes of
-/// the live capture (wipe contract). LAB: 51539 test targets; their meaning is open.
+/// the live capture (private analysis, not in the repository). LAB: 51539 test targets; their meaning is open.
 pub const HARD_WIPE_TIMER_A: u32 = 0xDA67_FA46;
 pub const HARD_WIPE_TIMER_B: u32 = 0x2598_0646;
-/// The countdown's length in deciseconds (`+0x14`): 7.0 s.
+/// The countdown's length in deciseconds (`+0x14`): 7.0 s. LAB: a 51539 test target (both captured wipes).
 pub const HARD_WIPE_COUNTDOWN: i32 = 70;
 
 /// The live mission host's `hardWipeGlobals` image (private live captures, build 51539, two
 /// sessions of one mission): `+0` `armed` follows the running phase's `@hard_wipe` and is 1 through a
 /// wipe; `+1` `live` is 0 outside a wipe, 1 while it counts down, 0 again in the reset list and 1
-/// again afterwards (the wipe contract; before, it was thought always 0); `+2` i8 0; the timer
+/// again afterwards (private capture analysis; before, it was thought always 0); `+2` i8 0; the timer
 /// struct (`0x80800AB3`) at `+4`. Idle, the timer is bool 0, i32 `i32::MIN`, `i32::MAX`, 0, 0, 0 and
 /// f32 1.0. While counting down (`countdown` = the start tick in deciseconds since host start): bool 1,
 /// `+8` = [`HARD_WIPE_TIMER_A`], `+0xC` = [`HARD_WIPE_TIMER_B`], `+0x14` = [`HARD_WIPE_COUNTDOWN`], `+0x18`
