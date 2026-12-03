@@ -92,6 +92,21 @@ class SessionScript(unittest.TestCase):
         self.assertIn("-Name t-mission1", text)
 
     @unittest.skipUnless(os.name == "nt", "the lab scripts' dry runs are Windows paths")
+    def test_every_session_turns_the_discord_presence_on_with_its_state(self):
+        for session, state in (("orbit", "In orbit"), ("tower", "The Tower"), ("mission1", "A Guardian Rises")):
+            text = self._dry(session, "")
+            self.assertRegex(text, r"D1_DISCORD\s+(?:=\s+)?1[ \t]*\r?\n", session)
+            self.assertRegex(text, r"D1_DISCORD_STATE\s+(?:=\s+)?" + re.escape(state) + r"[ \t]*\r?\n", session)
+
+    @unittest.skipUnless(os.name == "nt", "the lab scripts' dry runs are Windows paths")
+    def test_the_settings_file_wins_over_the_discord_defaults(self):
+        for session in ("orbit", "mission1"):
+            text = self._dry(session, "D1_DISCORD=0\nD1_DISCORD_STATE=Custom\n")
+            self.assertRegex(text, r"D1_DISCORD\s+(?:=\s+)?0[ \t]*\r?\n", session)
+            self.assertRegex(text, r"D1_DISCORD_STATE\s+(?:=\s+)?Custom[ \t]*\r?\n", session)
+            self.assertNotRegex(text, r"D1_DISCORD\s+(?:=\s+)?1[ \t]*\r?\n", session)
+
+    @unittest.skipUnless(os.name == "nt", "the lab scripts' dry runs are Windows paths")
     def test_tower_dry_run_is_the_start_phase_route(self):
         text = self._dry("tower", "D1_FPS=120\nD1_LAUNCHER_WIDTH=2560\n")
         for expected in ("d1-full-game.ps1", "D1_AH_SCRIPTS_START_PHASE=164:6", "activities-start-phase-6.txt", "regions=5:104,6:105",
