@@ -36,6 +36,7 @@ JUMP_RISE, JUMP_RISE_RUN = 0.6, 3.0     # a waypoint this much higher within thi
 STUCK_S, STUCK_SPEED = 1.0, 1.0  # progress along the path under this speed for this long = stuck
 STUCK_GIVE_UP_S = 30.0  # LAB: with recovery off, slow progress for this long ends the walk (run.py --give-up)
 RESET_PROGRESS = 3.0             # m of progress after a recovery stage resets the stage count
+ARRIVE_DZ = 2.5                  # LAB: tuning. With a goal z, "done" also needs the player this close in z (m)
 SEARCH_BACK, SEARCH_AHEAD = 2.0, 20.0   # m of path searched around the last progress
 
 Wp = namedtuple('Wp', 'x y z jump narrow', defaults=(None, False, False))
@@ -151,13 +152,15 @@ class Path:
 
 
 class Steerer:
-    def __init__(self, wps, tol=1.5, sprint=True, recover=True, smooth_path=True, dt=TICK):
+    def __init__(self, wps, tol=1.5, sprint=True, recover=True, smooth_path=True, dt=TICK, goal_z=None,
+                 arrive_dz=ARRIVE_DZ):
         raw = [as_wp(w) for w in wps]
         if not raw:
             raise ValueError('empty route')
         self.raw, self.tol, self.sprint_on, self.recover, self.dt = raw, tol, sprint, recover, dt
         self.path = Path(smooth(raw) if smooth_path else raw)
         self.end = (raw[-1].x, raw[-1].y)
+        self.goal_z, self.arrive_dz = goal_z, arrive_dz   # goal_z None: arrival is decided in x,y only
         self.s = self.s_max = 0.0
         self.t0 = self.start = self.last = None
         self.speed = 0.0
@@ -207,7 +210,7 @@ class Steerer:
             inst = math.dist((x, y), self.last[1:]) / (t - self.last[0])
             self.speed = 0.5 * self.speed + 0.5 * inst
         self.last = (t, x, y)
-        if math.dist((x, y), self.end) <= self.tol:
+        if math.dist((x, y), self.end) <= self.tol and (self.goal_z is None or abs(z - self.goal_z) <= self.arrive_dz):
             self.status = 'done'
             return Command(frozenset(), 0.0, 'done', ())
         if self.queue:                       # a recovery stage is playing out

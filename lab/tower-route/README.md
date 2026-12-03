@@ -106,6 +106,26 @@ Layer 0 is taken to be the on-foot player size; layers 1 and 2 are smaller, and 
 `nav.py --navmesh` loads only the tiles within 150 m of both ends and does not exclude a leg after a stuck report.
 `tests/test_navmesh.py` uses synthetic meshes only; checks against real tiles are local and need the cache.
 
+### Walking to a floor, and opening interactables
+
+`nav.py` takes `x,y` (arrival is decided in x,y, as always) or `x,y,z`: the planner picks the floor at z and the
+smooth walker (`--steer smooth`, `bot/walk.py --goal-z`) reports `done` only when the player is also within
+`steer.ARRIVE_DZ` (2.5 m, LAB) of z. The Tower plaza stacks floors (seen in lab runs tc6/tc7, build 56578: a garden terrace near z 6 above the plaza floor near z -4 to -6.5), so a goal given as x,y,z
+no longer reports done on the terrace above it. (`run.py` ignores z.)
+
+`approach.py` visits the client's interactables to open a vendor unattended:
+
+    python lab/tower-route/approach.py --navmesh <CACHE> [--n 3] [--near 40] [--min-radius 1.5] [--hold-ms 1800]
+        [--out DIR] [--screenshots DIR] [--interactables FILE] [--dry-run]
+
+It reads `d1-world-probe.py interactables --near N --json` (or a recorded file), keeps those with a radius of at
+least `--min-radius`, nearest first, and for the first `--n`: snaps each onto the mesh on its own floor (the mesh
+point nearest it, polygon centres and pulled-in corners, within 6 m), walks there with `nav.py x,y,z --post`,
+saves an emulator frame (posted F12, copied from `--screenshots` or `$D1_SHADPS4/user/screenshots`), holds
+Square (`d1-pad.ps1 -Post Hold:NumPad4:<ms>`), saves another frame and presses Circle twice. `approach.log`
+records the distance of each stop (and skips an interactable when the walk did not end `done` and stopped farther than radius + 1 m, LAB) to the interactable and whether it is inside the radius. `--dry-run` lists
+and plans without keys or walking. Tested offline only (`tests/test_approach.py`).
+
 ### The smooth walker (`bot/`, `nav.py --steer smooth`)
 
 `run.py` stops, turns by a timed key press, then walks on. `bot/walk.py` steers like a player instead. About
