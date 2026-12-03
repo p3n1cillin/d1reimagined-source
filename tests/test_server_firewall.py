@@ -16,6 +16,9 @@ import unittest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_tester_mode import FULL_GAME, PWSH, SESSION_PROFILE, SETUP, Layout, norm, pwsh  # noqa: E402
 
+# Windows Firewall rules, Windows paths and drive letters: these only mean something on Windows.
+WINDOWS = sys.platform == 'win32'
+
 LAB_NET = SETUP / 'd1-lab-net.ps1'
 EXES = ('d1-responder.exe', 'd1-activity-host.exe', 'shadnet-server.exe')
 GROUP = 'D1 Reimagined servers'
@@ -63,6 +66,7 @@ class FakeRules:
 
 
 @unittest.skipUnless(PWSH, 'pwsh is not installed')
+@unittest.skipUnless(WINDOWS, 'Windows Firewall and Windows paths')
 class ServerFirewallSpecs(unittest.TestCase):
     def test_specs_are_exact_inbound_allows_on_the_lab_address(self):
         specs = ps_json(r"Get-D1ServerFirewallSpecs 'C:\rel\bin'")
@@ -94,6 +98,7 @@ class ServerFirewallSpecs(unittest.TestCase):
 
 
 @unittest.skipUnless(PWSH, 'pwsh is not installed')
+@unittest.skipUnless(WINDOWS, 'Windows Firewall and Windows paths')
 class CheckEvaluation(FakeRules, unittest.TestCase):
     def test_passes_with_an_allow_for_each_and_no_block(self):
         self.assertEqual(self.problems([rule(p) for p in PROGS]), [])
@@ -154,6 +159,7 @@ class CheckEvaluation(FakeRules, unittest.TestCase):
 
 
 @unittest.skipUnless(PWSH, 'pwsh is not installed')
+@unittest.skipUnless(WINDOWS, 'Windows Firewall and Windows paths')
 class RuleSelection(FakeRules, unittest.TestCase):
     def test_windows_prompt_block_is_removed(self):
         rules = [rule(PROGS[0], 'Block', name='a', DisplayName='d1-responder', Profile='Private', Protocol='TCP'),
@@ -183,6 +189,7 @@ class RuleSelection(FakeRules, unittest.TestCase):
 
 
 @unittest.skipUnless(PWSH, 'pwsh is not installed')
+@unittest.skipUnless(WINDOWS, 'Windows Firewall and Windows paths')
 class OwnServerFolder(unittest.TestCase):
     def tree(self, tmp, exes=EXES, make_bin=True):
         root = Path(tmp) / 'release'
