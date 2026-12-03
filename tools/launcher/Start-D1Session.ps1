@@ -34,6 +34,7 @@
   an environment variable of the emulator for the mission1 session. An empty value unsets the knob. Keys
   that start with D1_LAUNCHER_ are the launcher's own and are not passed on. The knobs and where they are
   documented: tools/launcher/README.md.
+  Every session also sets D1_DISCORD=1 and D1_DISCORD_STATE (the session's name) unless the settings give them.
 
   This script changes no firewall rule, adapter, hosts entry or system setting. The contained boot
   checks the lab network itself and refuses to start without it (tools/ps4_setup/d1-lab-net.cmd,
@@ -123,6 +124,12 @@ if ($Settings -and (Test-Path -LiteralPath $Settings -PathType Leaf)) {
 # The lab's own default: the D1 Video controls are off (they apply a saved frame rate that moves it;
 # lab-base.env). The Settings window turns them on (D1_VIDEO=1) when a render size is chosen.
 if (-not $knobs.Contains('D1_VIDEO')) { $knobs['D1_VIDEO'] = '0' }
+# Discord rich presence ("Destiny 1 Reimagined", with the session as its state line): on unless the settings say
+# D1_DISCORD=0; a D1_DISCORD_STATE or D1_DISCORD_APP_ID there wins. An emulator build without these knobs ignores them.
+if (-not $knobs.Contains('D1_DISCORD')) { $knobs['D1_DISCORD'] = '1' }
+if (-not $knobs.Contains('D1_DISCORD_STATE')) {
+    $knobs['D1_DISCORD_STATE'] = switch ($Session) { 'orbit' { 'In orbit' } 'mission1' { 'A Guardian Rises' } 'tower' { 'The Tower' } }
+}
 
 # The profile's [emulator] knobs, resolved the way d1-full-game.ps1 reads them (includes, later wins).
 function Read-EmulatorKnobs([string]$Path, [string[]]$Stack = @()) {
