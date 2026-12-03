@@ -54,7 +54,7 @@ before you start.
 
 The game refuses to run on a loopback-only network. So the setup (`tools/ps4_setup/d1-lab-net.ps1`, started
 by `d1-lab-net.cmd`) makes a private, virtual address that nothing outside your PC can reach. It changes
-three things:
+four things:
 
 - **A virtual network adapter.** It uses the "Microsoft KM-TEST Loopback Adapter" that ships with Windows.
   If it is not installed, Windows' hardware wizard opens and you add it by hand (the script prints the
@@ -65,6 +65,18 @@ three things:
   10.77.0.0/24. The emulator can only talk to the project's local servers. **If you move the folder or
   unzip a new release somewhere else, the rule no longer matches: undo the old setup first, then run
   Set up network again.**
+- **Firewall rules for the release's servers.** The servers run from the release's own `bin\servers` folder,
+  and Windows Firewall judges each program by its exact path. For `d1-responder.exe`, `d1-activity-host.exe`
+  and `shadnet-server.exe` in that folder (found from the setup script's own location, never from an
+  environment variable; a network, subst or relative path is refused), the setup adds inbound **Allow** rules
+  named `D1 server - <name>` in the firewall group "D1 Reimagined servers" (TCP; the responder has a second
+  one for UDP). Each rule covers only that exact program, your lab address 10.77.0.2 (and 127.0.0.1), and
+  connections from 10.77.0.0/24 (and 127.0.0.1): nothing else on your network can reach the servers.
+  The setup also deletes the block rules Windows creates when its prompt for these servers is cancelled
+  (enabled, inbound, named like the program, no group, for exactly one of the three programs); a Block rule
+  beats an Allow rule. Every rule it deletes is printed and logged in `d1-lab-net-removed-rules.log` (in the
+  staging folder, or your temp folder if that is not set). A Block rule you made yourself is never touched.
+  Run the setup again after moving the release: it creates the new rules first, then replaces the old group rules.
 - **Hosts entries.** A block in `C:\Windows\System32\drivers\etc\hosts`. It begins with a line starting
   `# >>> D1 local redirects (` and ends with `# <<< D1 local redirects`. It points the game's old server
   names (for example `deadorbit.net`, `gravityshavings.net`, the Demonware STUN names and some PlayStation
@@ -73,6 +85,13 @@ three things:
 
 Nothing is sent to the internet by this setup.
 
+If you start a session before running the setup, Windows may show an "allow public and private networks to
+access d1-responder.exe" prompt for a server. Choose **Cancel** (a cancelled prompt leaves a Block rule, which
+the setup removes), then run **Set up network (administrator)**. If you pick Allow instead, the game may
+work, but the rule Windows makes belongs to that folder only. The game shows the error "chicken" (connection
+to the character servers lost) when the servers' ports are blocked. The Setup window's `network` check lists
+a server with no allow rule, or with a block rule, and says to run Set up network again.
+
 ### Undo
 
 Run the undo before you move or delete the folder, and use the same folder you set up from, so the
@@ -80,9 +99,10 @@ hosts block is found. Run `tools\ps4_setup\d1-lab-net-remove.cmd` as administrat
 
 - removes the 10.77.0.2 address,
 - points the hosts entries back at 127.0.0.1,
-- puts the firewall rule back to blocking all outbound traffic for the emulator.
+- puts the firewall rule back to blocking all outbound traffic for the emulator,
+- deletes the firewall group "D1 Reimagined servers" (the allow rules for the servers).
 
-It does **not** delete the adapter, the hosts block or the firewall rule. To remove those too:
+It does **not** delete the adapter, the hosts block or the emulator's firewall rule. To remove those too:
 
 1. Delete the lines between `# >>> D1 local redirects` and `# <<< D1 local redirects` from the hosts file
    (or restore the `hosts.d1-backup-<date>` copy).
