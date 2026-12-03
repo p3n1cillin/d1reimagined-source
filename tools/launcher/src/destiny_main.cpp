@@ -10,9 +10,10 @@
 // game window closes, the start is cancelled or this program ends. It shows a small start window until
 // the game's own window appears and reports a failed start in a readable dialog.
 //
-// It changes no firewall rule, network adapter, hosts entry or system setting and never asks for
-// administrator rights: the contained boot checks the lab network itself (tools/ps4_setup/d1-lab-net.cmd,
-// set up once by you).
+// It changes no firewall rule, network adapter, hosts entry or system setting. Destiny.exe never elevates
+// itself; in a tester release the Setup window can start tools\ps4_setup\d1-lab-net.cmd as administrator
+// through Windows' own UAC prompt, only when the tester presses "Set up network (administrator)". The
+// contained boot checks the lab network itself.
 //
 //   Destiny.exe                      the start window
 //   Destiny.exe --orbit              start at once: the geared Guardian at orbit, the Director open
@@ -36,13 +37,14 @@
 #include "d1l/file_guard.h"
 #include "d1l/session.h"
 #include "destiny_settings.h"
+#include "setup_wizard.h"
 #include "win_util.h"
 
 namespace {
 
 constexpr wchar_t kClass[] = L"D1ReimaginedDestinyLauncher";
 constexpr wchar_t kTitle[] = L"Destiny";
-constexpr int kIdOrbit = 101, kIdMission = 102, kIdCancel = 103, kIdSettings = 104, kIdTower = 105;
+constexpr int kIdOrbit = 101, kIdMission = 102, kIdCancel = 103, kIdSettings = 104, kIdTower = 105, kIdSetup = 106;
 constexpr UINT_PTR kTimer = 1;
 constexpr UINT kMsgChecked = WM_APP + 1;  // the file check finished
 
@@ -53,7 +55,7 @@ struct App {
     std::wstring pwsh;      // PowerShell 7
     std::wstring logPath;   // what the start script wrote
     HWND window = nullptr, status = nullptr, detail = nullptr, orbit = nullptr, mission = nullptr, cancel = nullptr,
-         settings = nullptr, tower = nullptr;
+         settings = nullptr, tower = nullptr, setup = nullptr, towerNote = nullptr;
     HFONT titleFont = nullptr, textFont = nullptr;
     HANDLE job = nullptr, process = nullptr;
     Phase phase = Phase::Choose;
@@ -66,6 +68,7 @@ struct App {
     std::wstring emulatorDir;  // where D1Paths.ps1 puts the emulator; set by the checking thread too
     // The emulator's files (config.json, the input_config ini files) while they are changed for the session.
     std::vector<std::unique_ptr<d1l::FileGuard>> guards;
+    bool setupNeeded = false;  // tester mode: the preflight failed on something the setup window fixes
     std::wstring notice;  // shown on the start window: a stale recovery ran, a setting was ignored
 } app;
 
@@ -186,6 +189,8 @@ void setStatus(const std::wstring& line, const std::wstring& detail = L"") {
 }
 void showChoice(bool choosing) {
     for (HWND h : {app.orbit, app.mission, app.tower, app.settings}) ShowWindow(h, choosing ? SW_SHOW : SW_HIDE);
+    if (app.setup) ShowWindow(app.setup, choosing ? SW_SHOW : SW_HIDE);
+    if (app.towerNote) ShowWindow(app.towerNote, choosing ? SW_SHOW : SW_HIDE);
     ShowWindow(app.cancel, choosing ? SW_HIDE : SW_SHOW);
 }
 void fail(const std::wstring& text) {
@@ -259,8 +264,15 @@ const wchar_t* describe(d1l::Session s) {
 // it starts PowerShell a few times (the lab's own path resolver, then the session's -DryRun, which
 // checks every input the scripts need).
 std::wstring preflight(d1l::Session s, std::wstring root, std::wstring pwsh) {
+    // In tester mode a failure of the setup (not "already running") opens the setup window instead of an error dialog.
+    app.setupNeeded = false;
+    const bool tester = d1l_wizard::testerMode();
+    const auto needsSetup = [tester](std::wstring message) {
+        app.setupNeeded = tester;
+        return message;
+    };
     if (pwsh.empty()) {
-        return L"PowerShell 7 (pwsh.exe) was not found.\n\nInstall it (https://aka.ms/powershell) and start Destiny again.";
+        return needsSetup(L"PowerShell 7 (pwsh.exe) was not found.\n\nInstall it (https://aka.ms/powershell) and start Destiny again.");
     }
     const auto all = allProcesses();
     if (anyNamed(all, {L"shadPS4.exe", L"d1-responder.exe", L"shadnet-server.exe", L"d1-activity-host.exe"})) {
@@ -272,14 +284,14 @@ std::wstring preflight(d1l::Session s, std::wstring root, std::wstring pwsh) {
     const std::wstring paths = L"\"" + pwsh + L"\" -NoProfile -ExecutionPolicy Bypass -File \"" + root + L"\\tools\\ps4_setup\\D1Paths.ps1\" ShadPS4";
     if (!d1lw::runCapture(paths, root, 60000, out, code) || code != 0) {
         const std::string tail = d1l::lastLines(out, 6);
-        return L"The D1 folders are not set up.\n\nSet the environment variable D1_ROOT to your lab folder, or create "
+        return needsSetup(L"The D1 folders are not set up.\n\nSet the environment variable D1_ROOT to your lab folder, or create "
                L"%APPDATA%\\d1reimagined\\paths.json (see \"Local paths\" in ps4\\README.md and tools\\ps4_setup\\README.md).\n\n" +
-               widen(tail);
+               widen(tail));
     }
     std::wstring emulatorDir = widen(d1l::lastLines(out, 1));
     if (!exists(emulatorDir + L"\\shadPS4.exe")) {
-        return L"The emulator was not found.\n\nExpected shadPS4.exe in " + emulatorDir +
-               L".\nBuild or install the project's shadPS4 fork there (tools\\ps4_setup\\README.md) or set D1_SHADPS4.";
+        return needsSetup(L"The emulator was not found.\n\nExpected shadPS4.exe in " + emulatorDir +
+               L".\nBuild or install the project's shadPS4 fork there (tools\\ps4_setup\\README.md) or set D1_SHADPS4.");
     }
     app.emulatorDir = emulatorDir;
     // The session's own dry run lists every input it needs and says MISSING or NOT READY for the ones it lacks.
@@ -303,8 +315,8 @@ std::wstring preflight(d1l::Session s, std::wstring root, std::wstring pwsh) {
     }
     if (code != 0 && problems.empty()) problems = d1l::lastLines(out, 10);
     if (!problems.empty()) {
-        return L"Something this start needs is missing.\n\n" + widen(d1l::lastLines(problems, 14)) +
-               L"\n\nThe lab network is set up once with tools\\ps4_setup\\d1-lab-net.cmd (see docs\\full-game-test.md).";
+        return needsSetup(L"Something this start needs is missing.\n\n" + widen(d1l::lastLines(problems, 14)) +
+                          L"\n\nThe lab network is set up once with tools\\ps4_setup\\d1-lab-net.cmd (see docs\\full-game-test.md).");
     }
     return {};
 }
@@ -436,6 +448,10 @@ void launch() {
 }
 
 void start(d1l::Session s) {
+    if (s == d1l::Session::Tower && d1l_wizard::testerMode()) {  // the release does not bring the Tower's setup yet
+        MessageBoxW(app.window, L"The Tower needs extra setup (coming later).", kTitle, MB_OK | MB_ICONINFORMATION);
+        return;
+    }
     if (app.phase != Phase::Choose || app.checking.exchange(true)) return;
     app.session = s;
     app.phase = Phase::Checking;
@@ -455,7 +471,12 @@ void checked() {
         app.phase = Phase::Choose;
         showChoice(true);
         setStatus(L"Choose where to start");
-        fail(app.checkResult);
+        if (app.setupNeeded) {
+            setStatus(L"Setup is not finished", L"The setup window shows what to fix");
+            d1l_wizard::open(app.window, app.root, app.pwsh, app.textFont, true);
+        } else {
+            fail(app.checkResult);
+        }
         return;
     }
     launch();
@@ -528,6 +549,7 @@ LRESULT CALLBACK wndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case WM_COMMAND:
         if (LOWORD(wp) == kIdOrbit) start(d1l::Session::Orbit);
         if (LOWORD(wp) == kIdMission) start(d1l::Session::Mission1);
+        if (LOWORD(wp) == kIdSetup) d1l_wizard::open(w, app.root, app.pwsh, app.textFont, false);
         if (LOWORD(wp) == kIdTower) start(d1l::Session::Tower);
         if (LOWORD(wp) == kIdSettings) d1l_settings::open(w, app.root, app.pwsh, app.textFont);
         if (LOWORD(wp) == kIdCancel) SendMessageW(w, WM_CLOSE, 0, 0);
@@ -727,7 +749,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     app.orbit = child(L"BUTTON", L"Play (orbit)", BS_DEFPUSHBUTTON | WS_VISIBLE | WS_TABSTOP, cw / 2 - 235, 176, 130, 40, kIdOrbit);
     app.mission = child(L"BUTTON", L"Mission 1", BS_PUSHBUTTON | WS_VISIBLE | WS_TABSTOP, cw / 2 - 65, 176, 130, 40, kIdMission);
     app.tower = child(L"BUTTON", L"The Tower", BS_PUSHBUTTON | WS_VISIBLE | WS_TABSTOP, cw / 2 + 105, 176, 130, 40, kIdTower);
-    app.settings = child(L"BUTTON", L"Settings", BS_PUSHBUTTON | WS_VISIBLE | WS_TABSTOP, cw / 2 - 60, 226, 120, 30, kIdSettings);
+    const bool tester = d1l_wizard::testerMode();
+    app.settings = child(L"BUTTON", L"Settings", BS_PUSHBUTTON | WS_VISIBLE | WS_TABSTOP, tester ? cw / 2 - 130 : cw / 2 - 60, 226, 120, 30, kIdSettings);
+    if (tester) {
+        // The tester release: first-run setup is re-runnable, and the Tower needs setup the release does not bring yet.
+        app.setup = child(L"BUTTON", L"Setup", BS_PUSHBUTTON | WS_VISIBLE | WS_TABSTOP, cw / 2 + 10, 226, 120, 30, kIdSetup);
+        EnableWindow(app.tower, FALSE);
+        app.towerNote = child(L"STATIC", L"The Tower needs extra setup (coming later)", SS_CENTER | WS_VISIBLE, 0, 264, cw, 22, 0);
+    }
     app.cancel = child(L"BUTTON", L"Cancel", BS_PUSHBUTTON, cw / 2 - 60, 180, 120, 34, kIdCancel);
     ShowWindow(app.window, SW_SHOW);
 
@@ -737,6 +766,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         if (d1l_settings::preTranslate(msg)) continue;
+        if (d1l_wizard::window() && IsDialogMessageW(d1l_wizard::window(), &msg)) continue;
         if (d1l_settings::window() && IsDialogMessageW(d1l_settings::window(), &msg)) continue;
         if (!IsDialogMessageW(app.window, &msg)) {
             TranslateMessage(&msg);

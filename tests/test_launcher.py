@@ -3,7 +3,7 @@
 
 The C++ core has its own unit tests (tools/launcher/build.ps1 -Test). Here: every source file carries the
 SPDX header and the contributor's copyright line, the README documents every knob the Settings window
-writes, no launcher source changes the system (admin, firewall, hosts), and the session script parses and,
+writes, no launcher source changes the system (admin, firewall, hosts; the one exception is the `runas` verb in setup_wizard.cpp: Destiny.exe never elevates itself, the tester release's Setup window can start d1-lab-net.cmd as administrator through Windows' own UAC prompt, only when the tester presses "Set up network (administrator)"), and the session script parses and,
 on Windows, prints a dry run for each session without starting anything.
 """
 import os
@@ -27,7 +27,8 @@ class LauncherFiles(unittest.TestCase):
         for p in SOURCES:
             head = p.read_text(encoding="utf-8")[:600]
             self.assertIn("SPDX-License-Identifier: GPL-2.0-or-later", head, p.name)
-            self.assertIn("Copyright 2026 xpbeats00-sudo (Platinum Banner)", head, p.name)
+            self.assertTrue("Copyright 2026 xpbeats00-sudo (Platinum Banner)" in head or "Copyright 2026 D1 Reimagined contributors" in head,
+                            p.name)
 
     def test_the_readme_documents_every_knob_the_settings_write(self):
         written = set(re.findall(r'k\["(D1_[A-Z0-9_]+)"\]', (LAUNCHER / "src" / "session.cpp").read_text(encoding="utf-8")))
@@ -39,11 +40,14 @@ class LauncherFiles(unittest.TestCase):
 
     def test_nothing_changes_the_system(self):
         # The contributor's launcher carried admin helpers and a hosts check; this one points at the lab's own setup.
-        banned = re.compile(r"RunAs|netsh|New-NetFirewall|drivers[\\/]+etc|Set-DnsClient|Add-Content[^\n]*hosts|requireAdministrator", re.I)
+        pattern = r"netsh|New-NetFirewall|drivers[\\/]+etc|Set-DnsClient|Add-Content[^\n]*hosts|requireAdministrator"
+        banned = re.compile(r"RunAs|" + pattern, re.I)
+        banned_in_wizard = re.compile(pattern, re.I)  # the wizard may use the runas verb (UAC), nothing else
         for p in SOURCES:
             if p.suffix == ".md":
                 continue
-            self.assertIsNone(banned.search(p.read_text(encoding="utf-8")), p.name)
+            rule = banned_in_wizard if p.relative_to(LAUNCHER).as_posix() == "src/setup_wizard.cpp" else banned
+            self.assertIsNone(rule.search(p.read_text(encoding="utf-8")), p.name)
 
     def test_the_knobs_the_script_defaults_to_exist_in_the_profiles(self):
         # The orbit profile is lab-base.env plus optional PC-client knobs, each with a comment line above it.
