@@ -35,6 +35,20 @@ int main() {
     EXPECT(lastLines("a\n\n\x1b[31mred\x1b[0m\r\nb\n", 2) == "red\nb");
     EXPECT(lastLines("", 3).empty());
 
+    // The run folder named in the start log, and the could-not-start text with a refusal first.
+    EXPECT(runFolderFromLog("x\n2026-12-03T10:00:00Z run folder: C:\\runs\\a b\\play-1 (manifest.json, boot\\)\r\ny\n") == "C:\\runs\\a b\\play-1");
+    EXPECT(runFolderFromLog("run folder: one (manifest.json)\nrun folder: two\n") == "two");
+    EXPECT(runFolderFromLog("nothing here\n").empty());
+    {
+        const std::string t = startFailureText("Refusing launch: network\r\n", "ignored", "started: x", "L.log", true);
+        EXPECT(t.rfind("The start was refused:\n\nRefusing launch: network", 0) == 0);
+        EXPECT(t.find("The Setup window opens next") != std::string::npos && t.find("The Setup window opens next") < t.find("The game did not start."));
+        EXPECT(t.find("ignored") == std::string::npos && t.find("started: x") != std::string::npos && t.find("Full log: L.log") != std::string::npos);
+        const std::string lab = startFailureText("", "\x1b[31mboot died\x1b[0m\n", "tail", "L.log", false);
+        EXPECT(lab.rfind("The start was refused:\n\nboot died", 0) == 0 && lab.find("Setup") == std::string::npos);
+        EXPECT(startFailureText("", "", "tail", "L.log", true) == "The game did not start.\n\ntail\n\nFull log: L.log");
+    }
+
     // The session commands: every session, the script's own -Session values, dry run and settings.
     const Command orbit = sessionCommand(Session::Orbit, "pwsh.exe", "repo/Start-D1Session.ps1", "play-1", "", false);
     EXPECT(orbit.line() == "pwsh.exe -NoProfile -ExecutionPolicy Bypass -File repo/Start-D1Session.ps1 -Session orbit -Name play-1");

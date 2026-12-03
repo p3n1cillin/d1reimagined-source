@@ -294,6 +294,14 @@ std::wstring preflight(d1l::Session s, std::wstring root, std::wstring pwsh) {
                L".\nBuild or install the project's shadPS4 fork there (tools\\ps4_setup\\README.md) or set D1_SHADPS4.");
     }
     app.emulatorDir = emulatorDir;
+    // Tester mode: the setup's own checks too (the network block for this emulator, the pinned manifest...). The
+    // dry run below cannot see them, and the contained boot refuses a start without them after the servers are up.
+    if (tester) {
+        const std::wstring setupProblems = d1l_wizard::blockingProblems(root, pwsh);
+        if (!setupProblems.empty()) {
+            return needsSetup(L"The setup is not finished.\n\n" + setupProblems);
+        }
+    }
     // The session's own dry run lists every input it needs and says MISSING or NOT READY for the ones it lacks.
     out.clear();
     const d1l::Command dry = d1l::sessionCommand(s, narrow(pwsh), narrow(root + kScriptRel), nowName(),
@@ -523,7 +531,13 @@ void tick() {
     // The session is over when the game window has closed (the emulator is gone), or when the start
     // failed before any window appeared.
     const bool gameClosed = app.gameSeen && emulators.empty();
-    const bool startFailed = !app.gameSeen && scriptEnded && inJob.size() <= 1 && emulators.empty();
+    // A pwsh left in the job after the script ended is the contained boot, still checking containment: not a failure yet
+    // (stopping it then would also lose its refusal message).
+    bool bootAlive = false;
+    for (const ProcessEntry& p : all) {
+        if (_wcsicmp(p.name.c_str(), L"pwsh.exe") == 0 && std::find(inJob.begin(), inJob.end(), p.id) != inJob.end()) bootAlive = true;
+    }
+    const bool startFailed = !app.gameSeen && scriptEnded && inJob.size() <= 1 && emulators.empty() && !bootAlive;
     DWORD code = 0;
     if (scriptEnded) GetExitCodeProcess(app.process, &code);
     const bool scriptFailed = !app.gameSeen && scriptEnded && code != 0;
@@ -532,13 +546,24 @@ void tick() {
     KillTimer(app.window, kTimer);
     stopEverything();  // the job: also ends every server and helper the script left behind
     if (!app.gameSeen) {
-        const std::string tail = d1l::lastLines(readFile(app.logPath), 14);
+        const std::string log = readFile(app.logPath);
+        const std::string tail = d1l::lastLines(log, 14);
+        // The contained boot's refusal ("Refusing ...") is in the run folder, not in the start log.
+        std::string refused, bootErr;
+        const std::wstring runFolder = widen(d1l::runFolderFromLog(log));
+        if (!runFolder.empty()) {
+            refused = readFile(runFolder + L"\\boot-refused.txt");
+            bootErr = readFile(runFolder + L"\\boot.err");
+        }
+        const bool tester = d1l_wizard::testerMode();
+        const std::string text = d1l::startFailureText(refused, bootErr, tail, narrow(app.logPath), tester);
         ShowWindow(app.window, SW_SHOW);
-        fail(L"The game did not start.\n\n" + widen(tail) + L"\n\nFull log: " + app.logPath);
         app.exitCode = 1;
         app.phase = Phase::Choose;  // let the player fix the cause and try again
         showChoice(true);
         setStatus(L"Choose where to start");
+        fail(widen(text));
+        if (tester && !(refused.empty() && bootErr.empty())) d1l_wizard::open(app.window, app.root, app.pwsh, app.textFont, true);
         return;
     }
     DestroyWindow(app.window);
@@ -766,6 +791,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     MSG msg;
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
         if (d1l_settings::preTranslate(msg)) continue;
+        if (d1l_wizard::preTranslate(msg)) continue;
         if (d1l_wizard::window() && IsDialogMessageW(d1l_wizard::window(), &msg)) continue;
         if (d1l_settings::window() && IsDialogMessageW(d1l_settings::window(), &msg)) continue;
         if (!IsDialogMessageW(app.window, &msg)) {

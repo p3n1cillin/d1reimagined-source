@@ -160,7 +160,10 @@ keeps a line for it, for a settings value that was ignored, and for a restore th
 ## What this is not
 
 - Not an installer, and not a way around the lab network: it never touches the firewall, adapters or the hosts
-  file. If the contained boot refuses, set up the lab network as documented and start again.
+  file. If the contained boot refuses, set up the lab network as documented and start again. The refusal text
+  (the contained boot's `boot-refused.txt` in the run folder) is shown first in the could-not-start message, and in
+  a release the Setup window opens after it. In a release the start also runs the setup's own checks first and
+  opens Setup instead of starting anything while one fails.
 - Not a different runtime: the game still runs in the shadPS4 fork, served by this repository's servers.
 - Offline results only, until someone plays it: the unit tests cover the core, `--dry-run` shows the commands. That
   the window, the job object and each session work in game is shown in a lab run, not by these.
