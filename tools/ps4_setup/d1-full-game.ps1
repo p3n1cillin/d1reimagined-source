@@ -380,6 +380,13 @@ if ($registry) {
         $mok = Test-Path -LiteralPath $man -PathType Leaf
         $mpin = $mok -and (-not $entry.manifest_sha256 -or (Get-FileHash -LiteralPath $man).Hash.ToLowerInvariant() -eq $entry.manifest_sha256)
         Need 'served manifest' $man ($mok -and $mpin) $(if ($mok -and -not $mpin) { 'not the pinned manifest' } else { '' })
+        if ($Tester) {
+            # The plain ELF the servers read (D1_EBOOT; d1-tester-setup.ps1 -MakeManifest writes it from the dump).
+            $elf = Get-D1Path Elf
+            $eok = Test-Path -LiteralPath $elf -PathType Leaf
+            $epin = $eok -and (Get-Item -LiteralPath $elf).Length -eq $entry.eboot_bytes -and (Get-FileHash -LiteralPath $elf).Hash.ToLowerInvariant() -eq $entry.eboot_sha256
+            Need 'plain ELF for the servers (D1_EBOOT)' $elf ($eok -and $epin) $(if (-not $eok) { 'run d1-tester-setup.ps1 -MakeManifest' } elseif (-not $epin) { "not build $buildId's pinned ELF" } else { 'pin ok' })
+        }
     }
 } else { Need 'build registry' $registryPath $false }
 Need 'emulator' $emuExe (Test-Path -LiteralPath $emuExe -PathType Leaf)
@@ -466,7 +473,7 @@ foreach ($k in @($knobs.Keys)) {
 }
 
 # Variables inherited from this shell that the profile does not set reach the servers and emulator.
-$pathVars = @('D1_GAME', 'D1_SERVER_BIN', 'D1_MANIFEST', 'D1_ROOT', 'D1_TOOLS', 'D1_SHADPS4', 'D1_LIBORBISPKG', 'D1_WORKSPACE', 'D1_STAGING', 'D1_PKG_DIR', 'D1_FIXTURES', 'D1_PATHS_CONFIG')
+$pathVars = @('D1_GAME', 'D1_SERVER_BIN', 'D1_MANIFEST', 'D1_EBOOT', 'D1_ROOT', 'D1_TOOLS', 'D1_SHADPS4', 'D1_LIBORBISPKG', 'D1_WORKSPACE', 'D1_STAGING', 'D1_PKG_DIR', 'D1_FIXTURES', 'D1_PATHS_CONFIG')
 $inherited = @(Get-ChildItem env: | Where-Object { $_.Name -like 'D1_*' -and -not $knobs.Contains($_.Name) -and $pathVars -notcontains $_.Name } | ForEach-Object { "$($_.Name)=$($_.Value)" })
 foreach ($i in $inherited) { Warn "inherited from this shell, not in the profile: $i" }
 

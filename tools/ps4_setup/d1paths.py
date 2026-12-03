@@ -23,6 +23,7 @@ Every location resolves lazily, so importing this module never fails. Sources, f
   server_bin   D1_SERVER_BIN   no default: folder of prebuilt d1-responder, d1-activity-host,
                                shadnet-server, d1-oracle and d1-pkg; when set, nothing runs cargo
   manifest     D1_MANIFEST     root/manifests/later-56578-full_en.bin (the served manifest file)
+  eboot        D1_EBOOT        the plain ELF the servers read: later-56578-eboot.elf beside the manifest
 
 Use from a sibling script (works under `python -I`, which drops the script directory):
 
@@ -53,6 +54,7 @@ LOCATIONS = {
     'game': ('none', None),
     'server_bin': ('none', None),
     'manifest': ('root', 'manifests/later-56578-full_en.bin'),
+    'eboot': ('manifest', 'later-56578-eboot.elf'),   # beside the manifest file
 }
 REPO = Path(__file__).resolve().parents[2]
 
@@ -107,6 +109,8 @@ def resolve(name):
     parent, below = LOCATIONS[name]
     if parent == 'repo':
         return REPO.joinpath(*below.split('/')), 'default'
+    if parent == 'manifest':
+        return resolve('manifest')[0].parent / below, 'default'
     if parent == 'none':
         raise D1PathError(f'd1paths: {name} is not set. Set the environment variable {env_name(name)} '
                           f'or the "{name}" key in {config_file()}.')
@@ -138,6 +142,7 @@ def fixtures(): return get('fixtures')
 def game(): return get('game')
 def server_bin(): return get('server_bin')
 def manifest(): return get('manifest')
+def eboot(): return get('eboot')
 
 
 def is_set(name):
