@@ -221,6 +221,48 @@ impl RowTable {
         self.full_delivered = false;
     }
 
+    /// D1_AH_HARD_WIPE: the live host's wipe bumped the row-table generation (gen + 1, wrapping)
+    /// and sent a full list (private capture analysis, wipe step 3). The client drops what it held of the old one.
+    pub fn bump_generation(&mut self) -> u8 {
+        self.gen = self.gen.wrapping_add(1);
+        self.request_full();
+        self.gen
+    }
+
+    /// The table's current generation.
+    pub fn generation(&self) -> u8 {
+        self.gen
+    }
+
+    /// D1_AH_HARD_WIPE: every row a wipe resets (private capture analysis, wipe step 3), in the images the table
+    /// holds; the next full list carries them. Sequences: start -1, step 0xFF. Trigger groups:
+    /// state 0. Player bundles (kind 12, A and B): `+8..+15` zeroed. Objectives and timers keep
+    /// their values (the full list resends them); the hard-wipe row and the lifetime are the
+    /// caller's. Returns how many rows changed.
+    pub fn wipe_reset(&mut self) -> usize {
+        use crate::row_encoders::{KIND_PLAYER_BUNDLE, KIND_SEQUENCE, KIND_TRIGGER_GROUP};
+        let keys: Vec<RowKey> = self.rows.keys().copied().filter(|k| matches!(k.kind, KIND_SEQUENCE | KIND_TRIGGER_GROUP | KIND_PLAYER_BUNDLE)).collect();
+        let mut changed = 0;
+        for k in keys {
+            let Some(mut row) = self.rows.get(&k).cloned() else { continue };
+            for (_, image) in row.a.iter_mut().chain(row.b.iter_mut()) {
+                match k.kind {
+                    KIND_SEQUENCE if image.len() >= 8 => {
+                        image[0..4].copy_from_slice(&(-1i32).to_le_bytes());
+                        image[4] = 0xFF;
+                    }
+                    KIND_TRIGGER_GROUP if image.len() > 8 => image[8] = 0,
+                    KIND_PLAYER_BUNDLE if image.len() >= 16 => image[8..16].fill(0),
+                    _ => {}
+                }
+            }
+            if self.set(k, row) {
+                changed += 1;
+            }
+        }
+        changed
+    }
+
     pub fn get(&self, key: &RowKey) -> Option<&Row> {
         self.rows.get(key)
     }
@@ -398,6 +440,31 @@ mod tests {
         let mut odd = Row { has_a: true, has_b: true, a: Some((1, vec![1])), b: Some((2, vec![2])) };
         reshape(&mut odd, false, false);
         assert_eq!(odd, Row { has_a: false, has_b: false, a: None, b: None }, "a part the shape lacks is dropped");
+    }
+
+    #[test]
+    fn a_wipe_bumps_the_generation_and_resets_the_rows_the_contract_lists() {
+        let (seq, tg, pb, obj) = (
+            RowKey { group: 1, kind: 5, index: 0 },
+            RowKey { group: 1, kind: 30, index: 0 },
+            RowKey { group: 1, kind: 12, index: 5 },
+            RowKey { group: 1, kind: 3, index: 0 },
+        );
+        let mut t = RowTable::new(7);
+        let img = |n: usize| Row { has_a: true, has_b: false, a: Some((1, vec![0x55; n])), b: None };
+        t.load_world(vec![(seq, img(32)), (tg, img(12)), (pb, img(0x78)), (obj, img(8))], None);
+        let first = t.plan().unwrap();
+        t.sent(&first, Instant::now());
+        assert_eq!(t.wipe_reset(), 3, "the objective is untouched");
+        assert_eq!(t.bump_generation(), 8);
+        let p = t.plan().unwrap();
+        assert!(p.full && p.init && p.gen == 8);
+        let a = |k: RowKey| p.entries.iter().find(|(e, _)| *e == k).unwrap().1.a.clone().unwrap().1;
+        assert_eq!((&a(seq)[0..4], a(seq)[4], a(seq)[5]), (&[0xFF; 4][..], 0xFF, 0x55));
+        assert_eq!((a(tg)[7], a(tg)[8], a(tg)[9]), (0x55, 0, 0x55));
+        let b = a(pb);
+        assert_eq!((&b[0..8], &b[8..16], &b[16..20]), (&[0x55; 8][..], &[0; 8][..], &[0x55; 4][..]));
+        assert_eq!(a(obj), vec![0x55; 8]);
     }
 
     #[test]
