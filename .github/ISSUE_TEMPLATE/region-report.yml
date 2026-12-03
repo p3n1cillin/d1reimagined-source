@@ -1,0 +1,37 @@
+name: Region report
+description: Tell us whether your region's PS4 dump is the same build as the supported US one.
+labels: [investigation]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Run `tools/ps4_setup/d1-dump-id.ps1` on your own dump and paste what it prints. See [docs/REGIONS.md](https://github.com/p3n1cillin/d1reimagined-source/blob/main/docs/REGIONS.md). The tool shares no game files, keys, account ids or paths. Please don't attach anything else from your dump.
+  - type: input
+    id: region
+    attributes:
+      label: Region and store
+      placeholder: "Europe, PlayStation Store (or disc)"
+    validations:
+      required: true
+  - type: input
+    id: edition
+    attributes:
+      label: Edition
+      description: For example the base game, Digital Deluxe, or a later bundle.
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Output of d1-dump-id.ps1
+      description: Paste everything it printed (the readable form or `-Json`). PS4 firmware is not needed.
+      render: text
+    validations:
+      required: true
+  - type: checkboxes
+    id: inputs
+    attributes:
+      label: Inputs
+      options:
+        - label: I pasted only the tool's output. It contains nothing from my dump besides what the tool printed, and no keys or account ids.
+          required: true
