@@ -3,7 +3,7 @@
 
     region_aim.py WORLD --phase N [--from X,Y[,Z] | --from phase:M] [--out DIR] [--navmesh CACHE]
                   [--tables DIR] [--script FILE] [--slice-sets FILE] [--regions P:R,...] [--tiles 0xTAG,...]
-                  [--bridge 0,2.0] [--spacing 3.0] [--min-hits 20]
+                  [--bridge 0] [--allow-crossings] [--spacing 3.0] [--min-hits 20]
 
 The lab player walks into each phase's region instead of being teleported there (the forced teleport
 crashes the client). For phase N of WORLD this prints
@@ -32,8 +32,10 @@ so in the output. Plan over one destination's tiles only: other destinations' ti
 coordinates, so give the cache of that destination (`d1-navmesh.py extract --family venus_destination
 --cache DIR`).
 
-The route is planned with no unchecked crossings between mesh islands first (`--bridge 0`), then with 2 m
-crossings, as for the Tower (notes/ps4-56578-tower-areas-2026-12-03.md); the output says which was needed.
+The route is planned with no unchecked crossings between mesh islands (`--bridge 0`, the default). `--bridge
+0,2.0` also tries 2 m crossings, as for the Tower (notes/ps4-56578-tower-areas-2026-12-03.md), but a plan that uses
+one is not written unless `--allow-crossings` is given; then the count is in the output line and in the sidecar
+DIR/<phase>.json.meta (goal.py reads only the list).
 Nothing here says the walk works in game.
 
 Locations: D1_NAVMESH_CACHE (--navmesh), D1_OBJECTS_OUT (the folder whose `tables` holds the volume tables;
@@ -54,9 +56,9 @@ sys.path.insert(0, HERE)
 import routepaths  # noqa: E402  (puts tools/ps4_setup on sys.path)
 import navmesh  # noqa: E402
 
-ZTOL = 2.0                 # LAB: m a floor may be above or below a volume's box and still count as inside it
-SNAP_R = 8.0               # LAB: m the aim may be snapped to the nearest mesh point when no polygon is inside the box
-MIN_HITS = 20              # LAB: polygons inside the phases' volumes for a tile to count as the world's
+ZTOL = 2.0                 # LAB: m a floor may be above or below a volume's box and still count as inside it (tuned on venus_raid_1 tiles, 4 Dec)
+SNAP_R = 8.0               # LAB: m the aim may be snapped to the nearest mesh point when no polygon is inside the box (tuned on venus_raid_1 tiles, 4 Dec)
+MIN_HITS = 20              # LAB: polygons inside the phases' volumes for a tile to count as the world's (tuned on venus_raid_1 tiles, 4 Dec: the raid's tiles had 365+, the rest 0)
 SKIP_WORDS = ('quarantine', 'temp', 'container', 'kill')
 AIM_TRIES = 25             # candidate floor points tried before giving up on a route
 SPACING = 3.0              # m between route points (nav.py's walk_points default)
@@ -94,13 +96,13 @@ def parse_regions(text):
 
 
 def slice_sets_of(text, world):
-    """{region hash: [slice set, ...]} of the valid slice sets of a world in slice-sets.tsv text."""
+    """{region hash: [(slice set, public), ...]} of the valid slice sets of a world in slice-sets.tsv text."""
     out = {}
     for line in text.splitlines():
         f = line.split('\t')
         if len(f) < 6 or line.startswith('#') or f[0] != world or f[3] != '1':
             continue
-        out.setdefault(int(f[5], 16), []).append(int(f[1]))
+        out.setdefault(int(f[5], 16), []).append((int(f[1]), f[4] == '1'))
     return out
 
 
@@ -115,7 +117,10 @@ def region_of(index, phases, by_hash, hasher, overrides=None):
     sets = by_hash.get(hasher(region))
     if not sets:
         raise KeyError(f'phase {index} ({name}): no slice set of the world has region {region!r}')
-    return min(sets), region, '@phase region name -> slice set region hash'
+    private = [n for n, pub in sets if not pub]     # the scripts run in private sets
+    pick = min(private) if private else min(n for n, _ in sets)
+    kind = 'private' if private else 'public (no private set has this region)'
+    return pick, region, f'@phase region name -> slice set region hash; {kind} set of {len(sets)}'
 
 
 # --- trigger volumes and the aim (pure) -------------------------------------------------------------
@@ -224,7 +229,7 @@ def write_route(out_dir, phase_name, points):
     return path
 
 
-def plan(tiles, start, goals, bridges=(0.0, 2.0), margin=navmesh.MARGIN):
+def plan(tiles, start, goals, bridges=(0.0,), margin=navmesh.MARGIN):
     """First (mesh, route, goal, bridge) that routes from start to one of the candidate goal points, trying
     each bridge limit in turn (fewest unchecked crossings first). Raises navmesh.NoRoute."""
     last = None
@@ -282,7 +287,8 @@ def main(argv=None):
     ap.add_argument('--slice-sets', help='slice-sets.tsv (default: D1_FIXTURES/worlds/slice-sets.tsv)')
     ap.add_argument('--regions', help='PHASE:SLICE_SET,... override, as the activity table\'s regions=')
     ap.add_argument('--tiles', help='nav tile tags to use, comma separated, instead of the geometry match')
-    ap.add_argument('--bridge', default='0,2.0', help='island-gap limits (m) to try in order (default 0,2.0)')
+    ap.add_argument('--bridge', default='0', help='island-gap limits (m) to try in order (default 0: no crossings; 0,2.0 allows 2 m ones)')
+    ap.add_argument('--allow-crossings', action='store_true', help='write a route that steps across island gaps (unchecked: may be a wall)')
     ap.add_argument('--spacing', type=float, default=SPACING)
     ap.add_argument('--min-hits', type=int, default=MIN_HITS)
     a = ap.parse_args(argv)
@@ -359,8 +365,17 @@ def main(argv=None):
           f'{len(route.points)} corners, {len(route.jumps)} link(s), bridge limit {gap:g} m, '
           f'{route.bridges} unchecked crossing(s)')
     pts = route_points(mesh, route, a.spacing)
+    if route.bridges and not a.allow_crossings:
+        print(f'not written: the plan steps across {route.bridges} island gap(s) (unchecked, may be a wall); '
+              'give --allow-crossings to write it')
+        return 2
     if a.out:
-        print('wrote', write_route(a.out, name, pts), f'({len(pts)} points)')
+        path = write_route(a.out, name, pts)
+        print('wrote', path, f'({len(pts)} points)')
+        if route.bridges:
+            with open(path + '.meta', 'w', encoding='utf-8', newline='\n') as f:
+                json.dump({'phase': name, 'unchecked_crossings': route.bridges, 'bridge_limit_m': gap}, f)
+            print('sidecar', path + '.meta')
     return 0
 
 

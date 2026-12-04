@@ -60,7 +60,7 @@ class Phases(unittest.TestCase):
         self.assertEqual(R.parse_phases(SCRIPT), [('p_a', 'r_one'), ('p_b', 'r_two'), ('p_c', 'r_two'), ('p_d', 'r_three')])
 
     def test_slice_sets_only_valid_rows_of_the_world(self):
-        self.assertEqual(R.slice_sets_of(SLICES, 'w'), {0xa: [0], 0xb: [8, 16]})
+        self.assertEqual(R.slice_sets_of(SLICES, 'w'), {0xa: [(0, False)], 0xb: [(8, False), (16, False)]})
 
     def test_region_lookup(self):
         phases = R.parse_phases(SCRIPT)
@@ -81,8 +81,24 @@ class Phases(unittest.TestCase):
         with self.assertRaises(SystemExit):
             R.parse_regions('4')
 
-    def test_fnv1_is_the_hash_the_tables_use(self):
-        self.assertEqual(R.fnv1('raid_pit'), 0xed5d9a7f)      # a public name hash from the world tables
+    def test_fnv1_spec_vectors(self):
+        # FNV-1 (multiply, then xor), 32 bit, from the algorithm's published test vectors
+        self.assertEqual(R.fnv1(''), 0x811c9dc5)
+        self.assertEqual(R.fnv1('a'), 0x050c5d7e)
+
+    def test_private_set_preferred_over_public(self):
+        text = ('world\tslice_set\tbubble\tvalid\tpublic\tregion_hash\n'
+                'w\t8\t1\t1\t1\t0x0000000b\nw\t40\t5\t1\t0\t0x0000000b\nw\t16\t2\t1\t0\t0x0000000b\n'
+                'w\t0\t0\t1\t1\t0x0000000a\n')
+        by_hash = R.slice_sets_of(text, 'w')
+        phases = [('p_b', 'r_two'), ('p_a', 'r_one')]
+        h = {'r_one': 0xa, 'r_two': 0xb}.__getitem__
+        n, _, src = R.region_of(0, phases, by_hash, h)
+        self.assertEqual(n, 16)                       # lowest private set, not the public 8
+        self.assertIn('private', src)
+        n, _, src = R.region_of(1, phases, by_hash, h)
+        self.assertEqual(n, 0)
+        self.assertIn('public', src)
 
 
 class Volumes(unittest.TestCase):
@@ -161,7 +177,7 @@ class Route(unittest.TestCase):
 
     def test_plan_falls_back_to_a_crossing_and_to_the_next_goal(self):
         # first goal is off the mesh (no polygon within 8 m): the second is tried; the crossing needs 2.0
-        mesh, route, goal, gap = R.plan(self.mesh_tiles(), (2, 5, 0), [(500, 500, 0), (38, 5, 0)])
+        mesh, route, goal, gap = R.plan(self.mesh_tiles(), (2, 5, 0), [(500, 500, 0), (38, 5, 0)], bridges=(0.0, 2.0))
         self.assertEqual((goal, gap), ((38, 5, 0), 2.0))
         self.assertEqual(route.bridges, 1)
 
@@ -192,6 +208,72 @@ class Route(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             R.write_route(d, 'p_a', pts)
             self.assertEqual(G.phase_route(d, 'p_a', {}), Path(d) / 'p_a.json')
+
+
+class Main(unittest.TestCase):
+    """main() end to end on synthetic files: script, slice sets, volume table and a nav tile cache."""
+
+    def setUp(self):
+        d = tempfile.TemporaryDirectory(); self.addCleanup(d.cleanup)
+        self.d = Path(d.name)
+        (self.d / 's.es').write_text('@phase("p_a", "r_one")\n@phase("p_b", "r_two")\n', encoding='utf-8')
+        hs = {n: R.fnv1(n) for n in ('r_one', 'r_two')}
+        (self.d / 'ss.tsv').write_text(
+            'world\tslice_set\tbubble\tvalid\tpublic\tregion_hash\n'
+            f'w\t0\t0\t1\t0\t0x{hs["r_one"]:08x}\nw\t8\t1\t1\t0\t0x{hs["r_two"]:08x}\n', encoding='utf-8')
+        (self.d / 'tables').mkdir()
+        (self.d / 'tables' / 'w__0x1.tsv').write_text('\n'.join([
+            HEAD, vrow('p_a.tv_start', [5, 5, 0], [4, 4, 1]), vrow('p_b.tv_end', [45, 5, 0], [4, 4, 1]), '']), encoding='utf-8')
+        self.tiles = [tile('0x1', [(0, 0, 10, 10)]), tile('0x2', [(40, 0, 50, 10)])]   # 20 m apart: separate islands
+        self.orig = (R.navmesh._decoder, R.navmesh._decode_tiles)
+        R.navmesh._decode_tiles = lambda dec, files, layer: self.tiles
+        self.addCleanup(lambda: setattr(R.navmesh, '_decode_tiles', self.orig[1]))
+        self.args = ['w', '--script', str(self.d / 's.es'), '--slice-sets', str(self.d / 'ss.tsv'),
+                     '--tables', str(self.d / 'tables'), '--navmesh', str(self.d), '--min-hits', '1']
+
+    def run_main(self, *extra):
+        import contextlib, io
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            code = R.main(self.args + list(extra))
+        return code, buf.getvalue()
+
+    def test_from_phase_no_route_exits_1_and_writes_nothing(self):
+        out = self.d / 'out'
+        code, text = self.run_main('--phase', '1', '--from', 'phase:0', '--out', str(out))
+        self.assertEqual(code, 1)
+        self.assertIn('no route', text)
+        self.assertIn('region 8', text)
+        self.assertFalse(out.exists())
+
+    def test_from_phase_routes_within_one_island(self):
+        out = self.d / 'out'
+        self.tiles[:] = [tile('0x1', [(0, 0, 10, 10), (10, 0, 20, 10)]), tile('0x2', [(40, 0, 50, 10)])]
+        (self.d / 'tables' / 'w__0x1.tsv').write_text('\n'.join([
+            HEAD, vrow('p_a.tv_start', [5, 5, 0], [4, 4, 1]), vrow('p_b.tv_end', [15, 5, 0], [4, 4, 1]), '']), encoding='utf-8')
+        code, text = self.run_main('--phase', '1', '--from', 'phase:0', '--out', str(out))
+        self.assertEqual(code, 0, text)
+        self.assertIn('start: aim of phase 0', text)
+        self.assertTrue((out / 'p_b.json').is_file())
+        self.assertFalse((out / 'p_b.json.meta').exists())
+
+    def test_crossing_refused_unless_allowed_and_marked_in_sidecar(self):
+        out = self.d / 'out'
+        self.tiles[:] = [tile('0x1', [(0, 0, 10, 10)]), tile('0x2', [(11.5, 0, 20, 10)])]
+        (self.d / 'tables' / 'w__0x1.tsv').write_text('\n'.join([
+            HEAD, vrow('p_a.tv_start', [5, 5, 0], [4, 4, 1]), vrow('p_b.tv_end', [16, 5, 0], [4, 4, 1]), '']), encoding='utf-8')
+        code, text = self.run_main('--phase', '1', '--from', 'phase:0', '--out', str(out))
+        self.assertEqual(code, 1)                       # default --bridge 0: no route at all
+        code, text = self.run_main('--phase', '1', '--from', 'phase:0', '--bridge', '0,2.0', '--out', str(out))
+        self.assertEqual(code, 2)
+        self.assertIn('not written', text)
+        self.assertFalse(out.exists())
+        code, text = self.run_main('--phase', '1', '--from', 'phase:0', '--bridge', '0,2.0', '--allow-crossings', '--out', str(out))
+        self.assertEqual(code, 0, text)
+        self.assertIn('1 unchecked crossing', text)
+        meta = json.loads((out / 'p_b.json.meta').read_text())
+        self.assertEqual(meta['unchecked_crossings'], 1)
+        self.assertIsInstance(json.loads((out / 'p_b.json').read_text()), list)
 
 
 if __name__ == '__main__':
