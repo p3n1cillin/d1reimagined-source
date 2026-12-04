@@ -42,8 +42,10 @@ $envs = @(
     'D1_AH_TEAM0_ACTIVITIES=410,416', "D1_AH_WORLD_TABLE=$M\world-table.txt"
 ) + $Extra
 # Prebuilt servers (D1_SERVER_BIN, tester mode): the boot starts them from that folder; unset, from the workspace's build.
-$bootBin = @(); $serverBin = Get-D1ServerBin
-if ($serverBin) { $bootBin = @('-ServerBin', $serverBin) }
+# A hashtable: an array splatted into a script binds by position, so '-ServerBin' would land in -Build
+# and the folder in -Repo (the mission1 session of a tester release then looked for a lab workspace).
+$bootBin = @{}; $serverBin = Get-D1ServerBin
+if ($serverBin) { $bootBin = @{ ServerBin = $serverBin } }
 & (Join-Path $PSScriptRoot 'Start-D1ContainedBoot.ps1') -Name $Name -LabIp 10.77.0.2 -Minutes $Minutes -OperatorInput -ActivityHost `
     -Activity $World -ClientPatch $ClientPatch @bootBin `
     -ExtraServerEnv $envs *> "$S\$Name.console"

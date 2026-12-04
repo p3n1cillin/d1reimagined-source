@@ -375,15 +375,41 @@ class OrbitDryRun(unittest.TestCase):
             self.assertEqual(norm(lines['eboot']), norm(ws / 'dumps' / 'eboot.elf'))
 
     def test_mission1_launch_scripts_use_the_server_folder(self):
-        # String checks, kept on purpose: these three scripts only start servers and the emulator, so
-        # their server-folder logic cannot be exercised offline (the launcher's mission1 -DryRun above
-        # and d1-full-game's dry run cover the behaviour that can be).
+        # String checks, kept on purpose: these scripts only start servers and the emulator, so their
+        # server-folder logic cannot be exercised offline (d1-lab-served's binding is, below).
         agr = (SETUP / 'd1-agr-run.ps1').read_text(encoding='utf-8')
         self.assertIn('Get-D1ServerBin', agr)
-        served = (SETUP / 'd1-lab-served.ps1').read_text(encoding='utf-8')
-        self.assertIn("'-ServerBin', $serverBin", served)
         boot = BOOT.read_text(encoding='utf-8')
         self.assertIn('Get-D1ServerBin', boot)
+
+    def test_lab_served_hands_the_server_folder_to_the_boot_by_name(self):
+        # d1-lab-served against a stub boot with the real boot's leading parameters (Name, Build, Repo):
+        # the server folder must bind to -ServerBin and leave -Build and -Repo empty. An array splat bound
+        # it by position (Build='-ServerBin', Repo=<folder>), and the tester's mission1 session then looked
+        # for a lab workspace (hand test, 4 Dec).
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            for f in ('d1-lab-served.ps1', 'D1Paths.ps1'):
+                shutil.copy(SETUP / f, t / f)
+            out = t / 'bound.json'
+            (t / 'Start-D1ContainedBoot.ps1').write_text(
+                "param([string]$Name, [string]$Build = '', [string]$Repo = '', [int]$Minutes = 8, [string]$LabIp = '',\n"
+                "  [switch]$OperatorInput, [switch]$ActivityHost, [string]$Activity = '', [string]$ClientPatch = '',\n"
+                "  [string]$ServerBin = '', [string[]]$ExtraServerEnv = @())\n"
+                "@{ Build = $Build; Repo = $Repo; ServerBin = $ServerBin } | ConvertTo-Json | Set-Content -LiteralPath $env:D1_TEST_BOUND\n",
+                encoding='utf-8')
+            for d in ('servers', 'fixtures/characters', 'fixtures/mission', 'stage', 'emu/user/log'):
+                (t / d).mkdir(parents=True)
+            env = {k: v for k, v in os.environ.items() if not k.startswith('D1_')}
+            env.update(D1_SERVER_BIN=str(t / 'servers'), D1_FIXTURES=str(t / 'fixtures'), D1_STAGING=str(t / 'stage'),
+                       D1_SHADPS4=str(t / 'emu'), D1_PATHS_CONFIG=str(t / 'none.json'), D1_TEST_BOUND=str(out))
+            r = pwsh(['-File', str(t / 'd1-lab-served.ps1'), '-Name', 'probe', '-Minutes', '1',
+                      '-SensorClients', str(t / 'x.txt'), '-Profile', str(t / 'p.bin'), '-ClientPatch', str(t / 'c.xml')], env)
+            self.assertTrue(out.exists(), r.stdout + r.stderr)
+            bound = json.loads(out.read_text(encoding='utf-8-sig'))
+            self.assertEqual(norm(bound['ServerBin']), norm(t / 'servers'))
+            self.assertEqual(bound['Build'], '')
+            self.assertEqual(bound['Repo'], '')
 
 
 @unittest.skipUnless(PWSH, 'pwsh is not installed')
