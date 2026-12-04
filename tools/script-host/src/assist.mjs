@@ -407,7 +407,7 @@ export class Assist {
   // The script/def names whose bodies assign the top-level variable `name`, from the loaded
   // sources. Only files that declare it at top level count (a local of the same name in an
   // unrelated def is not a writer); `owner` (the instance path's last segment, e.g. the file
-  // `unknown_53a9d3d7` of `unknown_53a9d3d7.summit_clear`) narrows them to the file of that name
+  // `dock_bundle` of `dock_bundle.area_clear`) narrows them to the file of that name
   // when one declares it.
   writersOf(name, owner) {
     const out = [];

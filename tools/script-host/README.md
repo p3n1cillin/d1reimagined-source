@@ -62,8 +62,8 @@ and what their threads are doing (`waits on <condition>`, `no live thread`, or `
 is not in active_bundles`). A held-back writer is the case where the host's `active_bundles`
 follows the client's own slice-set reports and the client never walked to the writer's region: its
 `@startup` threads never start. The assist then makes that bundle active (the `trigger` kind, the
-region entry a player would make), once per bundle, logs `[trigger=bundle X active: ...]`, and
-keeps it active across later `active_bundles`. `not is_alive()` on a squad member is released by
+region entry a player would make), logs `[trigger=bundle X active: ...]` (once per blocked wait), and
+keeps it active across later `active_bundles` until the host stops that bundle. `not is_alive()` on a squad member is released by
 the final "false" mode, and `is_alive()` by "true", each after its own SECONDS, so a wait for the
 boss to stand comes before the wait for it to fall; a world object's `is_alive()` (a chest, a
 node) is not assisted.
