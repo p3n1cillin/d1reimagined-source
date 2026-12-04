@@ -34,6 +34,12 @@ has the method and the coverage of each activity.
 | `insertion-points.tsv` | a static world's bubble | `static_world`, `bubble`, `insertion_points`: `NAME_HASH:COUNT` per spawn-point name (`0x2ea8fb98` = `default`), `?` where unreadable |
 | `activities.tsv` | an activity index | `index`, `hash`, `name` and `type` (the manifest's), `world`, `start_region` (slice set), `start_source` (`capture`, `capture of N`, `2014 start bubble`, `only slice set`, `stand-in: first private slice set`), `start_public`, `private_start`, `sensor_group` (the group holding the lifetime record), `status` (`cross-checked`, `generated`, `missing evidence`), `evidence` |
 
+`places.tsv` is separate: a place hash (`place=0x...` in `scripts/activities.txt`) to its English place name and its
+destination display name, from Bungie's final D1 manifest (names only, factual game data; the Cryptarch guide's
+archived copy is the input, none of its code is used). Regenerate with `python -I tools/ps4_setup/d1-places-table.py
+--manifest <d1_manifest dir>`. `progression/activity-rewards.tsv` is filled by `tools/ps4_setup/d1-rewards-table.py`
+from committed inputs: completion subs sourced from the client's flag table, every XP a flagged `stand-in`.
+
 A slice set's sensor-client list is every client of its bundles whose `lookup_bubble` is -1 or the
 slice set's bubble, in global, authoritative, private order, each `(group, type, index)` once.
 `d1-world-table.py --sensor-list WORLD:SLICE_SET` prints it in the `mission/` list format.
