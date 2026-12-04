@@ -265,6 +265,7 @@ export class Assist {
     this.touched = new Set();
     this.reads = [];
     this.monitors = [];
+    this.monitorMarks = new Map(); // monitor row key -> the count the assist reported
     this.probe = undefined;
     patchBoundInstance(session.bs.BoundInstance);
     patchTimeoutCalls(session.bs.LuaHostObject);
@@ -412,18 +413,31 @@ export class Assist {
   // A released wait on a PlayerMonitor's count stands for a player in the volume, and a player stays
   // there while a script charges something over a loop of plain `if` reads: the count the condition was
   // released with is reported to the sidecar's own state, as the client's player_monitor report would.
-  // Only a count above 0 is reported (0 is what an unreported monitor already reads). Returns
-  // "name=count" for the log line.
+  // Only a count above 0 is reported (0 is what an unreported monitor already reads). A later wait on
+  // the same monitor released at 0 (the player left) drops the assist's own report, only if the record
+  // still holds exactly what the assist wrote: a client's report since then stays. Returns "name=count"
+  // for the log line.
   reportMonitors(forced) {
     const out = [];
     const done = new Set();
+    const r = this.session.runtime;
     for (const self of forced.monitors) {
       const row = self.row;
       if (!row || done.has(rowKey(row))) continue;
       done.add(rowKey(row));
-      if (forced.mode.num <= 0) continue;
+      const key = rowKey(row);
+      if (forced.mode.num <= 0) {
+        const wrote = this.monitorMarks.get(key);
+        if (wrote !== undefined) {
+          this.monitorMarks.delete(key);
+          const record = r.world?.at?.(key);
+          if (record && record.monitorCount === wrote) record.monitorCount = undefined;
+        }
+        continue;
+      }
       try {
-        this.session.runtime.reportPlayerMonitor({ bundle: row.bundle, typeIndex: row.typeIndex }, forced.mode.num);
+        r.reportPlayerMonitor({ bundle: row.bundle, typeIndex: row.typeIndex }, forced.mode.num);
+        this.monitorMarks.set(key, forced.mode.num);
         out.push(`${row.name ?? self.path ?? rowKey(row)}=${forced.mode.num}`);
       } catch (error) {
         this.session.log(`assist (lab, synthetic): could not report ${row.name ?? rowKey(row)} occupied: ${error?.message ?? error}`);
@@ -532,10 +546,16 @@ export class Assist {
           // A writer that never started is started by another script of its file (a startup script that
           // wakes it, usually through a chain): when that one is a thread the host never ran because its
           // bundle is not in the active set, the writer is held back with it.
+          // Thread names are bare script names for a bundle's own scripts (an instance's are dotted), so the
+          // starter must be a bare name of the writer file's script blocks, in that file's own @activity_bundle
+          // (a file without one has no thread to match): one bundle at most, never another file's.
           const mine = this.scriptNames(w.path);
+          const own = (this.session.scripts.files ?? []).find((f) => f.path === w.path)?.activityBundle;
           const starters = threads.filter((t) => {
             const bundle = t.bundle === undefined ? undefined : Number.parseInt(t.bundle, 16);
-            return active && bundle !== undefined && !active.has(bundle) && !t.waitingOn && mine.has(t.name.slice(t.name.lastIndexOf(".") + 1));
+            return (
+              active && own !== undefined && bundle === own >>> 0 && !active.has(bundle) && !t.waitingOn && !t.name.includes(".") && mine.has(t.name)
+            );
           });
           if (starters.length === 0) list.push({ text: `${w.script} (${w.file}): no live thread` });
           for (const t of starters.slice(0, 3)) {

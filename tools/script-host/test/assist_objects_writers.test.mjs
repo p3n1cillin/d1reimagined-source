@@ -60,14 +60,22 @@ script main():
     sq_after.place()
 `,
   // a writer only another script of its file wakes, and that one is the thread the host never ran
-  assist_chain: `squad sq_s
-bool cap_dead = false
+  // (the writer, its starter and the variable live in the bundle's own file, below)
+  assist_chain: `encounter_handle assist_chain
 ${common}
+script main():
+    sleep_until(assist_chain.captain_is_dead())
+`,
+};
+
+// text added to a bundle's own .es
+const BUNDLE_EXTRA = {
+  assist_chain: `
+squad sq_s
+bool cap_dead = false
+
 def captain_is_dead():
     return cap_dead
-
-script main():
-    sleep_until(captain_is_dead())
 
 @startup()
 script sc_start():
@@ -82,7 +90,17 @@ script sc_cap():
 const FILES = [
   ...SYNTHETIC_FILES,
   ...Object.entries(MISSIONS).map(([name, body]) => ({ path: `es/testland/${name}/${name}_m1.esp`, text: body })),
-  ...Object.keys(MISSIONS).map((name) => ({ path: `es/testland/${name}/${name}.es`, text: header(name) })),
+  ...Object.keys(MISSIONS).map((name) => ({ path: `es/testland/${name}/${name}.es`, text: header(name) + (BUNDLE_EXTRA[name] ?? "") })),
+  // another bundle's file with a script of the same name as the chain's starter
+  {
+    path: "es/testland/assist_chain/assist_chain_other.es",
+    text: `@activity_bundle("assist_chain_other")
+
+@startup()
+script sc_start():
+    pass
+`,
+  },
 ];
 
 async function started(activity, assist) {
@@ -178,20 +196,28 @@ describe("assist: a destroyed world object", { skip }, () => {
 
 describe("assist: a writer started by a held-back script of its file", { skip }, () => {
   // sc_cap never started: sc_start, the thread that wakes it, is the one the host never ran
-  async function chain(kinds) {
+  const bundleOf = (s, file) => s.scripts.files.find((f) => f.path.endsWith(file)).activityBundle >>> 0;
+  // held: the thread named sc_start is shown as ready in `bundle` (default: the chain file's own);
+  // extra: threads added to the snapshot
+  async function chain(kinds, { bundle, extra = [] } = {}) {
     const { assist } = assistFromEnv({ D1_AH_SCRIPTS_ASSIST: "5", D1_AH_SCRIPTS_ASSIST_KINDS: kinds });
     const s = await started("assist_chain", assist);
+    const own = bundleOf(s, "assist_chain/assist_chain.es");
     const snapshot = s.runtime.debugSnapshot.bind(s.runtime);
     s.runtime.debugSnapshot = () => {
       const snap = snapshot();
       return {
         ...snap,
-        threads: snap.threads.map((t) =>
-          t.name === "sc_start" ? { ...t, bundle: "abc", state: "ready", waitingOn: undefined } : t
-        ),
+        threads: [
+          ...snap.threads.map((t) =>
+            t.name === "sc_start" || (bundle !== undefined && t.name === "ss_assist_chain") ? { ...t, bundle: (bundle ?? own).toString(16), state: "ready", waitingOn: undefined } : t
+          ),
+          ...extra,
+        ],
       };
     };
     s.handle({ bundles: [0x1badcafe], type: "active_bundles" });
+    s.own = own;
     return s;
   }
 
@@ -200,8 +226,24 @@ describe("assist: a writer started by a held-back script of its file", { skip },
     const out = run(s, 15);
     const line = assistLines(out).find((m) => /captain_is_dead\(\)/.test(m.text));
     assert.ok(line, JSON.stringify(logs(out).slice(-5)));
-    assert.match(line.text, /\[trigger=bundle abc active: the client never entered/);
-    assert.ok(s.activeBundles.has(0xabc));
+    assert.match(line.text, new RegExp(`\\[trigger=bundle ${s.own.toString(16)} active: the client never entered`));
+    assert.ok(s.activeBundles.has(s.own));
+  });
+
+  it("a thread of the same name in another file's bundle is not activated", async () => {
+    const s = await chain("trigger", { bundle: 0xabc });
+    const out = run(s, 15);
+    assert.ok(!s.activeBundles.has(0xabc), "the other bundle stays inactive");
+    assert.equal(assistLines(out).length, 0, JSON.stringify(logs(out).slice(-3)));
+    assert.match(s.assist.writersNote("assist_chain.captain_is_dead()", undefined), /no live thread$/);
+  });
+
+  it("an instance's dotted thread of the writer file's name is not a starter", async () => {
+    const s = await chain("trigger", { extra: [{ bundle: "abc", name: "some_instance.sc_start", state: "ready" }] });
+    s.activeBundles.add(s.own); // the real starter is in an active bundle
+    s.assist.writersNote("assist_chain.captain_is_dead()", undefined);
+    assert.ok(!s.activeBundles.has(0xabc));
+    assert.match(s.assist.writersNote("assist_chain.captain_is_dead()", undefined), /no live thread$/);
   });
 
   it("with the trigger kind left out the starter is only named", async () => {
@@ -211,16 +253,16 @@ describe("assist: a writer started by a held-back script of its file", { skip },
     assert.ok(line, JSON.stringify(logs(out).slice(-5)));
     assert.match(
       line.text,
-      /cap_dead is written by sc_cap \(assist_chain_m1\.esp\): no live thread; sc_start of the same file is held back, bundle abc/
+      new RegExp(`cap_dead is written by sc_cap \\(assist_chain\\.es\\): (?:.*; )?sc_start of the same file is held back, bundle ${s.own.toString(16)}`)
     );
     assert.equal(assistLines(out).length, 0);
   });
 
   it("a starter whose bundle is active is not a reason", async () => {
     const s = await chain("trigger");
-    s.activeBundles.add(0xabc);
-    const note = s.assist.writersNote("captain_is_dead()", undefined);
-    assert.match(note, /cap_dead is written by sc_cap \(assist_chain_m1\.esp\): no live thread$/);
+    s.activeBundles.add(s.own);
+    const note = s.assist.writersNote("assist_chain.captain_is_dead()", undefined);
+    assert.match(note, /cap_dead is written by sc_cap \(assist_chain\.es\): no live thread$/);
   });
 });
 
@@ -230,10 +272,45 @@ describe("assist: a monitor's released count is reported as the client's", () =>
     const runtime = { reportPlayerMonitor: (item, n) => reported.push([item, n]) };
     const assist = Object.create(Assist.prototype);
     assist.session = { log: () => undefined, runtime };
+    assist.monitorMarks = new Map();
     const pm = { path: "pf.pm", row: { bundle: 5, name: "pm_volume", typeIndex: 9 } };
     assert.deepEqual(assist.reportMonitors({ mode: { num: 1 }, monitors: [pm, pm] }), ["pm_volume=1"]);
     assert.deepEqual(reported, [[{ bundle: 5, typeIndex: 9 }, 1]]);
     assert.deepEqual(assist.reportMonitors({ mode: { num: 0 }, monitors: [pm] }), []);
     assert.equal(reported.length, 1);
+  });
+
+  // a runtime double with a world record per key
+  function fake() {
+    const records = new Map();
+    const runtime = {
+      reportPlayerMonitor: (item, n) => {
+        const key = `${(item.bundle >>> 0).toString(16)}:${item.typeIndex}`;
+        records.set(key, { ...(records.get(key) ?? {}), monitorCount: n });
+      },
+      world: { at: (key) => records.get(key) },
+    };
+    const assist = Object.create(Assist.prototype);
+    assist.session = { log: () => undefined, runtime };
+    assist.monitorMarks = new Map();
+    return { assist, records };
+  }
+  const pm2 = { path: "pf.pm", row: { bundle: 5, name: "pm_volume", typeIndex: 9 } };
+
+  it("a later wait on it released at 0 drops the assist's own report", () => {
+    const { assist, records } = fake();
+    assist.reportMonitors({ mode: { num: 1 }, monitors: [pm2] });
+    assert.equal(records.get("5:9").monitorCount, 1);
+    assist.reportMonitors({ mode: { num: 0 }, monitors: [pm2] });
+    assert.equal(records.get("5:9").monitorCount, undefined);
+    assist.reportMonitors({ mode: { num: 0 }, monitors: [pm2] }); // nothing left to drop
+  });
+
+  it("a client's report since the assist's own stays", () => {
+    const { assist, records } = fake();
+    assist.reportMonitors({ mode: { num: 1 }, monitors: [pm2] });
+    assist.session.runtime.reportPlayerMonitor({ bundle: 5, typeIndex: 9 }, 2); // the client's own
+    assist.reportMonitors({ mode: { num: 0 }, monitors: [pm2] });
+    assert.equal(records.get("5:9").monitorCount, 2);
   });
 });
