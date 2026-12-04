@@ -386,6 +386,31 @@ describe("assist: a variable written by a def that a waiting script thread runs"
     s.assist.session.scripts.files.find((f) => f.path.endsWith("assist_def/assist_def.es")).text += "\ndef orphan():\n    n_done = 9\n";
     assert.match(s.assist.writersNote("assist_def.n_done > 0", undefined), /orphan \(assist_def\.es\): no live thread$/);
   });
+  it("the caller resolution is note-only: activeBundles is the same with and without it", async () => {
+    // a held-back dotted instance thread and a held-back thread of another bundle both name the calling script
+    const outcome = async (resolve) => {
+      const s = await def("trigger");
+      if (!resolve) s.assist.callersOf = () => new Set();
+      const snapshot = s.runtime.debugSnapshot.bind(s.runtime);
+      s.runtime.debugSnapshot = () => {
+        const snap = snapshot();
+        return {
+          ...snap,
+          threads: [
+            ...snap.threads,
+            { bundle: "abc", name: "some_instance.sc_runner", state: "ready" },
+            { bundle: "def", name: "sc_runner", state: "ready" },
+          ],
+        };
+      };
+      const out = run(s, 30);
+      return { active: [...s.activeBundles].sort((x, y) => x - y), extra: [...s.assist.extraBundles], assists: assistLines(out).length };
+    };
+    const without = await outcome(false);
+    const withIt = await outcome(true);
+    assert.deepEqual(withIt, without);
+    assert.ok(!withIt.active.includes(0xabc) && !withIt.active.includes(0xdef));
+  });
   it("with the squad kind the runner is released and the wait ends", async () => {
     const s = await def("trigger,squad");
     const out = run(s, 30);

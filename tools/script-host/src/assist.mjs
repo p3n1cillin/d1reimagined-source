@@ -553,20 +553,7 @@ export class Assist {
       const active = this.session.activeBundles;
       const list = [];
       for (const w of writers.slice(0, 6)) {
-        const tail = (t) => t.name.slice(t.name.lastIndexOf(".") + 1);
-        const live = threads.filter((t) => tail(t) === w.script);
-        // A def writer has no thread of its own: it runs inside the script thread that calls it (an
-        // oracle_done(node) called from sc_oracles). Those threads are its live threads; "no live
-        // thread" would send a reader looking for a player-driven start that is not the reason.
-        const via = new Set();
-        if (live.length === 0 && w.def) {
-          const callers = this.callersOf(w.script, w.path);
-          for (const t of threads.filter((t) => callers.has(tail(t)))) {
-            live.push(t);
-            via.add(t);
-          }
-        }
-        const runs = (t) => (via.has(t) ? ` runs ${w.script}` : "");
+        const live = threads.filter((t) => t.name.slice(t.name.lastIndexOf(".") + 1) === w.script);
         if (live.length === 0) {
           // A writer that never started is started by another script of its file (a startup script that
           // wakes it, usually through a chain): when that one is a thread the host never ran because its
@@ -582,7 +569,17 @@ export class Assist {
               active && own !== undefined && bundle === own >>> 0 && !active.has(bundle) && !t.waitingOn && !t.name.includes(".") && mine.has(t.name)
             );
           });
-          if (starters.length === 0) list.push({ text: `${w.script} (${w.file}): no live thread` });
+          if (starters.length === 0) {
+            // A def has no thread of its own: it runs inside the script thread that calls it (oracle_done
+            // called from sc_oracles). Said in the note only: no `held`, nothing is activated from it.
+            const runners = w.def ? this.runnersOf(w, threads) : [];
+            list.push({
+              text:
+                runners.length === 0
+                  ? `${w.script} (${w.file}): no live thread`
+                  : runners.map((t) => `${t.name} (${w.file}) runs ${w.script}: ${t.waitingOn ? `waits on ${t.waitingOn}` : t.state}`).join("; "),
+            });
+          }
           for (const t of starters.slice(0, 3)) {
             list.push({
               held: Number.parseInt(t.bundle, 16),
@@ -595,16 +592,22 @@ export class Assist {
           if (active && bundle !== undefined && !active.has(bundle) && !t.waitingOn) {
             list.push({
               held: bundle,
-              text: `${t.name} (${w.file})${runs(t)}: held back, bundle ${t.bundle} is not in active_bundles (${active.size} active)`,
+              text: `${t.name} (${w.file}): held back, bundle ${t.bundle} is not in active_bundles (${active.size} active)`,
             });
           } else {
-            list.push({ text: `${t.name} (${w.file})${runs(t)}: ${t.waitingOn ? `waits on ${t.waitingOn}` : t.state}` });
+            list.push({ text: `${t.name} (${w.file}): ${t.waitingOn ? `waits on ${t.waitingOn}` : t.state}` });
           }
         }
       }
       out.push({ threads: list, variable });
     }
     return out;
+  }
+
+  // The live, non-dead threads (up to 3) of the script blocks that run def `w`, for the note only.
+  runnersOf(w, threads) {
+    const callers = this.callersOf(w.script, w.path);
+    return threads.filter((t) => callers.has(t.name.slice(t.name.lastIndexOf(".") + 1))).slice(0, 3);
   }
 
   // The names of the blocks (scripts and defs) of the file at `path` that call def `name`, directly or
