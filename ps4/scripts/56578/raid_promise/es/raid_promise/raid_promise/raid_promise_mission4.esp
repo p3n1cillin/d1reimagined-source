@@ -1,0 +1,63 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_promise\raid_promise\raid_promise_mission4.esp
+#
+# Phase 4, nest_exit_phase: the hallway out of the Den. A hallway of melee,
+# snipers and vandals stands from the start; the exploders come when the party
+# reaches their trigger (pt_spawn_exploders); four jump scares wake on their own
+# triggers (the pairing is the rows'). The phase ends at pt_complete_phase.
+# The exit door and the fan are devices the script does not write.
+
+raid_promise_objective po_nest_exit
+objective obj_nest_exit_hallway
+squad sq_nest_exit_melee
+squad sq_nest_exit_sniper
+squad sq_nest_exit_exploder
+squad sq_nest_exit_vandal
+raid_promise_jump_scare jump_scare
+raid_promise_jump_scare jump_scare_shock_rifle
+raid_promise_jump_scare jump_scare_drop
+raid_promise_jump_scare jump_scare_exit
+trigger_volume tv_spawn_exploders
+player_trigger pt_spawn_exploders bind(tv_spawn_exploders)
+trigger_volume tv_complete_phase
+player_trigger pt_complete_phase bind(tv_complete_phase)
+
+script init(): pass
+
+script complete(): pass
+
+script sc_exploders():
+    sleep_until(pt_spawn_exploders.is_triggered())
+    sq_nest_exit_exploder.set_objective(obj_nest_exit_hallway)
+    sq_nest_exit_exploder.place()
+
+script sc_scare():
+    sleep_until(jump_scare.sprung())
+    jump_scare.spring()
+
+script sc_scare_shock_rifle():
+    sleep_until(jump_scare_shock_rifle.sprung())
+    jump_scare_shock_rifle.spring()
+
+script sc_scare_drop():
+    sleep_until(jump_scare_drop.sprung())
+    jump_scare_drop.spring()
+
+script sc_scare_exit():
+    sleep_until(jump_scare_exit.sprung())
+    jump_scare_exit.spring()
+
+script main():
+    po_nest_exit.announce()
+    for sq in [sq_nest_exit_melee, sq_nest_exit_sniper, sq_nest_exit_vandal]:
+        sq.set_objective(obj_nest_exit_hallway)
+        sq.place()
+    sc_exploders.wake()
+    sc_scare.wake()
+    sc_scare_shock_rifle.wake()
+    sc_scare_drop.wake()
+    sc_scare_exit.wake()
+    sleep_until(pt_complete_phase.is_triggered())
+    po_nest_exit.finish()

@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_promise\raid_promise_servitor.esu
+#
+# One set of Servitors (rows promise_servitor[n].sq_servitor_solar, _arc and
+# _void, each with its __servitor member). Each comes down only to the cannon
+# of its colour (community (Destinypedia), unverified). Our name for the class.
+
+squad sq_servitor_solar
+squad_member sq_servitor_solar__servitor
+squad sq_servitor_arc
+squad_member sq_servitor_arc__servitor
+squad sq_servitor_void
+squad_member sq_servitor_void__servitor
+
+def place_set(objective_row):
+    for sq in [sq_servitor_solar, sq_servitor_arc, sq_servitor_void]:
+        sq.set_objective(objective_row)
+        sq.place()
+
+def all_down():
+    return sq_servitor_solar.alive_count() == 0 and sq_servitor_arc.alive_count() == 0 and sq_servitor_void.alive_count() == 0

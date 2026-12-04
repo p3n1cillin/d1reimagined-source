@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_promise\raid_promise\raid_promise_mission7.esp
+#
+# Phase 7, horizon_trench_phase: the trench after the war rig. The phase's rows
+# are its objective and the trigger that ends it (pt_complete_phase); there is
+# no squad or encounter bundle, so it is the walk to the trigger.
+
+raid_promise_objective po_horizon_trench
+trigger_volume tv_complete_phase
+player_trigger pt_complete_phase bind(tv_complete_phase)
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    po_horizon_trench.announce()
+    sleep_until(pt_complete_phase.is_triggered())
+    po_horizon_trench.finish()

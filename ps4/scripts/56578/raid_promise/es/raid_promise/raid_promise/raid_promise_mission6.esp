@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_promise\raid_promise\raid_promise_mission6.esp
+#
+# Phase 6, horizon_phase: the war rig (the community's Siege Engine, unverified;
+# the rows name no boss). The encounter runs and ends at its own
+# encounter-complete trigger; the loot then appears when a player stands in the
+# spawn-loot volume (pm_spawn_loot), and the chest rows with it. Hard wipe
+# armed (ours: retail's flag is unknown; the rig's detonation wipes the party
+# in the community's account). The phase's two chests and its invulnerability
+# hook are not written.
+
+# our guess: retail's flag is unknown
+@hard_wipe()
+raid_promise_objective po_horizon
+raid_promise_chest chest_rewards
+trigger_volume tv_spawn_loot
+player_monitor pm_spawn_loot bind(tv_spawn_loot)
+encounter_handle raid_promise_horizon
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    po_horizon.announce()
+    raid_promise_horizon.begin()
+    sleep_until(raid_promise_horizon.cleared())
+    sleep_until(pm_spawn_loot.test_any_inside())
+    chest_rewards.reveal()
+    po_horizon.finish()

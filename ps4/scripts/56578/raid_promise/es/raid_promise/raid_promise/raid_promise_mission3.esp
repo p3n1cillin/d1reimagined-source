@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_promise\raid_promise\raid_promise_mission3.esp
+#
+# Phase 3, nest_boss_phase: Vosik in the Splicer's Den (community
+# (Destinypedia), unverified; the row names no boss). When he falls the chest
+# rows appear and the phase ends at its own complete trigger. Hard wipe armed
+# (ours: retail's flag is unknown). The two chests of the phase row
+# (o_normal_chest and o_hard_chest) are not written: the activity's difficulty
+# is not something the script can read here.
+
+# our guess: retail's flag is unknown
+@hard_wipe()
+raid_promise_objective po_nest_boss
+raid_promise_chest chest_rewards
+trigger_volume tv_complete_phase
+player_trigger pt_complete_phase bind(tv_complete_phase)
+encounter_handle raid_promise_nest_boss
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    po_nest_boss.announce()
+    raid_promise_nest_boss.begin()
+    sleep_until(raid_promise_nest_boss.cleared())
+    chest_rewards.reveal()
+    sleep_until(pt_complete_phase.is_triggered())
+    po_nest_boss.finish()

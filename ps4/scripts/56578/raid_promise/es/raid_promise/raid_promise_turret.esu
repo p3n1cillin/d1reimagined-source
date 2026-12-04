@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_promise\raid_promise_turret.esu
+#
+# One of the Server Farm's three turrets (rows turret[n].sq_turret,
+# .sq_turret__turret, .turret_power_node_object, .o_generator and
+# .o_turret_mount): the mount, the generator that powers it, the power node and
+# the turret's own squad, placed with its authored defaults (the phase has no
+# objective row for it). The party takes it down by destroying the turret.
+# Our name for the class.
+
+squad sq_turret
+squad_member sq_turret__turret
+object turret_power_node_object
+object o_generator
+object o_turret_mount
+
+def raise():
+    o_turret_mount.create()
+    o_generator.create()
+    turret_power_node_object.create()
+    sq_turret.place()
+
+def is_up():
+    return sq_turret__turret.is_alive()
+
+def is_down():
+    return not sq_turret__turret.is_alive()

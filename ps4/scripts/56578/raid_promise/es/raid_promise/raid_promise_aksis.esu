@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_promise\raid_promise_aksis.esu
+#
+# The group the final fight keeps its boss in (rows boss.sq_boss,
+# boss.sq_boss__boss and boss.safe_zone[n].*). The row says only "boss"; that
+# it is Aksis is the community's reading of the fight (Destinypedia), unverified.
+# The shields, domes, wipe hooks and intro devices in the group are not used.
+# Our name for the class.
+
+squad sq_boss
+squad_member sq_boss__boss
+static_array<raid_promise_safe_zone, 4> safe_zone
+
+def arm_pillars():
+    for pillar in safe_zone:
+        pillar.arm()

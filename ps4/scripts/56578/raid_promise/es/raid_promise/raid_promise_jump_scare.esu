@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_promise\raid_promise_jump_scare.esu
+#
+# One of the raid's jump scares (rows <phase>.<name>.obj_jump_scare,
+# .sq_jump_scare, .tv_spawn_trigger and .pt_spawn_trigger): a squad that
+# appears when the party walks into a volume. The firing area and the machine
+# beside it in the rows are not used. Our name for the class.
+
+objective obj_jump_scare
+squad sq_jump_scare
+trigger_volume tv_spawn_trigger
+player_trigger pt_spawn_trigger bind(tv_spawn_trigger)
+
+def sprung():
+    return pt_spawn_trigger.is_triggered()
+
+def spring():
+    sq_jump_scare.set_objective(obj_jump_scare)
+    sq_jump_scare.place()

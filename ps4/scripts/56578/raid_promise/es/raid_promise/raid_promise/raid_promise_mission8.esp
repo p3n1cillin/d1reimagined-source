@@ -1,0 +1,71 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_promise\raid_promise\raid_promise_mission8.esp
+#
+# Phase 8, guard_caves_phase: the Server Farm maze (community (Destinypedia),
+# unverified: a maze, the exit at the upper right, an optional capsule puzzle).
+# The phase has no complete trigger of its own; ours: it ends when the party
+# reaches the third air lock's volume. The ambient Fallen come when a player is
+# in the spawn-ambient volume (the melee, the shanks and the vandals); the named
+# Fallen (sq_randal) comes at the second air lock. The optional puzzle: when
+# all four start monitors have a player in them the puzzle line plays and the
+# 86 cylinders and the two monitors stand (the cylinders' order, and what the
+# four hooks and filters do, are not written). The three air locks' doors, the
+# lights and the cooldown hooks are devices and hooks the script does not write.
+
+raid_promise_objective po_guard_caves
+objective obj_server
+squad sq_randal
+squad sq_melee
+static_array<squad, 3> sq_shank
+static_array<squad, 3> sq_vandal
+static_array<object, 86> o_cylinder
+object o_left_monitor
+object o_right_monitor
+sequence seq_puzzle_start
+trigger_volume tv_air_lock_1
+player_monitor pm_air_lock_1 bind(tv_air_lock_1)
+trigger_volume tv_air_lock_2
+player_monitor pm_air_lock_2 bind(tv_air_lock_2)
+trigger_volume tv_air_lock_3
+player_monitor pm_air_lock_3 bind(tv_air_lock_3)
+trigger_volume tv_spawn_ambient
+player_monitor pm_spawn_ambient bind(tv_spawn_ambient)
+static_array<player_monitor, 4> pm_puzzle_start
+
+script init(): pass
+
+script complete(): pass
+
+script sc_ambient():
+    sleep_until(pm_spawn_ambient.test_any_inside())
+    sq_melee.set_objective(obj_server)
+    sq_melee.place()
+    for i in range(0, 3):
+        sq_shank[i].set_objective(obj_server)
+        sq_shank[i].place()
+        sq_vandal[i].set_objective(obj_server)
+        sq_vandal[i].place()
+    sleep_until(pm_air_lock_2.test_any_inside())
+    sq_randal.set_objective(obj_server)
+    sq_randal.place()
+
+# The optional puzzle: it does not hold the phase.
+script sc_puzzle():
+    for i in range(0, 4):
+        sleep_until(pm_puzzle_start[i].test_any_inside())
+    seq_puzzle_start.start()
+    o_left_monitor.create()
+    o_right_monitor.create()
+    for cylinder in o_cylinder:
+        cylinder.create()
+
+script main():
+    po_guard_caves.announce()
+    sc_ambient.wake()
+    sc_puzzle.wake()
+    sleep_until(pm_air_lock_1.test_any_inside())
+    sleep_until(pm_air_lock_2.test_any_inside())
+    sleep_until(pm_air_lock_3.test_any_inside())
+    po_guard_caves.finish()

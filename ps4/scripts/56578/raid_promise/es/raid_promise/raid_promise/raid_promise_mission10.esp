@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_promise\raid_promise\raid_promise_mission10.esp
+#
+# Phase 10, guard_boss_phase: Aksis (the community's name for the boss squad,
+# unverified; the row says only "boss"). When he falls the raid is complete;
+# the lifetime ends the game and the chest rows appear (the "always" chest
+# with the ordinary one: ours, the rows do not say which comes when). Hard wipe
+# armed (ours: retail's flag is unknown). The phase's two chests and its
+# out-of-bounds kill are not written.
+
+# our guess: retail's flag is unknown
+@hard_wipe()
+raid_promise_objective po_guard_boss
+raid_promise_chest chest_rewards
+raid_promise_chest chest_rewards_always
+encounter_handle raid_promise_guard_boss
+
+script init(): pass
+
+script complete():
+    # 30 follows the restored scripts' usage, unverified
+    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)
+
+script main():
+    po_guard_boss.announce()
+    raid_promise_guard_boss.begin()
+    sleep_until(raid_promise_guard_boss.cleared())
+    chest_rewards_always.reveal()
+    chest_rewards.reveal()
+    po_guard_boss.finish()
+    set_activity_complete()

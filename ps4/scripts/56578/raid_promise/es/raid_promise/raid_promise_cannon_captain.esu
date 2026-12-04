@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_promise\raid_promise_cannon_captain.esu
+#
+# One set of Aksis's cannon captains (rows cannon_captain[n].sq_captain_arc,
+# _solar and _void, each with its __captain member). The community's Servitor
+# cannons: each colour carries the cannon that kills the Servitor of its own
+# colour (community (Destinypedia), unverified). Our name for the class.
+
+squad sq_captain_arc
+squad_member sq_captain_arc__captain
+squad sq_captain_solar
+squad_member sq_captain_solar__captain
+squad sq_captain_void
+squad_member sq_captain_void__captain
+
+def place_set(objective_row):
+    for sq in [sq_captain_arc, sq_captain_solar, sq_captain_void]:
+        sq.set_objective(objective_row)
+        sq.place()
+
+def all_down():
+    return sq_captain_arc.alive_count() == 0 and sq_captain_solar.alive_count() == 0 and sq_captain_void.alive_count() == 0

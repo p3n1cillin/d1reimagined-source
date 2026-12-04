@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_promise\raid_promise\raid_promise_mission1.esp
+#
+# Phase 1, foundry_phase: the Foundry. Once the party is ready the activity
+# goes live. The encounter runs; the phase ends at its own complete trigger
+# (pt_complete_phase). Hard wipe armed (ours: retail's flag is unknown; a boss
+# fight).
+
+# our guess: retail's flag is unknown
+@hard_wipe()
+raid_promise_objective po_foundry
+trigger_volume tv_complete_phase
+player_trigger pt_complete_phase bind(tv_complete_phase)
+encounter_handle raid_promise_foundry
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    po_foundry.announce()
+    raid_promise_foundry.begin()
+    sleep_until(raid_promise_foundry.cleared())
+    sleep_until(pt_complete_phase.is_triggered())
+    po_foundry.finish()
