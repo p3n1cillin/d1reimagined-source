@@ -6,7 +6,7 @@ the research.
 
 **Roadmap:** [ps4/status/ROADMAP.md](../ps4/status/ROADMAP.md) gives the milestones to the whole game and what comes next.
 
-**Full-game coverage:** [COVERAGE.md](COVERAGE.md) lists every Year 3 system, what is built, its source of truth and the evidence still needed.
+**Full-game coverage:** [COVERAGE.md](COVERAGE.md) lists every Year 3 system, what is built, its source of truth and the evidence still needed. Section 21 and [`ps4/status/coverage.tsv`](../ps4/status/coverage.tsv) hold the whole-game register: every system and every activity index with a state (works in game, partial, offline only, stub, missing) and its next step.
 
 The active work is PS4 CUSA00219 executable build 56578 (package 01.33; 01.29 remains the address
 reference) on [the project's shadPS4 build](https://github.com/p3n1cillin/d1reimagined-shadps4). The
