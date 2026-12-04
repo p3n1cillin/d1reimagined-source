@@ -121,9 +121,10 @@ pub enum CheckpointPolicy {
     Weekly,
 }
 
-/// What opens an encounter.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+/// What opens an encounter. In data it is one opener (`{"slice_entered": 16}`) or a list of them
+/// where any one opens the encounter (`[{"slice_entered": 16}, {"script_phase": "p"}]`): a
+/// capture-derived opener for the client-driven run beside the script's phase for a scripted one.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Trigger {
     /// The previous encounter completed ([`Event::EncounterCompleted`]).
     PreviousComplete,
@@ -135,6 +136,91 @@ pub enum Trigger {
     Trigger(String),
     /// Only an explicit [`Event::BeginEncounter`] opens it.
     Manual,
+    /// Any one of these opens it (the list form; never nested, never empty).
+    Any(Vec<Trigger>),
+}
+
+/// One opener, as the data writes it (the wire form of [`Trigger`]'s members).
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum OneTrigger {
+    PreviousComplete,
+    ScriptPhase(String),
+    SliceEntered(u32),
+    Trigger(String),
+    Manual,
+}
+
+impl From<OneTrigger> for Trigger {
+    fn from(t: OneTrigger) -> Self {
+        match t {
+            OneTrigger::PreviousComplete => Trigger::PreviousComplete,
+            OneTrigger::ScriptPhase(p) => Trigger::ScriptPhase(p),
+            OneTrigger::SliceEntered(s) => Trigger::SliceEntered(s),
+            OneTrigger::Trigger(t) => Trigger::Trigger(t),
+            OneTrigger::Manual => Trigger::Manual,
+        }
+    }
+}
+
+impl Trigger {
+    fn one(&self) -> Option<OneTrigger> {
+        Some(match self {
+            Trigger::PreviousComplete => OneTrigger::PreviousComplete,
+            Trigger::ScriptPhase(p) => OneTrigger::ScriptPhase(p.clone()),
+            Trigger::SliceEntered(s) => OneTrigger::SliceEntered(*s),
+            Trigger::Trigger(t) => OneTrigger::Trigger(t.clone()),
+            Trigger::Manual => OneTrigger::Manual,
+            Trigger::Any(_) => return None,
+        })
+    }
+
+    /// The single openers this one stands for.
+    pub fn members(&self) -> &[Trigger] {
+        match self {
+            Trigger::Any(v) => v,
+            _ => std::slice::from_ref(self),
+        }
+    }
+
+    /// Whether the client's own reports (a slice set or a trigger) can open it.
+    pub fn client_reported(&self) -> bool {
+        self.members().iter().any(|t| matches!(t, Trigger::SliceEntered(_) | Trigger::Trigger(_)))
+    }
+
+    /// The script phase that can open it, if any.
+    pub fn script_phase(&self) -> Option<&str> {
+        self.members().iter().find_map(|t| match t {
+            Trigger::ScriptPhase(p) => Some(p.as_str()),
+            _ => None,
+        })
+    }
+}
+
+impl Serialize for Trigger {
+    fn serialize<S: serde::Serializer>(&self, ser: S) -> Result<S::Ok, S::Error> {
+        match self.one() {
+            Some(o) => o.serialize(ser),
+            None => self.members().iter().filter_map(Trigger::one).collect::<Vec<_>>().serialize(ser),
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for Trigger {
+    fn deserialize<D: serde::Deserializer<'de>>(de: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Repr {
+            Many(Vec<OneTrigger>),
+            One(OneTrigger),
+        }
+        match Repr::deserialize(de)? {
+            Repr::One(o) => Ok(o.into()),
+            Repr::Many(v) if v.is_empty() => Err(serde::de::Error::custom("begins_on: an empty list opens nothing")),
+            Repr::Many(mut v) if v.len() == 1 => Ok(v.remove(0).into()),
+            Repr::Many(v) => Ok(Trigger::Any(v.into_iter().map(Trigger::from).collect())),
+        }
+    }
 }
 
 impl Default for Trigger {
@@ -540,21 +626,26 @@ fn validate_activity(a: &ActivityDef, lib: &ActivityLibrary, out: &mut Vec<Strin
         if !enc_ids.insert(e.id.as_str()) {
             out.push(format!("{id}: duplicate encounter id {}", e.id));
         }
-        match &e.begins_on {
-            Trigger::Trigger(t) if parse_trigger_name(t).is_none() => {
-                out.push(format!("{id}/{}: trigger {t:?} is not 0xGROUP/KIND/INDEX", e.id))
-            }
-            Trigger::ScriptPhase(p) if !a.script.as_ref().is_some_and(|s| s.phases.contains(p)) => {
-                out.push(format!("{id}/{}: script phase {p:?} is not in the script's phase list", e.id))
-            }
-            Trigger::Manual if i == 0 => out.push(format!("{id}/{}: the first encounter cannot be manual", e.id)),
-            _ => {}
+        if matches!(&e.begins_on, Trigger::Any(v) if v.len() < 2 || v.iter().any(|t| matches!(t, Trigger::Any(_)))) {
+            out.push(format!("{id}/{}: begins_on is a list of two or more single openers", e.id));
         }
-        if let (Some(seq), t @ (Trigger::SliceEntered(_) | Trigger::Trigger(_))) =
-            (a.sequence.as_ref().and_then(|s| lib.sequences.get(s)), &e.begins_on)
-        {
-            if !seq.saw(t) {
-                out.push(format!("{id}/{}: {t:?} never happens in sequence {}", e.id, seq.activity_id));
+        for t in e.begins_on.members() {
+            match t {
+                Trigger::Trigger(t) if parse_trigger_name(t).is_none() => {
+                    out.push(format!("{id}/{}: trigger {t:?} is not 0xGROUP/KIND/INDEX", e.id))
+                }
+                Trigger::ScriptPhase(p) if !a.script.as_ref().is_some_and(|s| s.phases.contains(p)) => {
+                    out.push(format!("{id}/{}: script phase {p:?} is not in the script's phase list", e.id))
+                }
+                Trigger::Manual if i == 0 => out.push(format!("{id}/{}: the first encounter cannot be manual", e.id)),
+                _ => {}
+            }
+            if let (Some(seq), Trigger::SliceEntered(_) | Trigger::Trigger(_)) =
+                (a.sequence.as_ref().and_then(|s| lib.sequences.get(s)), t)
+            {
+                if !seq.saw(t) {
+                    out.push(format!("{id}/{}: {t:?} never happens in sequence {}", e.id, seq.activity_id));
+                }
             }
         }
     }
@@ -880,7 +971,7 @@ impl ActivityRun {
 
     /// The first encounter after `cur` that `ev` opens.
     fn opened_by(&self, cur: usize, ev: &Event) -> Option<usize> {
-        let hit = |t: &Trigger| match (t, ev) {
+        let hit1 = |t: &Trigger| match (t, ev) {
             (Trigger::ScriptPhase(p), Event::ScriptPhase(q)) => p == q,
             (Trigger::SliceEntered(s), Event::SliceEntered(r)) => s == r,
             (Trigger::Trigger(name), Event::Trigger { group, kind, index }) => {
@@ -888,6 +979,7 @@ impl ActivityRun {
             }
             _ => false,
         };
+        let hit = |t: &Trigger| t.members().iter().any(hit1);
         self.def.encounters.iter().enumerate().skip(cur + 1).find(|(_, e)| hit(&e.begins_on)).map(|(i, _)| i)
     }
 
@@ -991,7 +1083,7 @@ impl ActivityRun {
                     let next = encounter + 1;
                     if next >= self.def.encounters.len() {
                         self.finish(&mut fx);
-                    } else if self.def.encounters[next].begins_on == Trigger::PreviousComplete {
+                    } else if self.def.encounters[next].begins_on.members().contains(&Trigger::PreviousComplete) {
                         self.begin(next, &mut fx);
                     } else {
                         self.state = RunState::Running { encounter, cleared: true };
