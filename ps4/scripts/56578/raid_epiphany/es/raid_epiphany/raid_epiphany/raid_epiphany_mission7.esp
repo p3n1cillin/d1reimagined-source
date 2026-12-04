@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_epiphany\raid_epiphany\raid_epiphany_mission7.esp
+#
+# Phase 7, traps_phase: the Transept. The party crosses it, the transition
+# door (pm_door_to_transition_complete) opens, and the way to the Daughters is
+# the last volume (pm_door_to_scepter_complete).
+
+raid_epiphany_objective po_traps
+player_monitor pm_door_to_scepter_complete
+encounter_handle raid_epiphany_traps
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    po_traps.announce()
+    raid_epiphany_traps.begin()
+    sleep_until(raid_epiphany_traps.cleared())
+    sleep_until(pm_door_to_scepter_complete.test_any_inside())
+    po_traps.finish()

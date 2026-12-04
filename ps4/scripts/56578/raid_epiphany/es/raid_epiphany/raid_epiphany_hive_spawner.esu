@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_epiphany\raid_epiphany_hive_spawner.esu
+#
+# A Hive spawner: a spawner object and the squad that steps out of it (rows
+# <spawner>.spawner_object and <spawner>.hive_squad, whose one named member is
+# __hive). Our name for it; Bungie's is unknown.
+
+object spawner_object
+squad hive_squad
+squad_member hive_squad__hive
+
+def spawn():
+    spawner_object.create()
+    hive_squad.place()
+
+def is_clear():
+    return hive_squad.alive_count() == 0

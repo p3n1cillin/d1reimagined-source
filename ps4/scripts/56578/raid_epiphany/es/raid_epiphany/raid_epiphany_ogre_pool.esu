@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_epiphany\raid_epiphany_ogre_pool.esu
+#
+# One of Golgoroth's light pools: the poison pool and the sack that makes it
+# (rows boss_pool.* and hardmode_pool[n].*). Our name for it.
+
+object o_ultra_ogre_poison
+object o_poison_sack
+
+def raise():
+    o_poison_sack.create()
+    o_ultra_ogre_poison.create()

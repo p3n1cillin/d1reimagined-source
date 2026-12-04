@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_epiphany\raid_epiphany\raid_epiphany_mission1.esp
+#
+# Phase 1, ring_of_blood_phase: the Hall of Souls. Once the party is ready the
+# activity goes live. Players walk into the hall (pt_enc_start), the encounter
+# runs, and the phase ends when the party is through the portal
+# (pm_rob_complete).
+
+raid_epiphany_objective po_ring_of_blood
+trigger_volume tv_enc_start
+player_trigger pt_enc_start bind(tv_enc_start)
+trigger_volume tv_rob_complete
+player_monitor pm_rob_complete bind(tv_rob_complete)
+encounter_handle raid_epiphany_ring_of_blood
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    po_ring_of_blood.announce()
+    sleep_until(pt_enc_start.is_triggered())
+    raid_epiphany_ring_of_blood.begin()
+    sleep_until(raid_epiphany_ring_of_blood.cleared())
+    raid_epiphany_ring_of_blood.reveal_chest()
+    sleep_until(pm_rob_complete.test_any_inside())
+    po_ring_of_blood.finish()

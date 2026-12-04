@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_epiphany\raid_epiphany_monolith.esu
+#
+# One of the Warpriest's three monoliths (rows monoliths[n].*): the glyph plate
+# the party holds to wake the Warpriest, and the stone to hide behind when the
+# Oculus looks. The nine shatter monitors per monolith are not used. Our name.
+
+object o_glyph
+timer at_activated_timer
+player_monitor pm_glyph
+player_monitor pm_monolith
+player_trigger pt_glyph
+raid_epiphany_monolith_core monolith
+
+def raise_glyph():
+    o_glyph.create()
+
+def raise_stone():
+    monolith.raise()
+
+def glyph_held():
+    return pm_glyph.test_any_inside()
+
+def hidden_behind():
+    return pm_monolith.test_any_inside()
+
+def spend():
+    monolith.shatter()

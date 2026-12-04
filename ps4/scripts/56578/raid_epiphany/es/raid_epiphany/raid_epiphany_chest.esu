@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_epiphany\raid_epiphany_chest.esu
+#
+# A raid chest as the bundles carry it: the chest object and the effect beside
+# it (rows <encounter>.chest_reward.o_chest and .o_chest_fx). Our name for it.
+
+object o_chest_fx
+object o_chest
+
+def reveal():
+    o_chest_fx.create()
+    o_chest.create()

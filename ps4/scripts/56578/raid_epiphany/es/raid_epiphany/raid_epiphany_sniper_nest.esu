@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_epiphany\raid_epiphany_sniper_nest.esu
+#
+# The Daughters' snipers (rows scepter_sniper.*): four snipers, the objective
+# they work for and the four platforms they stand on. Our name for it.
+
+objective obj_sniper
+static_array<squad, 4> sq_sniper
+static_array<object, 4> o_sniper_platform
+
+def raise():
+    for platform in o_sniper_platform:
+        platform.create()
+    for sq in sq_sniper:
+        sq.set_objective(obj_sniper)
+        sq.place()

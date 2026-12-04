@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_epiphany\raid_epiphany_platforms.esu
+#
+# The platform field the Daughters (scepter_platforms) and Oryx (platforms)
+# share: four relics and receptacles, the darkness-mode object and monitor,
+# four ziggurats and four rings of floating platforms. The same rows appear
+# under both names, so one script serves both. Our name for it.
+
+static_array<object, 4> o_relic
+static_array<object, 4> o_receptacle
+object o_darkness_mode
+player_monitor pm_darkness_mode
+static_array<raid_epiphany_ziggurat, 4> ziggurat
+static_array<raid_epiphany_floating_platforms, 4> floating_platforms
+
+def raise_ziggurat(n):
+    ziggurat[n].raise()
+    o_relic[n].create()
+    o_receptacle[n].create()
+
+def build_ring(n):
+    floating_platforms[n].build()
+
+def light_ring(n):
+    floating_platforms[n].light_orbs()

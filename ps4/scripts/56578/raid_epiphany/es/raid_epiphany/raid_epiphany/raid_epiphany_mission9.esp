@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_epiphany\raid_epiphany\raid_epiphany_mission9.esp
+#
+# Phase 9, oryx_boss_phase: Oryx. When he falls the raid is complete; the
+# lifetime ends the game and the chest rows appear. Hard wipe armed (retail's
+# flag is unknown).
+
+# our guess: retail's flag is unknown
+@hard_wipe()
+raid_epiphany_objective po_defeat_boss
+raid_epiphany_chest chest_reward
+encounter_handle raid_epiphany_oryx_boss
+
+script init(): pass
+
+script complete():
+    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)  # convention from the restored scripts, unverified
+
+script main():
+    po_defeat_boss.announce()
+    raid_epiphany_oryx_boss.begin()
+    sleep_until(raid_epiphany_oryx_boss.cleared())
+    po_defeat_boss.finish()
+    set_activity_complete()
+    chest_reward.reveal()

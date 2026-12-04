@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_epiphany\raid_epiphany_crystal.esu
+#
+# One of the Totems' two crystals (rows control_phase.epiphany_control_crystal_
+# dark and _light): the sentinel object and the monitor around it. Our name.
+
+object o_sentinel
+player_monitor pm_sentinel
+
+def raise():
+    o_sentinel.create()

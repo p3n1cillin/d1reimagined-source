@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_epiphany\raid_epiphany\raid_epiphany_mission6.esp
+#
+# Phase 6, ogre_boss_phase: Golgoroth. The dark artifact stands from the start
+# and its six runes light as the six waves are cleared (our reading of the
+# bundle's six runes and six waves). Hard wipe armed (retail's flag is
+# unknown). Past him: the chest and the exit door.
+
+# our guess: retail's flag is unknown
+@hard_wipe()
+raid_epiphany_objective po_defeat_boss
+raid_epiphany_dark_artifact dark_artifact
+raid_epiphany_chest chest_reward
+encounter_handle raid_epiphany_ogre_boss
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    po_defeat_boss.announce()
+    dark_artifact.raise()
+    raid_epiphany_ogre_boss.begin()
+    sc_runes.wake()
+    sleep_until(raid_epiphany_ogre_boss.cleared())
+    chest_reward.reveal()
+    po_defeat_boss.finish()
+
+script sc_runes():
+    for i in range(0, 6):
+        sleep_until(raid_epiphany_ogre_boss.waves_done > i)
+        dark_artifact.light_rune(i)
