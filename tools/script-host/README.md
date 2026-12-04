@@ -33,7 +33,7 @@ skip there.
 phase 0 to completion with no player. A script thread that has waited longer than SECONDS in a
 `sleep_until` on a condition that needs a player has the condition treated as met, and the sidecar
 logs `⚠ ASSIST (lab, synthetic): <thread>:<line> <condition> after Ns`. `D1_AH_SCRIPTS_ASSIST_KINDS`
-limits what may be assisted (default `squad,trigger,interactable,cinematic,ready`):
+limits what may be assisted (default `squad,trigger,interactable,cinematic,ready`; `destructible` is only on when named):
 
 | Kind | Reads that are overridden |
 |---|---|
@@ -41,6 +41,7 @@ limits what may be assisted (default `squad,trigger,interactable,cinematic,ready
 | `trigger` | `is_triggered()`, `test_any_inside()`, `any_objects_are_inside()`, a player monitor's `get_count()`; and a wait on a script variable whose only writer thread is held back by `active_bundles` (see below) |
 | `interactable` | `is_active()` on an interactable's object, and `get_count()` of an `interactable_incident_listener` bound by `import_only_bind` (an `interactable_objective`'s `is_complete()`) |
 | `cinematic` | `is_done()` on a cinematic |
+| `destructible` | Opt-in, not in the default set: `is_alive()` on a world object the player destroys (a Vex node, a chest), released as false. Name it in `D1_AH_SCRIPTS_ASSIST_KINDS` with the others. A fuse on the object in the script (`sleep_until_timeout`), shorter than the assist delay, wins over the assist |
 | `ready` | `c_player_script_utilities.all_players_are_ready()` (the host's own ready signal is real; this covers a client that never sends it) |
 
 A `trigger_volume_objective`'s `is_complete()` is a script method over its player trigger's `is_triggered()`, so it is the `trigger` kind; generic and server-completed objectives are never assisted. A gate that stays blocked is said once with the calls its condition made (`reads: ...`), including a condition that reads nothing assistable.
