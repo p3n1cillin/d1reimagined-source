@@ -21,6 +21,7 @@ Nothing on the system is changed, except by -MakeManifest, which writes the mani
   d1-tester-setup.ps1                 # readable lines
   d1-tester-setup.ps1 -Json           # one JSON object per line
   d1-tester-setup.ps1 -MakeManifest   # d1-pkg writes the served manifest from Game\packages, then checks its pin
+  d1-tester-setup.ps1 -FindGame -Json # looks for the dump (d1-find-game.ps1): {"candidates":[...],"searched":[...],"timed_out":bool}
 
 -MakeManifest ("Prepare game data") does two things from the tester's own dump:
   - writes the plain ELF the servers read (D1_EBOOT, default beside the manifest) from Game\eboot.bin with
@@ -38,11 +39,14 @@ A file that does not match its pin is deleted and the script exits 2; a good one
 param(
     [switch]$Json,
     [switch]$MakeManifest,
+    # Looks for the game dump instead of checking (d1-find-game.ps1; with -Json prints its one JSON object).
+    [switch]$FindGame,
     # The d1-pkg to run for -MakeManifest (default: ServerBin\d1-pkg.exe).
     [string]$PkgExe = ''
 )
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)   # piped -Json output is UTF-8
+if ($FindGame) { & (Join-Path $PSScriptRoot 'd1-find-game.ps1') -Json:$Json; exit $LASTEXITCODE }
 . (Join-Path $PSScriptRoot 'D1Paths.ps1')
 . (Join-Path $PSScriptRoot 'd1-lab-net.ps1')   # dot-sourced: only the server firewall functions (rule specs, rule check); nothing runs
 . (Join-Path $PSScriptRoot 'D1Sfo.ps1')

@@ -147,6 +147,20 @@ int main() {
     EXPECT(again.find("D1Video")->find("fps")->asInt() == 60 && again.find("D1Video")->find("width")->asInt() == 2560);
     EXPECT(!Json::parse("{\"a\":", again, err) && !err.empty());
 
+    // The remembered last session: round trip, noise around it, unknown or missing values mean no choice.
+    {
+        Session ls = Session::Orbit;
+        for (const Session x : {Session::Orbit, Session::Mission1, Session::Tower}) {
+            ls = x == Session::Orbit ? Session::Tower : Session::Orbit;
+            EXPECT(parseLastSession(formatLastSession(x), ls) && ls == x);
+        }
+        ls = Session::Orbit;
+        EXPECT(parseLastSession("\xEF\xBB\xBF# note\r\nlast_session=mission1\r\n", ls) && ls == Session::Mission1);
+        ls = Session::Tower;
+        EXPECT(!parseLastSession("", ls) && !parseLastSession("last_session=nowhere\n", ls) && !parseLastSession("last_session=\n", ls) && ls == Session::Tower);
+        EXPECT(!parseLastSession("x last_session=orbit\n", ls));
+    }
+
     if (failures) {
         std::fprintf(stderr, "%d failure(s)\n", failures);
         return 1;

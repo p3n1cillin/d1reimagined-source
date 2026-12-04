@@ -29,22 +29,35 @@ The tester release is a zip whose root is a snapshot of this repository with `De
 to `Destiny.exe` the launcher is in **tester mode**. You bring your own PS4 dump of CUSA00219 build 56578; nothing
 of the game is in the zip.
 
-1. Unzip anywhere and run `Destiny.exe`. If the setup is not finished, the **Setup** screen opens by itself
-   (it is also the **Setup** tile and the status pill at the top right of the home screen, to run it again).
-2. **Data folder**: where game data and run files go (default `%LOCALAPPDATA%\D1Reimagined`).
+1. Unzip anywhere and run `Destiny.exe`. With no game dump set, the **Setup** screen opens by itself and looks for the
+   dump (it is also the **Setup** tile and the status pill at the top right of the home screen, to run it again).
+   The home screen and Setup show **one** primary button, the next step from the failing checks (`d1l::nextStepFor`):
+   **Find your game**, **Prepare game data**, **Set up the network (needs admin once)**, then **Play**.
+2. **Find my game** runs `d1-tester-setup.ps1 -FindGame -Json` (`tools/ps4_setup/d1-find-game.ps1`): the folder above the
+   release, the Desktop, Downloads and Documents, then fixed and removable drives, depth about 3, at most about 20 s, never
+   a network or CD drive. It returns `{"candidates":[{"path","title_id","version","region","supported","reason"}],"searched":[...],"timed_out":bool}`.
+   One supported candidate fills the **Game dump** box and the checks run; several are listed in the right-hand panel
+   ("Use this"); unsupported ones are listed with the region message. A dump chosen with **Browse** is treated the same.
+   **Data folder**: where game data and run files go (default `%LOCALAPPDATA%\D1Reimagined`).
    **Game dump**: the `CUSA00219` folder (it holds `eboot.bin`, `sce_sys\param.sfo` and `packages\`), or the folder
-   that contains exactly one `CUSA00219` folder. Press **Check again**: the launcher writes
+   that contains exactly one `CUSA00219` folder. Choosing one writes
    `%APPDATA%\d1reimagined\paths.json`, or the file `D1_PATHS_CONFIG` names as in `tools/ps4_setup/D1Paths.ps1` (`root`, `game`, `shadps4`, `server_bin`; other keys already in it are kept) and runs
    `pwsh -NoProfile -ExecutionPolicy Bypass -File tools\ps4_setup\d1-tester-setup.ps1 -Json`. Each check (pwsh, game, eboot_pin, param_sfo,
    packages, manifest, eboot_elf, emulator, emulator_config, servers, network; an id the launcher does not know is shown as a plain row) is a row: a tick or a cross, what was found, and the fix.
-3. **Prepare game data** appears when the manifest or eboot_elf check fails (it runs the same script with `-MakeManifest`; it can take a
-   while, the window stays responsive).
-4. **Set up network (administrator)** appears when the network check fails. It runs `tools\ps4_setup\d1-lab-net.cmd`
+3. **Prepare game data** runs by itself after a supported dump is chosen, when the manifest or eboot_elf check fails (it runs the same script with `-MakeManifest`; it can take a
+   while, the window stays responsive). Before it, the data folder's drive is checked: under 1 GB free shows a warning.
+4. **Set up the network (needs admin once)** appears when the network check fails. It runs `tools\ps4_setup\d1-lab-net.cmd`
    with the Windows administrator prompt (you approve it), waits, then checks again. Destiny.exe never elevates itself; in a tester release the Setup window can start tools\ps4_setup\d1-lab-net.cmd as administrator through Windows' own UAC prompt, only when the tester presses "Set up network (administrator)".
-5. If PowerShell 7 is missing the window shows `winget install --id Microsoft.PowerShell` to copy; install it and press
-   **Check again**. The launcher does not run it for you.
-6. When every row passes, close the Setup screen (Esc) and press **Play** on **Orbit** or **Mission 1**. In tester mode
+5. If PowerShell 7 is missing the window shows `winget install --id Microsoft.PowerShell` to copy, and **How to install**
+   shows it in a message with the download page (https://aka.ms/powershell) to open. Install it, restart Destiny. The launcher does not run it for you.
+6. When every row passes, close the Setup screen (Esc) and press **Play** on **Orbit** or **Mission 1** (the last session you
+   started is selected next time; it is kept in `%APPDATA%\d1reimagined\launcher-state.txt`). In tester mode
    **The Tower** is greyed out ("Coming later").
+7. **Save bug report** (home screen, and Setup's panel) writes `D1Reimagined-report-<time>.zip` to the Desktop and opens the
+   folder: `report.txt` (launcher label, `RELEASE.txt`, the check results) and the last run folder's `.err` then `.log` files plus
+   the launcher's own logs (`src/bug_report.cpp`, core `d1l/report.h`). Only `.log` and `.err` files are taken, never anything
+   whose name or folder says manifest, eboot, ELF, frames, screenshots, `config.json`, `paths.json` or a key; `%USERPROFILE%`
+   replaces the user's home folder. **Logs folder** and **Data folder** open those folders. Nothing is sent anywhere.
 
 The portable logic (dump-folder pick, `paths.json` merge, check-line parsing, plain check labels, tester-mode detection) is in
 `src/setup.cpp` and tested by `tests/setup_tests.cpp`; the Setup screen is `src/setup_wizard.cpp`.
@@ -202,7 +215,8 @@ keeps a line for it, for a settings value that was ignored, and for a restore th
 | File | |
 |---|---|
 | `src/destiny_main.cpp` | the window and frame loop, the checks, the job object, the game-window watch, `--dry-run` |
-| `src/home_ui.cpp`, `src/setup_wizard.cpp` | the home and progress screens, the Setup screen and its worker threads |
+| `src/home_ui.cpp`, `src/setup_wizard.cpp` | the home and progress screens, the Setup screen and its worker threads (find the dump, prepare, network) |
+| `src/bug_report.cpp`, `src/report.cpp` | the bug report: the Windows side (files, Desktop) and the portable core (redaction, exclusion list, zip) |
 | `src/ui_draw.cpp`, `src/ui_gfx.cpp`, `src/destiny.rc` | drawing helpers (gradient, mark, icons, buttons), the Direct3D 11 surface, the embedded fonts |
 | `third_party/` | Dear ImGui (MIT) and the Inter and Space Grotesk fonts (SIL OFL 1.1), unmodified, with their licences |
 | `src/destiny_settings.cpp` | the Settings window (the classic Windows window, opened from the gear) |
@@ -210,4 +224,4 @@ keeps a line for it, for a settings value that was ignored, and for a restore th
 | `Start-D1Session.ps1` | chooses and runs the lab scripts for a session (`-DryRun` prints, starts nothing) |
 | `src/file_guard.cpp` | the session's changes to the emulator's files, and their restore |
 | `session-base.env`, `session-tower.env` | the launch profiles of the orbit and Tower sessions |
-| `build.ps1`, `CMakeLists.txt`, `tests/` | the build and its tests (`launcher_tests`, `guard_tests`) |
+| `build.ps1`, `CMakeLists.txt`, `tests/` | the build and its tests (`launcher_tests`, `guard_tests`, `setup_tests`, `report_tests`) |

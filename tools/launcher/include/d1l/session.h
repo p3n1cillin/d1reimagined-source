@@ -33,6 +33,10 @@ std::string startFailureText(std::string_view refused, std::string_view bootErr,
 // The three starts of the launcher.
 enum class Session { Orbit, Mission1, Tower };
 const char* sessionId(Session s);  // "orbit", "mission1", "tower": the script's -Session values
+// The launcher remembers the last session started, to pick its tile next time: a one-line file "last_session=<id>". A
+// missing, unreadable or unknown value is "no choice" (false), never an error.
+bool parseLastSession(std::string_view text, Session& out);
+std::string formatLastSession(Session s);
 
 // A command to run: the program and its arguments (not yet quoted).
 struct Command {

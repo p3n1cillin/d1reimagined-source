@@ -144,6 +144,30 @@ Command sessionCommand(Session s, std::string_view pwsh, std::string_view script
     return c;
 }
 
+bool parseLastSession(std::string_view text, Session& out) {
+    constexpr std::string_view key = "last_session=";
+    size_t pos = 0;
+    while (pos <= text.size()) {
+        size_t end = text.find('\n', pos);
+        if (end == std::string_view::npos) end = text.size();
+        std::string_view line = text.substr(pos, end - pos);
+        pos = end + 1;
+        if (line.substr(0, 3) == "\xEF\xBB\xBF") line.remove_prefix(3);
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.remove_suffix(1);
+        if (line.substr(0, key.size()) != key) continue;
+        const std::string_view id = line.substr(key.size());
+        for (const Session s : {Session::Orbit, Session::Mission1, Session::Tower}) {
+            if (id == sessionId(s)) {
+                out = s;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+std::string formatLastSession(Session s) { return std::string("last_session=") + sessionId(s) + "\n"; }
+
 std::string runName(int year, int month, int day, int hour, int minute, int second) {
     char buf[40];
     std::snprintf(buf, sizeof buf, "play-%04d%02d%02d-%02d%02d%02d", year, month, day, hour, minute, second);

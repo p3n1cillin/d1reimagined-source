@@ -28,10 +28,11 @@ struct HomeState {
     bool focusVisible = false;
 };
 
-enum class HomeKind { None, Play, OpenSetup, OpenSettings };  // the hero's Options button is OpenSettings
+enum class HomeKind { None, Play, OpenSetup, OpenSettings, BugReport };  // the hero's Options button is OpenSettings
 struct HomeAct {
     HomeKind kind = HomeKind::None;
     d1l::Session session = d1l::Session::Orbit;  // for Play
+    d1l::NextStep step = d1l::NextStep::None;    // for OpenSetup: the primary button's step, run at once (None: just open Setup)
 };
 
 // Draws the home screen inside the full-window ImGui window and reads the keys (left/right, Tab, Enter). `animating` is set
