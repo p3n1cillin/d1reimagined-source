@@ -1,4 +1,4 @@
-# PS4 56578: sixteen mission endings and four whole missions run in game from their scripts (4 December 2026)
+# PS4 56578: sixteen mission endings, and four whole missions with the lab assist, run in game from their scripts (4 December 2026)
 
 **Result.**
 - 16 activities ran their real scripted completion through the full rewards screen, and CONTINUE was
@@ -110,8 +110,9 @@ these waits:
 | Fist of Crota | 207 | 1 | the knight boss's `is_alive` / health fraction | after a classifier fix (#477) |
 | Cayde's Stash | 241 | 4 | none: the client refused the activity | no |
 
-For Cayde's Stash, the client logged that activity 241 "is lacking permissions" and refused the
-world transition (the "urchin" error). Its scripts never started. It needs an unlock outside the
+For Cayde's Stash (run me241), the client logged that activity 241 "is lacking permissions" and
+refused the world transition (the "urchin" error). Its scripts never started. The Dreadnaught (275,
+run me275a, started at phase 5 with the assist) was refused the same way. It needs an unlock outside the
 ten flags that clear the same wall for the Director's activities (design/activity-launch.md §3.6).
 The fix is not found yet.
 
