@@ -304,6 +304,8 @@ export class Assist {
     let unreleasable = false;
     let retryAt = 0;
     let blindLogged = false;
+    let mixedLogged = false;
+    let settleUntil = 0;
     gate.isReady = (context) => {
       this.probe = { calls: new Set(), evaluated: false, fn: undefined, read: false };
       current = this;
@@ -338,12 +340,22 @@ export class Assist {
       if (this.session.runtime.now < retryAt) return false;
       const forced = this.force(probe.fn);
       if (!forced) {
+        // a condition mixing assistable reads with variables a held-back thread writes: the writer's
+        // bundle is made active (once per bundle), the read override then releases it when the real
+        // condition is true
+        if (!mixedLogged && this.activateHeldBack(thread, gate, probe, waited, true)) {
+          mixedLogged = true;
+          settleUntil = this.session.runtime.now + 2 * this.seconds + 1; // the writer's chain gets its own wait first
+          return false;
+        }
+        if (this.session.runtime.now < settleUntil) return false;
         retryAt = this.session.runtime.now + RETRY_SECONDS;
         if (!unreleasable) {
           unreleasable = true;
           this.session.log(
             `assist (lab, synthetic): ${this.where(thread, probe.fn)} ${gate.describe()} ` +
-              `not released: no override of [${[...this.kinds].join(",")}] makes it true; reads: ${this.callList(probe)}`
+              `not released: no override of [${[...this.kinds].join(",")}] makes it true; reads: ${this.callList(probe)}` +
+              this.writersNote(gate.describe(), probe.fn?.prototype?.lineDefined)
           );
         }
         return false;
@@ -683,12 +695,14 @@ export class Assist {
   // active set (the client never entered that slice set: the host's `active_bundles` follows the
   // client's own reports) is what a player walking there would end: the bundle is made active, once
   // per bundle, and the line says so. Part of the "trigger" kind (region entry); true when it did.
-  activateHeldBack(thread, gate, probe, waited) {
+  activateHeldBack(thread, gate, probe, waited, mixed = false) {
     if (!this.kinds.has("trigger") || !this.session.activeBundles) return false;
     // only a pure read of script variables: no native call seen, and any call in the condition is of
     // a script def (whose variables are then the ones read), so nothing else could be what blocks
     // it (a condition like `x and not y.is_alive()` is left to the other kinds)
-    if (probe.calls.size > 0 || !this.callsAreDefs(gate.describe(), probe.fn?.prototype?.lineDefined)) return false;
+    // (a mixed wait, one the overrides alone could not release, keeps its native reads: they stay
+    // overridden, and only the variables' held-back writers are activated)
+    if (!mixed && (probe.calls.size > 0 || !this.callsAreDefs(gate.describe(), probe.fn?.prototype?.lineDefined))) return false;
     const held = new Set(
       this.writerStates(gate.describe(), probe.fn?.prototype?.lineDefined).flatMap((w) => w.threads.flatMap((t) => (t.held === undefined ? [] : [t.held])))
     );
@@ -712,7 +726,7 @@ export class Assist {
     this.assists.push(entry);
     this.session.log(
       `${ASSIST_LOG_PREFIX} ${this.where(thread, probe.fn)} ${entry.condition} after ${entry.after_s}s ` +
-        `[trigger=${entry.override}: the client never entered the slice set of the thread that sets it]`
+        `[trigger=${entry.override}: the client never entered the slice set of the thread that sets ${mixed ? "a variable it reads, its native reads stay overridden" : "it"}]`
     );
     return true;
   }
