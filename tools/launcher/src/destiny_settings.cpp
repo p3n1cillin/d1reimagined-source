@@ -200,6 +200,8 @@ bool save() {
     // The knobs: what was in the file, with the ones this window owns replaced.
     std::map<std::string, std::string> knobs = s.knobs;
     for (const auto& [k, val] : d1l::settingsToKnobs(v)) knobs[k] = val;
+    // "Default" frame rate writes no D1_FPS line: an empty one would unset the session profile's own default (60).
+    if (v.fps < 0) knobs.erase("D1_FPS");
     const std::wstring file = settingsPath();
     bool ok = !file.empty();
     if (ok) {
