@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_promise\raid_promise_nest_monitor.esu
+#
+# One of the Splicer's Den countdown monitors (rows
+# promise_nest_boss_monitor[n].countdown_monitor_1 and
+# .countdown_monitor_damageable_1). The monitor lights, and the damageable
+# one stands for the party to shoot out. The two bases and damage devices in
+# the rows are not used. Our name, and our reading of the two objects (inferred
+# from their names).
+
+object countdown_monitor_1
+object countdown_monitor_damageable_1
+
+def light():
+    countdown_monitor_1.create()
+
+def open_to_fire():
+    countdown_monitor_damageable_1.create()
+
+def clear():
+    countdown_monitor_1.delete_object()
+    countdown_monitor_damageable_1.delete_object()

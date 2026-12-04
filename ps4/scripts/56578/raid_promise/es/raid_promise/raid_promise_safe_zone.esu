@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_promise\raid_promise_safe_zone.esu
+#
+# One of the four back pillars of Aksis's arena (rows boss.safe_zone[n].o_safe_zone,
+# .tv_balcony and .pt_balcony): the pillar's own object, and the volume the
+# party stands in to use it. Community (Destinypedia), unverified: when the
+# SIVA density is critical the party stands on one pillar. The rest of the
+# rows (rumble, lights, doors, no-rez volume) are not used. Our name.
+
+object o_safe_zone
+trigger_volume tv_balcony
+player_trigger pt_balcony bind(tv_balcony)
+
+def arm():
+    o_safe_zone.create()
+
+def reached():
+    return pt_balcony.is_triggered()
