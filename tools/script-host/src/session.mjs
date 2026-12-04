@@ -348,7 +348,11 @@ export class ActivitySession {
         return this.flush(false);
       }
       case "active_bundles":
-        this.activeBundles = new Set((msg.bundles ?? []).map((b) => Number(b) >>> 0));
+        // the lab assist's own activations (assist.mjs activateHeldBack) stay on
+        this.activeBundles = new Set([
+          ...(msg.bundles ?? []).map((b) => Number(b) >>> 0),
+          ...(this.assist?.extraBundles ?? []),
+        ]);
         r.setActiveBundles(this.activeBundles);
         break;
       case "event_start":

@@ -37,9 +37,9 @@ limits what may be assisted (default `squad,trigger,interactable,cinematic,ready
 
 | Kind | Reads that are overridden |
 |---|---|
-| `squad` | `alive_count()`, `current_in_combat_count()`, and a kill listener's `get_count()` |
-| `trigger` | `is_triggered()`, `test_any_inside()`, `any_objects_are_inside()`, a player monitor's `get_count()` |
-| `interactable` | `is_active()` on an interactable's object |
+| `squad` | `alive_count()`, `current_in_combat_count()`, a kill listener's `get_count()`, a named squad member's `is_alive()` and `get_health_fraction()` (a fraction: tried as 0, 0.25, 0.5, 0.75, 1) |
+| `trigger` | `is_triggered()`, `test_any_inside()`, `any_objects_are_inside()`, a player monitor's `get_count()`; and a wait on a script variable whose only writer thread is held back by `active_bundles` (see below) |
+| `interactable` | `is_active()` on an interactable's object, and `get_count()` of an `interactable_incident_listener` bound by `import_only_bind` (an `interactable_objective`'s `is_complete()`) |
 | `cinematic` | `is_done()` on a cinematic |
 | `ready` | `c_player_script_utilities.all_players_are_ready()` (the host's own ready signal is real; this covers a client that never sends it) |
 
@@ -54,7 +54,19 @@ satisfies stays blocked and is said so once. Timers and sleeps, `Sequence.is_don
 objectives and completion are never touched. Heuristics to know: a `sleep_until_timeout` is
 assisted like a `sleep_until`; two squads wanting opposite counts in one condition are not
 released; the line number is the condition's own `lineDefined` in the compiled script, `?` if the
-script carries none. `src/assist.mjs`, tests in `test/assist.test.mjs`.
+script carries none. `src/assist.mjs`, tests in `test/assist.test.mjs` and `test/assist_listeners.test.mjs`.
+
+A wait that reads only script variables (`sleep_until(summit_clear)`) is released by the thread that
+sets them, so the "reads nothing assistable" line also names the scripts that assign each variable
+and what their threads are doing (`waits on <condition>`, `no live thread`, or `held back, bundle X
+is not in active_bundles`). A held-back writer is the case where the host's `active_bundles`
+follows the client's own slice-set reports and the client never walked to the writer's region: its
+`@startup` threads never start. The assist then makes that bundle active (the `trigger` kind, the
+region entry a player would make), once per bundle, logs `[trigger=bundle X active: ...]`, and
+keeps it active across later `active_bundles`. `not is_alive()` on a squad member is released by
+the final "false" mode, and `is_alive()` by "true", each after its own SECONDS, so a wait for the
+boss to stand comes before the wait for it to fall; a world object's `is_alive()` (a chest, a
+node) is not assisted.
 
 ## Layout
 

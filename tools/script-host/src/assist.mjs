@@ -11,10 +11,13 @@
 //
 // What may be assisted (D1_AH_SCRIPTS_ASSIST_KINDS, default all five):
 //   squad         Squad.alive_count() / current_in_combat_count(), and the kill tally a
-//                 kill listener's get_count() reads
+//                 kill listener's get_count() reads; a named squad member's is_alive() and
+//                 get_health_fraction() (a fraction, tried as 0, 0.25, 0.5, 0.75, 1)
 //   trigger       PlayerTrigger.is_triggered(), a trigger/volume's test_any_inside() /
 //                 any_objects_are_inside(), a PlayerMonitor's get_count()
-//   interactable  Object.is_active() (an interactable used since clear())
+//   interactable  Object.is_active() (an interactable used since clear()), and the use count of
+//                 an interactable_incident_listener bound by import_only_bind (no incident
+//                 watch of its own: get_count() > 0 is how interactable_objective completes)
 //   cinematic     Cinematic.is_done()
 //   ready         c_player_script_utilities.all_players_are_ready() (the host's own
 //                 ready signal is real; this only covers a client that never sends it)
@@ -34,16 +37,26 @@
 // "a squad exists" (>0) is released by a count of 1 (the squad "spawned"), and the next wait
 // for "it is cleared" (==0) by a count of 0, each after its own SECONDS. A condition that
 // no single override satisfies (two squads wanting opposite counts, say) is left blocked
-// and said so once. Reads of other kinds, and of kinds not in the filter, are never touched.
+// and said so once. A health fraction read takes the mode's fraction (0, then 0.25, 0.5, 0.75, then
+// 1), so `< 0.6` is released by 0 and `> 0.5` by 1; `not is_alive()` by the final "false" mode and
+// `is_alive()` by "true", each only after its own SECONDS, so a wait for the boss to stand comes
+// before the wait for it to fall. Reads of other kinds, and of kinds not in the filter, are never touched.
 
 export const ASSIST_KINDS = Object.freeze(["squad", "trigger", "interactable", "cinematic", "ready"]);
 export const ASSIST_LOG_PREFIX = "⚠ ASSIST (lab, synthetic):";
 
 // What the counts and booleans are tried as, in order.
 const COUNTS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 16, 24, 32, 64];
+// A health fraction is 0..1: 0 and 1 come from the count steps, the middle values are their own
+// steps between count 0 and count 1 (every other read takes the plain count, as before).
+const FRACTIONS = [0.25, 0.5, 0.75];
 const MODES = [
-  ...COUNTS.map((n) => ({ bool: true, num: n })),
-  { bool: false, num: 0 },
+  ...COUNTS.flatMap((n) =>
+    n === 1
+      ? [...FRACTIONS.map((f) => ({ bool: true, frac: f, num: 0 })), { bool: true, frac: 1, num: 1 }]
+      : [{ bool: true, frac: Math.min(n, 1), num: n }]
+  ),
+  { bool: false, frac: 0, num: 0 },
 ];
 
 // { seconds, kinds } from the knobs, `undefined` when off, `problems[]` for what to say.
@@ -80,6 +93,11 @@ export function classifyRead(self, method) {
     case "alive_count":
     case "current_in_combat_count":
       return { kind: "squad", count: true };
+    case "is_alive":
+      // a named squad member (an Actor row)
+      return typeId === types.Actor ? { kind: "squad", count: false } : undefined;
+    case "get_health_fraction":
+      return typeId === types.Actor || typeId === types.Health ? { kind: "squad", count: "fraction" } : undefined;
     case "is_triggered":
     case "test_any_inside":
     case "any_objects_are_inside":
@@ -98,6 +116,12 @@ export function classifyRead(self, method) {
         // A listener bound by identifier counts interactions; any other counts kills.
         const interaction = !watch.squads && self.handle !== undefined;
         return { kind: interaction ? "interactable" : "squad", count: true };
+      }
+      // An interactable_incident_listener bound by import_only_bind has a handle and no watch (the
+      // listener's type is not on the instance, so: a listener field with a handle; a kill listener
+      // is armed by bind_squad_*, which gives it a watch and is handled above).
+      if (self.handle !== undefined && /(?:^|\.)(?:k?e?il_[^.]*|_incident_listener)$/.test(self.path ?? "")) {
+        return { kind: "interactable", count: true };
       }
       return undefined;
     }
@@ -166,13 +190,15 @@ function patchBoundInstance(BoundInstance) {
           if (forcing.probe) forcing.probe.read = true;
         } else {
           forcing.touched.add(read.kind);
-          return [read.count ? forcing.mode.num : forcing.mode.bool];
+          return [read.count === "fraction" ? forcing.mode.frac : read.count ? forcing.mode.num : forcing.mode.bool];
         }
       }
     }
     return original.call(this, invocation);
   };
 }
+
+const CONDITION_WORDS = new Set(["and", "or", "not", "true", "false", "none", "self", "in", "if", "else"]);
 
 const truthy = (v) => v !== undefined && v !== null && v !== false;
 
@@ -183,6 +209,7 @@ export class Assist {
     this.seconds = options.seconds;
     this.kinds = options.kinds;
     this.assists = [];
+    this.extraBundles = new Set(); // bundles the assist made active (kept across active_bundles)
     this.gates = new WeakMap();
     this.mode = undefined;
     this.touched = new Set();
@@ -240,11 +267,16 @@ export class Assist {
       const waited = this.session.runtime.now - since;
       if (!probe.read) {
         // blocked on something the assist has no read for (or a kind left out): say what it reads
+        if (waited >= this.seconds && !blindLogged && this.activateHeldBack(thread, gate, probe, waited)) {
+          blindLogged = true; // said as an ASSIST line instead
+          return false;
+        }
         if (waited >= this.seconds && !blindLogged) {
           blindLogged = true;
           this.session.log(
             `assist (lab, synthetic): ${this.where(thread, probe.fn)} ${gate.describe()} ` +
-              `blocked ${Math.round(waited)}s and reads nothing assistable [${[...this.kinds].join(",")}]; reads: ${this.callList(probe)}`
+              `blocked ${Math.round(waited)}s and reads nothing assistable [${[...this.kinds].join(",")}]; reads: ${this.callList(probe)}` +
+              this.writersNote(gate.describe())
           );
         }
         return false;
@@ -268,7 +300,7 @@ export class Assist {
         condition: gate.describe(),
         kinds: [...forced.touched].sort(),
         line: probe.fn?.prototype?.lineDefined,
-        override: forced.mode.bool === false ? "false" : `true/${forced.mode.num}`,
+        override: forced.mode.bool === false ? "false" : `true/${forced.mode.num}${forced.mode.frac !== Math.min(forced.mode.num, 1) ? ` frac ${forced.mode.frac}` : ""}`,
         script: thread.name,
         t: this.session.runtime.now,
       };
@@ -285,6 +317,104 @@ export class Assist {
   callList(probe) {
     const all = [...probe.calls];
     return all.length === 0 ? "none" : all.slice(0, 12).join(", ") + (all.length > 12 ? `, +${all.length - 12} more` : "");
+  }
+
+  // A wait that reads only script variables is released by whatever thread assigns them. Names the
+  // scripts that assign each variable the condition mentions and what their threads are doing
+  // ("held back" is a thread whose bundle is not in the active set: the client never entered its
+  // slice set, so no assist can reach it). "" when no variable has a writer.
+  writersNote(condition) {
+    const notes = this.writerStates(condition).map(
+      (w) => `${w.variable} is written by ${w.threads.map((t) => t.text).join("; ")}`
+    );
+    return notes.length === 0 ? "" : `; ${notes.join("; ")}`;
+  }
+
+  // For each variable of the condition that some script assigns: the writer threads, as
+  // { text, held } where `held` is the bundle (a number) keeping a thread from running, if any.
+  writerStates(condition) {
+    const out = [];
+    const seen = new Set();
+    let threads;
+    for (const m of condition.matchAll(/([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)(\s*\()?/g)) {
+      if (m[2]) continue;
+      const variable = m[1].slice(m[1].lastIndexOf(".") + 1);
+      if (seen.has(variable) || CONDITION_WORDS.has(variable)) continue;
+      seen.add(variable);
+      const writers = this.writersOf(variable);
+      if (writers.length === 0) continue;
+      threads ??= this.session.runtime.debugSnapshot().threads.filter((t) => t.state !== "dead");
+      const active = this.session.activeBundles;
+      const list = [];
+      for (const w of writers.slice(0, 6)) {
+        const live = threads.filter((t) => t.name.slice(t.name.lastIndexOf(".") + 1) === w.script);
+        if (live.length === 0) list.push({ text: `${w.script} (${w.file}): no live thread` });
+        for (const t of live.slice(0, 3)) {
+          const bundle = t.bundle === undefined ? undefined : Number.parseInt(t.bundle, 16);
+          if (active && bundle !== undefined && !active.has(bundle) && !t.waitingOn) {
+            list.push({
+              held: bundle,
+              text: `${t.name} (${w.file}): held back, bundle ${t.bundle} is not in active_bundles (${active.size} active)`,
+            });
+          } else {
+            list.push({ text: `${t.name} (${w.file}): ${t.waitingOn ? `waits on ${t.waitingOn}` : t.state}` });
+          }
+        }
+      }
+      out.push({ threads: list, variable });
+    }
+    return out;
+  }
+
+  // A wait on a script variable whose writer thread never started because its bundle is not in the
+  // active set (the client never entered that slice set: the host's `active_bundles` follows the
+  // client's own reports) is what a player walking there would end: the bundle is made active, once
+  // per bundle, and the line says so. Part of the "trigger" kind (region entry); true when it did.
+  activateHeldBack(thread, gate, probe, waited) {
+    if (!this.kinds.has("trigger") || !this.session.activeBundles) return false;
+    const held = new Set(
+      this.writerStates(gate.describe()).flatMap((w) => w.threads.flatMap((t) => (t.held === undefined ? [] : [t.held])))
+    );
+    if (held.size === 0) return false;
+    const bundles = [...held].sort((x, y) => x - y);
+    for (const b of bundles) {
+      this.extraBundles.add(b);
+      this.session.activeBundles.add(b);
+    }
+    this.session.runtime.setActiveBundles(this.session.activeBundles);
+    const names = bundles.map((b) => b.toString(16)).join(",");
+    const entry = {
+      after_s: Math.round(waited),
+      condition: gate.describe(),
+      kinds: ["trigger"],
+      line: probe.fn?.prototype?.lineDefined,
+      override: `bundle ${names} active`,
+      script: thread.name,
+      t: this.session.runtime.now,
+    };
+    this.assists.push(entry);
+    this.session.log(
+      `${ASSIST_LOG_PREFIX} ${this.where(thread, probe.fn)} ${entry.condition} after ${entry.after_s}s ` +
+        `[trigger=${entry.override}: the client never entered the slice set of the thread that sets it]`
+    );
+    return true;
+  }
+
+  // The script/def names whose bodies assign `name =`, from the loaded sources.
+  writersOf(name) {
+    const out = [];
+    const assign = new RegExp(`^\\s+${name}\\s*=(?!=)`);
+    for (const file of this.session.scripts.files ?? []) {
+      let current;
+      for (const line of String(file.text ?? "").split(/\r?\n/)) {
+        const head = /^(?:script|def)\s+(\w+)\s*\(/.exec(line);
+        if (head) current = head[1];
+        else if (current && assign.test(line) && !out.some((w) => w.script === current && w.path === file.path)) {
+          out.push({ file: file.path.slice(file.path.lastIndexOf("/") + 1), path: file.path, script: current });
+        }
+      }
+    }
+    return out;
   }
 
   where(thread, fn) {
