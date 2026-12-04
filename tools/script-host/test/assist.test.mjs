@@ -8,7 +8,7 @@
 
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { assistFromEnv } from "../src/assist.mjs";
+import { assistFromEnv, classifyRead } from "../src/assist.mjs";
 import { findBullshcript, loadBullshcript } from "../src/bullshcript.mjs";
 import { IncidentTable } from "../src/incidents.mjs";
 import { ScriptSet } from "../src/scripts.mjs";
@@ -112,6 +112,32 @@ script main():
     sleep_until(sq_a.alive_count() > 0 and sq_a.alive_count() < 0)
     sq_after.place()
 `,
+  assist_tvo: `trigger_volume_objective tvo_a
+squad sq_after
+
+script init():
+    pass
+
+script complete():
+    pass
+
+script main():
+    tvo_a.begin()
+    sleep_until(tvo_a.is_complete())
+    sq_after.place()
+`,
+  assist_ready: `squad sq_after
+
+script init():
+    pass
+
+script complete():
+    pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    sq_after.place()
+`,
   assist_inter: `object obj_a
 interactable ia_a
 squad sq_after
@@ -130,8 +156,24 @@ script main():
 `,
 };
 
+// A made-up objective utility class of the trigger-volume kind: complete when its player trigger fires.
+const OBJECTIVE_CLASSES = [
+  {
+    path: "es/utility_scripts/trigger_volume_objective.esu",
+    text: `player_trigger _player_trigger
+
+def is_complete():
+    return _player_trigger.is_triggered()
+
+def begin():
+    _player_trigger.reset()
+`,
+  },
+];
+
 const FILES = [
   ...SYNTHETIC_FILES,
+  ...OBJECTIVE_CLASSES,
   ...Object.entries(MISSIONS).map(([name, body]) => ({
     path: `es/testland/${name}/${name}_m1.esp`,
     text: body,
@@ -263,6 +305,56 @@ describe("lab assist on synthetic scripts", { skip }, () => {
     assert.ok(calls < 400, `${calls} predicate runs (16 modes every poll would be well over 1000)`);
   });
 
+  it("trigger_volume_objective.is_complete() is the trigger kind: released, and filtered out when trigger is left out", async () => {
+    const { s } = await started("assist_tvo", assistFromEnv({ D1_AH_SCRIPTS_ASSIST: "5" }).assist);
+    const out = run(s, 10);
+    assert.equal(assistLines(out).length, 1, JSON.stringify(out.filter((m) => m.type === "log")));
+    assert.ok(placed(out).length > 0);
+    assert.deepEqual(s.assistList()[0].kinds, ["trigger"]);
+    const env = { D1_AH_SCRIPTS_ASSIST: "5", D1_AH_SCRIPTS_ASSIST_KINDS: "squad" };
+    const other = await started("assist_tvo", assistFromEnv(env).assist);
+    const blocked = run(other.s, 30);
+    assert.equal(placed(blocked).length, 0);
+    assert.equal(assistLines(blocked).length, 0);
+  });
+
+  it("all_players_are_ready is covered by the ready kind only", async () => {
+    // no players message and no spawn: the scripts see no ready player
+    const make = async (kinds) => {
+      const bs = await loadBullshcript();
+      const env = { D1_AH_SCRIPTS_ASSIST: "5", ...(kinds ? { D1_AH_SCRIPTS_ASSIST_KINDS: kinds } : {}) };
+      const s = await ActivitySession.create({
+        activity: "assist_ready",
+        assist: assistFromEnv(env).assist,
+        bs,
+        emit: () => undefined,
+        incidents: new IncidentTable(),
+        scripts: new ScriptSet(bs.api, FILES),
+      });
+      s.handle({ type: "start" });
+      return s;
+    };
+    const on = await make();
+    const out = run(on, 10);
+    assert.equal(assistLines(out).length, 1, JSON.stringify(out.filter((m) => m.type === "log")));
+    assert.deepEqual(on.assistList()[0].kinds, ["ready"]);
+    assert.ok(placed(out).length > 0);
+    const off = await make("squad,trigger,interactable,cinematic");
+    const blocked = run(off, 30);
+    assert.equal(assistLines(blocked).length, 0);
+    assert.equal(placed(blocked).length, 0);
+    const line = blocked.find((m) => m.type === "log" && /reads nothing assistable/.test(m.text));
+    assert.ok(line, "says what blocked it");
+    assert.match(line.text, /all_players_are_ready/);
+  });
+
+  it("an unreleasable gate names the reads it saw", async () => {
+    const { s } = await started("assist_unrel", assistFromEnv({ D1_AH_SCRIPTS_ASSIST: "5" }).assist);
+    const out = run(s, 20);
+    const line = out.find((m) => m.type === "log" && /not released/.test(m.text));
+    assert.match(line.text, /reads: .*alive_count/);
+  });
+
   it("never assists a timer: sleep() just elapses", async () => {
     const { s } = await started("assist_timer", assistFromEnv({ D1_AH_SCRIPTS_ASSIST: "1" }).assist);
     const out = run(s, 3);
@@ -273,16 +365,27 @@ describe("lab assist on synthetic scripts", { skip }, () => {
   });
 });
 
+describe("classifyRead", () => {
+  const types = { Object: 1, Cinematic: 2, PlayerMonitor: 3 };
+  const at = (path) => ({ path, row: undefined, types });
+  it("is_complete is the trigger kind only on a trigger_volume_objective", () => {
+    assert.equal(classifyRead(at("pike_trigger_volume_objective"), "is_complete")?.kind, "trigger");
+    assert.equal(classifyRead(at("kill_tank_generic_objective"), "is_complete"), undefined);
+    assert.equal(classifyRead(at("some_objective"), "is_complete"), undefined);
+    assert.equal(classifyRead(at("some_objective"), "progress_is_complete"), undefined);
+  });
+});
+
 describe("assistFromEnv", () => {
   it("is off when empty or unset", () => {
     assert.equal(assistFromEnv({}).assist, undefined);
     assert.equal(assistFromEnv({ D1_AH_SCRIPTS_ASSIST: " " }).assist, undefined);
     assert.deepEqual(assistFromEnv({}).problems, []);
   });
-  it("defaults to all four kinds and refuses a bad number or kind", () => {
+  it("defaults to all five kinds and refuses a bad number or kind", () => {
     const a = assistFromEnv({ D1_AH_SCRIPTS_ASSIST: "20" });
     assert.equal(a.assist.seconds, 20);
-    assert.deepEqual([...a.assist.kinds].sort(), ["cinematic", "interactable", "squad", "trigger"]);
+    assert.deepEqual([...a.assist.kinds].sort(), ["cinematic", "interactable", "ready", "squad", "trigger"]);
     for (const odd of ["1e3", ".5", "5.", "+5", "0x10", "Infinity"]) {
       assert.equal(assistFromEnv({ D1_AH_SCRIPTS_ASSIST: odd }).assist, undefined, odd);
     }
