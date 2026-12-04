@@ -3466,7 +3466,7 @@ impl ScriptBridge {
                 let walked = match walked {
                     Some((r, c)) if self.config.force_phase_teleport => {
                         tracing::warn!(
-                            "LAB: phase {index} runs in region {r}, another bubble than the client's slice set {c}: forcing the host teleport (D1_AH_SCRIPTS_FORCE_PHASE_TELEPORT, not live behaviour)"
+                            "LAB: phase {index} runs in region {r}, another bubble than the client's slice set {c}: it would be walked to (F37); the host teleport path is taken instead unless a move there is already in flight (D1_AH_SCRIPTS_FORCE_PHASE_TELEPORT, not live behaviour)"
                         );
                         None
                     }
