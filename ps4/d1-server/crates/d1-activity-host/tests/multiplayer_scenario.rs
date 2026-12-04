@@ -84,6 +84,7 @@ fn script_config() -> Arc<ScriptConfig> {
         list_retry: None,
         world_loot: Vec::new(),
         device_rules: Vec::new(),
+        assist: None,
     })
 }
 

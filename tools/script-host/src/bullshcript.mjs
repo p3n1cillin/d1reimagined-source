@@ -73,6 +73,7 @@ export async function loadBullshcript(env = process.env) {
   const support = await import(url("host/natives/native_support.js"));
   const shape = await import(url("hks/env/script_shape.js"));
   loaded = {
+    BoundInstance: bound.BoundInstance,
     api,
     dir,
     nativeRegistry: bound.nativeRegistry,

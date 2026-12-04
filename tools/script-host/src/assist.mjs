@@ -1,0 +1,230 @@
+// SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// LAB ONLY, SYNTHETIC. D1_AH_SCRIPTS_ASSIST=SECONDS lets a mission's scripts run from
+// phase 0 to completion with no player: a script thread that has waited longer than
+// SECONDS in a `sleep_until` whose condition reads something only a player can change
+// has that condition treated as met, and the sidecar says so in a log line starting
+// "⚠ ASSIST (lab, synthetic):". A run that used it is a test of the scripts and the
+// host's plumbing, never a played mission. Off unless the knob is set; with it unset
+// nothing here is installed and behaviour is unchanged.
+//
+// What may be assisted (D1_AH_SCRIPTS_ASSIST_KINDS, default all four):
+//   squad         Squad.alive_count() / current_in_combat_count(), and the kill tally a
+//                 kill listener's get_count() reads
+//   trigger       PlayerTrigger.is_triggered(), a trigger/volume's test_any_inside() /
+//                 any_objects_are_inside(), a PlayerMonitor's get_count()
+//   interactable  Object.is_active() (an interactable used since clear())
+//   cinematic     Cinematic.is_done()
+// Never assisted: timers and sleeps, Sequence.is_done (a duration, so a timer), the
+// objectives and lifetime the server itself owns, and the activity's completion.
+//
+// How a condition is forced. The condition is arbitrary script code (`alive_count() > 0`,
+// `alive_count() == 0`, `is_triggered()`, `not is_used()`), so no one answer is right. Once
+// the wait is over SECONDS and the real condition is still false, the condition is run
+// again with the assisted reads overridden, trying in order:
+//   booleans true, squad/count reads 0, 1, 2, 3 ... 64, then booleans false with 0.
+// The first override that makes the whole condition true releases the wait: so a wait for
+// "a squad exists" (>0) is released by a count of 1 (the squad "spawned"), and the next wait
+// for "it is cleared" (==0) by a count of 0, each after its own SECONDS. A condition that
+// no single override satisfies (two squads wanting opposite counts, say) is left blocked
+// and said so once. Reads of other kinds, and of kinds not in the filter, are never touched.
+
+export const ASSIST_KINDS = Object.freeze(["squad", "trigger", "interactable", "cinematic"]);
+export const ASSIST_LOG_PREFIX = "⚠ ASSIST (lab, synthetic):";
+
+// What the counts and booleans are tried as, in order.
+const COUNTS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 16, 24, 32, 64];
+const MODES = [
+  ...COUNTS.map((n) => ({ bool: true, num: n })),
+  { bool: false, num: 0 },
+];
+
+// { seconds, kinds } from the knobs, `undefined` when off, `problems[]` for what to say.
+export function assistFromEnv(env = process.env) {
+  const problems = [];
+  const raw = (env.D1_AH_SCRIPTS_ASSIST ?? "").trim();
+  if (raw === "") return { assist: undefined, problems };
+  const seconds = Number(raw);
+  if (!Number.isFinite(seconds) || seconds <= 0) {
+    problems.push(`D1_AH_SCRIPTS_ASSIST=${raw}: want a number of seconds above 0; assist stays off`);
+    return { assist: undefined, problems };
+  }
+  const listed = (env.D1_AH_SCRIPTS_ASSIST_KINDS ?? "").trim();
+  let kinds = new Set(ASSIST_KINDS);
+  if (listed !== "") {
+    kinds = new Set();
+    for (const k of listed.split(/[\s,]+/).filter(Boolean)) {
+      if (ASSIST_KINDS.includes(k.toLowerCase())) kinds.add(k.toLowerCase());
+      else problems.push(`D1_AH_SCRIPTS_ASSIST_KINDS: unknown kind ${k} ignored (known: ${ASSIST_KINDS.join(", ")})`);
+    }
+  }
+  return { assist: { kinds, seconds }, problems };
+}
+
+// Which assistable read a native call is, or undefined. `self` is a BullShcript
+// BoundInstance (row, types, incident, handle); the answer says whether the verb returns
+// a count or a boolean.
+export function classifyRead(self, method) {
+  const types = self.types;
+  const typeId = self.row?.typeId;
+  switch (method) {
+    case "alive_count":
+    case "current_in_combat_count":
+      return { kind: "squad", count: true };
+    case "is_triggered":
+    case "test_any_inside":
+    case "any_objects_are_inside":
+      return { kind: "trigger", count: false };
+    case "is_active":
+      return typeId === types.Object ? { kind: "interactable", count: false } : undefined;
+    case "is_done":
+      return typeId === types.Cinematic ? { kind: "cinematic", count: false } : undefined;
+    case "get_count": {
+      if (typeId === types.PlayerMonitor) return { kind: "trigger", count: true };
+      const watch = self.incident?.watch;
+      if (watch) {
+        // A listener bound by identifier counts interactions; any other counts kills.
+        const interaction = !watch.squads && self.handle !== undefined;
+        return { kind: interaction ? "interactable" : "squad", count: true };
+      }
+      return undefined;
+    }
+    default:
+      return undefined;
+  }
+}
+
+// One wrapper on BoundInstance.invoke for the process, installed on first use; it does
+// nothing unless an Assist is evaluating a forced condition.
+let current;
+const patched = new WeakSet();
+function patchBoundInstance(BoundInstance) {
+  if (patched.has(BoundInstance)) return;
+  patched.add(BoundInstance);
+  const original = BoundInstance.prototype.invoke;
+  BoundInstance.prototype.invoke = function invoke(invocation) {
+    const forcing = current;
+    if (forcing?.mode) {
+      const read = classifyRead(this, invocation.method);
+      if (read && forcing.kinds.has(read.kind)) {
+        forcing.touched.add(read.kind);
+        return [read.count ? forcing.mode.num : forcing.mode.bool];
+      }
+    }
+    return original.call(this, invocation);
+  };
+}
+
+const truthy = (v) => v !== undefined && v !== null && v !== false;
+
+export class Assist {
+  // session: the ActivitySession; options: { seconds, kinds }
+  constructor(session, options) {
+    this.session = session;
+    this.seconds = options.seconds;
+    this.kinds = options.kinds;
+    this.assists = [];
+    this.gates = new WeakMap();
+    this.mode = undefined;
+    this.touched = new Set();
+    this.probe = undefined;
+    patchBoundInstance(session.bs.BoundInstance);
+    const runtime = session.runtime;
+    const call = runtime.vm.call;
+    runtime.vm.call = (...args) => {
+      if (this.probe && !this.probe.evaluated) {
+        this.probe.evaluated = true;
+        this.probe.fn = args[0];
+      }
+      return call.apply(runtime.vm, args);
+    };
+  }
+
+  // Looks at every thread waiting on a condition; run after each tick and after start.
+  scan() {
+    const now = this.session.runtime.now;
+    for (const thread of this.session.runtime.scheduler.threads) {
+      const gate = thread.gate;
+      // a plain time gate has a deadline: never assisted
+      if (!gate || gate.deadline !== undefined || !("phantomOnly" in gate) || this.gates.has(gate)) {
+        continue;
+      }
+      this.gates.set(gate, { since: now });
+      this.wrap(thread, gate, now);
+    }
+  }
+
+  wrap(thread, gate, since) {
+    const original = gate.isReady.bind(gate);
+    let unreleasable = false;
+    gate.isReady = (context) => {
+      this.probe = { evaluated: false, fn: undefined };
+      let ready;
+      let probe;
+      try {
+        ready = original(context);
+      } finally {
+        probe = this.probe;
+        this.probe = undefined;
+      }
+      if (ready || !probe.evaluated) return ready;
+      const waited = this.session.runtime.now - since;
+      if (waited < this.seconds) return false;
+      const forced = this.force(probe.fn);
+      if (!forced) {
+        if (!unreleasable) {
+          unreleasable = true;
+          this.session.log(
+            `assist (lab, synthetic): ${this.where(thread, probe.fn)} ${gate.describe()} ` +
+              `not released: no override of [${[...this.kinds].join(",")}] makes it true`
+          );
+        }
+        return false;
+      }
+      const entry = {
+        after_s: Math.round(waited),
+        condition: gate.describe(),
+        kinds: [...forced.touched].sort(),
+        line: probe.fn?.prototype?.lineDefined,
+        override: forced.mode.bool === false ? "false" : `true/${forced.mode.num}`,
+        script: thread.name,
+        t: this.session.runtime.now,
+      };
+      this.assists.push(entry);
+      this.session.log(
+        `${ASSIST_LOG_PREFIX} ${this.where(thread, probe.fn)} ${entry.condition} after ${entry.after_s}s ` +
+          `[${entry.kinds.join(",")}=${entry.override}]`
+      );
+      return true;
+    };
+  }
+
+  where(thread, fn) {
+    return `${thread.name}:${fn?.prototype?.lineDefined ?? "?"}`;
+  }
+
+  // The first override that makes the condition true: { mode, touched }, or undefined.
+  force(fn) {
+    if (!fn) return undefined;
+    for (const mode of MODES) {
+      this.mode = mode;
+      this.touched = new Set();
+      current = this;
+      let results = [];
+      try {
+        results = this.session.runtime.vm.call(fn);
+      } catch {
+        results = [];
+      } finally {
+        current = undefined;
+        this.mode = undefined;
+      }
+      if (this.touched.size > 0 && truthy(results[0])) {
+        return { mode, touched: this.touched };
+      }
+    }
+    return undefined;
+  }
+}
+

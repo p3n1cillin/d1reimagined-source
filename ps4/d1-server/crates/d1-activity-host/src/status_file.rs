@@ -113,6 +113,8 @@ pub struct StatusFile {
     squads: std::collections::BTreeSet<Ref>,
     squad_alive: BTreeMap<Ref, u32>,
     last_incident: Option<Incident>,
+    /// `D1_AH_SCRIPTS_ASSIST` (lab, synthetic): the sidecar's assist lines, in order.
+    assists: Vec<String>,
     dirty: bool,
     last_write: Option<Instant>,
     /// What the last write's "write at once" fields were: phase index, lifetime, objective stages.
@@ -135,6 +137,7 @@ impl StatusFile {
             squads: std::collections::BTreeSet::new(),
             squad_alive: BTreeMap::new(),
             last_incident: None,
+            assists: Vec::new(),
             dirty: false,
             last_write: None,
             last_key: None,
@@ -212,6 +215,14 @@ impl StatusFile {
             name: name.map(String::from),
             t_ms: self.ms(now),
         });
+        self.dirty = true;
+    }
+
+    /// `D1_AH_SCRIPTS_ASSIST` (lab, synthetic): the sidecar released a wait no player met. The file
+    /// then carries `assists` (the sidecar's lines) and `assist_count`, so no run that used it can
+    /// be read as a played mission; without any assist neither key is written.
+    pub fn note_assist(&mut self, text: &str) {
+        self.assists.push(text.to_string());
         self.dirty = true;
     }
 
@@ -293,6 +304,15 @@ impl StatusFile {
 
     /// The JSON the file holds at `now`.
     pub fn snapshot(&self, now: Instant) -> Value {
+        let mut snapshot = self.snapshot_base(now);
+        if !self.assists.is_empty() {
+            snapshot["assists"] = json!(self.assists);
+            snapshot["assist_count"] = json!(self.assists.len());
+        }
+        snapshot
+    }
+
+    fn snapshot_base(&self, now: Instant) -> Value {
         json!({
             "schema": 1,
             "t_ms": self.ms(now),

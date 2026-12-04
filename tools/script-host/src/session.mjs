@@ -9,6 +9,7 @@
 import { pathToFileURL } from "node:url";
 import { join } from "node:path";
 import { existsSync, readFileSync } from "node:fs";
+import { Assist } from "./assist.mjs";
 import { installNatives56578, missingNativeOf } from "./natives56578.mjs";
 import { aliasContent, annotateContent, parseBundles, standInBundles } from "./scripts.mjs";
 import {
@@ -152,6 +153,8 @@ export class ActivitySession {
       tickSeconds: 1 / this.tickHz,
       types: this.types,
     });
+    // LAB ONLY (D1_AH_SCRIPTS_ASSIST): unset, nothing is installed.
+    this.assist = options.assist ? new Assist(this, options.assist) : undefined;
   }
 
   log(line) {
@@ -226,6 +229,7 @@ export class ActivitySession {
 
   start() {
     this.runtime.start();
+    this.assist?.scan();
     this.collect();
     this.out.unshift({
       drives_lifetime: this.scripts.drivesLifetime(this.closure),
@@ -333,6 +337,7 @@ export class ActivitySession {
           this.now = Number(msg.now);
         }
         r.tick();
+        this.assist?.scan();
         this.ticks += 1;
         this.collect();
         const done = { now: this.now, ticks: this.ticks, time: r.now, type: "tick_done" };
@@ -570,6 +575,11 @@ export class ActivitySession {
       method,
       on: [...e.on].slice(0, 5),
     }));
+  }
+
+  // LAB ONLY: the conditions the assist released (empty when it is off).
+  assistList() {
+    return this.assist ? this.assist.assists.map((a) => ({ ...a })) : [];
   }
 
   rowGapCalls() {

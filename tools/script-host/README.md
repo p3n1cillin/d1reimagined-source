@@ -27,12 +27,39 @@ CI's `script-host` job builds BullShcript from the public tiger repository at a 
 runs `node --test`. It does not check out Fukugen Daihon, so the tests that need the 56578 scripts
 skip there.
 
+## Lab assist (synthetic)
+
+`D1_AH_SCRIPTS_ASSIST=SECONDS` (empty = off; never in a profile) lets a mission's scripts run from
+phase 0 to completion with no player. A script thread that has waited longer than SECONDS in a
+`sleep_until` on a condition that needs a player has the condition treated as met, and the sidecar
+logs `⚠ ASSIST (lab, synthetic): <thread>:<line> <condition> after Ns`. `D1_AH_SCRIPTS_ASSIST_KINDS`
+limits what may be assisted (default `squad,trigger,interactable,cinematic`):
+
+| Kind | Reads that are overridden |
+|---|---|
+| `squad` | `alive_count()`, `current_in_combat_count()`, and a kill listener's `get_count()` |
+| `trigger` | `is_triggered()`, `test_any_inside()`, `any_objects_are_inside()`, a player monitor's `get_count()` |
+| `interactable` | `is_active()` on an interactable's object |
+| `cinematic` | `is_done()` on a cinematic |
+
+The condition is arbitrary script code, so once the wait is over SECONDS and the real condition is
+still false it is run again with the assisted reads overridden: booleans true with counts 0, 1, 2,
+3 ... 64, then booleans false with 0. The first override that makes the whole condition true
+releases the wait, so `alive_count() > 0` is released by a count of 1 (the squad "spawned") and the
+next `alive_count() == 0` by 0, each after its own SECONDS. A condition no single override
+satisfies stays blocked and is said so once. Timers and sleeps, `Sequence.is_done()` (a duration),
+objectives and completion are never touched. Heuristics to know: a `sleep_until_timeout` is
+assisted like a `sleep_until`; two squads wanting opposite counts in one condition are not
+released; the line number is the condition's own `lineDefined` in the compiled script, `?` if the
+script carries none. `src/assist.mjs`, tests in `test/assist.test.mjs`.
+
 ## Layout
 
 | Path | What it does |
 |---|---|
 | `src/sidecar.mjs` | the process: reads lines, handles `hello` and `end`, and hands everything else to the session |
 | `src/session.mjs` | one activity instance: the runtime, the inputs, and the outputs as protocol messages |
+| `src/assist.mjs` | the lab assist (`D1_AH_SCRIPTS_ASSIST`, synthetic): releases waits only a player would |
 | `src/scripts.mjs` | the compiled script set, the script source the runtime reads, stand-in bundles, and area-bundle guesses |
 | `src/types56578.mjs` | 56578's row type ids, the lifetime wire mapping, and the native type → row type table |
 | `src/natives56578.mjs` | the 56578 native stubs (each one logs when called) and the missing-native checks |

@@ -56,6 +56,26 @@ describe("sidecar process", { skip }, () => {
     assert.ok(types.indexOf("tick_done", lastRows) > lastRows);
   });
 
+  it("D1_AH_SCRIPTS_ASSIST reaches the session and its lines go out without log: lua", () => {
+    const ticks = Array.from({ length: 30 }, (_, i) => ({ now: i + 1, type: "tick" }));
+    const lines = (env) =>
+      run(
+        [
+          { activity: "test_cine", build: "56578", proto: 1, scripts_dir: dir.dir, type: "hello" },
+          { type: "start" },
+          { key: "1", type: "player_spawned" },
+          ...ticks,
+          { type: "end" },
+        ],
+        env
+      ).filter((m) => m.type === "log" && /ASSIST/.test(m.text));
+    const off = lines({ D1_AH_SCRIPTS_ASSIST: "" });
+    assert.equal(off.length, 0);
+    const on = lines({ D1_AH_SCRIPTS_ASSIST: "1" });
+    assert.ok(on.length >= 1, "the cutscene wait is released");
+    assert.ok(on[0].text.startsWith("⚠ ASSIST (lab, synthetic): "), on[0].text);
+  });
+
   it("sends Lua notes when hello asks", () => {
     const out = run([
       { activity: "test_cine", log: "lua", scripts_dir: dir.dir, type: "hello" },

@@ -1117,6 +1117,55 @@ pub struct ScriptConfig {
     /// ⭐ F52: props that carry a device command, and the player trigger that arms them
     /// (`D1_AH_SCRIPTS_DEVICE_RULES`).
     pub device_rules: Vec<DeviceRule>,
+    /// ⚠ LAB ONLY, SYNTHETIC: `D1_AH_SCRIPTS_ASSIST=SECONDS` (empty = off) and
+    /// `D1_AH_SCRIPTS_ASSIST_KINDS`. The sidecar treats a player-only condition (a squad count, a
+    /// trigger, an interactable, a cinematic) that a script has waited on this long as met, and
+    /// logs it as `⚠ ASSIST (lab, synthetic)`. Never in a profile; a run that used it is not a
+    /// played mission. Reaches the sidecar through its environment ([`AssistKnob::sidecar_env`]).
+    pub assist: Option<AssistKnob>,
+}
+
+/// `D1_AH_SCRIPTS_ASSIST` (lab, synthetic; see [`ScriptConfig::assist`]): the wait in seconds and the
+/// kinds the sidecar may assist, kept as written (the sidecar owns the parsing of the kinds).
+#[derive(Debug, Clone, PartialEq)]
+pub struct AssistKnob {
+    pub seconds: f64,
+    pub kinds: Option<String>,
+}
+
+/// The kinds the sidecar assists when `D1_AH_SCRIPTS_ASSIST_KINDS` is empty.
+pub const ASSIST_DEFAULT_KINDS: &str = "squad,trigger,interactable,cinematic";
+
+/// The text the sidecar's assist lines begin with (tools/script-host/src/assist.mjs).
+pub const ASSIST_LOG_PREFIX: &str = "⚠ ASSIST (lab, synthetic):";
+
+impl AssistKnob {
+    /// The knob's two values: `None` for an empty or unset wait, `Err` for one that is not a number
+    /// of seconds above 0 (the assist stays off and the caller says so).
+    pub fn parse(seconds: Option<&str>, kinds: Option<&str>) -> Result<Option<Self>, String> {
+        let Some(raw) = seconds.map(str::trim).filter(|s| !s.is_empty()) else { return Ok(None) };
+        let seconds: f64 = raw
+            .parse()
+            .ok()
+            .filter(|s: &f64| s.is_finite() && *s > 0.0)
+            .ok_or_else(|| format!("D1_AH_SCRIPTS_ASSIST={raw}: want a number of seconds above 0; the assist stays off"))?;
+        Ok(Some(Self { seconds, kinds: kinds.map(str::trim).filter(|k| !k.is_empty()).map(String::from) }))
+    }
+
+    pub fn from_env() -> Result<Option<Self>, String> {
+        Self::parse(
+            std::env::var("D1_AH_SCRIPTS_ASSIST").ok().as_deref(),
+            std::env::var("D1_AH_SCRIPTS_ASSIST_KINDS").ok().as_deref(),
+        )
+    }
+
+    /// The sidecar's environment for it (the same variable names the sidecar reads).
+    pub fn sidecar_env(&self) -> Vec<(String, String)> {
+        vec![
+            ("D1_AH_SCRIPTS_ASSIST".to_string(), self.seconds.to_string()),
+            ("D1_AH_SCRIPTS_ASSIST_KINDS".to_string(), self.kinds.clone().unwrap_or_else(|| ASSIST_DEFAULT_KINDS.to_string())),
+        ]
+    }
 }
 
 /// A world-loot drop the host announces with incident 1851 (`gather_material`, body `0x80800CB6`)
@@ -1607,6 +1656,19 @@ impl ScriptConfig {
              ⚠ a stand-in cushion: the client sends no 'loaded' signal on the wire)",
             start_delay.as_secs_f64()
         );
+        let assist = match AssistKnob::from_env() {
+            Ok(a) => a,
+            Err(e) => {
+                tracing::warn!("script bridge: {e}");
+                None
+            }
+        };
+        if let Some(a) = &assist {
+            tracing::warn!(
+                "⚠ script bridge: D1_AH_SCRIPTS_ASSIST={} s (LAB ONLY, SYNTHETIC): the sidecar will treat player-only waits as met; a run that used it is not a played mission",
+                a.seconds
+            );
+        }
         let catalogue = std::env::var("D1_AH_SCRIPTS_INCIDENTS")
             .unwrap_or_else(|_| "ps4/fixtures/56578/incidents-56578.tsv".into());
         let incidents = IncidentCatalog::load(std::path::Path::new(&catalogue)).map_err(|e| {
@@ -1641,6 +1703,7 @@ impl ScriptConfig {
             list_retry,
             world_loot,
             device_rules,
+            assist,
         }))
     }
 }
@@ -1969,8 +2032,11 @@ impl ScriptBridge {
     /// A bridge whose sidecars are `config.sidecar` processes.
     pub fn new(config: Arc<ScriptConfig>) -> Self {
         let command = config.sidecar.clone();
+        let assist_env = config.assist.as_ref().map(AssistKnob::sidecar_env);
         let launch: Launcher = Box::new(move |a: &ScriptedActivity| {
             let mut env = vec![("D1_SCRIPT_ACTIVITY".to_string(), a.activity.clone())];
+            // LAB ONLY: the assist knob, only when it is set.
+            env.extend(assist_env.clone().unwrap_or_default());
             if let Some(p) = &a.bundles_path {
                 env.push(("D1_SCRIPT_BUNDLES".to_string(), p.clone()));
             }
@@ -3624,6 +3690,12 @@ impl ScriptBridge {
                 self.framework_events.push(crate::encounter_framework::Event::AllPlayersDead);
             }
             SidecarMsg::TickDone { .. } => run.ticks_out = run.ticks_out.saturating_sub(1),
+            SidecarMsg::Log { text } if text.starts_with(ASSIST_LOG_PREFIX) => {
+                tracing::warn!("sidecar: {text}");
+                if let Some(status) = self.status.as_mut() {
+                    status.note_assist(&text);
+                }
+            }
             SidecarMsg::Log { text } => tracing::info!("sidecar: {text}"),
             SidecarMsg::Error { text, fatal } => {
                 if fatal {
@@ -4733,6 +4805,7 @@ mod tests {
             list_retry: None,
             world_loot: Vec::new(),
             device_rules: Vec::new(),
+            assist: None,
         };
         let s = shared.clone();
         ScriptBridge::with_launcher(
@@ -7355,5 +7428,54 @@ mod tests {
         assert!(rig.b.wipe.is_some());
         rig.b.apply(SidecarMsg::HardWipeArmed { armed: false }, rig.t);
         assert_eq!(rig.b.wipe, None);
+    }
+
+    /// `D1_AH_SCRIPTS_ASSIST` (lab, synthetic): the wait and the kinds reach the sidecar's environment
+    /// under the names the sidecar reads, only when the knob is set.
+    #[test]
+    fn the_assist_knob_reaches_the_sidecar_environment() {
+        assert_eq!(AssistKnob::parse(None, None), Ok(None));
+        assert_eq!(AssistKnob::parse(Some("  "), Some("squad")), Ok(None), "empty = off");
+        assert!(AssistKnob::parse(Some("abc"), None).is_err());
+        assert!(AssistKnob::parse(Some("0"), None).is_err());
+        assert!(AssistKnob::parse(Some("-5"), None).is_err());
+        let on = AssistKnob::parse(Some(" 20 "), None).unwrap().unwrap();
+        assert_eq!(
+            on.sidecar_env(),
+            vec![
+                ("D1_AH_SCRIPTS_ASSIST".to_string(), "20".to_string()),
+                ("D1_AH_SCRIPTS_ASSIST_KINDS".to_string(), ASSIST_DEFAULT_KINDS.to_string()),
+            ]
+        );
+        let some = AssistKnob::parse(Some("2.5"), Some(" squad,trigger ")).unwrap().unwrap();
+        assert_eq!(some.sidecar_env()[0].1, "2.5");
+        assert_eq!(some.sidecar_env()[1].1, "squad,trigger");
+    }
+
+    /// The sidecar's assist lines are counted in the status file; the file has neither key without one.
+    #[test]
+    fn assist_lines_are_counted_in_the_status_file() {
+        let dir = std::env::temp_dir().join(format!("d1-bridge-assist-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("status.json");
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let mut b = bridge(&shared, false);
+        b.set_status_file(Some(path.clone()));
+        let t = Instant::now();
+        b.on_client_message(&join(7), 165, HOST, t);
+        b.apply(phase(2, "hangar"), t);
+        b.apply(SidecarMsg::Log { text: "an ordinary note".into() }, t);
+        let _ = b.sensor_due(t);
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(v.get("assists").is_none() && v.get("assist_count").is_none(), "no assist, no keys");
+        let line = format!("{ASSIST_LOG_PREFIX} main:12 sq.alive_count() > 0 after 20s [squad=true/1]");
+        b.apply(SidecarMsg::Log { text: line.clone() }, t);
+        let t2 = t + Duration::from_secs(1);
+        let _ = b.sensor_due(t2);
+        let v: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(v["assist_count"], 1);
+        assert_eq!(v["assists"], serde_json::json!([line]));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
