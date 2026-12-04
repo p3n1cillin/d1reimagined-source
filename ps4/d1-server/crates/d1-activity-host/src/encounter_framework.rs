@@ -949,8 +949,21 @@ impl ActivityRun {
         let def = Arc::clone(&self.def);
         if !def.rewards.is_empty() {
             let items: Vec<u32> = def.rewards.iter().flat_map(|r| r.items.iter().copied()).collect();
+            // The chest pays once per character per week on a weekly activity, through the same
+            // lockout as the encounters, under the activity's own id (an encounter id never
+            // equals it): `lockout INDEX <activity id> week=W`.
+            let weekly = def.checkpoints == CheckpointPolicy::Weekly;
+            let week = checkpoints::reset_week(self.now);
             for &c in self.players.keys() {
-                fx.push(Effect::Rewards { character: c, encounter: String::new(), items: items.clone() });
+                let key = CheckpointKey { character: c, activity_hash: self.activity_hash };
+                if weekly && self.store.is_looted(key, &def.id, week) {
+                    fx.push(Effect::RewardsLocked { character: c, encounter: String::new() });
+                } else {
+                    if weekly {
+                        self.store.mark_looted(key, &def.id, week);
+                    }
+                    fx.push(Effect::Rewards { character: c, encounter: String::new(), items: items.clone() });
+                }
             }
         }
         if def.checkpoints == CheckpointPolicy::Weekly {

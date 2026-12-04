@@ -9,7 +9,7 @@
 //! line per character:
 //!
 //! ```text
-//! grant CHARACTER ACTIVITY_HASH OUTCOME [page=PAGE] [engrams=1] [seed=SEED] [source=WORD]
+//! grant CHARACTER ACTIVITY_HASH OUTCOME [page=PAGE] [engrams=1] [seed=SEED] [items=H1,H2,..] [source=WORD]
 //! ```
 //!
 //! and, for the story arc's hand-off (stream O2; cine_reveal -> the Tower):
@@ -43,6 +43,10 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
+
+/// Raid loot as unsolicited pushes (private capture analysis, build 51539: no client claim): encounter loot and the chest go to
+/// the store as `items=` grants. Default off.
+pub const RAID_LOOT_PUSH_KNOB: &str = "D1_RAID_LOOT_PUSH";
 
 /// How the activity ended for the character.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -89,6 +93,9 @@ pub struct GrantDetails {
     /// Roll the placeholder end-of-activity engrams.
     pub engrams: bool,
     pub seed: Option<u64>,
+    /// Item hashes to place (`items=H1,H2,...`, decimal): an encounter's loot or a raid chest
+    /// (`D1_RAID_LOOT_PUSH`). Empty: no token.
+    pub items: Vec<u32>,
     /// One word for the responder's log: `script`, `event:12:gold`, `chest`, ...
     pub source: Option<String>,
     /// ── stream R ── Reputation to add to the character's progressions, `rep=NAME:N` each: a
@@ -126,7 +133,7 @@ pub fn lifecycle_line(word: &str, target: &GrantTarget, activity_hash: u32) -> R
     })
 }
 
-fn target_of(character: &crate::rewards::CharacterRef) -> GrantTarget {
+pub fn target_of(character: &crate::rewards::CharacterRef) -> GrantTarget {
     if character.identity.len() == d1_mp::identity::MemberIdentity::SIZE {
         GrantTarget::Identity(character.identity.clone())
     } else {
@@ -158,6 +165,9 @@ pub fn grant_line(target: &GrantTarget, activity_hash: u32, outcome: GrantOutcom
     }
     if let Some(s) = d.seed {
         line += &format!(" seed={s:#x}");
+    }
+    if !d.items.is_empty() {
+        line += &format!(" items={}", d.items.iter().map(u32::to_string).collect::<Vec<_>>().join(","));
     }
     if let Some(s) = &d.source {
         word(s, "source")?;
@@ -266,6 +276,36 @@ impl GrantForwarder {
 
     pub fn from_env() -> Option<Self> {
         Self::from_vars(|k| std::env::var(k).ok())
+    }
+
+    /// `D1_RAID_LOOT_PUSH=1` on top of [`Self::from_vars`]: the forwarder that carries a raid's
+    /// encounter loot and chest (private capture analysis, build 51539: pushed unsolicited, no client claim). `None` when
+    /// the knob is off (the default).
+    pub fn loot_push_from_vars(var: impl Fn(&str) -> Option<String>) -> Option<Self> {
+        if !var(RAID_LOOT_PUSH_KNOB).is_some_and(|v| v.trim() == "1") {
+            return None;
+        }
+        Self::from_vars(var)
+    }
+
+    pub fn loot_push_from_env() -> Option<Self> {
+        Self::loot_push_from_vars(|k| std::env::var(k).ok())
+    }
+
+    /// Forward one encounter's loot (or, with an empty `encounter`, the raid's chest) to one
+    /// character: a completed `grant` with `items=` and `source=encounter:<id>` (`source=chest`
+    /// for the chest). Nothing is sent without items.
+    pub fn forward_loot(&self, character: &crate::rewards::CharacterRef, activity_hash: u32, encounter: &str, items: &[u32], page: Option<String>) -> Result<(), String> {
+        if items.is_empty() {
+            return Ok(());
+        }
+        let source = if encounter.is_empty() { "chest".to_string() } else { format!("encounter:{encounter}") };
+        self.forward(
+            target_of(character),
+            activity_hash,
+            GrantOutcome::Completed,
+            GrantDetails { page, items: items.to_vec(), source: Some(source), ..GrantDetails::default() },
+        )
     }
 
     pub fn path(&self) -> &Path {
@@ -394,7 +434,7 @@ mod tests {
         assert_eq!(special_weapon_line(&GrantTarget::Key(0xD100_0000_0000_0101)).unwrap(),
                    "grant 0xd100000000000101 0x00000000 completed source=chest item=tutorial-special",
                    "rewards::remote::tests::an_item_grant_line_round_trips reads it");
-        let d = GrantDetails { page: Some("siva-crisis-heroic-strike-playlist".into()), engrams: true, seed: Some(0xD1F0), source: Some("script".into()), reputation: Vec::new() };
+        let d = GrantDetails { page: Some("siva-crisis-heroic-strike-playlist".into()), engrams: true, seed: Some(0xD1F0), source: Some("script".into()), items: Vec::new(), reputation: Vec::new() };
         assert_eq!(
             grant_line(&GrantTarget::Key(0xD100_0000_0000_0101), 0x0BBD_0E26, GrantOutcome::Completed, &d).unwrap(),
             "grant 0xd100000000000101 0x0bbd0e26 completed page=siva-crisis-heroic-strike-playlist engrams=1 seed=0xd1f0 source=script"
@@ -412,6 +452,13 @@ mod tests {
         assert_eq!(
             grant_line(&GrantTarget::Key(0xD100_0000_0000_0101), 0x0BBD_0E26, GrantOutcome::Completed, &rep).unwrap(),
             "grant 0xd100000000000101 0x0bbd0e26 completed source=crucible:won:ib:place=1 rep=faction_event_iron_banner:150"
+        );
+        // Raid loot: items= after seed= and before source=, omitted when empty.
+        let loot = GrantDetails { items: vec![101, 202, 4_000_000_000], source: Some("encounter:the-abyss".into()), ..GrantDetails::default() };
+        assert_eq!(
+            grant_line(&GrantTarget::Key(0xD100_0000_0000_0101), 0x0BBD_0E26, GrantOutcome::Completed, &loot).unwrap(),
+            "grant 0xd100000000000101 0x0bbd0e26 completed items=101,202,4000000000 source=encounter:the-abyss",
+            "rewards::remote::tests::a_loot_line_round_trips reads it"
         );
         let bad = GrantDetails { reputation: vec![("a:b".into(), 1)], ..GrantDetails::default() };
         assert!(grant_line(&GrantTarget::Key(1), 1, GrantOutcome::Completed, &bad).is_err());
@@ -485,5 +532,34 @@ mod tests {
         assert!(GrantForwarder::from_vars(vars(&[("D1_REWARDS", "1"), ("D1_STORE_CONTROL", "c.txt")])).is_none(), "store off");
         let f = GrantForwarder::from_vars(vars(&[("D1_REWARDS", "1"), ("D1_STORE", "1"), ("D1_STORE_CONTROL", "c.txt")])).unwrap();
         assert_eq!(f.path(), Path::new("c.txt"));
+    }
+
+    #[test]
+    fn raid_loot_is_forwarded_only_with_its_knob() {
+        let vars = |set: &'static [(&'static str, &'static str)]| move |k: &str| set.iter().find(|(n, _)| *n == k).map(|(_, v)| v.to_string());
+        let base: &[(&str, &str)] = &[("D1_REWARDS", "1"), ("D1_STORE", "1"), ("D1_STORE_CONTROL", "c.txt")];
+        assert!(GrantForwarder::loot_push_from_vars(vars(base)).is_none(), "off by default");
+        assert!(GrantForwarder::loot_push_from_vars(vars(&[("D1_RAID_LOOT_PUSH", "1")])).is_none(), "needs the store knobs");
+        assert!(GrantForwarder::loot_push_from_vars(vars(&[("D1_REWARDS", "1"), ("D1_STORE", "1"), ("D1_STORE_CONTROL", "c.txt"), ("D1_RAID_LOOT_PUSH", "1")])).is_some());
+    }
+
+    /// An encounter's loot and the chest become `items=` grants; no items sends nothing.
+    #[test]
+    fn encounter_loot_and_the_chest_become_items_grants() {
+        let dir = std::env::temp_dir().join(format!("d1-raid-loot-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("control.txt");
+        let _ = std::fs::remove_file(&path);
+        let f = GrantForwarder::new(&path);
+        let c = CharacterRef { identity: identity() };
+        f.forward_loot(&c, 0x0BBD_0E26, "the-abyss", &[11, 22], None).unwrap();
+        f.forward_loot(&c, 0x0BBD_0E26, "the-abyss", &[], None).unwrap();
+        f.forward_loot(&c, 0x0BBD_0E26, "", &[33], Some("a-page".into())).unwrap();
+        let text = wait_for(&path, 2);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 2, "{text}");
+        assert!(lines[0].starts_with("grant id:0102030405060708") && lines[0].ends_with(" 0x0bbd0e26 completed items=11,22 source=encounter:the-abyss"), "{}", lines[0]);
+        assert!(lines[1].ends_with(" 0x0bbd0e26 completed page=a-page items=33 source=chest"), "{}", lines[1]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
