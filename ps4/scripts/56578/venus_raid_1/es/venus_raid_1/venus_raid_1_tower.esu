@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# esenus_raid_1enus_raid_1_tower.esu
+#
+# The opening's tower (rows venus_raid_warp_ruins_tower.*): the laser, the
+# tower, the scaffolding, the frame and the eye. The community (Destinypedia,
+# unverified) has the Spire the three plates raise; which of these pieces is
+# the Spire is not in the rows, so the host raises them together. Our name for
+# the class.
+
+object o_laser
+object o_tower
+object o_scaffolding
+object o_frame
+object o_eye
+
+def raise():
+    o_tower.create()
+    o_scaffolding.create()
+    o_frame.create()
+    o_eye.create()
+    o_laser.create()

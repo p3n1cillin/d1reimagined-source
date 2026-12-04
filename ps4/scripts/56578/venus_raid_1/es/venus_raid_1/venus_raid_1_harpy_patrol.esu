@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\venus_raid_1\venus_raid_1_harpy_patrol.esu
+#
+# One of the Gorgons' Labyrinth's twelve patrols (rows
+# venus_raid_cavern_harpy_patrol[n].*): the squad and its objective. The
+# shields, gaze hostile objects, filter and patrol action points are not
+# written: the community (Destinypedia, unverified) has being seen end the
+# attempt, and no row says how. Our name for the class.
+
+objective obj_harpy_patrol
+squad sq_harpy_patrol
+squad_member sq_harpy_patrol__harpy
+
+def start():
+    sq_harpy_patrol.set_objective(obj_harpy_patrol)
+    sq_harpy_patrol.place()

@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\venus_raid_1\venus_raid_1_simple_encounter.esu
+#
+# One of the opening's six small encounters (rows simple_encounter_N.*): a
+# squad, its objective, and the volume and monitor that say the party is near.
+# The firing areas and the squad group are not written. Our name for the class.
+
+static_array<squad, 1> _squad
+objective _objective
+trigger_volume _trigger_volume
+player_monitor _player_monitor bind(_trigger_volume)
+
+def arm():
+    for sq in _squad:
+        sq.set_objective(_objective)
+
+def reached():
+    return _player_monitor.test_any_inside()
+
+def start():
+    for sq in _squad:
+        sq.place()
+
+def dead():
+    for sq in _squad:
+        if sq.alive_count() > 0:
+            return false
+    return true

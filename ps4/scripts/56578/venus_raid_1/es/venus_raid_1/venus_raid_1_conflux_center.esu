@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\venus_raid_1\venus_raid_1_conflux_center.esu
+#
+# The centre Conflux (rows venus_raid_defense_center.*): the side Confluxes'
+# members and one more objective, _ai_objective_sacrifice. The community
+# (Destinypedia, unverified) has each Conflux take four sacrifices before it
+# fails; no row holds the count, so none is written. Our name for the class.
+
+object o_vex_block
+sequence _sound
+objective _ai_objective
+objective _ai_objective_sacrifice
+
+def raise():
+    o_vex_block.create()
+    _sound.start()

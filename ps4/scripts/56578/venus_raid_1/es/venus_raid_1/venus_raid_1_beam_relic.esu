@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\venus_raid_1\venus_raid_1_beam_relic.esu
+#
+# A relic with a light beam. Atheon's two (rows relic_instance_past.* and
+# relic_instance_future.*) and the Gatekeepers' three (past_relic.*,
+# present_relic.* and future_relic.*) have the same rows: the relic, its light
+# beam, the filter, and the volume and monitor that say a player carries it
+# back. The relics' hostile objects and safe zones are not written. Our name
+# for the class.
+
+object o_relic
+object _light_beam
+object_filter relic_filter
+trigger_volume _volume
+player_monitor pm_volume bind(_volume)
+
+def raise():
+    o_relic.create()
+    _light_beam.create()
+
+def returned():
+    return pm_volume.test_any_inside()

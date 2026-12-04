@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\venus_raid_1\venus_raid_1\venus_raid_1_mission2.esp
+#
+# Phase 2, bridge_phase00: the way from the Vault portal to the bridge. The
+# capture has the party in slice set 16 (baby_ruins) from 299.6 s and in 128
+# (raid_bridge) from 347.3 s, with no trigger of this phase between; the
+# phase's own monitor, pm_bridge00_encounter over tv_bridge00_encounter, is the
+# party reaching the bridge's head (our reading of the name). That the phase
+# plays in baby_ruins is inferred from the capture's slice order; the content
+# gives the phase no region of its own. The encounter is enc_raid_bridge (door
+# and chest at the bridge's head).
+
+venus_raid_1_objective raid_phase00_objective
+trigger_volume tv_bridge00_encounter
+player_monitor pm_bridge00_encounter bind(tv_bridge00_encounter)
+encounter_handle enc_raid_bridge
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    raid_phase00_objective.announce()
+    enc_raid_bridge.begin()
+    sleep_until(pm_bridge00_encounter.test_any_inside())
+    enc_raid_bridge.open_door()
+    raid_phase00_objective.finish()

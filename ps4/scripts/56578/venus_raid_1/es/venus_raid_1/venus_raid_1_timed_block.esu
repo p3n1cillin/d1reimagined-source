@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\venus_raid_1\venus_raid_1_timed_block.esu
+#
+# One platform of the jump (rows venus_raid_timed_block[n].o_block, _alt[n]
+# and the two _fake blocks). The community (Destinypedia, unverified) has the
+# next platform appear when a player stands on one; the rows have no monitor
+# for it, so the host raises them in order. Our name for the class.
+
+object o_block
+
+def raise():
+    o_block.create()

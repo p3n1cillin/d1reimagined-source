@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\venus_raid_1\venus_raid_1_conflux.esu
+#
+# One of the Templar's Well's side Confluxes (rows venus_raid_defense_left.* and
+# venus_raid_defense_right.*): the block the party defends, its sound line and
+# the objective its defenders take. The weapon firing areas are not written.
+# Our name for the class; the centre one has an extra objective and is its own
+# class (venus_raid_1_conflux_center).
+
+object o_vex_block
+sequence _sound
+objective _ai_objective
+
+def raise():
+    o_vex_block.create()
+    _sound.start()

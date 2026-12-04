@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\venus_raid_1\venus_raid_1\venus_raid_1_mission1.esp
+#
+# Phase 1, landing_phase01: opening the Vault, in the Waking Ruins (slice set
+# 224, the public instance). Once the party is ready the activity goes live.
+# The community (Destinypedia, unverified) has three sync plates held for
+# about five minutes raise the Spire, and the Vault portal then opens; the
+# phase's monitor pm_phase00_gate_open over tv_phase00_gate_open is the party
+# going through it (our reading of the name). The capture has this phase last
+# from the party's arrival to about 266 s and puts no checkpoint on it. The
+# encounter is the bundle enc_warp_ruins_amb1; pm_warp_ruins has no volume in
+# the rows and is not used.
+
+venus_raid_1_objective raid_phase00_objective
+trigger_volume tv_phase00_gate_open
+player_monitor pm_phase00_gate_open bind(tv_phase00_gate_open)
+encounter_handle enc_warp_ruins_amb1
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    raid_phase00_objective.announce()
+    enc_warp_ruins_amb1.begin()
+    sleep_until(enc_warp_ruins_amb1.cleared())
+    sleep_until(pm_phase00_gate_open.test_any_inside())
+    raid_phase00_objective.finish()

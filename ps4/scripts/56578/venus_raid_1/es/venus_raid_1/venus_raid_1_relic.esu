@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\venus_raid_1\venus_raid_1_relic.esu
+#
+# The relic prefab the phase bundle carries twice (rows
+# bridge_phase03.venus_raid_relic_1.* for the Templar's Aegis and
+# throne_phase02.final_relic.* for the last relic): the relic object and the
+# filter beside it. The prefab's hostile objects (ho_wipe_well, ho_blast, ho_sfx,
+# ho_past, ho_present, ho_future, ho_shatter_artifact) are not written: what
+# each does is not in the rows. Our name for the class.
+
+object o_relic
+object_filter relic_filter
+
+def raise():
+    o_relic.create()
+
+def drop():
+    o_relic.delete_object()
