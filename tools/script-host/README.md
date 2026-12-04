@@ -54,7 +54,12 @@ satisfies stays blocked and is said so once. Timers and sleeps, `Sequence.is_don
 objectives and completion are never touched. Heuristics to know: a `sleep_until_timeout` is
 assisted like a `sleep_until`; two squads wanting opposite counts in one condition are not
 released; the line number is the condition's own `lineDefined` in the compiled script, `?` if the
-script carries none. `src/assist.mjs`, tests in `test/assist.test.mjs` and `test/assist_listeners.test.mjs`.
+script carries none. When the release forced a squad count of 0 (or a named member not alive), the
+sidecar's own squad state takes it too, through the same report path a client's would (alive count,
+tally loss, 0 alive; a member's spent edge), for the squads the condition read: the line ends
+`(sidecar state: <squads> reported dead)` and a plain `if` after the wait agrees. Placing the squad
+again drops that report. A count above 0 stays a read override for the waiting condition only.
+`src/assist.mjs`, tests in `test/assist.test.mjs` and `test/assist_listeners.test.mjs`.
 
 A wait that reads only script variables (`sleep_until(summit_clear)`) is released by the thread that
 sets them, so the "reads nothing assistable" line also names the scripts that assign each variable
