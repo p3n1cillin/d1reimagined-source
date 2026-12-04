@@ -226,7 +226,7 @@ fn scripted_raids_write_checkpoints_and_lockouts_through_the_store() {
         let mut expected = vec![];
         for (i, e) in a.encounters.iter().enumerate() {
             if !e.rewards.is_empty() {
-                expected.push(format!("lockout {} week={week}", e.id));
+                expected.push(format!("lockout {index} {} week={week}", e.id));
             }
             if let Some((j, n)) = a.encounters.iter().enumerate().skip(i + 1).find(|(_, n)| n.checkpoint) {
                 expected.push(format!("checkpoint {index} {j} {} week={week}", n.id));
@@ -236,7 +236,7 @@ fn scripted_raids_write_checkpoints_and_lockouts_through_the_store() {
         assert_eq!(lines, expected, "{id}");
         // The loot lockout is on the encounter just finished, never the one just opened.
         let first_lockout = a.encounters.iter().find(|e| !e.rewards.is_empty()).unwrap();
-        assert_eq!(lines.iter().find(|l| l.starts_with("lockout ")).unwrap(), &format!("lockout {} week={week}", first_lockout.id), "{id}");
+        assert_eq!(lines.iter().find(|l| l.starts_with("lockout ")).unwrap(), &format!("lockout {index} {} week={week}", first_lockout.id), "{id}");
     }
 }
 
