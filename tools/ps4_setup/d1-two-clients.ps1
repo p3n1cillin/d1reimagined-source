@@ -116,7 +116,7 @@ if ($Arm -and $busy.Count) { Stop-Run 2 "d1-two-clients: a lab process is runnin
 
 # -- the plan ---------------------------------------------------------------------------------------
 $fullGame = Join-Path $PSScriptRoot 'd1-full-game.ps1'
-$serverSets = @("server:D1_MP=1", "server:D1_STORE_DIR=<RUN>/player-store", "launch:MINUTES=$($OrbitTimeoutMinutes + 15)", "launch:OPERATOR_INPUT=1") + $Set
+$serverSets = @("server:D1_MP=1", 'server:D1_STORE_DIR=${RUN}/player-store', "launch:MINUTES=$($OrbitTimeoutMinutes + 15)", "launch:OPERATOR_INPUT=1") + $Set
 $plan = [ordered]@{
     schema = 1; tool = 'tools/ps4_setup/d1-two-clients.ps1'; name = $Name
     mode = if ($dry) { 'dry-run' } else { 'armed' }
@@ -154,8 +154,8 @@ $plan = [ordered]@{
     stopAndRestore = @('each emulator by exact process id', 'servers by RUN\boot\stop', 'deployed user\config.json and users.json hashes compared before/after (never written)')
     unknowns = @(
         'guest binds UDP 3074/2001/2002 on 0.0.0.0 (Linux observation): two instances on one Windows host may collide; bind errors are scanned in both logs',
-        'whether the deployed emulator honours Network.p2p_port: the checkout of the fork used for the lab build has GetP2PConfiguredPort() returning 0 and no p2p_port reader',
-        'whether the emulator takes the npid from users.json (np_handler.cpp: shadnet_npid) or from the shadnet LoginReply (fixed mode returns one npid)',
+        'Network.p2p_port: the fork at 8d939d95 (and the current presence checkout) reads it (emulator_settings.h:241,726; net_kernel.cpp:92; net_p2p.cpp), but whether the DEPLOYED exe is that revision is for DEPLOYED.txt to say; only the older perf checkout (1ac34e44) lacked it. If the port is in use net_p2p.cpp falls back, so read the bound port in each log',
+        'the emulator reads shadnet_npid from users.json (np_handler.cpp, np_manager.cpp:825 in the presence checkout); what remains unread is whether shadnet-server fixed mode (one npid in every LoginReply) disturbs the second client',
         'a fresh user\home (no save data) may show the profile wizard; posted keys are sent per window and are not proven with two windows',
         'one pad: both windows are driven by posted keys, no controller separation exists for a human operator'
     )
@@ -228,9 +228,11 @@ function Send-Tap([IntPtr]$h, [string]$key) {
 try {
     # -- servers: one set -----------------------------------------------------------------------------
     $pre = New-Item -ItemType Directory -Force -Path $runRootDir
-    $setArgs = @($serverSets | ForEach-Object { $_ -replace '<RUN>', (Join-Path $runRootDir "$stamp-$Name") })
+    # d1-full-game expands ${RUN} itself, so the store lands in the run folder it creates.
+    $setArgs = @($serverSets)
+    $launchedAt = Get-Date
+    $serversStarted = $true   # from here the servers may exist even if d1-full-game fails
     $out = & pwsh -NoProfile -File $fullGame -Only servers -Name $Name -Profile $Profile -RunRoot $runRootDir -Set $setArgs 2>&1 | ForEach-Object { "$_" }
-    $serversStarted = $true
     $line = $out | Where-Object { $_ -match 'run folder: ' } | Select-Object -Last 1
     if (-not $line -or $line -notmatch 'run folder: (.+?) \(manifest') { throw "d1-two-clients: could not find the server run folder in d1-full-game's output:`n$($out -join "`n")" }
     $runDir = $Matches[1]
@@ -264,7 +266,9 @@ try {
         $u = $users.Users.user | Where-Object { $_.user_id -eq $i.userId } | Select-Object -First 1
         if (-not $u) { throw "users.json has no user $($i.userId)" }
         $u.shadnet_npid = $i.npid; $u.shadnet_enabled = $true
-        if (-not $u.shadnet_password) { $u.shadnet_password = 'd1-local' }
+        # Never invent a credential: the deployed users.json must already carry one (the local lab
+        # default is documented in ps4/status/server.md, "Client side must be configured to match").
+        if (-not $u.shadnet_password) { throw "the deployed users.json user $($i.userId) has no shadnet_password; set up the lab user first" }
         $users | ConvertTo-Json -Depth 20 | Set-Content -LiteralPath (Join-Path $ud 'users.json') -Encoding utf8
         $keys = Join-Path $deployedUser 'keys.json'
         if (Test-Path -LiteralPath $keys) { Copy-Item -LiteralPath $keys -Destination $ud }
@@ -347,8 +351,21 @@ try {
     $summary.notes += "FAILED: $($_.Exception.Message)"
 } finally {
     foreach ($p in $emuProcs) { try { if ($p -and -not $p.HasExited) { Stop-Process -Id $p.Id -Force; $p.WaitForExit(15000) | Out-Null } } catch { } }
+    if ($serversStarted -and -not $runDir) {
+        # d1-full-game may have started servers and then failed or printed differently: find its folder.
+        $cand = @(Get-ChildItem -LiteralPath $runRootDir -Directory -Filter "*-$Name" -ErrorAction SilentlyContinue |
+            Where-Object { $_.CreationTime -ge $launchedAt.AddSeconds(-5) } | Sort-Object CreationTime -Descending)
+        if ($cand.Count) { $runDir = $cand[0].FullName }
+        else {
+            $left = @(Get-Process -Name 'd1-responder', 'd1-activity-host', 'shadnet-server' -ErrorAction SilentlyContinue | ForEach-Object { "$($_.ProcessName) ($($_.Id))" })
+            $msg = "LOUD: servers may be running and no run folder was found under $runRootDir; stop by exact PID: $($left -join ', ')"
+            $summary.notes += $msg
+            [Console]::Error.WriteLine($msg)
+        }
+    }
     if ($runDir) {
         $boot = Join-Path $runDir 'boot'
+        New-Item -ItemType Directory -Force -Path $boot | Out-Null
         New-Item -ItemType File -Force -Path (Join-Path $boot 'stop') | Out-Null
         $w = (Get-Date).AddSeconds(90)
         while (-not (Test-Path -LiteralPath (Join-Path $boot 'servers-stopped.txt')) -and (Get-Date) -lt $w) { Start-Sleep -Seconds 2 }

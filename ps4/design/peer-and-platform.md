@@ -913,11 +913,14 @@ process runs, and refuses equal npids or ports (exit 3, A1's negative control).
   block is keyed to that exact program), from different working folders. The deployed `user\` is read, never
   written; its `config.json` and `users.json` hashes are compared before and after.
 * **Open on Windows, not decided here.** (1) The guest binds UDP 3074/2001/2002 on `0.0.0.0`; two instances on
-  one host may collide at bind time and the script only scans both logs for bind errors. (2) The lab build of
-  the fork has `GetP2PConfiguredPort()` returning 0 and no `p2p_port` reader, so `Network.p2p_port` per
-  instance may change nothing. (3) The contained boot does not forward `--identity-mode per-client` to
-  `shadnet-server`, so its login reply is the fixed npid; whether the emulator takes its NP id from
-  `users.json` or from that reply is unread. (4) No controller separation: posted keys go to each window by
+  one host may collide at bind time and the script only scans both logs for bind errors. (2) `Network.p2p_port`
+  is read by the fork at 8d939d95 (`emulator_settings.h:241,726`, `net_kernel.cpp:92`, `net_p2p.cpp`, which falls
+  back when the port is in use); only the older perf checkout (1ac34e44) had `GetP2PConfiguredPort()` returning
+  0 and no reader. Whether the deployed exe is that revision is for the deployed-builds record to say; read the
+  bound port in each log. (3) The contained boot does not forward `--identity-mode per-client` to
+  `shadnet-server`, so its login reply is the fixed npid. The emulator reads `shadnet_npid` from `users.json`
+  (`np_handler.cpp`, `np_manager.cpp:825`, presence checkout); what is unread is whether the fixed reply
+  disturbs the second client. (4) No controller separation: posted keys go to each window by
   process id. If (1) bites, the netns route of section 6.2 is the fix.
 
 ---
