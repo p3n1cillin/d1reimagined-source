@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_epiphany\raid_epiphany\raid_epiphany_mission5.esp
+#
+# Phase 5, chamber_phase: Golgoroth's maze. The mini-bosses first (the first
+# lock opens when the sigil is clear), then the four plates one after another,
+# the door sequence and the way out (pm_chamber_end).
+
+raid_epiphany_objective po_defeat_minibosses
+sequence s_first_lock_opened
+sequence s_door_opened
+static_array<player_monitor, 4> pm_plate
+player_monitor pm_chamber_end
+object no_secret_door
+object no_chest_door_a
+encounter_handle raid_epiphany_chamber
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    po_defeat_minibosses.announce()
+    raid_epiphany_chamber.begin()
+    sleep_until(raid_epiphany_chamber.cleared())
+    s_first_lock_opened.start()
+    for plate in pm_plate:
+        sleep_until(plate.test_any_inside())
+    s_door_opened.start()
+    no_chest_door_a.create()
+    no_secret_door.create()
+    sleep_until(pm_chamber_end.test_any_inside())
+    po_defeat_minibosses.finish()

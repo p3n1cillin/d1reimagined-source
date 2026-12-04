@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_epiphany\raid_epiphany_hive_spawner_elite.esu
+#
+# The same spawner where the squad's named member is __hive_elite (the
+# acolyte and the major knight spawners). Our name for it.
+
+object spawner_object
+squad hive_squad
+squad_member hive_squad__hive_elite
+
+def spawn():
+    spawner_object.create()
+    hive_squad.place()
+
+def is_clear():
+    return hive_squad.alive_count() == 0

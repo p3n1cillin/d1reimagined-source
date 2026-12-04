@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_epiphany\raid_epiphany_monolith_core.esu
+#
+# The stone of one of the Warpriest's monoliths (rows monoliths[n].monolith.*):
+# the monolith and its two indicators. Our name for it.
+
+object monolith_object
+object front_indicator_object
+object back_indicator_object
+
+def raise():
+    monolith_object.create()
+    front_indicator_object.create()
+    back_indicator_object.create()
+
+def shatter():
+    front_indicator_object.delete_object()
+    back_indicator_object.delete_object()
+    monolith_object.delete_object()

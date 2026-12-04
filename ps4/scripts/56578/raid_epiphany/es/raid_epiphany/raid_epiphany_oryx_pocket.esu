@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_epiphany\raid_epiphany_oryx_pocket.esu
+#
+# The pocket dimension the Blight pulls the party into at half health (rows
+# oryx.pocket_dimension.*): the veil, the teleporters and their destinations,
+# the Shade of Oryx's squad (sq_oryx_incarnation) and the monitors inside and
+# outside. Our name for it.
+
+objective obj_incarnation
+squad sq_oryx_incarnation
+squad_member sq_oryx_incarnation__boss
+object o_veil
+object o_teleporter_source
+object o_player_teleport_action
+static_array<object, 10> o_destination
+static_array<object, 3> o_player_teleport_destination
+static_array<object, 3> o_player_teleport_return_destination
+static_array<object, 14> o_ai_blocker
+player_monitor pm_pocket_dimension
+player_monitor pm_outside_pocket
+
+def open():
+    sq_oryx_incarnation.set_objective(obj_incarnation)
+    for blocker in o_ai_blocker:
+        blocker.create()
+    o_veil.create()
+    o_teleporter_source.create()
+    for dest in o_destination:
+        dest.create()
+    for dest in o_player_teleport_destination:
+        dest.create()
+    o_player_teleport_action.create()
+    sq_oryx_incarnation.place()
+
+def shade_dead():
+    return not sq_oryx_incarnation__boss.is_alive()
+
+def close():
+    for dest in o_player_teleport_return_destination:
+        dest.create()
+    o_veil.delete_object()

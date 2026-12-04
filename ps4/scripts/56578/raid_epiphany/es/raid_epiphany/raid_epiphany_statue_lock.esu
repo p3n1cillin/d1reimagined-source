@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_epiphany\raid_epiphany_statue_lock.esu
+#
+# One of the Hall of Souls' six statue locks (rows epiphany_statue_lock[n].*):
+# two interaction objects, a receptacle, and the lock's device. The bundle
+# keeps each lock's relic objects too (key_object, o_receptacle_start), but
+# their count differs lock by lock and nothing says which stands first, so they
+# are left out. Our name for it.
+
+static_array<object, 2> interact_object
+object o_receptacle_end
+static_array<interactable, 2> deposit
+
+def user_import():
+    for i in range(0, 2):
+        deposit[i].import_only_bind(interact_object[i])
+
+def arm():
+    for obj in interact_object:
+        obj.create()
+    o_receptacle_end.create()
+
+def is_open():
+    return deposit[0].is_active() and deposit[1].is_active()

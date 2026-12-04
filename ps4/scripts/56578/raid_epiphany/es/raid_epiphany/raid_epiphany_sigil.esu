@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_epiphany\raid_epiphany_sigil.esu
+#
+# The Totems' sigil, the plate in the middle of the Basilica (rows
+# control_phase.sigil.*): its platform object and the player monitor over it.
+# Our name for it.
+
+object o_sigil_platform
+player_monitor pm_sigil
+
+def raise():
+    o_sigil_platform.create()
+
+def occupied():
+    return pm_sigil.test_any_inside()

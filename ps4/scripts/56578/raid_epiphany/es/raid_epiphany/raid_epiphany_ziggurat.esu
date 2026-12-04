@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_epiphany\raid_epiphany_ziggurat.esu
+#
+# One of the four ziggurats of the Daughters' and Oryx's platform field (rows
+# <field>.ziggurat[n].*): its sigil controller object and the monitor over its
+# plate. Our name for it.
+
+object o_sigil_controller
+player_monitor pm_sigil
+
+def raise():
+    o_sigil_controller.create()
+
+def held():
+    return pm_sigil.test_any_inside()

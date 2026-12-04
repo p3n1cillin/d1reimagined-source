@@ -1,0 +1,70 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_epiphany\raid_epiphany\raid_epiphany_mission3.esp
+#
+# Phase 3, control_phase: the Totems. Through the door to the Basilica (the
+# canal volume behind the party closes), a Brand on each side carried to the
+# sigil in the middle: ten deposits a side open the way on (community
+# (Destinypedia), unverified). Each deposit lights more of the gate's runes.
+
+raid_epiphany_objective po_control
+raid_epiphany_sigil sigil
+raid_epiphany_crystal epiphany_control_crystal_light
+raid_epiphany_crystal epiphany_control_crystal_dark
+object no_control_gate_runes
+object no_epiphany_control_poison_fog_1
+object no_epiphany_control_poison_fog_2
+trigger_volume tv_door_to_control
+player_monitor pm_door_to_control bind(tv_door_to_control)
+trigger_volume tv_quarantine_canal
+player_monitor pm_quarantine_canal bind(tv_quarantine_canal)
+trigger_volume tv_quarantine_control
+player_monitor pm_quarantine_control bind(tv_quarantine_control)
+encounter_handle raid_epiphany_control
+# community (Destinypedia), unverified: ten deposits per side
+int deposits_needed = 10
+int light_deposits = 0
+int dark_deposits = 0
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    po_control.announce()
+    sleep_until(pm_door_to_control.test_any_inside())
+    raid_epiphany_control.begin()
+    sigil.raise()
+    epiphany_control_crystal_light.raise()
+    epiphany_control_crystal_dark.raise()
+    no_epiphany_control_poison_fog_1.create()
+    no_epiphany_control_poison_fog_2.create()
+    sc_light.wake()
+    sc_dark.wake()
+    sleep_until(light_deposits >= deposits_needed and dark_deposits >= deposits_needed)
+    no_control_gate_runes.set_device_position(1)
+    raid_epiphany_control.reveal_chest()
+    sleep_until(pm_quarantine_control.test_any_inside())
+    po_control.finish()
+
+# One side's deposits: take the Brand, carry it to the sigil, step off.
+script sc_light():
+    while light_deposits < deposits_needed:
+        sleep_until(raid_epiphany_control.light_brand_held())
+        sleep_until(sigil.occupied())
+        light_deposits = light_deposits + 1
+        light_runes()
+        sleep_until(not sigil.occupied())
+
+script sc_dark():
+    while dark_deposits < deposits_needed:
+        sleep_until(raid_epiphany_control.dark_brand_held())
+        sleep_until(sigil.occupied())
+        dark_deposits = dark_deposits + 1
+        light_runes()
+        sleep_until(not sigil.occupied())
+
+# The gate's runes light by the share of deposits made.
+def light_runes():
+    no_control_gate_runes.set_device_position((light_deposits + dark_deposits) / (2.0 * deposits_needed))
