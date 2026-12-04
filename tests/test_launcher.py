@@ -127,6 +127,28 @@ class SessionScript(unittest.TestCase):
             self.assertRegex(text, r"D1_DISCORD_STATE\s+(?:=\s+)?" + re.escape(state) + r"[ \t]*\r?\n", session)
 
     @unittest.skipUnless(os.name == "nt", "the lab scripts' dry runs are Windows paths")
+    def test_an_empty_frame_rate_setting_is_skipped_so_the_profile_keeps_its_own(self):
+        # "Default" in Settings means no D1_FPS line; an older save wrote an empty one, which must not unset the profile's value.
+        for session in ("orbit", "mission1", "tower"):
+            for settings in ("D1_FPS=\n", "", "D1_FPS = \r\n"):
+                text = self._dry_raw(session, settings.encode())
+                self.assertNotRegex(text, r"Settings: D1_FPS\b(?!_)", f"{session}: {settings!r} reached the generated profile")
+                # The session profile's own default (lab-base.env D1_FPS=60, #467) may show; nothing else may.
+                self.assertNotRegex(text, r"D1_FPS\s+(=\s+)?(?!60\b)\d", f"{session}: {settings!r} set a frame rate")
+
+    @unittest.skipUnless(os.name == "nt", "the lab scripts' dry runs are Windows paths")
+    def test_a_frame_rate_of_zero_is_passed_as_uncapped(self):
+        for session in ("orbit", "mission1", "tower"):
+            text = self._dry_raw(session, b"D1_FPS=0\n")
+            self.assertRegex(text, r"D1_FPS\s+(=\s+)?0\b", session)   # the table's layout differs for mission1
+            if session != "mission1":
+                self.assertRegex(text, r"Settings: D1_FPS\b(?!_)", session)
+
+    def test_the_settings_window_writes_no_line_for_the_default_frame_rate(self):
+        src = (LAUNCHER / "src" / "destiny_settings.cpp").read_text(encoding="utf-8")
+        self.assertRegex(src, r'if \(v\.fps < 0\) knobs\.erase\("D1_FPS"\)')
+
+    @unittest.skipUnless(os.name == "nt", "the lab scripts' dry runs are Windows paths")
     def test_the_settings_file_wins_over_the_discord_defaults(self):
         for session in ("orbit", "mission1"):
             text = self._dry(session, "D1_DISCORD=0\nD1_DISCORD_STATE=Custom\n")

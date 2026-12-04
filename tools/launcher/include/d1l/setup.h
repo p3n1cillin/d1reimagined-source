@@ -90,9 +90,50 @@ struct Offers {
 };
 Offers offersFor(const std::vector<CheckResult>& checks, bool pwshFound);
 constexpr const char* kInstallPwshCommand = "winget install --id Microsoft.PowerShell";
+constexpr const char* kPwshDownloadUrl = "https://aka.ms/powershell";
 
 // `<pwsh> -NoProfile -ExecutionPolicy Bypass -File <script> -Json`, or with -MakeManifest (progress text, not check lines) to prepare the game data.
 Command setupCheckCommand(std::string_view pwsh, std::string_view script);
 Command setupMakeManifestCommand(std::string_view pwsh, std::string_view script);
+
+// --- finding the dump -----------------------------------------------------------------------------------------
+
+// One dump folder found by `d1-tester-setup.ps1 -FindGame -Json` (tools/ps4_setup/d1-find-game.ps1).
+struct GameCandidate {
+    std::string path, titleId, version, region;
+    bool supported = false;  // the supported US build (title, update and eboot pin)
+    bool unverified = false; // "supported": null: title and update match, but eboot.bin was not hashed (time limit); the checks decide
+    std::string reason;      // why not, with the region message ("" when supported); "not verified (time limit)" when unverified
+    bool usable() const { return supported || unverified; }  // fill it in / offer it: "probably, will be checked"
+};
+struct FindResult {
+    std::vector<GameCandidate> candidates;  // supported ones first, as the script sorts them
+    std::vector<std::string> searched;
+    bool timedOut = false;
+};
+// Parses the script's one JSON object (log noise before it is skipped: the last line that is a JSON object wins).
+// False when no such object is there.
+bool parseFindGame(std::string_view text, FindResult& out);
+// `<pwsh> -NoProfile -ExecutionPolicy Bypass -File <script> -FindGame -Json`.
+Command setupFindGameCommand(std::string_view pwsh, std::string_view script);
+// The usable candidates of a result (supported, or unverified), in order.
+std::vector<GameCandidate> supportedCandidates(const FindResult& r);
+
+// --- the one next step ----------------------------------------------------------------------------------------
+
+// What the tester should do next, from the failed checks, in this order: PowerShell, the dump, the game data, the
+// network, anything else (the release's own files), then Play. `Unknown` when there are no results yet.
+enum class NextStep { Unknown, InstallPowerShell, FindGame, PrepareData, SetupNetwork, FixRelease, Play, None };
+NextStep nextStepFor(const std::vector<CheckResult>& checks, bool pwshFound);
+// The button text: "Find your game", "Prepare game data", "Set up the network (needs admin once)", "Play", ...
+std::string nextStepLabel(NextStep s);
+// One short sentence under it.
+std::string nextStepHint(NextStep s);
+
+// --- before Prepare game data ---------------------------------------------------------------------------------
+
+constexpr unsigned long long kLowDiskBytes = 1ull << 30;  // 1 GiB
+// "" when `freeBytes` is enough, else a warning naming the drive ("D:") and the need (the ELF and manifest are ~30 MB, run folders more).
+std::string lowDiskWarning(unsigned long long freeBytes, std::string_view drive);
 
 }  // namespace d1l

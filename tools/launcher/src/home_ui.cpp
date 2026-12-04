@@ -66,6 +66,9 @@ std::vector<Tile> tilesFor(const HomeModel& m) {
                     body += ".";
                 }
                 body += " Open Setup to see what to do.";
+                if (s.next != d1l::NextStep::Unknown && s.next != d1l::NextStep::None && s.next != d1l::NextStep::Play) {
+                    body += " Next: " + d1l::nextStepLabel(s.next) + ".";
+                }
             }
         }
         t.push_back({"Setup", tag, Icon::Checklist, d1l::Session::Orbit, true, false, "CHECK YOUR SETUP", "Setup", body});
@@ -239,32 +242,55 @@ HomeAct drawHome(HomeState& st, const HomeModel& m, ImVec2 size, float dt, bool&
 
     // --- hero for the selected tile
     const Tile& sel = tiles[st.selected];
+    // The one next step (tester release, once the checks ran): it replaces Play until it is done.
+    const d1l::NextStep step = m.tester ? m.setup.next : d1l::NextStep::None;
+    const bool stepPending = m.tester && m.setup.state == d1l_wizard::Summary::State::Needed && step != d1l::NextStep::Play &&
+                             step != d1l::NextStep::Unknown && step != d1l::NextStep::None && step != d1l::NextStep::FixRelease;
     float y = bottom + S(34);
     drawSpaced(dl, fonts.inter600, 12, ImVec2(side, y), colour::gold, sel.kicker, 2.4f);
     y += S(24);
     drawText(dl, fonts.sg700, 64, ImVec2(side, y), colour::text, sel.title);
     y += S(64) * 1.2f + S(4);
-    y += drawText(dl, fonts.inter400, 17, ImVec2(side, y), colour::secondary, sel.body.c_str(), S(560)) + S(22);
+    y += drawText(dl, fonts.inter400, 17, ImVec2(side, y), colour::secondary, sel.body.c_str(), S(560)) + S(10);
+    if (stepPending && !sel.isSetup && !sel.disabled) {
+        const std::string hint = "Next: " + d1l::nextStepLabel(step) + ". " + d1l::nextStepHint(step);
+        y += drawText(dl, fonts.inter500, 14, ImVec2(side, y), colour::gold, hint.c_str(), S(560));
+    }
+    y += S(12);
     const float bh = S(52);
     const ImVec2 playAt(side, y);
     bool playPressed = false;
+    float endX = side;
     if (sel.isSetup) {
         playPressed = button("Open Setup", playAt, ImVec2(S(190), bh), "Open Setup", ButtonKind::Primary, true, Icon::Checklist, ring(kPlay)).pressed;
+        endX = side + S(190);
     } else if (sel.disabled) {
         button("Coming later", playAt, ImVec2(S(190), bh), "Coming later", ButtonKind::Outline, false, Icon::None, ring(kPlay));
+        endX = side + S(190);
     } else {
-        playPressed = button("Play", playAt, ImVec2(S(148), bh), "Play", ButtonKind::Primary, true, Icon::Play, ring(kPlay)).pressed;
-        if (button("Options", ImVec2(side + S(148 + 14), y), ImVec2(S(148), bh), "Options", ButtonKind::Outline, true, Icon::None, ring(kOptions)).pressed) {
+        const std::string label = stepPending ? d1l::nextStepLabel(step) : std::string("Play");
+        const float pw = stepPending ? std::max(S(148), textWidth(fonts.inter600, 16, label.c_str()) + S(64)) : S(148);
+        playPressed = button("Play", playAt, ImVec2(pw, bh), label.c_str(), ButtonKind::Primary, true, stepPending ? Icon::Checklist : Icon::Play, ring(kPlay)).pressed;
+        if (button("Options", ImVec2(side + pw + S(14), y), ImVec2(S(148), bh), "Options", ButtonKind::Outline, true, Icon::None, ring(kOptions)).pressed) {
             act.kind = HomeKind::OpenSettings;
         }
+        endX = side + pw + S(14 + 148);
+    }
+    if (m.tester && button("Save bug report", ImVec2(endX + S(14), y), ImVec2(S(190), bh), "Save bug report", ButtonKind::Outline, true).pressed) {
+        act.kind = HomeKind::BugReport;
     }
 
     // --- what Enter does
     const auto play = [&] {
         if (sel.isSetup) act.kind = HomeKind::OpenSetup;
         else if (!sel.disabled) {
-            act.kind = HomeKind::Play;
-            act.session = sel.session;
+            if (stepPending) {
+                act.kind = HomeKind::OpenSetup;
+                act.step = step;
+            } else {
+                act.kind = HomeKind::Play;
+                act.session = sel.session;
+            }
         }
     };
     if (playPressed) play();

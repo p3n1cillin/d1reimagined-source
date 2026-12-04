@@ -30,25 +30,33 @@ before you start.
 1. Download `D1Reimagined-tester-<version>.zip` from the GitHub release and unzip it to a folder with a
    short path, on a normal drive (not a network or WSL path). `RELEASE.txt` inside lists the exact source
    and emulator commits and a SHA-256 for every program. `SHA256SUMS.txt` lets you check them.
-2. Run `Destiny.exe`. The Setup window opens the first time.
+2. Run `Destiny.exe`. The first time, with no game dump set, the Setup window opens and looks for your dump by
+   itself (see "Finding your dump" below). The home screen and the Setup window always show **one** button for
+   the next step: **Find your game**, then **Prepare game data**, then **Set up the network (needs admin
+   once)**, then **Play**. Press the filled button.
 3. In the Setup window:
-   1. Fill in the two boxes (use **Browse** or paste a path): the **data folder**, where game data and
-      run files are kept, and **your game dump**, the CUSA00219 folder or the folder that holds it.
-   2. Press **Save and check**. The window runs eleven checks and shows one row each: `pwsh`, `game`,
+   1. **Find my game** looks for your dump (below). One supported dump is filled in for you; if several are
+      found you pick one from a short list. You can also fill in the two boxes yourself (use **Browse** or
+      paste a path): the **data folder**, where game data and run files are kept, and **your game dump**, the
+      CUSA00219 folder or the folder that holds it. Choosing a supported dump saves your paths and runs the checks.
+   2. The window runs eleven checks and shows one row each: `pwsh`, `game`,
       `eboot_pin`, `param_sfo`, `packages`, `manifest`, `eboot_elf`, `emulator`, `emulator_config`,
-      `servers` and `network`. A failed row says how to fix it. Press **Save and check** again after
+      `servers` and `network`. A failed row says how to fix it. Press **Check again** after
       each fix. `emulator_config` passes when the emulator has no settings file yet: it is created the
       first time you press Play. If it fails, press **Play** once (see "What the launcher changes in the
-      emulator's settings" below).
-   3. **Prepare game data** appears only when `manifest` or `eboot_elf` fails. It writes two files into
+      emulator's settings" below). If PowerShell 7 is missing, **How to install** shows the `winget` command
+      and the download page.
+   3. **Prepare game data** runs by itself after a supported dump is chosen and `manifest` or `eboot_elf` is
+      missing (you can also press it). It writes two files into
       your data folder, from your dump: the manifest our servers serve, and the plain ELF unwrapped
       from your `eboot.bin` (no keys, no decryption). Each is checked against the pinned build, and a
       file that does not match is deleted. Both files are private to you: never post them. Your dump
-      is not changed. This can take a while.
-   4. **Set up network (administrator)** appears only when `network` fails. Windows asks for permission
+      is not changed. This can take a while; the window stays responsive. The files are about 30 MB; the window
+      warns when the data folder's drive has less than 1 GB free.
+   4. **Set up the network (needs admin once)** appears only when `network` fails. Windows asks for permission
       (UAC). The window waits up to ten minutes, then checks again. See below for what it changes.
    5. When every row passes, close the window.
-4. Press **Play (orbit)** or **Mission 1**. The launcher starts the local servers and the emulator for you.
+4. Press **Play (orbit)** or **Mission 1**. The launcher remembers the last one you started and selects it next time. It starts the local servers and the emulator for you.
    Leave the launcher open while you play. Close the game, then the launcher, when you are done.
 
 ## What the network setup changes
@@ -155,13 +163,31 @@ D1_DISCORD=0
 Discord's "Display current activity" setting must be on to see it. The launcher's `README.md` (in
 `tools/launcher`) lists the other Discord settings.
 
+## Finding your dump
+
+**Find my game** (also `tools\ps4_setup\d1-tester-setup.ps1 -FindGame -Json`, or `d1-find-game.ps1`) looks for a
+folder that holds `eboot.bin`, `sce_sys\param.sfo` and `packages\`, to a depth of about three folders, in this order:
+the folder above the unzipped release and the release itself; your Desktop, Downloads and Documents; then the root of every
+fixed or removable drive (network and CD drives are never touched). It skips Windows, Program Files, ProgramData,
+`$Recycle.Bin`, System Volume Information and AppData, and stops after about 20 seconds. It only reads folder names, each
+`param.sfo` and, when the title and update match, the size and SHA-256 of `eboot.bin`; nothing is written, copied or sent.
+
+Each dump found is listed with its title id, update and region, and whether it is the supported build. Dumps of other regions
+or updates are listed with the reason ([docs/REGIONS.md](REGIONS.md) says how to find out if yours could work).
+
 ## Reporting a problem
+
+**Save bug report** (on the home screen and in the Setup window) writes `D1Reimagined-report-<time>.zip` to your Desktop and
+opens the folder. It holds the launcher version and `RELEASE.txt` (with the commit), the results of the setup checks, and the
+server and launcher logs of your last run (error logs first). It never holds your dump, the manifest or ELF, frames or
+screenshots, `config.json`, `paths.json` or keys, and your home folder shows as `%USERPROFILE%`. Look through it, then attach it.
+**Logs folder** and **Data folder** (Setup window) open the last run's folder and your data folder.
 
 Open a [tester report](https://github.com/p3n1cillin/d1reimagined-source/issues/new?template=tester-report.yml).
 Fill in every field. Please attach:
 
-- the **emulator log** of the run, and
-- the **launcher log**, `%LOCALAPPDATA%\d1reimagined\destiny-launcher.log`.
+- the **bug report zip** (or, by hand: the **emulator log** of the run and the **launcher log**,
+  `%LOCALAPPDATA%\d1reimagined\destiny-launcher.log`).
 
 Keep the run folder, but never attach or post it. We may ask you for parts of it privately.
 

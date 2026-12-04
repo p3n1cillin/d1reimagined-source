@@ -29,6 +29,7 @@
 #include <thread>
 #include <vector>
 
+#include "bug_report.h"
 #include "d1l/json.h"
 #include "d1l/setup.h"
 #include "ui_draw.h"
@@ -41,11 +42,17 @@ using d1lw::exists;
 using d1lw::narrow;
 using d1lw::widen;
 
-enum class Job { Check, Prepare, Network };
+enum class Job { Check, Prepare, Network, Find };
+enum class View { Checks, Found };  // what the right-hand panel lists
 
 // What one worker produces. Owned by shared_ptr so a worker never touches memory the screen has dropped.
 struct JobState {
+    Job job = Job::Check;
     std::wstring root, pwsh;
+    std::wstring dataRoot;  // the data folder box, for the free-space check
+    d1l::FindResult found;  // Job::Find
+    bool findRan = false;
+    std::wstring warning;   // shown with the result, does not stop the job (low disk space)
     std::vector<d1l::CheckResult> checks;
     unsigned long exitCode = 1;
     std::wstring note;  // a problem that stopped the job (script missing, UAC declined...)
@@ -69,6 +76,11 @@ struct Wizard {
     std::string status;                    // the line under the buttons
     float scroll = 0.0f;
     int pendingBrowse = 0;  // 1 data folder, 2 game dump: opened after the frame
+    int pendingAct = 0;     // 1 PowerShell help, 2 bug report, 3 logs folder, 4 data folder: done after the frame
+    bool autoPrepare = false;  // a dump was just picked: when the checks then ask for Prepare game data, run it
+    View view = View::Checks;
+    d1l::FindResult found;
+    bool haveFound = false;
     bool pendingClose = false;  // the Close button: handled after the frame (it may show a message box)
 } w;
 
@@ -98,6 +110,8 @@ HANDLE checkJob() {
     return job;
 }
 std::atomic<int> checking{0};
+std::atomic<bool> firstRunFindDone{false};
+std::string releaseLabelText = "Tester release";
 
 void recordLast(const JobState& j) {
     std::lock_guard<std::mutex> g(last.lock);
@@ -274,7 +288,50 @@ void workCheck(JobState& j) {
     recordLast(j);
 }
 
+// A warning when the data folder's drive has under 1 GB free ("" otherwise, or when it cannot be told).
+std::wstring diskWarning(const std::wstring& dataRoot) {
+    std::filesystem::path p(dataRoot);
+    std::error_code ec;
+    while (!p.empty() && !std::filesystem::exists(p, ec)) {
+        const std::filesystem::path parent = p.parent_path();
+        if (parent == p) break;
+        p = parent;
+    }
+    ULARGE_INTEGER freeBytes{};
+    if (p.empty() || !GetDiskFreeSpaceExW(p.c_str(), &freeBytes, nullptr, nullptr)) return {};
+    const std::wstring drive = dataRoot.size() >= 2 && dataRoot[1] == L':' ? dataRoot.substr(0, 2) : std::wstring();
+    return widen(d1l::lowDiskWarning(freeBytes.QuadPart, narrow(drive)));
+}
+
+// d1-tester-setup.ps1 -FindGame -Json: the script stops its own search at about 20 seconds; this waits a little longer.
+void workFind(JobState& j) {
+    const std::wstring script = j.root + L"\\tools\\ps4_setup\\d1-tester-setup.ps1";
+    if (j.pwsh.empty()) {
+        j.note = L"PowerShell 7 (pwsh.exe) is needed to search for your game. Install it, then press Find my game.";
+        return;
+    }
+    if (!exists(script)) {
+        j.note = L"The setup script is missing: " + script + L"\nThis copy of Destiny is incomplete. Download the release again.";
+        return;
+    }
+    std::string out;
+    DWORD code = 1;
+    const d1l::Command cmd = d1l::setupFindGameCommand(narrow(j.pwsh), narrow(script));
+    const bool finished = d1lw::runCapture(widen(cmd.line()), j.root, 60000, out, code, checkJob());
+    out = utf8Output(out);
+    if (!finished) {
+        j.note = L"The search for your game did not finish in time. Press Browse and choose your dump folder.";
+        return;
+    }
+    if (!d1l::parseFindGame(out, j.found)) {
+        j.note = L"The search printed no result.\n" + widen(d1l::lastLines(out, 8));
+        return;
+    }
+    j.findRan = true;
+}
+
 void workPrepare(JobState& j) {
+    j.warning = diskWarning(j.dataRoot);
     // Progress comes from the script; nothing here parses it. The checks are re-run afterwards.
     const std::wstring script = j.root + L"\\tools\\ps4_setup\\d1-tester-setup.ps1";
     if (!exists(script)) {
@@ -333,8 +390,10 @@ void workNetwork(JobState& j) {
 void run(Job job, const std::wstring& status) {
     if (w.busy) return;
     auto st = std::make_shared<JobState>();
+    st->job = job;
     st->root = w.root;
     st->pwsh = w.pwsh;
+    st->dataRoot = widen(d1l::cleanPathInput(narrow(boxText(w.data))));
     w.state = st;
     w.busy = true;
     setStatus(status);
@@ -343,6 +402,7 @@ void run(Job job, const std::wstring& status) {
         if (job == Job::Check) workCheck(*st);
         if (job == Job::Prepare) workPrepare(*st);
         if (job == Job::Network) workNetwork(*st);
+        if (job == Job::Find) workFind(*st);
         PostMessageW(hwnd, kMsgDone, 0, 0);
     }).detach();
 }
@@ -358,6 +418,40 @@ void checkNow() {
     run(Job::Check, L"Checking\x2026");
 }
 
+void startFind() {
+    w.message.clear();
+    run(Job::Find, L"Looking for your game dump on this PC (up to about 20 seconds)\x2026");
+}
+
+// Prepare game data: the paths are saved first (the script reads paths.json).
+void startPrepare(const wchar_t* status) {
+    const std::wstring problem = savePaths();
+    if (!problem.empty()) {
+        w.message = narrow(problem);
+        setStatus(L"Fix the folder, then try again.");
+        return;
+    }
+    w.message.clear();
+    run(Job::Prepare, status);
+}
+
+// A dump was chosen (found, picked from the list or browsed): save it, check, and prepare the game data when the checks ask for it.
+void useGame(const std::wstring& path) {
+    setBox(w.game, path);
+    w.view = View::Checks;
+    w.autoPrepare = true;
+    checkNow();
+}
+
+void showPwshHelp(HWND parent) {
+    const std::wstring text = L"Destiny needs PowerShell 7 (pwsh) for its checks.\n\nIn a terminal, run:\n\n    " + widen(d1l::kInstallPwshCommand) +
+                              L"\n\nor download it from " + widen(d1l::kPwshDownloadUrl) +
+                              L"\n\nWhen it is installed, restart Destiny.\n\nOpen the download page now?";
+    if (MessageBoxW(parent, text.c_str(), L"Install PowerShell 7", MB_YESNO | MB_ICONINFORMATION) == IDYES) {
+        ShellExecuteW(parent, L"open", widen(d1l::kPwshDownloadUrl).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    }
+}
+
 }  // namespace
 
 bool testerMode() {
@@ -370,6 +464,7 @@ Summary summary() {
     std::lock_guard<std::mutex> g(last.lock);
     s.problem = last.problem;
     if (last.have && last.problem == Summary::Problem::None) {
+        s.next = d1l::nextStepFor(last.checks, true);
         s.total = static_cast<int>(last.checks.size());
         s.passed = static_cast<int>(d1l::passedCount(last.checks));
         for (const d1l::CheckResult& c : last.checks) {
@@ -384,6 +479,56 @@ Summary summary() {
         s.state = Summary::State::Checking;
     }
     return s;
+}
+
+std::vector<d1l::CheckResult> lastChecks() {
+    std::lock_guard<std::mutex> g(last.lock);
+    return last.checks;
+}
+
+bool takeFirstRunFind() {
+    {
+        std::lock_guard<std::mutex> g(last.lock);
+        if (!last.have || last.problem != Summary::Problem::None || !d1l::checkFailed(last.checks, "game")) return false;
+    }
+    return !firstRunFindDone.exchange(true);
+}
+
+void setReleaseLabel(const std::string& label) { releaseLabelText = label; }
+
+// Where run folders live: the data folder (paths.json "root", else the default) and the folder of paths.json (tester runs are
+// written beside it), plus D1_ROOT and D1_STAGING for a developer checkout. A run folder anywhere else is not read.
+std::vector<std::wstring> runFolderRoots() {
+    std::vector<std::wstring> roots;
+    std::wstring dataRoot = widen(d1l::defaultDataRoot(narrow(d1lw::envVar(L"LOCALAPPDATA"))));
+    d1l::Json j;
+    std::string err;
+    const std::string existing = d1lw::readFile(pathsJsonFile());
+    if (!existing.empty() && d1l::Json::parse(existing, j, err) && j.isObject()) {
+        if (const d1l::Json* r = j.find("root"); r && r->isString() && !r->asString().empty()) dataRoot = widen(r->asString());
+    }
+    roots.push_back(dataRoot);
+    if (const std::wstring file = pathsJsonFile(); !file.empty()) roots.push_back(std::filesystem::path(file).parent_path().wstring());
+    for (const wchar_t* name : {L"D1_ROOT", L"D1_STAGING"}) {
+        if (const std::wstring v = d1lw::envVar(name); !v.empty()) roots.push_back(v);
+    }
+    return roots;
+}
+
+void bugReport(HWND parent, const std::wstring& root) {
+    std::wstring zip;
+    const std::wstring problem = d1_report::write(root, releaseLabelText, lastChecks(), d1_report::launcherLogFolder() + L"\\destiny-launcher.log",
+                                                  runFolderRoots(), zip);
+    if (!problem.empty()) {
+        MessageBoxW(parent, problem.c_str(), L"Destiny bug report", MB_OK | MB_ICONERROR);
+        return;
+    }
+    MessageBoxW(parent,
+                (L"The report is on your Desktop:\n\n" + zip +
+                 L"\n\nIt holds the setup check results and the logs of the last run (errors first), with your home folder replaced by "
+                 L"%USERPROFILE%. It never holds game files, screenshots, the manifest or ELF, config.json or paths.json. "
+                 L"Look through it, then attach it to your report.").c_str(),
+                L"Destiny bug report", MB_OK | MB_ICONINFORMATION);
 }
 
 void startBackgroundCheck(HWND notify, const std::wstring& root, const std::wstring& pwsh) {
@@ -427,14 +572,50 @@ std::wstring blockingProblems(const std::wstring& root, const std::wstring& pwsh
     return widen(d1l::blockingChecksText(j.checks));
 }
 
+// The search finished: one supported dump is used at once, several or none supported are listed, none found says so.
+void handleFound(const JobState& j) {
+    if (!j.findRan) {
+        setStatus(L"The search did not run. Read the message above, or press Browse.");
+        return;
+    }
+    w.found = j.found;
+    w.haveFound = true;
+    const std::vector<d1l::GameCandidate> supported = d1l::supportedCandidates(w.found);
+    if (supported.size() == 1) {
+        const std::wstring path = widen(supported.front().path);
+        setStatus(L"Found your game: " + path);
+        useGame(path);  // saves, checks, and prepares the data when needed (replaces the job state: j is not used after this)
+        return;
+    }
+    if (!w.found.candidates.empty()) {
+        w.view = View::Found;
+        setStatus(supported.empty() ? L"Dumps were found, but none is the supported build. The list on the right says why."
+                                    : L"More than one supported dump was found. Pick the one to use from the list on the right.");
+        return;
+    }
+    setStatus(L"No game dump was found. Press Browse and choose your dump folder.");
+    w.message = w.found.timedOut ? "The search stopped at its time limit before it had looked everywhere. Press Browse and choose your dump folder."
+                                 : "Nothing that looks like a dump (eboot.bin, sce_sys\\param.sfo and a packages folder) is in the usual places. "
+                                   "Press Browse and choose your dump folder.";
+}
+
 void onWorkerDone() {
     w.busy = false;
     if (!w.state) return;
     const JobState& j = *w.state;
-    w.checks = j.checks;
     w.message = narrow(j.note);
     w.scroll = 0.0f;
+    if (j.job == Job::Find) {
+        handleFound(j);
+        return;
+    }
+    w.checks = j.checks;
+    w.view = View::Checks;
+    if (!j.warning.empty()) w.message += std::string(w.message.empty() ? "" : "\n") + narrow(j.warning);
     if (j.networkLeftRunning) w.networkLeftRunning = true;
+    const bool prepareNext = w.autoPrepare && j.job == Job::Check && j.note.empty() &&
+                             d1l::nextStepFor(j.checks, !w.pwsh.empty()) == d1l::NextStep::PrepareData;
+    w.autoPrepare = false;
     if (d1l::allChecksPassed(j.checks, j.exitCode) && j.note.empty()) {
         setStatus(L"Everything is ready. Close this screen and press Play.");
     } else if (j.note.empty()) {
@@ -442,6 +623,8 @@ void onWorkerDone() {
     } else {
         setStatus(L"Something stopped. Read the message above, then try again.");
     }
+    // Last, because it replaces the job state j refers to.
+    if (prepareNext) startPrepare(L"Preparing the game data for you: this can take a while. Keep this window open\x2026");
 }
 
 bool requestClose(HWND parent) {
@@ -455,7 +638,7 @@ bool requestClose(HWND parent) {
     return true;
 }
 
-void open(HWND notify, const std::wstring& root, const std::wstring& pwsh, bool runChecks) {
+void open(HWND notify, const std::wstring& root, const std::wstring& pwsh, bool runChecks, d1l::NextStep action) {
     if (w.open) return;
     w.open = true;
     w.notify = notify;
@@ -466,14 +649,30 @@ void open(HWND notify, const std::wstring& root, const std::wstring& pwsh, bool 
     w.message.clear();
     w.scroll = 0.0f;
     w.pendingBrowse = 0;
+    w.pendingAct = 0;
+    w.autoPrepare = false;
+    w.view = View::Checks;
+    w.haveFound = false;
+    w.found = {};
     {
         std::lock_guard<std::mutex> g(last.lock);
         w.checks = last.checks;  // what the last check found, until this screen checks again
     }
     loadBoxes();
-    if (runChecks) {
-        // The paths may be unset or wrong (that is why we are here): only run when the boxes hold usable folders.
-        if (d1l::pickDumpFolderText(narrow(boxText(w.game))).ok && !boxText(w.data).empty()) checkNow();
+    const bool usable = d1l::pickDumpFolderText(narrow(boxText(w.game))).ok && !boxText(w.data).empty();
+    if (action == d1l::NextStep::FindGame) {
+        startFind();
+    } else if (action == d1l::NextStep::PrepareData && usable) {
+        startPrepare(L"Preparing the game data: this can take a while. Keep this window open\x2026");
+    } else if (action == d1l::NextStep::SetupNetwork && usable) {
+        run(Job::Network, L"Waiting for the administrator network setup to finish\x2026");
+    } else if (action == d1l::NextStep::InstallPowerShell) {
+        w.pendingAct = 1;
+        setStatus(L"PowerShell 7 is needed first.");
+    } else if (runChecks) {
+        // The paths may be unset or wrong (that is why we are here): check when the boxes hold usable folders, else look for the dump.
+        if (usable) checkNow();
+        else if (!w.pwsh.empty()) startFind();
         else setStatus(L"Choose your game dump folder, then press Check again.");
     } else {
         setStatus(L"Choose your folders, then press Check again.");
@@ -487,13 +686,34 @@ bool afterFrame(HWND parent) {
         requestClose(parent);
         did = true;
     }
+    const int act = w.pendingAct;
+    w.pendingAct = 0;
+    if (act != 0 && w.open) {
+        if (act == 1) showPwshHelp(parent);
+        if (act == 2) bugReport(parent, w.root);
+        if (act == 3) {
+            const std::wstring run = d1_report::lastRunFolder(d1_report::launcherLogFolder() + L"\\destiny-launcher.log");
+            d1_report::openFolder(run.empty() ? d1_report::launcherLogFolder() : run);
+        }
+        if (act == 4) {
+            const std::wstring data = widen(d1l::cleanPathInput(narrow(boxText(w.data))));
+            if (dirExists(data)) d1_report::openFolder(data);
+            else MessageBoxW(parent, L"The data folder does not exist yet. Press Check again to create it.", L"Destiny setup", MB_OK | MB_ICONINFORMATION);
+        }
+        ImGui::GetIO().ClearInputKeys();
+        ImGui::GetIO().ClearInputMouse();
+        did = true;
+    }
     const int what = w.pendingBrowse;
     w.pendingBrowse = 0;
     if (what == 0 || !w.open) return did;
     if (what == 1) {
         if (const std::wstring p = browse(parent, L"Choose the data folder (game data and run files are kept here)"); !p.empty()) setBox(w.data, p);
     } else {
-        if (const std::wstring p = browse(parent, L"Choose your game dump: the CUSA00219 folder, or the folder that contains it"); !p.empty()) setBox(w.game, p);
+        if (const std::wstring p = browse(parent, L"Choose your game dump: the CUSA00219 folder, or the folder that contains it"); !p.empty()) {
+            setBox(w.game, p);
+            if (d1l::pickDumpFolderText(narrow(p)).ok && !w.busy) useGame(p);  // a usable dump: save, check, prepare the data when needed
+        }
     }
     ImGui::GetIO().ClearInputKeys();
     ImGui::GetIO().ClearInputMouse();
@@ -543,18 +763,85 @@ void spinner(ImDrawList* dl, ImVec2 c, float r, ImU32 col) {
     dl->PathStroke(col, ImDrawFlags_None, S(2.2f));
 }
 
+// The games the search found: supported ones with a "Use this" button, the others with why they cannot be used.
+void foundPanel(ImDrawList* dl, ImVec2 min, ImVec2 max, float top, float bottom) {
+    const float pad = S(26), btnW = S(104), textW = max.x - min.x - 2 * pad - btnW - S(12);
+    float y = top;
+    int shown = 0;
+    for (size_t i = 0; i < w.found.candidates.size(); ++i) {
+        const d1l::GameCandidate& c = w.found.candidates[i];
+        const std::string ident = (c.titleId.empty() ? std::string("unknown title") : c.titleId) + "  \xC2\xB7  update " +
+                                  (c.version.empty() ? std::string("?") : c.version) + "  \xC2\xB7  " + c.region;
+        float h = S(12) + textHeight(fonts.inter600, 14, c.path.c_str(), textW) + S(3) + textHeight(fonts.inter400, 12.5f, ident.c_str(), textW);
+        if (!c.supported && !c.reason.empty()) h += S(3) + textHeight(fonts.inter400, 12.5f, c.reason.c_str(), textW);
+        h += S(12);
+        if (y + std::max(h, S(60)) > bottom) break;
+        float ty = y + S(12);
+        ty += drawText(dl, fonts.inter600, 14, ImVec2(min.x + pad, ty), colour::text, c.path.c_str(), textW) + S(3);
+        ty += drawText(dl, fonts.inter400, 12.5f, ImVec2(min.x + pad, ty), c.usable() ? colour::successText : colour::muted, ident.c_str(), textW);
+        if (!c.reason.empty() && !c.supported) drawText(dl, fonts.inter400, 12.5f, ImVec2(min.x + pad, ty + S(3)), c.unverified ? colour::muted : colour::warnText, c.reason.c_str(), textW);
+        if (c.usable() &&
+            button(("Use##found" + std::to_string(i)).c_str(), ImVec2(max.x - pad - btnW, y + S(10)), ImVec2(btnW, S(40)), "Use this", ButtonKind::Primary, !w.busy).pressed) {
+            useGame(widen(c.path));
+        }
+        y += std::max(h, S(60));
+        dl->AddLine(ImVec2(min.x + pad, y), ImVec2(max.x - pad, y), rgba(255, 255, 255, 0.06f), S(1));
+        ++shown;
+    }
+    const size_t more = w.found.candidates.size() - static_cast<size_t>(shown);
+    if (more > 0) {
+        const std::string t = "and " + std::to_string(more) + " more. Press Browse to choose one yourself.";
+        drawText(dl, fonts.inter400, 12.5f, ImVec2(min.x + pad, y + S(8)), colour::muted, t.c_str(), max.x - min.x - 2 * pad);
+    }
+    if (w.found.timedOut) {
+        drawText(dl, fonts.inter400, 12.5f, ImVec2(min.x + pad, std::min(bottom - S(20), y + S(30))), colour::warnText,
+                 "The search stopped at its time limit; there may be more.", max.x - min.x - 2 * pad);
+    }
+}
+
 void checksPanel(ImDrawList* dl, ImVec2 min, ImVec2 max) {
     const float rounding = S(26);
     dl->AddRectFilled(min, max, rgba(255, 255, 255, 0.05f), rounding);
     dl->AddRect(min, max, rgba(255, 255, 255, 0.12f), rounding, 0, S(1));
     const float pad = S(26);
-    drawText(dl, fonts.sg600, 22, ImVec2(min.x + pad, min.y + S(22)), colour::text, "Checks");
+    const bool foundView = w.view == View::Found && !w.found.candidates.empty();
+    const char* title = foundView ? "Games found" : "Checks";
+    drawText(dl, fonts.sg600, 22, ImVec2(min.x + pad, min.y + S(22)), colour::text, title);
     const int total = static_cast<int>(w.checks.size());
     const std::string count = std::to_string(d1l::passedCount(w.checks)) + " of " + std::to_string(total) + " passed";
-    if (total > 0) {
-        drawText(dl, fonts.inter500, 13, ImVec2(max.x - pad - textWidth(fonts.inter500, 13, count.c_str()), min.y + S(29)), colour::muted, count.c_str());
+    if (total > 0 && !foundView) {
+        drawText(dl, fonts.inter500, 13, ImVec2(min.x + pad + textWidth(fonts.sg600, 22, title) + S(14), min.y + S(29)), colour::muted, count.c_str());
     }
-    const float top = min.y + S(66), bottom = max.y - S(14);
+    // Header toggle between the two lists, when there is a list of games to go back to.
+    if (w.haveFound && !w.found.candidates.empty()) {
+        const char* label = foundView ? "Show checks" : "Games found";
+        const float bw = textWidth(fonts.inter600, 13, label) + S(32);
+        if (button("##toggleview", ImVec2(max.x - pad - bw, min.y + S(16)), ImVec2(bw, S(34)), label, ButtonKind::Outline, true).pressed) {
+            w.view = foundView ? View::Checks : View::Found;
+        }
+    }
+    // The utility row at the bottom of the panel: the logs, the data folder and the bug report.
+    {
+        const float rowH = S(36), y = max.y - S(14) - rowH;
+        const char* labels[3] = {"Logs folder", "Data folder", "Save bug report"};
+        float widths[3], sum = 0;
+        for (int i = 0; i < 3; ++i) {
+            widths[i] = textWidth(fonts.inter600, 12.5f, labels[i]) + S(28);
+            sum += widths[i] + (i ? S(8) : 0.0f);
+        }
+        float x = std::max(min.x + pad, max.x - pad - sum);
+        for (int i = 0; i < 3; ++i) {
+            if (button((std::string("##util") + std::to_string(i)).c_str(), ImVec2(x, y), ImVec2(widths[i], rowH), labels[i], ButtonKind::Outline, !w.busy).pressed) {
+                w.pendingAct = 3 + (i == 0 ? 0 : i == 1 ? 1 : -1);  // 3 logs, 4 data, 2 report
+            }
+            x += widths[i] + S(8);
+        }
+    }
+    const float top = min.y + S(66), bottom = max.y - S(14) - S(36) - S(10);
+    if (foundView) {
+        foundPanel(dl, min, max, top, bottom);
+        return;
+    }
     dl->AddLine(ImVec2(min.x + pad, top - S(4)), ImVec2(max.x - pad, top - S(4)), rgba(255, 255, 255, 0.08f), S(1));
     const float textX = min.x + pad + S(40), textW = max.x - pad - textX;
 
@@ -645,8 +932,10 @@ bool draw(ImVec2 size) {
     labelledInput("Game dump", "##game", w.game, x0, y, leftW, 2, !w.busy);
     labelledInput("Data folder", "##data", w.data, x0, y, leftW, 1, !w.busy);
 
-    // The actions, wrapping onto a second row when they do not fit.
+    // The actions, wrapping onto a second row when they do not fit. The one next step is the filled button.
     const d1l::Offers offers = d1l::offersFor(w.checks, !w.pwsh.empty());
+    d1l::NextStep step = d1l::nextStepFor(w.checks, !w.pwsh.empty());
+    if (step == d1l::NextStep::Unknown && !d1l::pickDumpFolderText(narrow(boxText(w.game))).ok) step = d1l::NextStep::FindGame;
     float x = x0;
     const float h = S(48), gap = S(12);
     const auto place = [&](float width) {
@@ -658,16 +947,22 @@ bool draw(ImVec2 size) {
         x += width + gap;
         return at;
     };
-    if (button("Check again", place(S(168)), ImVec2(S(168), h), "Check again", ButtonKind::Primary, !w.busy).pressed) checkNow();
+    const auto kindFor = [&](d1l::NextStep mine, ButtonKind other) { return step == mine ? ButtonKind::Primary : other; };
+    if (button("Find my game", place(S(172)), ImVec2(S(172), h), "Find my game", kindFor(d1l::NextStep::FindGame, ButtonKind::Outline), !w.busy).pressed) {
+        w.view = View::Checks;
+        startFind();
+    }
     if (offers.prepareData &&
-        button("Prepare game data", place(S(214)), ImVec2(S(214), h), "Prepare game data", ButtonKind::GoldOutline, !w.busy).pressed) {
-        run(Job::Prepare, L"Preparing the game data: this can take a while. Keep this window open\x2026");
+        button("Prepare game data", place(S(214)), ImVec2(S(214), h), "Prepare game data", kindFor(d1l::NextStep::PrepareData, ButtonKind::GoldOutline), !w.busy).pressed) {
+        startPrepare(L"Preparing the game data: this can take a while. Keep this window open\x2026");
     }
     if (offers.network &&
-        button("Set up network", place(S(322)), ImVec2(S(322), h), "Set up network (administrator)", ButtonKind::GoldOutline,
+        button("Set up network", place(S(372)), ImVec2(S(372), h), "Set up the network (needs admin once)", kindFor(d1l::NextStep::SetupNetwork, ButtonKind::GoldOutline),
                !w.busy && !w.networkLeftRunning).pressed) {
         run(Job::Network, L"Waiting for the administrator network setup to finish\x2026");
     }
+    const bool checkPrimary = step == d1l::NextStep::Unknown || step == d1l::NextStep::Play || step == d1l::NextStep::FixRelease;
+    if (button("Check again", place(S(150)), ImVec2(S(150), h), "Check again", checkPrimary ? ButtonKind::Primary : ButtonKind::Outline, !w.busy).pressed) checkNow();
     y += h + S(20);
 
     if (offers.installPwsh) {
@@ -679,15 +974,21 @@ bool draw(ImVec2 size) {
         ImGui::GetStyle().FrameRounding = S(12);
         ImGui::PushStyleColor(ImGuiCol_FrameBg, rgba(255, 255, 255, 0.05f));
         ImGui::PushStyleColor(ImGuiCol_Text, colour::secondary);
-        ImGui::SetNextItemWidth(leftW);
+        ImGui::SetNextItemWidth(leftW - S(172));
         char cmd[128];
         std::snprintf(cmd, sizeof cmd, "%s", d1l::kInstallPwshCommand);
         ImGui::InputText("##pwsh", cmd, sizeof cmd, ImGuiInputTextFlags_ReadOnly);
         ImGui::PopStyleColor(2);
         ImGui::PopFont();
+        if (button("How to install", ImVec2(x0 + leftW - S(160), y - S(4)), ImVec2(S(160), S(46)), "How to install", ButtonKind::Outline, true).pressed) w.pendingAct = 1;
         y += S(46);
     }
 
+    // The next step in words, then the status of what is running or just ran.
+    if (!w.busy && step != d1l::NextStep::Unknown && step != d1l::NextStep::None) {
+        const std::string line = "Next: " + d1l::nextStepLabel(step) + ". " + d1l::nextStepHint(step);
+        y += drawText(dl, fonts.inter500, 13.5f, ImVec2(x0, y), colour::gold, line.c_str(), leftW) + S(8);
+    }
     const bool animating = w.busy;
     if (!w.status.empty()) {
         float tx = x0;

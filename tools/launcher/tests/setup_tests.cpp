@@ -209,6 +209,73 @@ int main() {
            "pwsh.exe -NoProfile -ExecutionPolicy Bypass -File \"C:/my repo/tools/ps4_setup/d1-tester-setup.ps1\" -Json");
     EXPECT(setupMakeManifestCommand("pwsh.exe", "s.ps1").line() == "pwsh.exe -NoProfile -ExecutionPolicy Bypass -File s.ps1 -MakeManifest");
 
+
+    // Finding the dump: the script's one JSON object, noise before it, nothing usable.
+    {
+        FindResult r;
+        const std::string line =
+            "{\"candidates\":[{\"path\":\"D:\\\\g\\\\CUSA00219\",\"title_id\":\"CUSA00219\",\"version\":\"01.33\",\"region\":\"US\",\"supported\":true,\"reason\":\"\"},"
+            "{\"path\":\"E:\\\\eu\",\"title_id\":\"CUSA00568\",\"version\":\"01.33\",\"region\":\"Europe/Germany\",\"supported\":false,\"reason\":\"this dump is CUSA00568\"}],"
+            "\"searched\":[\"D:\\\\\",\"E:\\\\\"],\"timed_out\":true}";
+        EXPECT(parseFindGame("some noise\r\n" + line + "\r\n", r));
+        EXPECT(r.candidates.size() == 2 && r.timedOut && r.searched.size() == 2);
+        EXPECT(r.candidates[0].path == "D:\\g\\CUSA00219" && r.candidates[0].supported && r.candidates[0].version == "01.33" && r.candidates[0].reason.empty());
+        EXPECT(!r.candidates[1].supported && r.candidates[1].region == "Europe/Germany" && r.candidates[1].reason.find("CUSA00568") != std::string::npos);
+        EXPECT(supportedCandidates(r).size() == 1 && supportedCandidates(r)[0].titleId == "CUSA00219");
+        FindResult e;
+        EXPECT(parseFindGame("{\"candidates\":[],\"searched\":[],\"timed_out\":false}", e) && e.candidates.empty() && !e.timedOut);
+        EXPECT(!parseFindGame("", e) && !parseFindGame("no json\n{\"check\":\"pwsh\",\"ok\":true}\n", e) && !parseFindGame("{broken", e));
+        // "supported": null is a dump that was not hashed (time limit): usable, not supported
+        FindResult nul;
+        EXPECT(parseFindGame("{\"candidates\":[{\"path\":\"p\",\"title_id\":\"CUSA00219\",\"supported\":null,\"reason\":\"not verified (time limit)\"},"
+                             "{\"path\":\"q\",\"supported\":false},{\"path\":\"r\",\"supported\":true}],\"timed_out\":true}", nul));
+        EXPECT(nul.candidates.size() == 3 && !nul.candidates[0].supported && nul.candidates[0].unverified && nul.candidates[0].usable());
+        EXPECT(nul.candidates[0].reason == "not verified (time limit)");
+        EXPECT(!nul.candidates[1].unverified && !nul.candidates[1].usable() && nul.candidates[2].supported && !nul.candidates[2].unverified);
+        EXPECT(supportedCandidates(nul).size() == 2 && supportedCandidates(nul)[0].path == "p");
+        // an entry without a path is dropped, a non-bool supported is not supported
+        FindResult odd;
+        EXPECT(parseFindGame("{\"candidates\":[{\"title_id\":\"X\"},{\"path\":\"p\",\"supported\":1}],\"timed_out\":false}", odd) && odd.candidates.size() == 1 && !odd.candidates[0].supported);
+        EXPECT(setupFindGameCommand("pwsh.exe", "s.ps1").line() == "pwsh.exe -NoProfile -ExecutionPolicy Bypass -File s.ps1 -FindGame -Json");
+    }
+
+    // The one next step, from the failed checks: PowerShell, dump, game data, network, release files, then Play.
+    {
+        const auto all = [](std::initializer_list<const char*> failing) {
+            std::vector<CheckResult> v;
+            for (const char* id : {"pwsh", "game", "eboot_pin", "param_sfo", "packages", "manifest", "eboot_elf", "emulator", "emulator_config", "servers", "network"}) {
+                bool bad = false;
+                for (const char* f : failing) bad = bad || std::string(f) == id;
+                v.push_back({id, !bad, "d", ""});
+            }
+            return v;
+        };
+        EXPECT(nextStepFor({}, true) == NextStep::Unknown);
+        EXPECT(nextStepFor({}, false) == NextStep::InstallPowerShell);
+        EXPECT(nextStepFor(all({}), true) == NextStep::Play);
+        EXPECT(nextStepFor(all({"pwsh", "game", "network"}), true) == NextStep::InstallPowerShell);
+        EXPECT(nextStepFor(all({"game", "eboot_pin", "param_sfo", "packages", "manifest", "eboot_elf", "network"}), true) == NextStep::FindGame);
+        EXPECT(nextStepFor(all({"eboot_pin"}), true) == NextStep::FindGame);   // a wrong-build dump: look again
+        EXPECT(nextStepFor(all({"manifest", "network"}), true) == NextStep::PrepareData);
+        EXPECT(nextStepFor(all({"eboot_elf"}), true) == NextStep::PrepareData);
+        EXPECT(nextStepFor(all({"network"}), true) == NextStep::SetupNetwork);
+        EXPECT(nextStepFor(all({"emulator"}), true) == NextStep::FixRelease);
+        EXPECT(nextStepFor(all({"servers", "network"}), true) == NextStep::SetupNetwork);  // the network first, as the order says
+        EXPECT(nextStepFor(all({"emulator_config"}), true) == NextStep::Play);            // a session start writes it
+        EXPECT(nextStepFor({{"future_check", false, "", ""}}, true) == NextStep::FixRelease);
+        EXPECT(nextStepLabel(NextStep::FindGame) == "Find your game" && nextStepLabel(NextStep::PrepareData) == "Prepare game data");
+        EXPECT(nextStepLabel(NextStep::SetupNetwork) == "Set up the network (needs admin once)" && nextStepLabel(NextStep::Play) == "Play");
+        EXPECT(!nextStepHint(NextStep::FindGame).empty() && !nextStepHint(NextStep::Unknown).empty());
+    }
+
+    // Free disk space: a warning below 1 GiB, none at or above.
+    EXPECT(lowDiskWarning(kLowDiskBytes, "D:").empty() && lowDiskWarning(5ull << 30, "D:").empty());
+    {
+        const std::string w1 = lowDiskWarning(kLowDiskBytes - 1, "D:");
+        EXPECT(w1.find("D:") != std::string::npos && w1.find("1023 MB") != std::string::npos);
+        EXPECT(lowDiskWarning(0, "").find("data folder") != std::string::npos);
+    }
+
     fs::remove_all(tmp);
     if (failures) {
         std::fprintf(stderr, "%d failure(s)\n", failures);

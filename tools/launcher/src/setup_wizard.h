@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "d1l/setup.h"
 #include "imgui.h"
 
 namespace d1l_wizard {
@@ -30,6 +31,7 @@ struct Summary {
     Problem problem = Problem::None;
     int passed = 0, total = 0;
     std::vector<std::string> failed;  // plain labels of the failed checks
+    d1l::NextStep next = d1l::NextStep::Unknown;  // the one next step (Play when everything passed); Unknown without results
 };
 Summary summary();
 
@@ -37,8 +39,11 @@ Summary summary();
 void startBackgroundCheck(HWND notify, const std::wstring& root, const std::wstring& pwsh);
 
 // Shows the Setup screen. `root` is the release folder (the repository snapshot), `pwsh` the PowerShell 7 path ("" when
-// missing). `runChecks` starts the checks at once, as when the start found the setup incomplete.
-void open(HWND notify, const std::wstring& root, const std::wstring& pwsh, bool runChecks);
+// missing). `runChecks` starts the checks at once, as when the start found the setup incomplete; with no usable dump folder
+// that searches for the dump instead. `action` runs one step at once (the home screen's primary button): FindGame searches,
+// PrepareData prepares the game data, SetupNetwork starts the administrator network setup (Windows asks first),
+// InstallPowerShell shows how to install it; other values do nothing extra.
+void open(HWND notify, const std::wstring& root, const std::wstring& pwsh, bool runChecks, d1l::NextStep action = d1l::NextStep::None);
 bool isOpen();
 // True while a worker runs: closing is refused then (a message says so), exactly as before.
 bool busy();
@@ -52,6 +57,15 @@ void onWorkerDone();
 // Runs what the screen asked for that must not happen inside a frame (the folder pickers, the refusal box of Close). Call
 // after the frame; true when something was done (draw again).
 bool afterFrame(HWND parent);
+
+// True once, when the last check found no usable game dump: the first start should then open Setup and search for it.
+bool takeFirstRunFind();
+// The last check's results (empty before any).
+std::vector<d1l::CheckResult> lastChecks();
+// The launcher label that goes into the bug report ("Tester release 0.1.0").
+void setReleaseLabel(const std::string& label);
+// "Save bug report": writes the zip to the Desktop, opens the folder and says so (see bug_report.h). Shows its own messages.
+void bugReport(HWND parent, const std::wstring& root);
 
 // Runs the setup checks (d1-tester-setup.ps1 -Json) and returns the failed ones, each with its fix, except
 // emulator_config (a session start writes that file). "" when nothing blocks a start. Blocks: use a worker thread.
