@@ -31,7 +31,7 @@
   Settings: -Settings is a file of D1_KEY=VALUE lines (the launcher's launcher.env). Each emulator knob is
   passed as an optional (`?`) line of a generated profile that includes the session's own, so an emulator
   build that lacks a knob drops it and reports it instead of refusing to start (orbit and tower), and as
-  an environment variable of the emulator for the mission1 session. An empty value unsets the knob. Keys
+  an environment variable of the emulator for the mission1 session. An empty value unsets the knob, except D1_FPS: empty is "Default" and is skipped, so the profile's frame rate (60) stays; 0 is uncapped. Keys
   that start with D1_LAUNCHER_ are the launcher's own and are not passed on. The knobs and where they are
   documented: tools/launcher/README.md.
   Every session also sets D1_DISCORD=1 and D1_DISCORD_STATE (the session's name) unless the settings give them.
@@ -116,6 +116,8 @@ if ($Settings -and (Test-Path -LiteralPath $Settings -PathType Leaf)) {
         if (-not $line -or $line.StartsWith('#')) { continue }
         if ($line -notmatch '^(D1_[A-Z0-9_]+)\s*=\s*(.*?)\s*$') { Write-Warning "launcher.env line ${n}: ignored (not D1_KEY=VALUE)"; continue }
         $key = $Matches[1]; $value = $Matches[2]
+        # An empty D1_FPS is "Default" (older Settings saves wrote it): the profile's own value stays, it is not unset.
+        if ($key -eq 'D1_FPS' -and $value -eq '') { continue }
         $problem = Get-KnobProblem $key $value
         if ($problem) { Write-Warning "launcher.env line ${n}: $key $problem; ignored"; continue }
         if ($key.StartsWith('D1_LAUNCHER_')) { $own[$key] = $value } else { $knobs[$key] = $value }

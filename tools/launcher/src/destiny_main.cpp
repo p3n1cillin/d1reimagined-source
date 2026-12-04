@@ -128,6 +128,29 @@ std::wstring settingsFile() {
     return appdata.empty() ? std::wstring() : appdata + L"\\d1reimagined\\launcher.env";
 }
 
+// %APPDATA%\d1reimagined\launcher-state.txt: the session started last ("last_session=orbit"), to pick its tile next time.
+std::wstring stateFile() {
+    const std::wstring appdata = d1lw::envVar(L"APPDATA");
+    return appdata.empty() ? std::wstring() : appdata + L"\\d1reimagined\\launcher-state.txt";
+}
+
+void saveLastSession(d1l::Session s) {
+    const std::wstring file = stateFile();
+    if (file.empty()) return;
+    d1lw::makeDirs(file.substr(0, file.find_last_of(L'\\')));
+    d1lw::writeFile(file, d1l::formatLastSession(s));  // best effort: a failure only loses the default tile
+}
+
+// The tile of the last session, when it is a visible one (the Tower is greyed out in the tester release).
+void selectLastSessionTile() {
+    d1l::Session last = d1l::Session::Orbit;
+    if (!d1l::parseLastSession(readFile(stateFile()), last)) return;
+    if (last == d1l::Session::Tower && d1l_wizard::testerMode()) return;
+    const int index = last == d1l::Session::Orbit ? 0 : last == d1l::Session::Mission1 ? 1 : 2;
+    app.home.selected = index;
+    for (int i = 0; i < 4; ++i) app.home.grow[i] = i == index ? 1.0f : 0.0f;
+}
+
 std::wstring logFile() {
     std::wstring base = d1lw::envVar(L"LOCALAPPDATA");
     if (base.empty()) base = d1lw::envVar(L"TEMP");
@@ -482,6 +505,7 @@ void start(d1l::Session s) {
     }
     if (app.phase != Phase::Choose || app.checking.exchange(true)) return;
     app.session = s;
+    saveLastSession(s);
     app.phase = Phase::Checking;
     showChoice(false);
     setStatus(L"Checking your files\x2026", describe(s));
@@ -685,7 +709,8 @@ void runPending() {
     }
     switch (act.kind) {
     case d1ui::HomeKind::Play: start(act.session); break;
-    case d1ui::HomeKind::OpenSetup: d1l_wizard::open(app.window, app.root, app.pwsh, false); break;
+    case d1ui::HomeKind::OpenSetup: d1l_wizard::open(app.window, app.root, app.pwsh, false, act.step); break;
+    case d1ui::HomeKind::BugReport: d1l_wizard::bugReport(app.window, app.root); break;
     case d1ui::HomeKind::OpenSettings: openSettings(); break;
     case d1ui::HomeKind::None: return;
     }
@@ -721,6 +746,10 @@ LRESULT CALLBACK wndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         invalidate();
         return 0;
     case d1l_wizard::kMsgSummary:
+        // The first start, with no usable game dump: open Setup and look for it, so the tester has one obvious next step.
+        if (app.phase == Phase::Choose && !d1l_wizard::isOpen() && d1l_wizard::testerMode() && d1l_wizard::takeFirstRunFind()) {
+            d1l_wizard::open(app.window, app.root, app.pwsh, false, d1l::NextStep::FindGame);
+        }
         invalidate();
         return 0;
     case WM_ERASEBKGND:
@@ -933,6 +962,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         return 1;
     }
     app.releaseLabel = releaseLabel();
+    d1l_wizard::setReleaseLabel(app.releaseLabel);
+    selectLastSessionTile();
     loadDiscordState();
     ShowWindow(app.window, SW_SHOW);
 

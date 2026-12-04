@@ -297,4 +297,116 @@ Command setupMakeManifestCommand(std::string_view pwsh, std::string_view script)
     return c;
 }
 
+bool parseFindGame(std::string_view text, FindResult& out) {
+    bool found = false;
+    size_t pos = 0;
+    while (pos <= text.size()) {
+        size_t end = text.find('\n', pos);
+        if (end == std::string_view::npos) end = text.size();
+        std::string_view line = text.substr(pos, end - pos);
+        pos = end + 1;
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) line.remove_suffix(1);
+        if (line.substr(0, 3) == "\xEF\xBB\xBF") line.remove_prefix(3);
+        while (!line.empty() && (line.front() == ' ' || line.front() == '\t')) line.remove_prefix(1);
+        if (line.empty() || line.front() != '{') continue;
+        Json j;
+        std::string err;
+        if (!Json::parse(line, j, err) || !j.isObject()) continue;
+        const Json* cands = j.find("candidates");
+        if (!cands || cands->type() != Json::Type::Array) continue;
+        FindResult r;
+        for (const Json& c : cands->items()) {
+            if (!c.isObject()) continue;
+            GameCandidate g;
+            const auto str = [&](const char* key, std::string& dst) {
+                if (const Json* v = c.find(key); v && v->isString()) dst = v->asString();
+            };
+            str("path", g.path);
+            str("title_id", g.titleId);
+            str("version", g.version);
+            str("region", g.region);
+            str("reason", g.reason);
+            if (const Json* v = c.find("supported"); v && v->type() == Json::Type::Bool) g.supported = v->asBool();
+            else if (v && v->type() == Json::Type::Null && c.find("path")) g.unverified = true;  // "supported": null
+            if (g.path.empty()) continue;
+            r.candidates.push_back(std::move(g));
+        }
+        if (const Json* s = j.find("searched"); s && s->type() == Json::Type::Array) {
+            for (const Json& v : s->items()) {
+                if (v.isString()) r.searched.push_back(v.asString());
+            }
+        }
+        if (const Json* t = j.find("timed_out"); t && t->type() == Json::Type::Bool) r.timedOut = t->asBool();
+        out = std::move(r);
+        found = true;
+    }
+    return found;
+}
+
+Command setupFindGameCommand(std::string_view pwsh, std::string_view script) {
+    Command c;
+    c.words = {std::string(pwsh), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", std::string(script), "-FindGame", "-Json"};
+    return c;
+}
+
+std::vector<GameCandidate> supportedCandidates(const FindResult& r) {
+    std::vector<GameCandidate> v;
+    for (const GameCandidate& c : r.candidates) {
+        if (c.usable()) v.push_back(c);
+    }
+    return v;
+}
+
+NextStep nextStepFor(const std::vector<CheckResult>& checks, bool pwshFound) {
+    if (!pwshFound || checkFailed(checks, "pwsh")) return NextStep::InstallPowerShell;
+    if (checks.empty()) return NextStep::Unknown;
+    for (const char* id : {"game", "eboot_pin", "param_sfo", "packages"}) {
+        if (checkFailed(checks, id)) return NextStep::FindGame;
+    }
+    if (checkFailed(checks, "manifest") || checkFailed(checks, "eboot_elf")) return NextStep::PrepareData;
+    if (checkFailed(checks, "network")) return NextStep::SetupNetwork;
+    // emulator_config is written by a session start, so it never blocks; the emulator and servers come with the release.
+    if (checkFailed(checks, "emulator") || checkFailed(checks, "servers")) return NextStep::FixRelease;
+    for (const CheckResult& c : checks) {
+        if (!c.ok && c.id != "emulator_config") return NextStep::FixRelease;
+    }
+    return NextStep::Play;
+}
+
+std::string nextStepLabel(NextStep s) {
+    switch (s) {
+    case NextStep::InstallPowerShell: return "Install PowerShell 7";
+    case NextStep::FindGame: return "Find your game";
+    case NextStep::PrepareData: return "Prepare game data";
+    case NextStep::SetupNetwork: return "Set up the network (needs admin once)";
+    case NextStep::FixRelease: return "Open Setup";
+    case NextStep::Play: return "Play";
+    case NextStep::Unknown:
+    case NextStep::None: break;
+    }
+    return "Open Setup";
+}
+
+std::string nextStepHint(NextStep s) {
+    switch (s) {
+    case NextStep::InstallPowerShell: return "Destiny needs PowerShell 7 to run its checks. A message shows how to install it.";
+    case NextStep::FindGame: return "The launcher looks for your own dump of Destiny (US CUSA00219, update 01.33) on this PC.";
+    case NextStep::PrepareData: return "Makes the files the local servers read from your dump. It runs once, on this PC.";
+    case NextStep::SetupNetwork: return "Windows asks you to approve one administrator step, once, to set up the local network.";
+    case NextStep::FixRelease: return "Something in this copy of the release is missing. Setup shows what.";
+    case NextStep::Play: return "Everything is ready.";
+    case NextStep::Unknown:
+    case NextStep::None: break;
+    }
+    return "Setup has not been checked yet.";
+}
+
+std::string lowDiskWarning(unsigned long long freeBytes, std::string_view drive) {
+    if (freeBytes >= kLowDiskBytes) return {};
+    const unsigned long long mb = freeBytes / (1024ull * 1024ull);
+    std::string d = drive.empty() ? std::string("the data folder's drive") : std::string(drive);
+    return "Only " + std::to_string(mb) + " MB is free on " + d +
+           ". Preparing the game data needs about 30 MB, and each run folder more. Free some space or choose another data folder.";
+}
+
 }  // namespace d1l

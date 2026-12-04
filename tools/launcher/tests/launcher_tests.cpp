@@ -39,6 +39,11 @@ int main() {
     EXPECT(runFolderFromLog("x\n2026-12-03T10:00:00Z run folder: C:\\runs\\a b\\play-1 (manifest.json, boot\\)\r\ny\n") == "C:\\runs\\a b\\play-1");
     EXPECT(runFolderFromLog("run folder: one (manifest.json)\nrun folder: two\n") == "two");
     EXPECT(runFolderFromLog("nothing here\n").empty());
+    // anchored at the line's start (after the lab script's ISO timestamp): the key in the middle of a line is not a run folder
+    EXPECT(runFolderFromLog("2026-12-03T10:00:00.1234567Z run folder: C:\\r\\one (manifest.json)\n") == "C:\\r\\one");
+    EXPECT(runFolderFromLog("log: run folder: C:\\evil\nsee run folder: D:\\evil2\n").empty());
+    EXPECT(runFolderFromLog("  run folder: C:\\r\\two (manifest.json)\nthe run folder: C:\\evil\n") == "C:\\r\\two");
+    EXPECT(runFolderFromLog("2026-12-03T10:00:00Z nothing run folder: C:\\evil\n").empty());
     {
         const std::string t = startFailureText("Refusing launch: network\r\n", "ignored", "started: x", "L.log", true);
         EXPECT(t.rfind("The start was refused:\n\nRefusing launch: network", 0) == 0);
@@ -146,6 +151,20 @@ int main() {
     EXPECT(again.find("GPU") && again.find("GPU")->find("x") && dumped.find("1.50") != std::string::npos);
     EXPECT(again.find("D1Video")->find("fps")->asInt() == 60 && again.find("D1Video")->find("width")->asInt() == 2560);
     EXPECT(!Json::parse("{\"a\":", again, err) && !err.empty());
+
+    // The remembered last session: round trip, noise around it, unknown or missing values mean no choice.
+    {
+        Session ls = Session::Orbit;
+        for (const Session x : {Session::Orbit, Session::Mission1, Session::Tower}) {
+            ls = x == Session::Orbit ? Session::Tower : Session::Orbit;
+            EXPECT(parseLastSession(formatLastSession(x), ls) && ls == x);
+        }
+        ls = Session::Orbit;
+        EXPECT(parseLastSession("\xEF\xBB\xBF# note\r\nlast_session=mission1\r\n", ls) && ls == Session::Mission1);
+        ls = Session::Tower;
+        EXPECT(!parseLastSession("", ls) && !parseLastSession("last_session=nowhere\n", ls) && !parseLastSession("last_session=\n", ls) && ls == Session::Tower);
+        EXPECT(!parseLastSession("x last_session=orbit\n", ls));
+    }
 
     if (failures) {
         std::fprintf(stderr, "%d failure(s)\n", failures);
