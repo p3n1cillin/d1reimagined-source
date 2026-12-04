@@ -9,7 +9,7 @@
 // host's plumbing, never a played mission. Off unless the knob is set; with it unset
 // nothing here is installed and behaviour is unchanged.
 //
-// What may be assisted (D1_AH_SCRIPTS_ASSIST_KINDS, default all five):
+// What may be assisted (D1_AH_SCRIPTS_ASSIST_KINDS, default the five without destructible):
 //   squad         Squad.alive_count() / current_in_combat_count(), and the kill tally a
 //                 kill listener's get_count() reads; a named squad member's is_alive() and
 //                 get_health_fraction() (a fraction, tried as 0, 0.25, 0.5, 0.75, 1)
@@ -19,6 +19,7 @@
 //                 also on the encounter_binding of a countdown_objective), and the use count of
 //                 an interactable_incident_listener bound by import_only_bind (no incident
 //                 watch of its own: get_count() > 0 is how interactable_objective completes)
+//   destructible  (opt-in, not in the default set) Object.is_alive() on a world object, tried false
 //   cinematic     Cinematic.is_done()
 //   ready         c_player_script_utilities.all_players_are_ready() (the host's own
 //                 ready signal is real; this only covers a client that never sends it)
@@ -50,7 +51,10 @@
 // respawn() of the squad drops that report: a new wave starts from its bodies. Forcing a count above 0
 // stays a read override for the waiting condition only (the script's own place() already says "spawned").
 
-export const ASSIST_KINDS = Object.freeze(["squad", "trigger", "interactable", "cinematic", "ready"]);
+// The kinds on when D1_AH_SCRIPTS_ASSIST_KINDS is unset, and the kinds that may be named. "destructible"
+// is opt-in: Object.is_alive() on a world object the player destroys (a Vex node), released as false.
+export const DEFAULT_ASSIST_KINDS = Object.freeze(["squad", "trigger", "interactable", "cinematic", "ready"]);
+export const ASSIST_KINDS = Object.freeze([...DEFAULT_ASSIST_KINDS, "destructible"]);
 export const ASSIST_LOG_PREFIX = "⚠ ASSIST (lab, synthetic):";
 
 // What the counts and booleans are tried as, in order.
@@ -80,7 +84,7 @@ export function assistFromEnv(env = process.env) {
     return { assist: undefined, problems };
   }
   const listed = (env.D1_SCRIPT_ASSIST_KINDS ?? env.D1_AH_SCRIPTS_ASSIST_KINDS ?? "").trim();
-  let kinds = new Set(ASSIST_KINDS);
+  let kinds = new Set(DEFAULT_ASSIST_KINDS);
   if (listed !== "") {
     kinds = new Set();
     for (const k of listed.split(/[\s,]+/).filter(Boolean)) {
@@ -102,6 +106,8 @@ export function classifyRead(self, method) {
     case "current_in_combat_count":
       return { kind: "squad", count: true };
     case "is_alive":
+      // an Object row is a world object the player destroys: only the opt-in destructible kind
+      if (typeId === types.Object) return { kind: "destructible", count: false };
       // a named squad member (an Actor row)
       return typeId === types.Actor ? { kind: "squad", count: false } : undefined;
     case "is_bound":

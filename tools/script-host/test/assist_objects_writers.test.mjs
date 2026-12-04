@@ -50,6 +50,15 @@ script main():
     sleep_until(not sq_boss__boss.is_bound())
     sq_after.place()
 `,
+  // a node the player shoots: not is_alive() on a world object
+  assist_node: `object node
+squad sq_after
+${common}
+script main():
+    node.create()
+    sleep_until(not node.is_alive())
+    sq_after.place()
+`,
   // a writer only another script of its file wakes, and that one is the thread the host never ran
   assist_chain: `squad sq_s
 bool cap_dead = false
@@ -119,8 +128,19 @@ describe("classifyRead: get_active and is_bound", () => {
     assert.deepEqual(classifyRead(at("boss", 11), "is_bound"), { count: false, kind: "squad" });
     assert.equal(classifyRead(at("chest", 1), "is_bound"), undefined);
   });
-  it("is_alive on a world object is still not assisted", () => {
-    assert.equal(classifyRead(at("chest", 1), "is_alive"), undefined);
+  it("is_alive on a world object is the opt-in destructible kind", () => {
+    assert.deepEqual(classifyRead(at("chest", 1), "is_alive"), { count: false, kind: "destructible" });
+    assert.deepEqual(classifyRead(at("boss", 11), "is_alive"), { count: false, kind: "squad" });
+  });
+  it("destructible is not in the default kinds and is enabled by naming it", () => {
+    assert.ok(!assistFromEnv({ D1_AH_SCRIPTS_ASSIST: "5" }).assist.kinds.has("destructible"));
+    const all = "squad,trigger,interactable,cinematic,ready,destructible";
+    const on = assistFromEnv({ D1_AH_SCRIPTS_ASSIST: "5", D1_AH_SCRIPTS_ASSIST_KINDS: all });
+    assert.deepEqual(on.problems, []);
+    assert.ok(on.assist.kinds.has("destructible"));
+    // the host passes its own copy under the sidecar's names
+    const host = assistFromEnv({ D1_SCRIPT_ASSIST_SECONDS: "5", D1_SCRIPT_ASSIST_KINDS: all });
+    assert.ok(host.assist.kinds.has("destructible"));
   });
 });
 
@@ -134,6 +154,24 @@ describe("assist: a named member's is_bound()", { skip }, () => {
     assert.deepEqual(list[0].cleared, [], "standing is not a death");
     assert.equal(list[1].override, "false");
     assert.equal(list[1].cleared.length, 1, "the fall is reported");
+    assert.ok(placed(out).length > 0);
+  });
+});
+
+describe("assist: a destroyed world object", { skip }, () => {
+  it("is never released by the default kinds", async () => {
+    const s = await started("assist_node", seconds5());
+    const out = run(s, 20);
+    assert.equal(assistLines(out).length, 0, JSON.stringify(logs(out).slice(-3)));
+    assert.equal(placed(out).length, 0);
+  });
+  it("is released as false with destructible enabled", async () => {
+    const { assist } = assistFromEnv({ D1_AH_SCRIPTS_ASSIST: "5", D1_AH_SCRIPTS_ASSIST_KINDS: "destructible" });
+    const s = await started("assist_node", assist);
+    const out = run(s, 20);
+    assert.equal(assistLines(out).length, 1, JSON.stringify(logs(out).slice(-3)));
+    assert.deepEqual(s.assistList()[0].kinds, ["destructible"]);
+    assert.equal(s.assistList()[0].override, "false");
     assert.ok(placed(out).length > 0);
   });
 });
