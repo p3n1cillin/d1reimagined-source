@@ -59,7 +59,8 @@ class FindGame(unittest.TestCase):
         self.assertEqual(len(out['candidates']), 1)
         c = out['candidates'][0]
         self.assertEqual((c['title_id'], c['version'], c['region'], c['supported'], c['reason']), ('CUSA00219', '01.33', 'US', True, ''))
-        self.assertEqual(os.path.normcase(c['path']), os.path.normcase(str(self.tree / 'games' / 'CUSA00219')))
+        # resolve() on both: a runner's temp folder can come back in its 8.3 short form (RUNNER~1) from one side only.
+        self.assertEqual(os.path.normcase(str(Path(c['path']).resolve())), os.path.normcase(str((self.tree / 'games' / 'CUSA00219').resolve())))
         self.assertFalse(out['timed_out'])
         self.assertEqual(len(out['searched']), 1)
 
