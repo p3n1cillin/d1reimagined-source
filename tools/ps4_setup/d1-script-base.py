@@ -35,6 +35,8 @@ import sys
 VERSION = "1"
 GEN_ID = "d1-script-base.py v" + VERSION
 
+# Row type ids of build 56578's content exports (read from the 56578 activity-bundle exports, as the
+# worked inventories in the notes list them; other builds number them differently).
 T_SQUAD, T_OBJECTIVE, T_SEQUENCE, T_PLAYER_MONITOR, T_PLAYER_TRIGGER = 1, 3, 5, 28, 29
 T_PLAYER_OBJECTIVE, T_LOCATION, T_PHASE = 32, 55, 60
 MAX_WAVES = 6
@@ -261,6 +263,7 @@ def emit_phase(world, phase, index, count, root_cls, regions):
     lines.append("script init(): pass")
     lines.append("")
     if index == count - 1:
+        # end_game(30): follows the restored scripts' usage (unverified); the 30 is not a content value.
         lines += ["script complete():", "    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)"]
     else:
         lines.append("script complete(): pass")
@@ -296,7 +299,7 @@ def emit_phase(world, phase, index, count, root_cls, regions):
         if wait:
             body.append(f"sleep_until({wait})")
         elif kind == "generic_objective":
-            body.append("sleep(5)")
+            body.append("sleep(5)")  # our stand-in pause where a phase has nothing to wait on (not a game value)
         if kind == "generic_objective":
             body.append(f"{stem}.complete()")
         else:
@@ -304,6 +307,7 @@ def emit_phase(world, phase, index, count, root_cls, regions):
         body.append(f"{stem}.objective_end_silent()")
     for p in flat_pos:
         place_next()
+        # sleep(2): our stand-in pause between active and complete for an objective with no wait (not a game value)
         body += [f"{p}.set_active()", f"sleep(2)", f"{p}.set_complete()", f"{p}.clear()"]
     while placed < len(waves):
         place_next()
