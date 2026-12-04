@@ -42,6 +42,13 @@
 // `is_alive()` by "true", each only after its own SECONDS, so a wait for the boss to stand comes
 // before the wait for it to fall. Reads of other kinds, and of kinds not in the filter, are never touched.
 
+// A released wait that forced a squad count of 0 (or a named member not alive) also puts that into the
+// sidecar's own state, as a client's report would (squad alive + tally loss + alive 0; the member's
+// spent edge), for the squads the condition read, so a plain `if` after the wait, other threads and
+// objectives agree; the ASSIST line says "(sidecar state: <squads> reported dead)". A later place() or
+// respawn() of the squad drops that report: a new wave starts from its bodies. Forcing a count above 0
+// stays a read override for the waiting condition only (the script's own place() already says "spawned").
+
 export const ASSIST_KINDS = Object.freeze(["squad", "trigger", "interactable", "cinematic", "ready"]);
 export const ASSIST_LOG_PREFIX = "⚠ ASSIST (lab, synthetic):";
 
@@ -190,13 +197,22 @@ function patchBoundInstance(BoundInstance) {
           if (forcing.probe) forcing.probe.read = true;
         } else {
           forcing.touched.add(read.kind);
+          if (read.kind === "squad" && forcing.mode.num === 0) forcing.reads.push({ method: invocation.method, self: this });
           return [read.count === "fraction" ? forcing.mode.frac : read.count ? forcing.mode.num : forcing.mode.bool];
         }
       }
     }
+    if (invocation.method === "place" || invocation.method === "respawn") {
+      // a squad the assist reported dead is a new wave once the script places it again
+      for (const leaf of leavesOf(this)) clearedLeaves.get(leaf)?.();
+    }
     return original.call(this, invocation);
   };
 }
+
+// BoundInstance leaves the assist reported dead -> what undoes that on the next place()/respawn().
+const clearedLeaves = new WeakMap();
+const leavesOf = (self) => (self.children?.length > 0 ? self.children.flatMap(leavesOf) : [self]);
 
 const CONDITION_WORDS = new Set(["and", "or", "not", "true", "false", "none", "self", "in", "if", "else"]);
 
@@ -213,6 +229,7 @@ export class Assist {
     this.gates = new WeakMap();
     this.mode = undefined;
     this.touched = new Set();
+    this.reads = [];
     this.probe = undefined;
     patchBoundInstance(session.bs.BoundInstance);
     patchTimeoutCalls(session.bs.LuaHostObject);
@@ -304,13 +321,78 @@ export class Assist {
         script: thread.name,
         t: this.session.runtime.now,
       };
+      // A cleared squad is cleared for every later read too (the plain `if` after the wait).
+      const cleared = this.clearSquads(forced);
+      entry.cleared = cleared;
       this.assists.push(entry);
       this.session.log(
         `${ASSIST_LOG_PREFIX} ${this.where(thread, probe.fn)} ${entry.condition} after ${entry.after_s}s ` +
-          `[${entry.kinds.join(",")}=${entry.override}]`
+          `[${entry.kinds.join(",")}=${entry.override}]` +
+          (cleared.length > 0 ? ` (sidecar state: ${cleared.join(", ")} reported dead)` : "")
       );
       return true;
     };
+  }
+
+  // The squads (and named members) a released condition read at count 0 / not alive are reported
+  // dead to the sidecar's own state, the way a client's squad report would: a body count, then the
+  // loss in the tally, then 0 alive. Only squads the condition read; a squad the script places again
+  // later is a new placement (the host's own bookkeeping starts its count from the bodies asked for).
+  // Forcing a count above 0 stays a read override: nothing a client reports says "spawned" that the
+  // script's own place() has not already said. Returns the names, for the log line.
+  clearSquads(forced) {
+    const names = [];
+    const done = new Set();
+    const r = this.session.runtime;
+    for (const { method, self } of forced.reads) {
+      for (const leaf of leavesOf(self)) {
+        const row = leaf.row;
+        if (!row) continue;
+        const named = row.typeId === leaf.types.Actor;
+        if (method === "is_alive" ? !named : false) continue;
+        if (method === "get_health_fraction") continue;
+        const owner = named ? undefined : (leaf.rows.owningSquad(row) ?? row);
+        const target = owner ?? row;
+        const item = { bundle: target.bundle, typeIndex: target.typeIndex };
+        const id = `${item.bundle}:${item.typeIndex}`;
+        if (done.has(id)) continue;
+        done.add(id);
+        try {
+          if (named) {
+            r.reportActorBound(item, true, false);
+          } else {
+            const key = `${(item.bundle >>> 0).toString(16)}:${item.typeIndex}`;
+            const read = () => Number(leaf.invoke({ args: [], method: "alive_count" })[0] ?? 0);
+            const alive = read();
+            if (alive <= 0) {
+              r.reportSquadAlive(item, 0);
+            } else {
+              r.reportSquadAlive(item, alive);
+              read(); // the host sees the report: the placement is no longer pending
+              const tally = r.world.at?.(key)?.tally;
+              const lost = (tally ?? []).reduce((sum, v) => sum + Math.max(0, v), 0) + alive;
+              r.reportSquadTally(item, [lost]);
+              r.reportSquadAlive(item, 0);
+            }
+          }
+          // placed again: the client would report the new bodies, so the stale report goes
+          clearedLeaves.set(leaf, () => {
+            clearedLeaves.delete(leaf);
+            const record = r.world.at?.(`${(item.bundle >>> 0).toString(16)}:${item.typeIndex}`);
+            if (!record) return;
+            if (named) record.actorBound = undefined;
+            else {
+              record.squadAlive = undefined;
+              record.tally = undefined;
+            }
+          });
+          names.push(target.name ?? id);
+        } catch (error) {
+          this.session.log(`assist (lab, synthetic): could not report ${target.name ?? id} dead: ${error?.message ?? error}`);
+        }
+      }
+    }
+    return names;
   }
 
   // The condition's calls (host object:verb) the last real evaluation made, capped.
@@ -442,6 +524,7 @@ export class Assist {
     for (const mode of MODES) {
       this.mode = mode;
       this.touched = new Set();
+      this.reads = [];
       current = this;
       let results = [];
       try {
@@ -453,7 +536,7 @@ export class Assist {
         this.mode = undefined;
       }
       if (this.touched.size > 0 && truthy(results[0])) {
-        return { mode, touched: this.touched };
+        return { mode, reads: this.reads, touched: this.touched };
       }
     }
     return undefined;

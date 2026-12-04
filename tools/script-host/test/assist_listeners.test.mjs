@@ -72,6 +72,34 @@ script main():
     sleep_until(sq_boss__boss.get_health_fraction() > 0.2 and sq_boss__boss.get_health_fraction() < 0.3)
     sq_after.place()
 `,
+  // sleep_until_cleared's shape: the wait, a pause, then a plain `if` on the same count
+  assist_recheck: `squad sq_wave
+squad sq_after
+${common}
+script main():
+    sq_wave.place()
+    while true:
+        sleep_until(sq_wave.alive_count() == 0)
+        sleep(2)
+        if sq_wave.alive_count() == 0:
+            break
+    sq_after.place()
+`,
+  // a second wave of the same squad: the first release must not pin it dead
+  assist_rewave: `squad sq_wave
+squad sq_after
+${common}
+script main():
+    sq_wave.place()
+    sleep_until(sq_wave.alive_count() == 0)
+    sleep(2)
+    sq_wave.place()
+    sleep(2)
+    sleep_until(sq_wave.alive_count() == 0)
+    sleep(2)
+    if sq_wave.alive_count() == 0:
+        sq_after.place()
+`,
   // main waits on a script variable only sc_w sets, and sc_w waits on a squad count
   assist_var: `squad sq_w
 squad sq_after
@@ -214,6 +242,31 @@ describe("assist: listeners, bosses and variable waits", { skip }, () => {
       /w_done is written by sc_w \(assist_var_m1\.esp\): held back, bundle abc is not in active_bundles \(1 active\)/
     );
     assert.equal(assistLines(out).length, 0);
+  });
+});
+
+describe("assist: a released squad count stays true afterwards", { skip }, () => {
+  it("sleep_until(alive_count() == 0), sleep(2), then an `if` re-check moves on", async () => {
+    const s = await started("assist_recheck", seconds5());
+    const out = run(s, 40);
+    const lines = assistLines(out);
+    assert.equal(lines.length, 1, JSON.stringify(logs(out).slice(-6)));
+    assert.match(lines[0].text, /squad=true\/0/);
+    assert.ok(placed(out).length >= 2, "the wave and the squad after it were both placed");
+    assert.equal(s.assistList().length, 1);
+  });
+});
+
+describe("assist: a squad placed again is a new wave", { skip }, () => {
+  it("the second placement is alive again and gets its own assist", async () => {
+    const s = await started("assist_rewave", seconds5());
+    const out = run(s, 60);
+    const lines = assistLines(out);
+    assert.equal(lines.length, 2, JSON.stringify(logs(out).slice(-6)));
+    assert.ok(lines.every((l) => /sidecar state: .* reported dead/.test(l.text)), lines.map((l) => l.text).join("; "));
+    assert.ok(lines[1].text.includes("sq_wave.alive_count() == 0"));
+    assert.ok(s.assistList()[1].t > s.assistList()[0].t + 5, "the second wave waited its own SECONDS");
+    assert.ok(placed(out).length >= 3);
   });
 });
 
