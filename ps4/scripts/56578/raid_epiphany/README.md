@@ -7,8 +7,9 @@ A project-authored BullShcript script for Destiny 1's King's Fall raid (activiti
 
 ## Provenance
 
-- **Not Bungie's script, and not copied from anyone's.** No restored script for this raid exists in
-  Fukugen Daihon. This one was written for this project from two inputs: the **row names of the game's
+- **Not Bungie's script.** No restored script for this raid exists in Fukugen Daihon, and no restored
+  file is copied here; where the scripting API allows only one shape (an objective's incoming, active,
+  complete), the code has that shape in our own order. This one was written for this project from two inputs: the **row names of the game's
   own content** (the 56578 activity-bundle export, local only, never in this repository) and the
   **community's description of the D1 raid** (Destinypedia: King's Fall, Warpriest and Golgoroth pages,
   read 4 Dec 2026; D1 parts only, D2 changes excluded). Fukugen's scripts were read only for the
