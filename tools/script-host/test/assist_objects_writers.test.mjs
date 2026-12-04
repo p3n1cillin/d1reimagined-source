@@ -84,6 +84,13 @@ script main():
     sleep_until(pt_m.is_triggered() and assist_mixed_nowrite.cap_dead)
     sq_after.place()
 `,
+  // a variable only a def writes, the def run by a script thread that is itself waiting
+  assist_def: `squad sq_after
+${common}
+script main():
+    sleep_until(assist_def.n_done > 0)
+    sq_after.place()
+`,
 };
 
 // text added to a bundle's own .es
@@ -104,6 +111,22 @@ script sc_cap():
     cap_dead = true
 `,
 };
+
+BUNDLE_EXTRA.assist_def = `
+squad sq_d
+int n_done = 0
+
+def finish(x):
+    n_done = n_done + x
+
+def wrap_finish():
+    finish(1)
+
+@startup()
+script sc_runner():
+    sleep_until(sq_d.alive_count() > 0)
+    wrap_finish()
+`;
 
 BUNDLE_EXTRA.assist_mixed = BUNDLE_EXTRA.assist_chain;
 BUNDLE_EXTRA.assist_mixed_nowrite = BUNDLE_EXTRA.assist_chain.replace("    cap_dead = true", "    if sq_s.alive_count() > 99:\n        cap_dead = true");
@@ -338,6 +361,61 @@ describe("assist: a wait mixing an assistable read with a held-back writer's var
     const out = run(s, 40);
     assert.equal(assistLines(out).length, 0);
     assert.equal(placed(out).length, 0);
+  });
+});
+
+describe("assist: a variable written by a def that a waiting script thread runs", { skip }, () => {
+  async function def(kinds) {
+    const { assist } = assistFromEnv({ D1_AH_SCRIPTS_ASSIST: "5", D1_AH_SCRIPTS_ASSIST_KINDS: kinds });
+    const s = await started("assist_def", assist);
+    s.handle({ bundles: [0x1badcafe], type: "active_bundles" });
+    s.activeBundles.add(s.scripts.files.find((f) => f.path.endsWith("assist_def/assist_def.es")).activityBundle >>> 0);
+    return s;
+  }
+  it("names the calling thread (through a def of its own) instead of 'no live thread'", async () => {
+    const s = await def("trigger");
+    const out = run(s, 15);
+    assert.equal(placed(out).length, 0, "nothing releases the wait");
+    const line = logs(out).find((m) => /n_done/.test(m.text) && /reads nothing assistable/.test(m.text));
+    assert.ok(line, JSON.stringify(logs(out).slice(-5)));
+    assert.match(line.text, /n_done is written by sc_runner \(assist_def\.es\) runs finish: waits on sq_d\.alive_count\(\) > 0/);
+    assert.doesNotMatch(line.text, /no live thread/);
+  });
+  it("a def nothing calls still reads 'no live thread'", async () => {
+    const s = await def("trigger");
+    s.assist.session.scripts.files.find((f) => f.path.endsWith("assist_def/assist_def.es")).text += "\ndef orphan():\n    n_done = 9\n";
+    assert.match(s.assist.writersNote("assist_def.n_done > 0", undefined), /orphan \(assist_def\.es\): no live thread$/);
+  });
+  it("the caller resolution is note-only: activeBundles is the same with and without it", async () => {
+    // a held-back dotted instance thread and a held-back thread of another bundle both name the calling script
+    const outcome = async (resolve) => {
+      const s = await def("trigger");
+      if (!resolve) s.assist.callersOf = () => new Set();
+      const snapshot = s.runtime.debugSnapshot.bind(s.runtime);
+      s.runtime.debugSnapshot = () => {
+        const snap = snapshot();
+        return {
+          ...snap,
+          threads: [
+            ...snap.threads,
+            { bundle: "abc", name: "some_instance.sc_runner", state: "ready" },
+            { bundle: "def", name: "sc_runner", state: "ready" },
+          ],
+        };
+      };
+      const out = run(s, 30);
+      return { active: [...s.activeBundles].sort((x, y) => x - y), extra: [...s.assist.extraBundles], assists: assistLines(out).length };
+    };
+    const without = await outcome(false);
+    const withIt = await outcome(true);
+    assert.deepEqual(withIt, without);
+    assert.ok(!withIt.active.includes(0xabc) && !withIt.active.includes(0xdef));
+  });
+  it("with the squad kind the runner is released and the wait ends", async () => {
+    const s = await def("trigger,squad");
+    const out = run(s, 30);
+    assert.ok(placed(out).length > 0, JSON.stringify(logs(out).map((m) => m.text).slice(-6)));
+    assert.ok(assistLines(out).some((m) => /alive_count\(\) > 0/.test(m.text)));
   });
 });
 

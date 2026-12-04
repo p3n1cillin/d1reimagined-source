@@ -569,7 +569,17 @@ export class Assist {
               active && own !== undefined && bundle === own >>> 0 && !active.has(bundle) && !t.waitingOn && !t.name.includes(".") && mine.has(t.name)
             );
           });
-          if (starters.length === 0) list.push({ text: `${w.script} (${w.file}): no live thread` });
+          if (starters.length === 0) {
+            // A def has no thread of its own: it runs inside the script thread that calls it (oracle_done
+            // called from sc_oracles). Said in the note only: no `held`, nothing is activated from it.
+            const runners = w.def ? this.runnersOf(w, threads) : [];
+            list.push({
+              text:
+                runners.length === 0
+                  ? `${w.script} (${w.file}): no live thread`
+                  : runners.map((t) => `${t.name} (${w.file}) runs ${w.script}: ${t.waitingOn ? `waits on ${t.waitingOn}` : t.state}`).join("; "),
+            });
+          }
           for (const t of starters.slice(0, 3)) {
             list.push({
               held: Number.parseInt(t.bundle, 16),
@@ -592,6 +602,36 @@ export class Assist {
       out.push({ threads: list, variable });
     }
     return out;
+  }
+
+  // The live, non-dead threads (up to 3) of the script blocks that run def `w`, for the note only.
+  runnersOf(w, threads) {
+    const callers = this.callersOf(w.script, w.path);
+    return threads.filter((t) => callers.has(t.name.slice(t.name.lastIndexOf(".") + 1))).slice(0, 3);
+  }
+
+  // The names of the blocks (scripts and defs) of the file at `path` that call def `name`, directly or
+  // through other defs of that file (bare calls only: a def is never reached across files).
+  callersOf(name, path) {
+    const file = (this.session.scripts.files ?? []).find((f) => f.path === path);
+    const bodies = new Map();
+    let current;
+    for (const line of String(file?.text ?? "").split(/\r?\n/)) {
+      const head = /^(?:script|def)\s+(\w+)\s*\(/.exec(line);
+      if (head) bodies.set((current = head[1]), []);
+      else if (current) bodies.get(current).push(line.replace(/"[^"\n]*"/g, '""').replace(/#.*$/, ""));
+    }
+    const callers = new Set();
+    const queue = [name];
+    while (queue.length > 0) {
+      const call = new RegExp(`(?<![\\w.])${queue.pop()}\\s*\\(`);
+      for (const [caller, lines] of bodies) {
+        if (caller === name || callers.has(caller) || !lines.some((l) => call.test(l))) continue;
+        callers.add(caller);
+        queue.push(caller);
+      }
+    }
+    return callers;
   }
 
   // The names of the `script` blocks of the loaded file at `path`.
@@ -748,11 +788,14 @@ export class Assist {
     if (owned.length > 0) files = owned;
     for (const file of files) {
       let current;
+      let isDef = false;
       for (const line of String(file.text ?? "").split(/\r?\n/)) {
         const head = /^(?:script|def)\s+(\w+)\s*\(/.exec(line);
-        if (head) current = head[1];
-        else if (current && assign.test(line) && !out.some((w) => w.script === current && w.path === file.path)) {
-          out.push({ file: file.path.slice(file.path.lastIndexOf("/") + 1), path: file.path, script: current });
+        if (head) {
+          current = head[1];
+          isDef = line.startsWith("def");
+        } else if (current && assign.test(line) && !out.some((w) => w.script === current && w.path === file.path)) {
+          out.push({ def: isDef, file: file.path.slice(file.path.lastIndexOf("/") + 1), path: file.path, script: current });
         }
       }
     }
