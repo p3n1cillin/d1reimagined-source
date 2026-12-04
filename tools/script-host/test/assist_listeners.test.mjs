@@ -330,6 +330,89 @@ describe("assist: a wait on a script def that reads script variables", { skip },
   });
 });
 
+describe("assist: a def resolves only in the file it is called from", { skip }, () => {
+  const file = (name, text) => ({ path: `es/testland/${name}/${name}.es`, text });
+  const A = file("dup_a", `bool flag = false
+bool flag2 = false
+bool only_a = false
+def is_dead():
+    return flag
+def is_complete():
+    return only_a
+def outer():
+    return inner()
+def inner():
+    return flag
+def with_param(flag):
+    return flag
+def with_local():
+    flag = true
+    return flag
+def only_written():
+    flag = true
+def with_comment():
+    x = 1
+# a column-0 comment inside the body
+    return flag2
+`);
+  const Bf = file("dup_b", `bool other = false
+def is_dead():
+    return other
+def inner():
+    return other
+`);
+  const C = file("dup_c", `bool c_var = false
+def outer2():
+    return inner()
+`);
+  async function assistOf() {
+    const bs = await loadBullshcript();
+    const s = await ActivitySession.create({
+      activity: "assist_def",
+      assist: seconds5(),
+      bs,
+      emit: () => undefined,
+      incidents: new IncidentTable(),
+      scripts: new ScriptSet(bs.api, [...FILES, A, Bf, C]),
+    });
+    return { assist: s.assist, files: s.scripts.files };
+  }
+  const get = (files, name) => files.find((f) => f.path.includes(name));
+
+  it("a bare call is a def only of the file it is written in; a qualified one only of its owner's file", async () => {
+    const { assist, files } = await assistOf();
+    const a = get(files, "dup_a");
+    const found = assist.findDefs("is_dead", undefined, a);
+    assert.equal(found.length, 1);
+    assert.equal(found[0].file, a);
+    assert.equal(assist.findDefs("is_dead", undefined, undefined).length, 0, "no calling file: nothing to resolve in");
+    assert.equal(assist.findDefs("is_dead", "dup_b", a)[0].file, get(files, "dup_b"));
+    assert.equal(assist.findDefs("is_dead", "no_such_file", a).length, 0);
+    assert.deepEqual(assist.defReads("is_dead", "dup_b", 0, a), [{ owner: "dup_b", variable: "other" }]);
+  });
+
+  it("a nested bare call stays in the def's own file", async () => {
+    const { assist } = await assistOf();
+    assert.deepEqual(assist.defReads("outer", "dup_a", 0, undefined), [{ owner: "dup_a", variable: "flag" }]);
+    assert.deepEqual(assist.defReads("outer2", "dup_c", 0, undefined), [], "dup_b's inner() is not dup_c's");
+  });
+
+  it("a native verb on a bound object sharing a def's name is not a def", async () => {
+    const { assist } = await assistOf();
+    assert.equal(assist.callsAreDefs("flag and obj.is_complete()", undefined), false);
+    assert.equal(assist.callsAreDefs("dup_a.is_complete()", undefined), true);
+    assert.equal(assist.callsAreDefs("is_dead()", undefined), false, "written in two files: the calling file is not known");
+  });
+
+  it("parameters, locals and write-only names are not reads; a column-0 comment does not end the body", async () => {
+    const { assist } = await assistOf();
+    for (const d of ["with_param", "with_local", "only_written"]) {
+      assert.deepEqual(assist.defReads(d, "dup_a", 0, undefined), [], d);
+    }
+    assert.deepEqual(assist.defReads("with_comment", "dup_a", 0, undefined), [{ owner: "dup_a", variable: "flag2" }]);
+  });
+});
+
 describe("assist: a released squad count stays true afterwards", { skip }, () => {
   it("sleep_until(alive_count() == 0), sleep(2), then an `if` re-check moves on", async () => {
     const s = await started("assist_recheck", seconds5());
