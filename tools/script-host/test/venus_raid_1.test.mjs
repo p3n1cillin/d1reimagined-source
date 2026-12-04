@@ -58,8 +58,8 @@ const ENCOUNTERS = {
 // The slice sets' regions (FNV-1 of the name is the region hash of the export).
 const REGIONS = { baby_ruins: 16, raid_bridge: 128, raid_pit: 136, raid_throne: 144, warp_ruins: 224 };
 
-const ASSIST_SECONDS = 20;
-const LIMIT_SECONDS = 7200;
+const ASSIST_SECONDS = 20; // the lab assist's usual delay (D1_AH_SCRIPTS_ASSIST), ours
+const LIMIT_SECONDS = 7200; // ours: a generous replay budget in script seconds
 
 const skipCompile = findBullshcript() ? false : "no built BullShcript checkout (set D1_BULLSHCRIPT_DIR)";
 const bundlesFile = bundlesPathFor("venus_raid_1");
