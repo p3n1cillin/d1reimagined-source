@@ -43,14 +43,16 @@ const MODES = [
 // { seconds, kinds } from the knobs, `undefined` when off, `problems[]` for what to say.
 export function assistFromEnv(env = process.env) {
   const problems = [];
-  const raw = (env.D1_AH_SCRIPTS_ASSIST ?? "").trim();
+  // The host passes its own normalised copy (D1_SCRIPT_ASSIST_*); the knob itself is the
+  // fallback for a sidecar run by hand. Decimal seconds only, as the host reads it.
+  const raw = (env.D1_SCRIPT_ASSIST_SECONDS ?? env.D1_AH_SCRIPTS_ASSIST ?? "").trim();
   if (raw === "") return { assist: undefined, problems };
-  const seconds = Number(raw);
+  const seconds = /^\d+(\.\d+)?$/.test(raw) ? Number(raw) : Number.NaN;
   if (!Number.isFinite(seconds) || seconds <= 0) {
     problems.push(`D1_AH_SCRIPTS_ASSIST=${raw}: want a number of seconds above 0; assist stays off`);
     return { assist: undefined, problems };
   }
-  const listed = (env.D1_AH_SCRIPTS_ASSIST_KINDS ?? "").trim();
+  const listed = (env.D1_SCRIPT_ASSIST_KINDS ?? env.D1_AH_SCRIPTS_ASSIST_KINDS ?? "").trim();
   let kinds = new Set(ASSIST_KINDS);
   if (listed !== "") {
     kinds = new Set();
@@ -95,6 +97,36 @@ export function classifyRead(self, method) {
   }
 }
 
+// sleep_until_timeout is never assisted: its own timeout is the branch the script takes.
+// Gates it makes are tagged here (the timeout is a closure variable, so the gate cannot say).
+const timeoutGates = new WeakSet();
+let timeoutCalls = 0;
+const timeoutPatched = new WeakSet();
+function patchTimeoutCalls(LuaHostObject) {
+  if (timeoutPatched.has(LuaHostObject)) return;
+  timeoutPatched.add(LuaHostObject);
+  const method = LuaHostObject.prototype.method;
+  LuaHostObject.prototype.method = function patchedMethod(name) {
+    const fn = method.call(this, name);
+    if (name === "sleep_until_timeout" && !fn.assistTagged) {
+      fn.assistTagged = true;
+      const callback = fn.callback;
+      fn.callback = (...args) => {
+        timeoutCalls += 1;
+        try {
+          return callback(...args);
+        } finally {
+          timeoutCalls -= 1;
+        }
+      };
+    }
+    return fn;
+  };
+}
+
+// How long a gate no override could release waits before the overrides are tried again.
+const RETRY_SECONDS = 30;
+
 // One wrapper on BoundInstance.invoke for the process, installed on first use; it does
 // nothing unless an Assist is evaluating a forced condition.
 let current;
@@ -105,11 +137,16 @@ function patchBoundInstance(BoundInstance) {
   const original = BoundInstance.prototype.invoke;
   BoundInstance.prototype.invoke = function invoke(invocation) {
     const forcing = current;
-    if (forcing?.mode) {
+    if (forcing) {
       const read = classifyRead(this, invocation.method);
       if (read && forcing.kinds.has(read.kind)) {
-        forcing.touched.add(read.kind);
-        return [read.count ? forcing.mode.num : forcing.mode.bool];
+        if (!forcing.mode) {
+          // the real evaluation: remember that it read something assistable
+          if (forcing.probe) forcing.probe.read = true;
+        } else {
+          forcing.touched.add(read.kind);
+          return [read.count ? forcing.mode.num : forcing.mode.bool];
+        }
       }
     }
     return original.call(this, invocation);
@@ -130,7 +167,13 @@ export class Assist {
     this.touched = new Set();
     this.probe = undefined;
     patchBoundInstance(session.bs.BoundInstance);
+    patchTimeoutCalls(session.bs.LuaHostObject);
     const runtime = session.runtime;
+    const suspend = runtime.scheduler.suspend;
+    runtime.scheduler.suspend = (gate) => {
+      if (timeoutCalls > 0 && gate) timeoutGates.add(gate);
+      return suspend.call(runtime.scheduler, gate);
+    };
     const call = runtime.vm.call;
     runtime.vm.call = (...args) => {
       if (this.probe && !this.probe.evaluated) {
@@ -147,7 +190,7 @@ export class Assist {
     for (const thread of this.session.runtime.scheduler.threads) {
       const gate = thread.gate;
       // a plain time gate has a deadline: never assisted
-      if (!gate || gate.deadline !== undefined || !("phantomOnly" in gate) || this.gates.has(gate)) {
+      if (!gate || gate.deadline !== undefined || !("phantomOnly" in gate) || timeoutGates.has(gate) || this.gates.has(gate)) {
         continue;
       }
       this.gates.set(gate, { since: now });
@@ -158,21 +201,26 @@ export class Assist {
   wrap(thread, gate, since) {
     const original = gate.isReady.bind(gate);
     let unreleasable = false;
+    let retryAt = 0;
     gate.isReady = (context) => {
-      this.probe = { evaluated: false, fn: undefined };
+      this.probe = { evaluated: false, fn: undefined, read: false };
+      current = this;
       let ready;
       let probe;
       try {
         ready = original(context);
       } finally {
+        current = undefined;
         probe = this.probe;
         this.probe = undefined;
       }
-      if (ready || !probe.evaluated) return ready;
+      if (ready || !probe.evaluated || !probe.read) return ready;
       const waited = this.session.runtime.now - since;
       if (waited < this.seconds) return false;
+      if (this.session.runtime.now < retryAt) return false;
       const forced = this.force(probe.fn);
       if (!forced) {
+        retryAt = this.session.runtime.now + RETRY_SECONDS;
         if (!unreleasable) {
           unreleasable = true;
           this.session.log(

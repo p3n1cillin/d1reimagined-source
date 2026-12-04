@@ -1144,10 +1144,14 @@ impl AssistKnob {
     /// of seconds above 0 (the assist stays off and the caller says so).
     pub fn parse(seconds: Option<&str>, kinds: Option<&str>) -> Result<Option<Self>, String> {
         let Some(raw) = seconds.map(str::trim).filter(|s| !s.is_empty()) else { return Ok(None) };
+        // Decimal seconds only (digits, optionally a fraction), as the sidecar reads it too.
+        let decimal = raw.split_once('.').map_or(raw.bytes().all(|b| b.is_ascii_digit()), |(w, f)| {
+            [w, f].iter().all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
+        });
         let seconds: f64 = raw
             .parse()
             .ok()
-            .filter(|s: &f64| s.is_finite() && *s > 0.0)
+            .filter(|s: &f64| decimal && s.is_finite() && *s > 0.0)
             .ok_or_else(|| format!("D1_AH_SCRIPTS_ASSIST={raw}: want a number of seconds above 0; the assist stays off"))?;
         Ok(Some(Self { seconds, kinds: kinds.map(str::trim).filter(|k| !k.is_empty()).map(String::from) }))
     }
@@ -1159,11 +1163,12 @@ impl AssistKnob {
         )
     }
 
-    /// The sidecar's environment for it (the same variable names the sidecar reads).
+    /// The sidecar's environment for it: the normalised value under its own names, which the
+    /// sidecar reads before the knob's, so the two cannot disagree.
     pub fn sidecar_env(&self) -> Vec<(String, String)> {
         vec![
-            ("D1_AH_SCRIPTS_ASSIST".to_string(), self.seconds.to_string()),
-            ("D1_AH_SCRIPTS_ASSIST_KINDS".to_string(), self.kinds.clone().unwrap_or_else(|| ASSIST_DEFAULT_KINDS.to_string())),
+            ("D1_SCRIPT_ASSIST_SECONDS".to_string(), self.seconds.to_string()),
+            ("D1_SCRIPT_ASSIST_KINDS".to_string(), self.kinds.clone().unwrap_or_else(|| ASSIST_DEFAULT_KINDS.to_string())),
         ]
     }
 }
@@ -7439,12 +7444,15 @@ mod tests {
         assert!(AssistKnob::parse(Some("abc"), None).is_err());
         assert!(AssistKnob::parse(Some("0"), None).is_err());
         assert!(AssistKnob::parse(Some("-5"), None).is_err());
+        for odd in ["1e3", ".5", "5.", "+5", "inf", "0x10"] {
+            assert!(AssistKnob::parse(Some(odd), None).is_err(), "{odd}");
+        }
         let on = AssistKnob::parse(Some(" 20 "), None).unwrap().unwrap();
         assert_eq!(
             on.sidecar_env(),
             vec![
-                ("D1_AH_SCRIPTS_ASSIST".to_string(), "20".to_string()),
-                ("D1_AH_SCRIPTS_ASSIST_KINDS".to_string(), ASSIST_DEFAULT_KINDS.to_string()),
+                ("D1_SCRIPT_ASSIST_SECONDS".to_string(), "20".to_string()),
+                ("D1_SCRIPT_ASSIST_KINDS".to_string(), ASSIST_DEFAULT_KINDS.to_string()),
             ]
         );
         let some = AssistKnob::parse(Some("2.5"), Some(" squad,trigger ")).unwrap().unwrap();

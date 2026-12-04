@@ -86,6 +86,32 @@ script main():
     sleep(5)
     sq_after.place()
 `,
+  assist_timeout: `squad sq_a
+squad sq_after
+
+script init():
+    pass
+
+script complete():
+    pass
+
+script main():
+    sleep_until_timeout(sq_a.alive_count() > 0, 120)
+    sq_after.place()
+`,
+  assist_unrel: `squad sq_a
+squad sq_after
+
+script init():
+    pass
+
+script complete():
+    pass
+
+script main():
+    sleep_until(sq_a.alive_count() > 0 and sq_a.alive_count() < 0)
+    sq_after.place()
+`,
   assist_inter: `object obj_a
 interactable ia_a
 squad sq_after
@@ -210,7 +236,31 @@ describe("lab assist on synthetic scripts", { skip }, () => {
     const out = run(s, 30);
     assert.equal(assistLines(out).length, 0);
     assert.equal(placed(out).length, 0);
-    assert.ok(out.some((m) => m.type === "log" && /not released/.test(m.text)), "says once it could not");
+    assert.ok(!out.some((m) => m.type === "log" && /not released/.test(m.text)), "reads no assisted kind: left alone");
+  });
+
+  it("sleep_until_timeout is not assisted: the timeout branch comes at 120 s, not the condition at 20 s", async () => {
+    const { s } = await started("assist_timeout", assistFromEnv({ D1_AH_SCRIPTS_ASSIST: "20" }).assist);
+    const early = run(s, 60);
+    assert.equal(placed(early).length, 0, "not released at 20 s");
+    assert.equal(assistLines(early).length, 0);
+    const late = run(s, 70);
+    assert.ok(placed(late).length > 0, "the timeout ends it");
+    assert.deepEqual(s.assistList(), []);
+  });
+
+  it("a gate no override releases is said once and retried at most every 30 s", async () => {
+    const { s } = await started("assist_unrel", assistFromEnv({ D1_AH_SCRIPTS_ASSIST: "5" }).assist);
+    let calls = 0;
+    const call = s.runtime.vm.call;
+    s.runtime.vm.call = (...a) => {
+      calls += 1;
+      return call.apply(s.runtime.vm, a);
+    };
+    const out = run(s, 100);
+    assert.equal(out.filter((m) => m.type === "log" && /not released/.test(m.text)).length, 1);
+    assert.equal(assistLines(out).length, 0);
+    assert.ok(calls < 400, `${calls} predicate runs (16 modes every poll would be well over 1000)`);
   });
 
   it("never assists a timer: sleep() just elapses", async () => {
@@ -233,6 +283,11 @@ describe("assistFromEnv", () => {
     const a = assistFromEnv({ D1_AH_SCRIPTS_ASSIST: "20" });
     assert.equal(a.assist.seconds, 20);
     assert.deepEqual([...a.assist.kinds].sort(), ["cinematic", "interactable", "squad", "trigger"]);
+    for (const odd of ["1e3", ".5", "5.", "+5", "0x10", "Infinity"]) {
+      assert.equal(assistFromEnv({ D1_AH_SCRIPTS_ASSIST: odd }).assist, undefined, odd);
+    }
+    const host = assistFromEnv({ D1_SCRIPT_ASSIST_SECONDS: "7", D1_AH_SCRIPTS_ASSIST: "99" });
+    assert.equal(host.assist.seconds, 7, "the host's normalised value wins");
     const bad = assistFromEnv({ D1_AH_SCRIPTS_ASSIST: "abc" });
     assert.equal(bad.assist, undefined);
     assert.equal(bad.problems.length, 1);
