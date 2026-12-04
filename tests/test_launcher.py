@@ -133,7 +133,8 @@ class SessionScript(unittest.TestCase):
             for settings in ("D1_FPS=\n", "", "D1_FPS = \r\n"):
                 text = self._dry_raw(session, settings.encode())
                 self.assertNotRegex(text, r"Settings: D1_FPS\b(?!_)", f"{session}: {settings!r} reached the generated profile")
-                self.assertNotRegex(text, r"D1_FPS\s+(=\s+)?\d", f"{session}: {settings!r} set a frame rate")
+                # The session profile's own default (lab-base.env D1_FPS=60, #467) may show; nothing else may.
+                self.assertNotRegex(text, r"D1_FPS\s+(=\s+)?(?!60\b)\d", f"{session}: {settings!r} set a frame rate")
 
     @unittest.skipUnless(os.name == "nt", "the lab scripts' dry runs are Windows paths")
     def test_a_frame_rate_of_zero_is_passed_as_uncapped(self):
