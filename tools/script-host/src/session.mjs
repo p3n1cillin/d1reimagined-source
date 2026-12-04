@@ -348,7 +348,11 @@ export class ActivitySession {
         return this.flush(false);
       }
       case "active_bundles":
-        this.activeBundles = new Set((msg.bundles ?? []).map((b) => Number(b) >>> 0));
+        // the lab assist's own activations (assist.mjs activateHeldBack) stay on
+        this.activeBundles = new Set([
+          ...(msg.bundles ?? []).map((b) => Number(b) >>> 0),
+          ...(this.assist?.extraBundles ?? []),
+        ]);
         r.setActiveBundles(this.activeBundles);
         break;
       case "event_start":
@@ -495,7 +499,13 @@ export class ActivitySession {
     }
     const active = new Set(this.activeBundles ?? this.bundles.map((t) => t.bundle));
     if (start) active.add(bundle);
-    else active.delete(bundle);
+    else {
+      active.delete(bundle);
+      // a stop the host asks for beats the lab assist's own activation of the bundle
+      if (this.assist?.extraBundles.delete(bundle)) {
+        this.log(`assist (lab, synthetic): bundle ${bundle.toString(16)} stopped by the host; no longer kept active`);
+      }
+    }
     this.activeBundles = active;
     this.runtime.setActiveBundles(active);
     this.out.push({ ...reply, state: start ? "started" : "stopped" });
