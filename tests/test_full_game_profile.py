@@ -178,7 +178,7 @@ class DryRun(unittest.TestCase):
         self.assertEqual(knobs['D1_RSAT_NATIVE']['value'], '0')
         self.assertTrue(knobs['D1_RSAT_NATIVE']['override'])
         self.assertEqual(knobs['D1_EXTRA_KNOB']['section'], 'server')
-        self.assertEqual(knobs['D1_FPS']['state'], 'unset')
+        self.assertEqual(knobs['D1_FPS']['value'], '60')  # the lab and launcher default since run f120
         for key, (section, _, _, _) in profile.items():
             self.assertEqual(knobs[key]['section'], section, key)
         self.assertNotIn('${', json.dumps(m['knobs']), 'every placeholder resolves')
