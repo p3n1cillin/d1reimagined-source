@@ -5477,6 +5477,8 @@ mod tests {
         let (mut t, mut wire) = (Instant::now(), Vec::new());
         b.on_client_message(&join(7), 165, HOST, t);
         run_for(&mut b, &mut t, 0.25, &mut wire);
+        // The client took its join list (udt 6); an unanswered one is the slice-report re-send's case.
+        b.client_sensed(t);
         let fulls = |s: &Shared| s.frames.iter().filter(|p| p.full).count();
         let (n0, last_len) = {
             let s = shared.lock().unwrap();
@@ -5522,6 +5524,8 @@ mod tests {
             let (mut t, mut wire) = (Instant::now(), Vec::new());
             b.on_client_message(&join(7), 165, HOST, t);
             run_for(&mut b, &mut t, 0.25, &mut wire);
+            // The client took its join list (udt 6); an unanswered one is the slice-report re-send's case.
+            b.client_sensed(t);
             let fulls = |s: &Shared| s.frames.iter().filter(|p| p.full).count();
             let n0 = fulls(&shared.lock().unwrap());
             for _ in 0..2 {
