@@ -55,7 +55,11 @@ fn every_strike_raid_and_arena_is_defined() {
         .filter(|a| a.script.as_ref().is_some_and(|s| !s.start_only_stub))
         .map(|a| a.id.as_str())
         .collect();
-    assert_eq!(scripted.len(), 5, "{scripted:?}");
+    // Five strikes, and the four raids' authored scripts (their phases open the encounters of a scripted run).
+    assert_eq!(scripted.len(), 9, "{scripted:?}");
+    for r in ["raid-crotas-end", "raid-kings-fall", "raid-wrath-of-the-machine", "raid-vault-of-glass"] {
+        assert!(scripted.contains(r), "{r}");
+    }
     for s in ["strike-the-will-of-crota", "strike-winters-run", "strike-cerberus-vae-iii", "strike-dust-palace", "raid-crotas-end"] {
         let a = lib.by_id(s).unwrap();
         assert!(a.sequence.is_some(), "{s} runs from its live capture");
@@ -127,9 +131,9 @@ fn crotas_end_wipes_and_keeps_its_checkpoint_for_the_week() {
     let hash = a.activity_hashes[0];
     let store = Arc::new(MemoryCheckpointStore::new());
     let (mut run, _) = ActivityRun::start(Arc::clone(&a), hash, &[1, 2, 3], Modifiers::default(), store.clone(), NOW);
-    // Into the Bridge (the capture's new slice set).
-    let Trigger::SliceEntered(bridge) = a.encounters[1].begins_on else { panic!("{:?}", a.encounters[1].begins_on) };
-    let fx = run.handle(Event::SliceEntered(bridge));
+    // Into the Bridge (the script's Bridge phase; a scripted run takes its encounters from phases).
+    let Trigger::ScriptPhase(bridge) = a.encounters[1].begins_on.clone() else { panic!("{:?}", a.encounters[1].begins_on) };
+    let fx = run.handle(Event::ScriptPhase(bridge));
     assert!(fx.iter().any(|f| matches!(f, Effect::Rewards { encounter, .. } if encounter == "the-abyss")));
     assert!(fx.contains(&Effect::CheckpointSaved { character: 2, index: 1, id: "the-bridge".into() }));
     // The fireteam wipes on the Bridge.
@@ -145,6 +149,44 @@ fn crotas_end_wipes_and_keeps_its_checkpoint_for_the_week() {
     let fx = run.handle(Event::ActivityCompleted);
     assert!(matches!(fx.last(), Some(Effect::ActivityCompleted { .. })));
     assert!(store.load(CheckpointKey { character: 3, activity_hash: hash }).is_none());
+}
+
+/// A scripted raid run through the control-file store: each phase the script starts advances the
+/// framework's encounter, completing the one before (checkpoint to the next checkpointed encounter,
+/// loot marked); completion clears the checkpoint. Offline: the lines are what the responder's
+/// store would be sent, not a game run.
+#[test]
+fn scripted_raids_write_checkpoints_and_lockouts_through_the_store() {
+    use d1_activity_host::checkpoints::ControlFileCheckpointStore;
+    let lib = lib();
+    for id in ["raid-crotas-end", "raid-kings-fall", "raid-wrath-of-the-machine", "raid-vault-of-glass"] {
+        let a = Arc::clone(lib.by_id(id).unwrap());
+        let hash = a.activity_hashes[0];
+        let path = std::env::temp_dir().join(format!("d1-raid-store-{id}-{}.control", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let index = 15u16; // any client index: the table only maps the hash
+        let store = Arc::new(ControlFileCheckpointStore::new(&path, 1, [(hash, index)].into()));
+        let script = a.script.as_ref().unwrap_or_else(|| panic!("{id} has a script block"));
+        let (mut run, _) = ActivityRun::start(Arc::clone(&a), hash, &[1], Modifiers::default(), store.clone(), NOW);
+        let mut opened = vec![];
+        for phase in &script.phases {
+            let fx = run.handle(Event::ScriptPhase(phase.clone()));
+            opened.extend(fx.iter().filter_map(|f| match f {
+                Effect::EncounterBegan { id, .. } => Some(id.clone()),
+                _ => None,
+            }));
+        }
+        // Every encounter after the first opened on its phase; the first began with the run.
+        let want: Vec<String> = a.encounters[1..].iter().map(|e| e.id.clone()).collect();
+        assert_eq!(opened, want, "{id}");
+        let fx = run.handle(Event::ActivityCompleted);
+        assert!(matches!(fx.last(), Some(Effect::ActivityCompleted { .. })), "{id}");
+        let lines: Vec<String> = std::fs::read_to_string(&path).unwrap().lines().map(String::from).collect();
+        let _ = std::fs::remove_file(&path);
+        assert!(lines.iter().any(|l| l.starts_with(&format!("checkpoint {index} ")) && l.contains("week=")), "{id}: {lines:?}");
+        assert!(lines.iter().any(|l| l.starts_with("lockout ") && l.contains(" week=")), "{id}: {lines:?}");
+        assert_eq!(lines.last().map(String::as_str), Some(format!("checkpoint {index} -").as_str()), "{id}: cleared at the end");
+    }
 }
 
 #[test]

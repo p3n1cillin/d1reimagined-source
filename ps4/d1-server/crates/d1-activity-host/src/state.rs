@@ -2008,7 +2008,18 @@ impl ActivityInstance {
                 if !self.framework_players.contains(&c) {
                     self.framework_players.push(c.clone());
                 }
-                let hash = fw.activity_hash(self.followed_activity_index().map(|(h, _)| h), self.activity_index);
+                // The launched hash when it has a definition; else the published activity's (the
+                // remapped index's hash: a lab launch of a stand-in has no definition of its own).
+                let launched = self.followed_activity_index().map(|(h, _)| h);
+                let hash = [fw.activity_hash(launched, self.activity_index), fw.hash_of_index.get(&self.activity_index).copied()]
+                    .into_iter()
+                    .flatten()
+                    .find(|h| fw.lib.by_hash(*h).is_some());
+                if hash.is_none() {
+                    if let Some(h) = fw.activity_hash(launched, self.activity_index) {
+                        tracing::info!("activity framework: no definition for {h:#010x}");
+                    }
+                }
                 match (self.run_driver.as_mut(), hash) {
                     (Some(d), Some(h)) if d.activity_hash() == h && !d.finished() => {
                         d.join(&c);

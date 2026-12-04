@@ -225,6 +225,41 @@ RAIDS = {
 # last two long segments).
 CROTA_SEGMENTS = {'the-abyss': 0, 'the-bridge': 2, 'ir-yut': 4, 'crota': 5}
 
+# The project's own raid scripts (ps4/scripts/56578/<folder>); read from the repo, not the third-party tree.
+RAID_SCRIPTS_DIR = ROOT / 'ps4' / 'scripts' / '56578'
+
+# ⚠ LAB STAND-IN (ours, not Bungie's data): which script phase opens which encounter. The pairs follow
+# the labels in each raid script's root comment (the phase files' own descriptions); the encounter list
+# is D1 knowledge and the scripts are authored for this project, so the pairing is a reading, not data.
+# Phases not listed open no encounter. Encounters not listed here keep `previous_complete` (none today).
+RAID_PHASE_FOR = {
+    "Crota's End": ('moon_raid_1', {
+        'the-abyss': 'raid1_abyss_maze_phase', 'the-bridge': 'raid1_lens_bridge_phase',
+        'ir-yut': 'raid1_lens_council_phase', 'crota': 'raid1_lens_finale_phase'}),
+    "King's Fall": ('raid_epiphany', {
+        'hall-of-souls': 'ring_of_blood_phase', 'tomb-ships': 'platforming_phase',
+        'annihilator-totems': 'control_phase', 'warpriest': 'knight_boss_phase',
+        'golgoroth': 'ogre_boss_phase', 'daughters': 'scepter_phase', 'oryx': 'oryx_boss_phase'}),
+    'Wrath of the Machine': ('raid_promise', {
+        'entering-the-wall': 'foundry_phase', 'vosik': 'nest_boss_phase', 'siege-engine': 'horizon_phase',
+        'perfection-complex': 'guard_caves_phase', 'aksis': 'guard_boss_phase'}),
+    'Vault of Glass': ('venus_raid_1', {
+        'the-spire': 'landing_phase01', 'confluxes': 'bridge_phase01', 'oracles': 'bridge_phase02',
+        'templar': 'bridge_phase03', 'gorgons-labyrinth': 'pit_phase00', 'the-jump': 'throne_phase00',
+        'gatekeepers': 'throne_phase01', 'atheon': 'throne_phase02'}),
+}
+
+
+def read_raid_script(folder):
+    """Identifiers of a raid root in this repo: @activity, bundle, the @phase rows in order."""
+    root = RAID_SCRIPTS_DIR / folder / 'es' / folder / f'{folder}.es'
+    text = root.read_text(encoding='utf-8')
+    act = re.search(r'^@activity\("([^"]+)"', text, re.M).group(1)
+    bundle = re.search(r'^@activity_bundle\("([^"]+)"', text, re.M)
+    phases = re.findall(r'^@phase\("([^"]+)"', text, re.M)
+    return {'activity': act, 'bundle': bundle.group(1) if bundle else root.stem, 'phases': phases,
+            'start_only_stub': not phases}
+
 
 def community_loot(page):
     """{section title: [item hashes]} from a Cryptarch page; titles normalised for matching."""
@@ -237,8 +272,12 @@ def community_loot(page):
     return out
 
 
-def raid_defs(catalog, sequences, community):
+def raid_defs(catalog, sequences, community, prior=None):
+    """`prior`: the committed raids.json's activities by id. Capture-derived curation that no
+    input here reproduces (Vault of Glass's darkness windows, Crota's End's corrected openings) is
+    carried forward from it, so regenerating never loses it."""
     out = []
+    prior = prior or {}
     for name, (rid, seq_id, _, encs, page_key) in RAIDS.items():
         rows = [r for r in catalog['activities'] if r['category'] == 'raid' and r['name'] == name]
         loot = community_loot(community.get(page_key)) if community else {}
@@ -248,11 +287,27 @@ def raid_defs(catalog, sequences, community):
              'fireteam': {'min': 1, 'max': max(r['max_party'] for r in rows)}, 'checkpoints': 'weekly',
              'modifiers': [], 'community_page': page_key,
              'evidence': ev('d1-knowledge', 'encounter list; the manifest holds no encounters')}
+        old = prior.get(rid, {})
         if seq:
             d['sequence'] = seq_id
+        elif old.get('sequence'):
+            d['sequence'] = old['sequence']
         need = ['checkpoint placement (D1 knowledge)',
                 'each difficulty and Age of Triumph challenge rule (activity hashes: '
                 + ', '.join(f"{r['hash']} level {r['level']} tier {r['tier']}" for r in sorted(rows, key=lambda r: r['level'])) + ')']
+        script, pairs = None, {}
+        if name in RAID_PHASE_FOR:
+            folder, pairs = RAID_PHASE_FOR[name]
+            script = read_raid_script(folder)
+            d['script'] = script
+            for eid, ph in pairs.items():
+                assert ph in script['phases'], f'{name}: {eid} -> {ph} is not a phase of {folder}'
+            free = [p for p in script['phases'] if p not in pairs.values()]
+            if len(script['phases']) != len(encs):
+                need.append(f"LAB stand-in: {len(script['phases'])} script phases but {len(encs)} encounters; "
+                            f"phase to encounter pairing is ours; phases opening no encounter: {', '.join(free)}")
+            else:
+                need.append('LAB stand-in: phase to encounter pairing is ours (the scripts are authored, not Bungie data)')
         encounters = []
         for i, (eid, ename, boss, section, checkpoint) in enumerate(encs):
             e = {'id': eid, 'name': ename, 'begins_on': 'previous_complete', 'checkpoint': checkpoint or i == 0,
@@ -262,6 +317,19 @@ def raid_defs(catalog, sequences, community):
                 e['begins_on'] = s['begins_on']
                 e['evidence'] = ev('live-capture', f"opened at +{s['at_s']} s of the live run ({seq['evidence']['capture']}); "
                                    'which segment is which encounter is our reading')
+            was = next((x for x in old.get('encounters', []) if x['id'] == eid), None)
+            if was and was['evidence']['kind'] == 'live-capture':
+                for k in ('checkpoint', 'darkness'):
+                    e[k] = was[k]
+                e['evidence'] = was['evidence']
+            if eid in pairs:
+                # A scripted run opens the encounter at this phase (it ignores slice sets and triggers).
+                e['begins_on'] = {'script_phase': pairs[eid]}
+                note = f"LAB stand-in: a scripted run opens it at script phase {pairs[eid]} of {script['bundle']} (ours)"
+                if e['evidence']['kind'] == 'live-capture':
+                    e['evidence'] = ev('live-capture', e['evidence']['source'].split('. LAB stand-in:')[0] + '. ' + note)
+                else:
+                    e['evidence'] = ev('stand-in', note + '; the encounter name and order are D1 knowledge')
             if section and section in loot:
                 e['rewards'] = [{'label': section, 'items': loot[section], 'evidence': ev('community', COMMUNITY_SRC)}]
             encounters.append(e)
@@ -567,7 +635,9 @@ def main():
     community = json.loads(a.community.read_text(encoding='utf-8', errors='replace')) if a.community.exists() else {}
     gen = 'Generated by tools/ps4_setup/d1-activities-defs.py; see notes/ps4-56578-strikes-raids-crucible-2026-11-05.md.'
     strikes = strike_defs(catalog, sequences, scripts_ok)
-    raids = raid_defs(catalog, sequences, community)
+    raids_path = a.dir / 'definitions' / 'raids.json'
+    prior = {x['id']: x for x in json.loads(raids_path.read_text(encoding='utf-8'))['activities']} if raids_path.exists() else {}
+    raids = raid_defs(catalog, sequences, community, prior)
     arenas = arena_defs(catalog)
     write(a.dir / 'definitions' / 'strikes.json', {'comment': gen, 'activities': strikes})
     write(a.dir / 'definitions' / 'raids.json', {'comment': gen, 'activities': raids})
