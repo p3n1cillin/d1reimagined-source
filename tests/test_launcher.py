@@ -16,8 +16,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 LAUNCHER = ROOT / "tools" / "launcher"
-SOURCES = [p for p in LAUNCHER.rglob("*") if p.is_file() and "build" not in p.relative_to(LAUNCHER).parts
-           and p.suffix in {".cpp", ".h", ".ps1", ".txt", ".env", ".md"}]
+# Project code only: third_party/ holds unmodified vendored code and fonts with their own licences (see THIRD_PARTY.md).
+SOURCES = [p for p in LAUNCHER.rglob("*") if p.is_file() and not {"build", "third_party"} & set(p.relative_to(LAUNCHER).parts)
+           and p.suffix in {".cpp", ".h", ".ps1", ".txt", ".env", ".md", ".rc"}]
 PWSH = shutil.which("pwsh")
 
 
@@ -29,6 +30,29 @@ class LauncherFiles(unittest.TestCase):
             self.assertIn("SPDX-License-Identifier: GPL-2.0-or-later", head, p.name)
             self.assertTrue("Copyright 2026 xpbeats00-sudo (Platinum Banner)" in head or "Copyright 2026 D1 Reimagined contributors" in head,
                             p.name)
+
+    def test_vendored_ui_code_and_fonts_carry_their_licences_and_are_listed(self):
+        third = LAUNCHER / "third_party"
+        imgui_h = (third / "imgui" / "imgui.h").read_text(encoding="utf-8")
+        version = re.search(r'#define IMGUI_VERSION\s+"([^"]+)"', imgui_h).group(1)
+        self.assertIn("MIT License", (third / "imgui" / "LICENSE.txt").read_text(encoding="utf-8"))
+        for font_dir in ("inter", "space-grotesk"):
+            licence = (third / "fonts" / font_dir / "OFL.txt").read_text(encoding="utf-8")
+            self.assertIn("SIL OPEN FONT LICENSE Version 1.1", licence, font_dir)
+            self.assertTrue(list((third / "fonts" / font_dir).glob("*.ttf")), font_dir)
+        listed = (ROOT / "THIRD_PARTY.md").read_text(encoding="utf-8")
+        notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
+        self.assertIn(f"Dear ImGui](https://github.com/ocornut/imgui) {version}", listed)  # the pinned tag is the one vendored
+        self.assertRegex(listed, r"imgui/archive/refs/tags/v" + re.escape(version) + r"\.zip[^`]*`?,? downloaded[^`]*`[0-9a-f]{64}`")
+        for name in ("Inter", "Space Grotesk"):
+            self.assertIn(name, listed)
+            self.assertIn(name, notices)
+
+    def test_the_fonts_are_embedded_not_shipped_beside_the_exe(self):
+        rc = (LAUNCHER / "src" / "destiny.rc").read_text(encoding="utf-8")
+        for rel in re.findall(r'RCDATA\s+"([^"]+)"', rc):
+            self.assertTrue((LAUNCHER / "src" / rel).is_file(), rel)
+        self.assertEqual(len(re.findall(r"RCDATA", rc)), 4)
 
     def test_the_readme_documents_every_knob_the_settings_write(self):
         written = set(re.findall(r'k\["(D1_[A-Z0-9_]+)"\]', (LAUNCHER / "src" / "session.cpp").read_text(encoding="utf-8")))

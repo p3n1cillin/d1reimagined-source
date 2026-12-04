@@ -65,8 +65,9 @@ inline std::wstring findPwsh() {
 
 // Runs a command line hidden, with nothing on stdin, and returns what it wrote to stdout and stderr.
 // False when it could not be started or did not end within `timeoutMs` (it is then terminated).
+// When `job` is given the process is put in that job object (kill-on-close, so it ends with the launcher).
 inline bool runCapture(const std::wstring& commandLine, const std::wstring& workDir, DWORD timeoutMs, std::string& output,
-                       DWORD& exitCode) {
+                       DWORD& exitCode, HANDLE job = nullptr) {
     SECURITY_ATTRIBUTES inherit{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
     HANDLE readEnd = nullptr, writeEnd = nullptr;
     if (!CreatePipe(&readEnd, &writeEnd, &inherit, 0)) return false;
@@ -80,13 +81,18 @@ inline bool runCapture(const std::wstring& commandLine, const std::wstring& work
     si.hStdError = writeEnd;
     PROCESS_INFORMATION pi{};
     std::wstring mutableLine = commandLine;
-    const BOOL ok = CreateProcessW(nullptr, mutableLine.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr,
+    const BOOL ok = CreateProcessW(nullptr, mutableLine.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | (job ? CREATE_SUSPENDED : 0), nullptr,
                                    workDir.empty() ? nullptr : workDir.c_str(), &si, &pi);
     CloseHandle(writeEnd);
     if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
     if (!ok) {
         CloseHandle(readEnd);
         return false;
+    }
+    if (job) {
+        // Created suspended and put in the job before it runs, so nothing it starts escapes the job; resumed even if that fails.
+        AssignProcessToJobObject(job, pi.hProcess);
+        ResumeThread(pi.hThread);
     }
     CloseHandle(pi.hThread);
     const ULONGLONG started = GetTickCount64();

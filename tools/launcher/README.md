@@ -29,11 +29,11 @@ The tester release is a zip whose root is a snapshot of this repository with `De
 to `Destiny.exe` the launcher is in **tester mode**. You bring your own PS4 dump of CUSA00219 build 56578; nothing
 of the game is in the zip.
 
-1. Unzip anywhere and run `Destiny.exe`. If the setup is not finished, the **Setup** window opens by itself
-   (it is also the **Setup** button on the start window, to run it again).
+1. Unzip anywhere and run `Destiny.exe`. If the setup is not finished, the **Setup** screen opens by itself
+   (it is also the **Setup** tile and the status pill at the top right of the home screen, to run it again).
 2. **Data folder**: where game data and run files go (default `%LOCALAPPDATA%\D1Reimagined`).
    **Game dump**: the `CUSA00219` folder (it holds `eboot.bin`, `sce_sys\param.sfo` and `packages\`), or the folder
-   that contains exactly one `CUSA00219` folder. Press **Save and check**: the launcher writes
+   that contains exactly one `CUSA00219` folder. Press **Check again**: the launcher writes
    `%APPDATA%\d1reimagined\paths.json`, or the file `D1_PATHS_CONFIG` names as in `tools/ps4_setup/D1Paths.ps1` (`root`, `game`, `shadps4`, `server_bin`; other keys already in it are kept) and runs
    `pwsh -NoProfile -ExecutionPolicy Bypass -File tools\ps4_setup\d1-tester-setup.ps1 -Json`. Each check (pwsh, game, eboot_pin, param_sfo,
    packages, manifest, eboot_elf, emulator, emulator_config, servers, network; an id the launcher does not know is shown as a plain row) is a row: a tick or a cross, what was found, and the fix.
@@ -42,12 +42,41 @@ of the game is in the zip.
 4. **Set up network (administrator)** appears when the network check fails. It runs `tools\ps4_setup\d1-lab-net.cmd`
    with the Windows administrator prompt (you approve it), waits, then checks again. Destiny.exe never elevates itself; in a tester release the Setup window can start tools\ps4_setup\d1-lab-net.cmd as administrator through Windows' own UAC prompt, only when the tester presses "Set up network (administrator)".
 5. If PowerShell 7 is missing the window shows `winget install --id Microsoft.PowerShell` to copy; install it and press
-   **Save and check** again. The launcher does not run it for you.
-6. When every row passes, close the window and press **Play (orbit)** or **Mission 1**. In tester mode **The Tower** is
-   greyed out ("The Tower needs extra setup (coming later)").
+   **Check again**. The launcher does not run it for you.
+6. When every row passes, close the Setup screen (Esc) and press **Play** on **Orbit** or **Mission 1**. In tester mode
+   **The Tower** is greyed out ("Coming later").
 
-The portable logic (dump-folder pick, `paths.json` merge, check-line parsing, tester-mode detection) is in
-`src/setup.cpp` and tested by `tests/setup_tests.cpp`; the window is `src/setup_wizard.cpp`.
+The portable logic (dump-folder pick, `paths.json` merge, check-line parsing, plain check labels, tester-mode detection) is in
+`src/setup.cpp` and tested by `tests/setup_tests.cpp`; the Setup screen is `src/setup_wizard.cpp`.
+
+## The look
+
+`Destiny.exe` draws its own window (Dear ImGui with the Win32 and Direct3D 11 backends, vendored in
+`third_party/imgui/`; Direct3D 11 is needed, the software WARP device is the fallback). It is 1280x720 and
+resizable (960x600 at least; the layout scales with the window), per-monitor DPI aware, vsync, and idle it draws
+only when something changes (input, the timer, the clock once a minute; about 30 frames a second while a tile
+grows or a spinner turns).
+
+- **Home**: a dark gradient window. Top: the project logo, "D1 Reimagined", a pill ("Tester release <version>",
+  read from the release's `RELEASE.txt`; "Developer checkout" otherwise), then on the right a status pill ("Setup
+  complete" or "Setup needed", from the last setup check; tester release only), the gear (Settings) and the clock.
+  Then a row of tiles (Orbit, Mission 1, The Tower, and Setup with "N of 11 checks" in a tester release): the
+  selected tile is larger with a cream border, and below it the hero (kicker, title, text, **Play** and **Options**;
+  The Tower shows a disabled "Coming later" in a tester release). The footer shows the build, the Discord status
+  (`D1_DISCORD` in `launcher.env`) and the keys. Keys: left/right choose, Enter plays, Tab walks the buttons.
+- **Setup**: two columns. Left: the first-time-setup text, **Game dump** and **Data folder** boxes with Browse
+  buttons, **Check again**, **Prepare game data** and **Set up network (administrator)** when the checks ask for
+  them, the PowerShell 7 hint and a status line. Right: the **Checks** panel, one row per check with a plain label
+  (PowerShell 7, Game dump, Game executable, ...), what was found and the fix. Esc or Close leaves it; not while a
+  step is running.
+- **Starting**: while the files are checked and the game starts, a progress screen with the last status line and
+  **Cancel** (the same stop as closing the window).
+- **Settings** is still the classic Windows window, opened from the gear or **Options**.
+
+The logo is drawn with `ImDrawList` from the same geometry as `branding/logo.svg` (a vector recreation of the Discord server's logo, pending the original file; see [branding/README.md](../../branding/README.md)) and is also the exe, taskbar and window icon (`branding/logo.ico`, embedded by `src/destiny.rc`).
+
+Fonts (Inter and Space Grotesk, SIL OFL 1.1) are embedded in `Destiny.exe` as resources, so a tester release is still
+one exe. Licences and checksums: `third_party/` and [THIRD_PARTY.md](../../THIRD_PARTY.md).
 
 ## Build
 
@@ -68,7 +97,7 @@ so keep it inside the checkout (or set `D1_REPO` to it). A shortcut works from a
 
 | Start | What it runs |
 |---|---|
-| double-click, then choose | the start window: **Play (orbit)**, **Mission 1**, **The Tower**, **Settings** |
+| double-click, then choose | the home screen: tiles for **Orbit**, **Mission 1**, **The Tower** (and **Setup** in a tester release), **Play**, **Options** (Settings), the gear |
 | `Destiny.exe --orbit` | at once: the geared Guardian at orbit, the Director open |
 | `Destiny.exe --mission1` | at once: A Guardian Rises, hand-played |
 | `Destiny.exe --tower` | at once: the Tower, by the route lab run ec1 proved |
@@ -126,7 +155,7 @@ The knob names are the fork's (`d1/README.md`, `d1/PC-CONTROLS.md`).
 | The PC layout | `D1_PC_LAYOUT=1` with `D1_MOUSE_CURSOR`, `D1_MOUSE_BUTTONS`, `D1_MOUSE_LOOK`, `D1_PAD_KEEP_KEYBOARD` | Off unsets all five. |
 | Keyboard keys in the game's prompts | `D1_KBM_PROMPTS=1` | Experimental in the fork. |
 | Look and aim sensitivity, invert look | `D1_MOUSE_LOOK_SENS`, `D1_MOUSE_ADS_SENS`, `D1_MOUSE_INVERT_Y=1` | Empty is the fork's default. |
-| Discord status | `D1_DISCORD` (set to `1` by every session; `0` in `launcher.env` turns it off), `D1_DISCORD_STATE` (the state line, up to 127 bytes; the session sets "In orbit", "A Guardian Rises" or "The Tower"; a value in `launcher.env` wins), `D1_DISCORD_APP_ID` (optional, 17 to 20 digits: another Discord application) | Discord rich presence from the emulator, with the image `branding/mark-512.png` (rendered from `branding/mark.svg` by `tools/branding/render-mark.py`). The header line reads "Playing <Discord application name>": the emulator's default application is shadPS4's own, so set `D1_DISCORD_APP_ID` to an application named "Destiny 1 Reimagined" to show that name. Discord's "Display current activity" setting must be on. An emulator build without these knobs ignores them. There is no Settings window entry yet: edit `launcher.env`. |
+| Discord status | `D1_DISCORD` (set to `1` by every session; `0` in `launcher.env` turns it off), `D1_DISCORD_STATE` (the state line, up to 127 bytes; the session sets "In orbit", "A Guardian Rises" or "The Tower"; a value in `launcher.env` wins), `D1_DISCORD_APP_ID` (optional, 17 to 20 digits: another Discord application) | Discord rich presence from the emulator, with the image `branding/mark-512.png` (rendered by `tools/branding/render-mark.py` from the geometry of `branding/logo.svg`). The header line reads "Playing <Discord application name>": the emulator's default application is shadPS4's own, so set `D1_DISCORD_APP_ID` to an application named "Destiny 1 Reimagined" to show that name. Discord's "Display current activity" setting must be on. An emulator build without these knobs ignores them. There is no Settings window entry yet: edit `launcher.env`. |
 | Key bindings | `%APPDATA%/d1reimagined/input/d1-pc.ini` and `d1-kbm-prompts.ini` (the launcher's own copies), applied to the emulator's `user/input_config` for the session | The files the fork reads (F8 reloads them in game). Nothing is stored in the emulator's folder: at the start of a session the launcher copies your two files into `user/input_config` only if they differ from what is there, after saving the originals (or the fact that a file was absent) beside them, and puts the originals back byte for byte when the session ends. Back at the default keys, your copies are removed and the emulator's files are never touched. Esc, F2-F12, Delete, keypad + and - cannot be bound (the emulator's own hotkeys). |
 
 The emulator's folder is where `tools/ps4_setup/D1Paths.ps1 ShadPS4` puts it. The fork's `d1/README.md` lists `D1_OVERLAY`,
@@ -172,8 +201,11 @@ keeps a line for it, for a settings value that was ignored, and for a restore th
 
 | File | |
 |---|---|
-| `src/destiny_main.cpp` | the start window, the checks, the job object, the game-window watch, `--dry-run` |
-| `src/destiny_settings.cpp` | the Settings window |
+| `src/destiny_main.cpp` | the window and frame loop, the checks, the job object, the game-window watch, `--dry-run` |
+| `src/home_ui.cpp`, `src/setup_wizard.cpp` | the home and progress screens, the Setup screen and its worker threads |
+| `src/ui_draw.cpp`, `src/ui_gfx.cpp`, `src/destiny.rc` | drawing helpers (gradient, mark, icons, buttons), the Direct3D 11 surface, the embedded fonts |
+| `third_party/` | Dear ImGui (MIT) and the Inter and Space Grotesk fonts (SIL OFL 1.1), unmodified, with their licences |
+| `src/destiny_settings.cpp` | the Settings window (the classic Windows window, opened from the gear) |
 | `src/session.cpp`, `src/bindings.cpp`, `src/json.cpp` | the portable core (`include/d1l/`), unit tested |
 | `Start-D1Session.ps1` | chooses and runs the lab scripts for a session (`-DryRun` prints, starts nothing) |
 | `src/file_guard.cpp` | the session's changes to the emulator's files, and their restore |
