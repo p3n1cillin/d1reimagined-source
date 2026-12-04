@@ -770,7 +770,10 @@ const EQUIPPED: usize = 0x2B80;
 
 /// The equipped-array index of a bucket, read from the geared fixture (each equipped instance's
 /// inventory slot gives its bucket): subclass, the five armour pieces, the three weapons, the vehicle
-/// and the ghost. Other buckets are not known yet.
+/// and the ghost. The emblem bucket (0x19) is index 12: the build's item-art-arrangement table gives
+/// the emblem (content 1512) equip slot 12, "character+0x2B80+slot*8" (capture-rig item-art-arrangement
+/// header), and the client's emblem reader takes equipment slot 12 (d1-oracle `EMBLEM_SLOT`). Other
+/// buckets are not known yet.
 pub(crate) fn equipped_index(ordinal: u8) -> Option<usize> {
     Some(match ordinal {
         0x06 => 0,
@@ -778,6 +781,7 @@ pub(crate) fn equipped_index(ordinal: u8) -> Option<usize> {
         0x02..=0x04 => 6 + (ordinal - 0x02) as usize,
         0x0D => 10,
         0x0E => 11,
+        0x19 => 12,
         _ => return None,
     })
 }
@@ -1061,7 +1065,7 @@ impl Snapshot {
 
 /// The item element a new instance is pushed with: the item template with its SOID and content
 /// index, through `enc` (the client's codec). `enc` is injected so a failure can be tested.
-fn item_sidecar(template: &[u8], soid: u64, content: u16, enc: impl FnOnce(&[u8]) -> anyhow::Result<Vec<u8>>) -> anyhow::Result<(u64, Vec<u8>)> {
+pub(crate) fn item_sidecar(template: &[u8], soid: u64, content: u16, enc: impl FnOnce(&[u8]) -> anyhow::Result<Vec<u8>>) -> anyhow::Result<(u64, Vec<u8>)> {
     let mut item = template.to_vec();
     anyhow::ensure!(item.len() >= 0x26, "the item template is {} bytes", item.len());
     item[0..8].copy_from_slice(&soid.to_le_bytes());
@@ -1397,6 +1401,18 @@ mod tests {
         assert!(apply_equip(&mut p, 0xD100_0000_0000_0999).is_err(), "an instance in no slot is refused");
         put(&mut p, 0, 872, 0xD100_0000_0000_0500);
         assert!(apply_equip(&mut p, 0xD100_0000_0000_0500).is_err(), "Materials have no equipped entry");
+    }
+
+    /// The emblem bucket (0x19) is equipped-array index 12 (+0x2BE0), and an emblem's equip writes it.
+    #[test]
+    fn an_emblem_equips_at_index_12() {
+        assert_eq!(equipped_index(0x19), Some(12));
+        let mut p = st(0).profile;
+        let e = PROFILE_SLOTS + 32 * 210;
+        p[e..e + 2].copy_from_slice(&1512u16.to_le_bytes());
+        p[e + 8..e + 16].copy_from_slice(&0xD100_0000_0000_0601u64.to_le_bytes());
+        apply_equip(&mut p, 0xD100_0000_0000_0601).unwrap();
+        assert_eq!(&p[0x2B80 + 96..0x2B80 + 104], &0xD100_0000_0000_0601u64.to_le_bytes());
     }
 
     /// A refund record lands where the client's refund screen reads it: type 2 at +0x98, the item at
