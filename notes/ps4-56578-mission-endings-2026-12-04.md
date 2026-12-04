@@ -1,4 +1,4 @@
-# PS4 56578: sixteen mission endings and two whole missions run in game from their scripts (4 December 2026)
+# PS4 56578: sixteen mission endings and four whole missions run in game from their scripts (4 December 2026)
 
 **Result.**
 - 16 activities ran their real scripted completion through the full rewards screen, and CONTINUE was
@@ -6,8 +6,8 @@
   using the start-phase knob.
   - 9 did it on their own scripts.
   - 7 needed the lab assist, which releases player-only waits synthetically.
-- Two missions ran whole, from phase 0 to the rewards screen, with the assist: A Kell Rising and
-  A Stranger's Call. The strike The Shadow Thief also ran whole to its scripted completion, but its
+- Four missions ran whole, from phase 0 to the rewards screen, with the assist: A Kell Rising,
+  A Stranger's Call, The Garden's Spire and The Warmind. The strike The Shadow Thief also ran whole to its scripted completion, but its
   rewards screen was not seen in a frame.
 - Nobody fought or walked in any of these runs. They prove the mission logic, not play.
 - Two more endings completed in the scripts without a full rewards screen.
@@ -152,6 +152,10 @@ frame of the rewards screen. A first attempt (me214x) lost the Vulkan device on 
 **A Stranger's Call (mw184)** ran from phase 0 through all six phases, with 7 releases: the
 shattered coast, the sensors, the entrance, the Vex conflux, resisting the Vex, and the engineering
 outro. It reached the full rewards screen (frame checked), and CONTINUE was pressed.
+
+**The Garden's Spire (mw200)** ran from phase 0 through all nine phases, with 19 releases. **The
+Warmind (mw170)** ran through all five, with 6 releases. Both reached the full rewards screen
+(frames checked), and CONTINUE was pressed.
 
 **The Shadow Thief (mw84)**, the strike, ran whole from phase 0 through all eight phases (the launch
 tubes, the moon throne, the bay's eye, the tank, the chase and the boss) to its scripted completion,
