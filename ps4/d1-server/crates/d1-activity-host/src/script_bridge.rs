@@ -1106,6 +1106,12 @@ pub struct ScriptConfig {
     /// phase moves the client, the script clock is held until the client arrives (its udt 21
     /// report, else the host's teleport request finished) and this long after. ⚠ A stand-in.
     pub arrival_cushion: Duration,
+    /// `D1_AH_SCRIPTS_FORCE_PHASE_TELEPORT=1` (LAB ONLY, default off): a phase whose region is in
+    /// another bubble than the client's slice set takes the host teleport path anyway, instead of
+    /// waiting for the client to walk there (F37). Not live behaviour (the live AGR host asked only
+    /// within the client's bubble): it tests whether the crash at area changes in a lab run with
+    /// nobody walking (kf3, vog2: the client stayed in its start slice set) needs the client moved.
+    pub force_phase_teleport: bool,
     /// `D1_AH_SCRIPTS_LIST_RETRY` (seconds, default [`DEFAULT_LIST_RETRY_S`]; `0` = off): until the
     /// client answers the first full list with a udt 6, that list goes out again this often (up to
     /// [`LIST_RETRIES`] times), and the start cushion counts from the answer. `None`: the cushion
@@ -1705,6 +1711,7 @@ impl ScriptConfig {
             active_bundles: !std::env::var("D1_AH_SCRIPTS_ACTIVE_BUNDLES").is_ok_and(|v| v.trim() == "0"),
             start_delay,
             arrival_cushion,
+            force_phase_teleport: on("D1_AH_SCRIPTS_FORCE_PHASE_TELEPORT"),
             list_retry,
             world_loot,
             device_rules,
@@ -3456,6 +3463,15 @@ impl ScriptBridge {
                 // into 24 reloaded the world under the player.
                 let here = run.current_slice.or(run.believed_slice);
                 let walked = region.zip(here).filter(|&(r, c)| r != c && r >> 3 != c >> 3);
+                let walked = match walked {
+                    Some((r, c)) if self.config.force_phase_teleport => {
+                        tracing::warn!(
+                            "LAB: phase {index} runs in region {r}, another bubble than the client's slice set {c}: forcing the host teleport (D1_AH_SCRIPTS_FORCE_PHASE_TELEPORT, not live behaviour)"
+                        );
+                        None
+                    }
+                    w => w,
+                };
                 match region {
                     Some(r) if walked.is_some() => tracing::info!(
                         "script bridge: phase {index} runs in region {r}, another bubble than the client's slice set {}: \
@@ -4828,6 +4844,7 @@ mod tests {
             active_bundles: true,
             start_delay,
             arrival_cushion: Duration::ZERO,
+            force_phase_teleport: false,
             list_retry: None,
             world_loot: Vec::new(),
             device_rules: Vec::new(),
@@ -6004,6 +6021,25 @@ mod tests {
         run_for(&mut b, &mut t, 0.5, &mut Vec::new());
         assert_eq!(b.take_region_request(), None, "26 is in bubble 3, the client in bubble 1: no teleport");
         assert!(!b.holding_for_arrival(), "the scripts' clock runs on");
+    }
+
+    /// LAB (`D1_AH_SCRIPTS_FORCE_PHASE_TELEPORT`): the same phase in another bubble takes the host
+    /// teleport path, and the script clock holds for the arrival.
+    #[test]
+    fn the_lab_knob_forces_the_teleport_to_a_phase_in_another_bubble() {
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let mut b = bridge_delayed(&shared, false, false, profile_reveal(true), Duration::ZERO);
+        Arc::get_mut(&mut b.config).expect("the test bridge holds the only config").force_phase_teleport = true;
+        b.set_served_start(Some(25));
+        let mut t = Instant::now();
+        b.on_client_message(&join(3), 165, HOST, t);
+        run_for(&mut b, &mut t, 3.0, &mut Vec::new());
+        b.on_client_message(&slice(8), 165, HOST, t);
+        run_for(&mut b, &mut t, 0.5, &mut Vec::new());
+        b.on_client_message(&incident(891, Some((CINE, 6, 0))), 165, HOST, t);
+        run_for(&mut b, &mut t, 0.5, &mut Vec::new());
+        assert_eq!(b.take_region_request(), Some(26), "forced: the host asks for 26 across bubbles");
+        assert!(b.holding_for_arrival(), "the script clock holds until the client arrives");
     }
 
     fn stamp_of(f: &[u8]) -> u32 {
