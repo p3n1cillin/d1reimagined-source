@@ -176,6 +176,8 @@ fn main() -> anyhow::Result<()> {
                     lib: std::sync::Arc::new(lib),
                     store,
                     rewards,
+                    // D1_RAID_LOOT_PUSH (default off): encounter loot and the chest as items= grants.
+                    loot_push: d1_activity_host::reward_forward::GrantForwarder::loot_push_from_env(),
                     hash_of_index,
                 });
                 tracing::info!("⭐ activity framework: {defs} definitions drive runs on the wire (outcomes {})",

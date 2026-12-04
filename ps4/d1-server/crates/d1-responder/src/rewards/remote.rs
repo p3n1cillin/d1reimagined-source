@@ -119,9 +119,13 @@ pub struct GrantCommand {
 }
 
 /// What a `grant ... item=` names.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NamedItem {
     Hash(u32),
+    /// `items=H1,H2,..` (decimal or `0x` hashes): a raid's encounter loot or chest, placed as
+    /// the live game pushed it (`D1_RAID_LOOT_PUSH`; no client claim). Only a `completed` grant
+    /// places anything; the weekly lockout is the host's (a locked encounter sends no line).
+    List(Vec<u32>),
     /// The class's tutorial special weapon ([`super::loot::tutorial_special_weapon`]).
     TutorialSpecial,
 }
@@ -169,11 +173,19 @@ pub fn parse(fields: &[&str]) -> Result<GrantCommand> {
                 let n = u32::try_from(num64(n)?).map_err(|_| anyhow!("{t:?}: the amount is not 32-bit"))?;
                 c.reputation.push((name.to_string(), n));
             }
+            Some(("item" | "items", _)) if c.item.is_some() => bail!("{t:?}: a grant names item= or items= once"),
             Some(("item", "tutorial-special")) => c.item = Some(NamedItem::TutorialSpecial),
             Some(("item", v)) => {
                 c.item = Some(NamedItem::Hash(u32::try_from(num64(v)?).map_err(|_| anyhow!("{t:?}: the item hash is not 32-bit"))?))
             }
-            _ => bail!("{t:?}: not page=, engrams=, seed=, source=, rep= or item="),
+            Some(("items", v)) => {
+                let hashes = v
+                    .split(',')
+                    .map(|h| u32::try_from(num64(h)?).map_err(|_| anyhow!("{t:?}: the item hash {h:?} is not 32-bit")))
+                    .collect::<Result<Vec<_>>>()?;
+                c.item = Some(NamedItem::List(hashes));
+            }
+            _ => bail!("{t:?}: not page=, engrams=, seed=, source=, rep=, item= or items="),
         }
     }
     Ok(c)
@@ -191,13 +203,17 @@ pub fn format(c: &GrantCommand) -> String {
     if let Some(s) = c.seed {
         line += &format!(" seed={s:#x}");
     }
+    if let Some(NamedItem::List(v)) = &c.item {
+        line += &format!(" items={}", v.iter().map(u32::to_string).collect::<Vec<_>>().join(","));
+    }
     if let Some(s) = &c.source {
         line += &format!(" source={s}");
     }
     for (name, n) in &c.reputation {
         line += &format!(" rep={name}:{n}");
     }
-    match c.item {
+    match &c.item {
+        Some(NamedItem::List(_)) => {}
         Some(NamedItem::Hash(h)) => line += &format!(" item={h:#010x}"),
         Some(NamedItem::TutorialSpecial) => line += " item=tutorial-special",
         None => {}
@@ -529,6 +545,37 @@ pub fn execute(store: &mut dyn PlayerStore, cmd: &GrantCommand, index: &dyn Clie
     execute_with(store, cmd, index, class_type, strict, None)
 }
 
+/// Place a raid's loot list for `character`: an instanced item becomes a new instance
+/// ([`super::loot::grant_item`], the path `item=` takes), any other known item one more in its
+/// stack ([`super::currencies::grant`], capped by the item's stack size). An item the manifest
+/// table does not know is skipped and noted, never a failure for the rest. Nothing is placed
+/// unless `completed`.
+fn place_items(a: &mut Adapter<'_>, character: u64, items: &[u32], completed: bool, seed: Option<u64>) -> super::loot::RewardGrant {
+    use super::currencies::{self, Source};
+    let mut g = super::loot::RewardGrant { character, seed: seed.unwrap_or(0), ..Default::default() };
+    if !completed {
+        return g;
+    }
+    g.rules.push("item.list");
+    for (i, &h) in items.iter().enumerate() {
+        match crate::rewards::tables::tables().items.get(&h) {
+            Some(d) if d.instanced => match super::loot::grant_item(&mut *a, character, h, seed.map(|s| s.wrapping_add(i as u64))) {
+                Ok(one) => g.items.extend(one.items),
+                Err(e) => {
+                    tracing::warn!("rewards: items= {h}: {e}");
+                    g.rules.push("item.skipped");
+                }
+            },
+            Some(_) => g.currencies.push(currencies::grant(&mut *a, character, h, 1, &Source::Other)),
+            None => {
+                tracing::warn!("rewards: items= {h} is not in the manifest table; skipped");
+                g.rules.push("item.skipped");
+            }
+        }
+    }
+    g
+}
+
 /// [`execute`] with an item element template (a decoded `0x80801732`, `D1_VENDOR_ITEM_TEMPLATE`):
 /// new instances are written as elements and delivered into a slot of their bucket
 /// ([`GrantSummary::delivered`]); without one they are kept in the overlay only.
@@ -564,8 +611,9 @@ pub fn execute_with(store: &mut dyn PlayerStore, cmd: &GrantCommand, index: &dyn
         a.element_template = template.map(<[u8]>::to_vec);
         restore_overlay(&mut a, own, &kept);
         a.deliver_kept_stacks();
-        let g = match cmd.item {
-            Some(NamedItem::Hash(h)) => super::loot::grant_item(&mut a, own, h, cmd.seed)?,
+        let g = match &cmd.item {
+            Some(NamedItem::Hash(h)) => super::loot::grant_item(&mut a, own, *h, cmd.seed)?,
+            Some(NamedItem::List(items)) => place_items(&mut a, own, items, cmd.outcome == GrantOutcome::Completed, cmd.seed),
             Some(NamedItem::TutorialSpecial) => {
                 let h = super::loot::tutorial_special_weapon(class_type)
                     .ok_or_else(|| anyhow!("class {class_type} has no tutorial special weapon"))?;
@@ -610,11 +658,30 @@ mod tests {
     #[test]
     fn an_item_grant_line_round_trips() {
         let c = parse(&["0xd100000000000101", "0", "completed", "item=tutorial-special", "source=chest"]).unwrap();
-        assert_eq!((c.item, c.source.as_deref()), (Some(NamedItem::TutorialSpecial), Some("chest")));
+        assert_eq!((c.item.clone(), c.source.as_deref()), (Some(NamedItem::TutorialSpecial), Some("chest")));
         assert_eq!(format(&c), "grant 0xd100000000000101 0x00000000 completed source=chest item=tutorial-special");
         let h = parse(&["0xd100000000000101", "0", "completed", "item=0xc94104a0"]).unwrap();
         assert_eq!(h.item, Some(NamedItem::Hash(0xC941_04A0)));
         assert_eq!(parse(&format(&h).split_whitespace().skip(1).collect::<Vec<_>>()).unwrap(), h);
+    }
+
+    #[test]
+    fn a_loot_line_round_trips() {
+        // The line `d1-activity-host`'s `reward_forward` writes for an encounter's loot
+        // (`lines_follow_the_responders_grammar` there pins the same text).
+        let line = "grant 0xd100000000000101 0x0bbd0e26 completed items=101,202,4000000000 source=encounter:the-abyss";
+        let fields: Vec<&str> = line.split_whitespace().skip(1).collect();
+        let c = parse(&fields).unwrap();
+        assert_eq!(c.item, Some(NamedItem::List(vec![101, 202, 4_000_000_000])));
+        assert_eq!(c.source.as_deref(), Some("encounter:the-abyss"));
+        assert_eq!(format(&c), line);
+        assert_eq!(parse(&["0xd100000000000101", "1", "completed", "items=0x10"]).unwrap().item, Some(NamedItem::List(vec![16])));
+        for both in [["item=5", "items=1,2"], ["items=1,2", "item=5"], ["items=1", "items=2"], ["item=1", "item=2"]] {
+            assert!(parse(&["0xd100000000000101", "1", "completed", both[0], both[1]]).is_err(), "{both:?}");
+        }
+        for bad in ["items=", "items=1,,2", "items=4294967296", "items=x"] {
+            assert!(parse(&["0xd100000000000101", "1", "completed", bad]).is_err(), "{bad}");
+        }
     }
 
     use super::*;
@@ -1028,6 +1095,46 @@ mod tests {
         assert!((first..first + n).contains(&slot));
         let e = &s.chr().items.iter().find(|i| i.soid == inst.id).unwrap().element;
         assert_eq!(u16::from_le_bytes([e[0x24], e[0x25]]), c, "the element names the content index");
+    }
+
+    /// `D1_RAID_LOOT_PUSH`: an `items=` grant places an instance per instanced item (delivered
+    /// with its element, so the store pushes the profile) and a stack for a plain one; an
+    /// unknown hash is skipped; an incomplete grant places nothing.
+    #[test]
+    fn a_loot_grant_places_its_items_and_marks_the_profile_for_the_push() {
+        let mut s = lab_store_with_profile();
+        let me = s.identity().character;
+        let index = ResponderIndex::from_slots(&s.record.account.slots);
+        let t = tables();
+        let character_bucket = |h: u32| crate::content::item_index(h).and_then(crate::content::bucket_of).and_then(crate::vendor::bucket).is_some_and(|b| b.2 == 0);
+        let mut gear: Vec<u32> = t.items.values().filter(|d| d.instanced && character_bucket(d.hash)).map(|d| d.hash).collect();
+        gear.sort_unstable();
+        let mut plain: Vec<u32> = t.items.values().filter(|d| !d.instanced).map(|d| d.hash).collect();
+        plain.sort_unstable();
+        let (gear, plain) = (gear[0], plain[0]);
+        let unknown = 0xDEAD_BEEF;
+        assert!(!t.items.contains_key(&unknown));
+        let cmd = |outcome| GrantCommand {
+            target: GrantTarget::Key(me),
+            activity_hash: 0x0BBD_0E26,
+            outcome,
+            page: None,
+            engrams: false,
+            seed: Some(3),
+            source: Some("encounter:the-abyss".into()),
+            reputation: Vec::new(),
+            item: Some(NamedItem::List(vec![gear, plain, unknown])),
+        };
+        let none = execute_with(&mut s, &cmd(GrantOutcome::Incomplete), &index, 0, false, Some(&fixture("vendor-item-template.obj"))).unwrap();
+        assert!(none.items == 0 && none.currencies.is_empty() && none.delivered.is_empty(), "incomplete: nothing placed");
+        let g = execute_with(&mut s, &cmd(GrantOutcome::Completed), &index, 0, false, Some(&fixture("vendor-item-template.obj"))).unwrap();
+        assert_eq!(g.items, 1, "one instance for the instanced item");
+        assert_eq!(g.delivered.len(), 1, "delivered into a slot of its bucket");
+        assert_eq!(g.currencies, vec![(plain, 1)], "one more in the plain item's stack");
+        assert!(g.rules.contains(&"item.list") && g.rules.contains(&"item.skipped"), "{:?}", g.rules);
+        assert!(g.line.contains("items=") && g.line.ends_with("source=encounter:the-abyss"), "{}", g.line);
+        assert!(s.chr().items.iter().any(|i| i.soid == g.delivered[0]), "the element is in the store");
+        assert!(s.chr().profile_stale, "the profile is marked for the push the responder sends");
     }
 
     #[test]
