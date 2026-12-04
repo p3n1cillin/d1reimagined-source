@@ -239,6 +239,32 @@ std::string describeCheck(const CheckResult& c) {
     return s;
 }
 
+std::string plainCheckLabel(std::string_view id) {
+    static const struct {
+        std::string_view id, label;
+    } kLabels[] = {{"pwsh", "PowerShell 7"},
+                   {"game", "Game dump"},
+                   {"eboot_pin", "Game executable"},
+                   {"param_sfo", "Game info (param.sfo)"},
+                   {"packages", "Game packages"},
+                   {"manifest", "Served manifest"},
+                   {"eboot_elf", "Server executable image"},
+                   {"emulator", "Emulator"},
+                   {"emulator_config", "Emulator settings"},
+                   {"servers", "Servers"},
+                   {"network", "Network"}};
+    for (const auto& l : kLabels) {
+        if (l.id == id) return std::string(l.label);
+    }
+    return std::string(id);
+}
+
+std::size_t passedCount(const std::vector<CheckResult>& checks) {
+    std::size_t n = 0;
+    for (const CheckResult& c : checks) n += c.ok ? 1 : 0;
+    return n;
+}
+
 std::string blockingChecksText(const std::vector<CheckResult>& checks) {
     std::string out;
     for (const CheckResult& c : checks) {

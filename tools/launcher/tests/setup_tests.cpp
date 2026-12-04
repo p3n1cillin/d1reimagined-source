@@ -158,6 +158,12 @@ int main() {
     o = offersFor(parseCheckOutput("{\"check\":\"eboot_elf\",\"ok\":true}"), true);
     EXPECT(!o.prepareData);
 
+    // The Setup screen's plain labels; an unknown id is shown as is; passed count.
+    EXPECT(plainCheckLabel("pwsh") == "PowerShell 7" && plainCheckLabel("param_sfo") == "Game info (param.sfo)");
+    EXPECT(plainCheckLabel("eboot_elf") == "Server executable image" && plainCheckLabel("network") == "Network");
+    EXPECT(plainCheckLabel("future_check") == "future_check" && plainCheckLabel("").empty());
+    EXPECT(passedCount(checks) == 1 && passedCount({}) == 0);
+
     // Input cleaning, relative paths, a nested CUSA folder, and script output that is not UTF-8.
     EXPECT(cleanPathInput("  \"D:/dumps/x\"  ") == "D:/dumps/x" && cleanPathInput("\"\"") .empty() && cleanPathInput("a b") == "a b");
     EXPECT(isValidUtf8("plain \xE2\x9C\x93") && !isValidUtf8("caf\xE9") && !isValidUtf8("\xE2\x9C") && !isValidUtf8("\xC0\x80"));

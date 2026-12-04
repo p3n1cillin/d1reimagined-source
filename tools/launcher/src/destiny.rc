@@ -1,0 +1,12 @@
+// SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Destiny.exe - embedded fonts: Inter (SIL OFL 1.1, rsms) and Space Grotesk (SIL OFL 1.1, Florian Karsten).
+// Licences: tools/launcher/third_party/fonts/*/OFL.txt
+#include "resource.h"
+
+IDI_APP ICON "../../../branding/logo.ico"
+IDR_FONT_INTER_400 RCDATA "../third_party/fonts/inter/Inter-Regular.ttf"
+IDR_FONT_INTER_500 RCDATA "../third_party/fonts/inter/Inter-Medium.ttf"
+IDR_FONT_INTER_600 RCDATA "../third_party/fonts/inter/Inter-SemiBold.ttf"
+IDR_FONT_SPACE_GROTESK_BOLD RCDATA "../third_party/fonts/space-grotesk/SpaceGrotesk-Bold.ttf"

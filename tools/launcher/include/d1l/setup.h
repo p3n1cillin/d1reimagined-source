@@ -77,6 +77,11 @@ std::string describeCheck(const CheckResult& c);
 // emulator_config, which a session start writes itself (the script reports it ok while the file is absent).
 std::string blockingChecksText(const std::vector<CheckResult>& checks);
 
+// The Setup screen's plain-words name for a check id ("game" -> "Game dump"); an unknown id is returned as is.
+std::string plainCheckLabel(std::string_view id);
+// How many checks passed (`passed` of checks.size()).
+std::size_t passedCount(const std::vector<CheckResult>& checks);
+
 // Which actions the wizard offers for a set of results.
 struct Offers {
     bool prepareData = false;  // "manifest" or "eboot_elf" failed (-MakeManifest produces both)
