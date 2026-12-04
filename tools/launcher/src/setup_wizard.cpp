@@ -577,9 +577,9 @@ bool draw(ImVec2 size) {
     const float x0 = S(56), leftW = std::min(S(600), size.x * 0.5f - S(30));
     float y = S(34);
 
-    drawMark(dl, ImVec2(x0, y), S(34));
-    drawSpaced(dl, fonts.inter600, 12, ImVec2(x0 + S(34 + 14), y + S(9)), colour::gold, "FIRST-TIME SETUP", 2.4f);
-    y += S(34 + 26);
+    drawMark(dl, ImVec2(x0, y), S(30));
+    drawSpaced(dl, fonts.inter600, 12, ImVec2(x0 + S(30 + 14), y + S(7)), colour::gold, "FIRST-TIME SETUP", 2.4f);
+    y += S(30 + 30);
     y += drawText(dl, fonts.sg700, 44, ImVec2(x0, y), colour::text, "Let's get your game ready", leftW) + S(10);
     y += drawText(dl, fonts.inter400, 15.5f, ImVec2(x0, y), colour::secondary,
                   "Point the launcher at your own dump of Destiny (US CUSA00219, update 01.33). Nothing from your dump ever leaves this PC.",

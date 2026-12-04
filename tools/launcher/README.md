@@ -57,7 +57,7 @@ resizable (960x600 at least; the layout scales with the window), per-monitor DPI
 only when something changes (input, the timer, the clock once a minute; about 30 frames a second while a tile
 grows or a spinner turns).
 
-- **Home**: a dark gradient window. Top: the project mark, "D1 Reimagined", a pill ("Tester release <version>",
+- **Home**: a dark gradient window. Top: the project logo, "D1 Reimagined", a pill ("Tester release <version>",
   read from the release's `RELEASE.txt`; "Developer checkout" otherwise), then on the right a status pill ("Setup
   complete" or "Setup needed", from the last setup check; tester release only), the gear (Settings) and the clock.
   Then a row of tiles (Orbit, Mission 1, The Tower, and Setup with "N of 11 checks" in a tester release): the
@@ -72,6 +72,8 @@ grows or a spinner turns).
 - **Starting**: while the files are checked and the game starts, a progress screen with the last status line and
   **Cancel** (the same stop as closing the window).
 - **Settings** is still the classic Windows window, opened from the gear or **Options**.
+
+The logo is drawn with `ImDrawList` from the same geometry as `branding/logo.svg` (a vector recreation of the Discord server's logo, pending the original file; see [branding/README.md](../../branding/README.md)) and is also the exe, taskbar and window icon (`branding/logo.ico`, embedded by `src/destiny.rc`).
 
 Fonts (Inter and Space Grotesk, SIL OFL 1.1) are embedded in `Destiny.exe` as resources, so a tester release is still
 one exe. Licences and checksums: `third_party/` and [THIRD_PARTY.md](../../THIRD_PARTY.md).
@@ -153,7 +155,7 @@ The knob names are the fork's (`d1/README.md`, `d1/PC-CONTROLS.md`).
 | The PC layout | `D1_PC_LAYOUT=1` with `D1_MOUSE_CURSOR`, `D1_MOUSE_BUTTONS`, `D1_MOUSE_LOOK`, `D1_PAD_KEEP_KEYBOARD` | Off unsets all five. |
 | Keyboard keys in the game's prompts | `D1_KBM_PROMPTS=1` | Experimental in the fork. |
 | Look and aim sensitivity, invert look | `D1_MOUSE_LOOK_SENS`, `D1_MOUSE_ADS_SENS`, `D1_MOUSE_INVERT_Y=1` | Empty is the fork's default. |
-| Discord status | `D1_DISCORD` (set to `1` by every session; `0` in `launcher.env` turns it off), `D1_DISCORD_STATE` (the state line, up to 127 bytes; the session sets "In orbit", "A Guardian Rises" or "The Tower"; a value in `launcher.env` wins), `D1_DISCORD_APP_ID` (optional, 17 to 20 digits: another Discord application) | Discord rich presence from the emulator, with the image `branding/mark-512.png` (rendered from `branding/mark.svg` by `tools/branding/render-mark.py`). The header line reads "Playing <Discord application name>": the emulator's default application is shadPS4's own, so set `D1_DISCORD_APP_ID` to an application named "Destiny 1 Reimagined" to show that name. Discord's "Display current activity" setting must be on. An emulator build without these knobs ignores them. There is no Settings window entry yet: edit `launcher.env`. |
+| Discord status | `D1_DISCORD` (set to `1` by every session; `0` in `launcher.env` turns it off), `D1_DISCORD_STATE` (the state line, up to 127 bytes; the session sets "In orbit", "A Guardian Rises" or "The Tower"; a value in `launcher.env` wins), `D1_DISCORD_APP_ID` (optional, 17 to 20 digits: another Discord application) | Discord rich presence from the emulator, with the image `branding/mark-512.png` (rendered by `tools/branding/render-mark.py` from the geometry of `branding/logo.svg`). The header line reads "Playing <Discord application name>": the emulator's default application is shadPS4's own, so set `D1_DISCORD_APP_ID` to an application named "Destiny 1 Reimagined" to show that name. Discord's "Display current activity" setting must be on. An emulator build without these knobs ignores them. There is no Settings window entry yet: edit `launcher.env`. |
 | Key bindings | `%APPDATA%/d1reimagined/input/d1-pc.ini` and `d1-kbm-prompts.ini` (the launcher's own copies), applied to the emulator's `user/input_config` for the session | The files the fork reads (F8 reloads them in game). Nothing is stored in the emulator's folder: at the start of a session the launcher copies your two files into `user/input_config` only if they differ from what is there, after saving the originals (or the fact that a file was absent) beside them, and puts the originals back byte for byte when the session ends. Back at the default keys, your copies are removed and the emulator's files are never touched. Esc, F2-F12, Delete, keypad + and - cannot be bound (the emulator's own hotkeys). |
 
 The emulator's folder is where `tools/ps4_setup/D1Paths.ps1 ShadPS4` puts it. The fork's `d1/README.md` lists `D1_OVERLAY`,

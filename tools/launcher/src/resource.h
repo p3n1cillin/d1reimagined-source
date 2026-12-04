@@ -8,3 +8,4 @@
 #define IDR_FONT_INTER_500 202
 #define IDR_FONT_INTER_600 203
 #define IDR_FONT_SPACE_GROTESK_BOLD 204
+#define IDI_APP 1  // the exe, taskbar and window icon (branding/logo.ico)

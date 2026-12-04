@@ -44,6 +44,7 @@
 #include "d1l/session.h"
 #include "destiny_settings.h"
 #include "home_ui.h"
+#include "resource.h"
 #include "setup_wizard.h"
 #include "ui_draw.h"
 #include "ui_gfx.h"
@@ -883,6 +884,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     wc.lpszClassName = kClass;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     wc.hbrBackground = nullptr;  // every pixel is drawn by Direct3D
+    wc.hIcon = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON, GetSystemMetrics(SM_CXICON), GetSystemMetrics(SM_CYICON), 0));
+    HICON smallIcon = static_cast<HICON>(LoadImageW(instance, MAKEINTRESOURCEW(IDI_APP), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), 0));
     RegisterClassW(&wc);
 
     // 1280 x 720 client at this monitor's scale, kept inside the work area.
@@ -896,6 +899,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     height = std::min<int>(height, work.bottom - work.top);
     const int x = work.left + (work.right - work.left - width) / 2, y = work.top + (work.bottom - work.top - height) / 2;
     app.window = CreateWindowExW(0, kClass, kTitle, WS_OVERLAPPEDWINDOW, x, y, width, height, nullptr, nullptr, instance, nullptr);
+    if (smallIcon) SendMessageW(app.window, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(smallIcon));
     const BOOL dark = TRUE;
     DwmSetWindowAttribute(app.window, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof dark);
     app.textFont = CreateFontW(18, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");

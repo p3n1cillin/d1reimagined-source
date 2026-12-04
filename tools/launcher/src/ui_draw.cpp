@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstring>
 #include <string>
+#include <vector>
 
 namespace d1ui {
 
@@ -81,21 +82,92 @@ void drawBackground(ImDrawList* dl, ImVec2 size) {
     dl->PopClipRect();
 }
 
+// The logo, a vector recreation (branding/logo.svg; the geometry is the one in tools/branding/render-mark.py), in a 100 x 100
+// design square: a rounded navy square, a bold blue "D" with a dark counter and a glowing white orb inside it.
 void drawMark(ImDrawList* dl, ImVec2 pos, float px) {
-    const float k = px / 64.0f;
+    const float k = px / 100.0f;
     const auto P = [&](float x, float y) { return ImVec2(pos.x + x * k, pos.y + y * k); };
-    // The cream "D" (an even-odd path with a hole): six quads between the outer and the inner outline.
-    const float outer[6][2] = {{10, 8}, {35, 8}, {54, 26}, {54, 38}, {35, 56}, {10, 56}};
-    const float inner[6][2] = {{18, 16}, {32, 16}, {46, 29}, {46, 35}, {32, 48}, {18, 48}};
-    for (int i = 0; i < 6; ++i) {
-        const int j = (i + 1) % 6;
-        dl->AddQuadFilled(P(outer[i][0], outer[i][1]), P(outer[j][0], outer[j][1]), P(inner[j][0], inner[j][1]), P(inner[i][0], inner[i][1]),
-                          colour::cream);
+    const auto lerp = [](ImU32 a, ImU32 b, float t) {
+        const auto ch = [&](int shift) {
+            const float u = static_cast<float>((a >> shift) & 0xff), v = static_cast<float>((b >> shift) & 0xff);
+            return static_cast<ImU32>(u + (v - u) * std::clamp(t, 0.0f, 1.0f) + 0.5f) << shift;
+        };
+        return ch(IM_COL32_R_SHIFT) | ch(IM_COL32_G_SHIFT) | ch(IM_COL32_B_SHIFT) | (0xffu << IM_COL32_A_SHIFT);
+    };
+    const ImVec2 white = ImGui::GetFontTexUvWhitePixel();
+
+    // The rounded square (radius 22), the navy gradient #141a33 -> #0d1124 top to bottom: a fan of vertex colours.
+    const ImU32 bgTop = IM_COL32(0x14, 0x1a, 0x33, 255), bgBottom = IM_COL32(0x0d, 0x11, 0x24, 255);
+    {
+        std::vector<ImVec2> edge;
+        const float r = 22.0f;
+        const float cx[4] = {100 - r, 100 - r, r, r}, cy[4] = {r, 100 - r, 100 - r, r};
+        for (int c = 0; c < 4; ++c) {
+            for (int i = 0; i <= 8; ++i) {
+                const float a = (-0.5f + 0.5f * static_cast<float>(c) + 0.5f * static_cast<float>(i) / 8.0f) * kPi;
+                edge.push_back(ImVec2(cx[c] + r * std::cos(a), cy[c] + r * std::sin(a)));
+            }
+        }
+        const int n = static_cast<int>(edge.size());
+        dl->PrimReserve(n * 3, n + 1);
+        const ImDrawIdx base = static_cast<ImDrawIdx>(dl->_VtxCurrentIdx);
+        dl->PrimWriteVtx(P(50, 50), white, lerp(bgTop, bgBottom, 0.5f));
+        for (const ImVec2& e : edge) dl->PrimWriteVtx(P(e.x, e.y), white, lerp(bgTop, bgBottom, e.y / 100.0f));
+        for (int i = 0; i < n; ++i) {
+            dl->PrimWriteIdx(base);
+            dl->PrimWriteIdx(static_cast<ImDrawIdx>(base + 1 + i));
+            dl->PrimWriteIdx(static_cast<ImDrawIdx>(base + 1 + (i + 1) % n));
+        }
     }
-    // The gold "1".
-    const float one[][2] = {{25, 27}, {35, 20}, {40, 20}, {40, 44}, {32, 44}, {32, 30}, {25, 35}};
-    for (const auto& p : one) dl->PathLineTo(P(p[0], p[1]));
-    dl->PathFillConcave(colour::gold);
+
+    // The D: the outline (left bar, then a half circle) and the same outline inset by the 22 stroke; the ring between them is
+    // drawn as quads whose vertices carry the #3a66ff -> #6f8dff gradient, top-left to bottom-right.
+    const ImU32 blueA = IM_COL32(0x3a, 0x66, 0xff, 255), blueB = IM_COL32(0x6f, 0x8d, 0xff, 255);
+    {
+        const auto outline = [](float inset) {
+            std::vector<ImVec2> pts;
+            const float top = 15 + inset, bottom = 85 - inset, left = 16 + inset, r = (bottom - top) / 2, cy = (top + bottom) / 2;
+            pts.push_back(ImVec2(left, top));
+            pts.push_back(ImVec2(50, top));
+            for (int i = 1; i < 24; ++i) {
+                const float a = kPi * static_cast<float>(i) / 24.0f;
+                pts.push_back(ImVec2(50 + r * std::sin(a), cy - r * std::cos(a)));
+            }
+            pts.push_back(ImVec2(50, bottom));
+            pts.push_back(ImVec2(left, bottom));
+            return pts;
+        };
+        const std::vector<ImVec2> outer = outline(0), inner = outline(22);
+        const auto colourAt = [&](ImVec2 p) {  // along (16,15) -> (85,85)
+            const float dx = 69.0f, dy = 70.0f;
+            return lerp(blueA, blueB, ((p.x - 16) * dx + (p.y - 15) * dy) / (dx * dx + dy * dy));
+        };
+        const int n = static_cast<int>(outer.size());
+        dl->PrimReserve(n * 6, n * 2);
+        const ImDrawIdx base = static_cast<ImDrawIdx>(dl->_VtxCurrentIdx);
+        for (int i = 0; i < n; ++i) dl->PrimWriteVtx(P(outer[i].x, outer[i].y), white, colourAt(outer[i]));
+        for (int i = 0; i < n; ++i) dl->PrimWriteVtx(P(inner[i].x, inner[i].y), white, colourAt(inner[i]));
+        for (int i = 0; i < n; ++i) {
+            const int j = (i + 1) % n;
+            const ImDrawIdx o0 = static_cast<ImDrawIdx>(base + i), o1 = static_cast<ImDrawIdx>(base + j);
+            const ImDrawIdx i0 = static_cast<ImDrawIdx>(base + n + i), i1 = static_cast<ImDrawIdx>(base + n + j);
+            dl->PrimWriteIdx(o0); dl->PrimWriteIdx(o1); dl->PrimWriteIdx(i1);
+            dl->PrimWriteIdx(o0); dl->PrimWriteIdx(i1); dl->PrimWriteIdx(i0);
+        }
+        // A thin anti-aliased edge on the silhouette and the counter (the mesh itself has none).
+        std::vector<ImVec2> o2, i2;
+        for (const ImVec2& p : outer) o2.push_back(P(p.x, p.y));
+        for (const ImVec2& p : inner) i2.push_back(P(p.x, p.y));
+        dl->AddPolyline(o2.data(), n, lerp(blueA, blueB, 0.5f), ImDrawFlags_Closed, std::max(1.0f, px / 100.0f));
+        dl->AddPolyline(i2.data(), n, bgTop, ImDrawFlags_Closed, std::max(1.0f, px / 100.0f));
+    }
+
+    // The orb: centre (47, 50), a halo of radius 20 fading white -> #dfe8ff -> transparent, a white core of radius 11, a highlight.
+    const ImVec2 orb = P(47, 50);
+    const Stop halo[] = {{0.0f, IM_COL32(255, 255, 255, 242)}, {0.55f, IM_COL32(0xdf, 0xe8, 0xff, 140)}, {1.0f, IM_COL32(0xdf, 0xe8, 0xff, 0)}};
+    radial(dl, orb, ImVec2(20 * k, 20 * k), halo, 3);
+    dl->AddCircleFilled(orb, 11 * k, IM_COL32(0xf4, 0xf7, 0xff, 255), 32);
+    dl->AddCircleFilled(P(43.6f, 46.2f), 3 * k, IM_COL32(255, 255, 255, 230), 16);
 }
 
 float textWidth(ImFont* font, float designPx, const char* text) { return font->CalcTextSizeA(S(designPx), 100000.0f, 0.0f, text).x; }

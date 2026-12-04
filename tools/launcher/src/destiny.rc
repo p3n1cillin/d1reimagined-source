@@ -5,6 +5,7 @@
 // Licences: tools/launcher/third_party/fonts/*/OFL.txt
 #include "resource.h"
 
+IDI_APP ICON "../../../branding/logo.ico"
 IDR_FONT_INTER_400 RCDATA "../third_party/fonts/inter/Inter-Regular.ttf"
 IDR_FONT_INTER_500 RCDATA "../third_party/fonts/inter/Inter-Medium.ttf"
 IDR_FONT_INTER_600 RCDATA "../third_party/fonts/inter/Inter-SemiBold.ttf"

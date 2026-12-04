@@ -43,7 +43,8 @@ constexpr ImU32 warnText = IM_COL32(0xfd, 0xba, 0x74, 255);
 
 // The window's background: the radial gradient and the faint warm glow bottom-left.
 void drawBackground(ImDrawList* dl, ImVec2 size);
-// The project mark (branding/mark.svg) with its top-left corner at `pos`, `px` screen pixels square.
+// The project logo (branding/logo.svg: a vector recreation, the original file is pending) with its top-left corner at `pos`,
+// `px` screen pixels square.
 void drawMark(ImDrawList* dl, ImVec2 pos, float px);
 
 // Text. `designPx` is the font size in design pixels; `pos` is a screen position (top-left of the line box).
