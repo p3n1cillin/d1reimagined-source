@@ -55,7 +55,11 @@ fn every_strike_raid_and_arena_is_defined() {
         .filter(|a| a.script.as_ref().is_some_and(|s| !s.start_only_stub))
         .map(|a| a.id.as_str())
         .collect();
-    assert_eq!(scripted.len(), 5, "{scripted:?}");
+    // Five strikes, and the four raids' authored scripts (their phases open the encounters of a scripted run).
+    assert_eq!(scripted.len(), 9, "{scripted:?}");
+    for r in ["raid-crotas-end", "raid-kings-fall", "raid-wrath-of-the-machine", "raid-vault-of-glass"] {
+        assert!(scripted.contains(r), "{r}");
+    }
     for s in ["strike-the-will-of-crota", "strike-winters-run", "strike-cerberus-vae-iii", "strike-dust-palace", "raid-crotas-end"] {
         let a = lib.by_id(s).unwrap();
         assert!(a.sequence.is_some(), "{s} runs from its live capture");
@@ -86,7 +90,7 @@ fn every_capture_replays_through_its_definition() {
             .iter()
             .enumerate()
             .skip(1)
-            .filter(|(_, e)| matches!(e.begins_on, Trigger::SliceEntered(_) | Trigger::Trigger(_)))
+            .filter(|(_, e)| e.begins_on.client_reported())
             .count();
         assert_eq!(opened.len() - 1, reported, "{}: every capture-opened encounter opened ({opened:?})", a.id);
         let fx = run.handle(Event::ActivityCompleted);
@@ -120,16 +124,53 @@ fn a_scripted_strike_follows_its_phases_and_nightfall_sends_a_wipe_to_orbit() {
     assert_eq!(run.handle(Event::PlayerDied(2)), vec![Effect::ReturnedToOrbit(EndReason::NightfallWipe)]);
 }
 
+/// The event that opens `e` the way the client does (its slice set or trigger report).
+fn client_opener(e: &d1_activity_host::encounter_framework::EncounterDef) -> Event {
+    use d1_activity_host::encounter_framework::parse_trigger_name;
+    e.begins_on
+        .members()
+        .iter()
+        .find_map(|t| match t {
+            Trigger::SliceEntered(s) => Some(Event::SliceEntered(*s)),
+            Trigger::Trigger(n) => parse_trigger_name(n).map(|(group, kind, index)| Event::Trigger { group, kind, index }),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("{} has a client opener: {:?}", e.id, e.begins_on))
+}
+
+/// The event that opens `e` the way a script does (its phase).
+fn script_opener(e: &d1_activity_host::encounter_framework::EncounterDef) -> Event {
+    Event::ScriptPhase(e.begins_on.script_phase().unwrap_or_else(|| panic!("{} has a script phase", e.id)).to_string())
+}
+
 #[test]
-fn crotas_end_wipes_and_keeps_its_checkpoint_for_the_week() {
+fn crotas_end_keeps_its_capture_openers_beside_the_script_phases() {
+    let lib = lib();
+    let a = lib.by_id("raid-crotas-end").unwrap();
+    for e in &a.encounters[1..] {
+        assert!(e.begins_on.client_reported(), "{} keeps the capture's opener: {:?}", e.id, e.begins_on);
+        assert!(e.begins_on.script_phase().is_some(), "{} has a script phase: {:?}", e.id, e.begins_on);
+    }
+}
+
+#[test]
+fn crotas_end_wipes_and_keeps_its_checkpoint_for_the_week_by_client_reports() {
+    crotas_end_week(client_opener);
+}
+
+#[test]
+fn crotas_end_wipes_and_keeps_its_checkpoint_for_the_week_by_script_phases() {
+    crotas_end_week(script_opener);
+}
+
+fn crotas_end_week(opener: fn(&d1_activity_host::encounter_framework::EncounterDef) -> Event) {
     let lib = lib();
     let a = Arc::clone(lib.by_id("raid-crotas-end").unwrap());
     let hash = a.activity_hashes[0];
     let store = Arc::new(MemoryCheckpointStore::new());
     let (mut run, _) = ActivityRun::start(Arc::clone(&a), hash, &[1, 2, 3], Modifiers::default(), store.clone(), NOW);
-    // Into the Bridge (the capture's new slice set).
-    let Trigger::SliceEntered(bridge) = a.encounters[1].begins_on else { panic!("{:?}", a.encounters[1].begins_on) };
-    let fx = run.handle(Event::SliceEntered(bridge));
+    // Into the Bridge.
+    let fx = run.handle(opener(&a.encounters[1]));
     assert!(fx.iter().any(|f| matches!(f, Effect::Rewards { encounter, .. } if encounter == "the-abyss")));
     assert!(fx.contains(&Effect::CheckpointSaved { character: 2, index: 1, id: "the-bridge".into() }));
     // The fireteam wipes on the Bridge.
@@ -145,6 +186,58 @@ fn crotas_end_wipes_and_keeps_its_checkpoint_for_the_week() {
     let fx = run.handle(Event::ActivityCompleted);
     assert!(matches!(fx.last(), Some(Effect::ActivityCompleted { .. })));
     assert!(store.load(CheckpointKey { character: 3, activity_hash: hash }).is_none());
+}
+
+/// A scripted raid run through the control-file store: each phase the script starts advances the
+/// framework's encounter, completing the one before (checkpoint to the next checkpointed encounter,
+/// loot marked); completion clears the checkpoint. Offline: the lines are what the responder's
+/// store would be sent, not a game run.
+#[test]
+fn scripted_raids_write_checkpoints_and_lockouts_through_the_store() {
+    use d1_activity_host::checkpoints::ControlFileCheckpointStore;
+    let lib = lib();
+    for id in ["raid-crotas-end", "raid-kings-fall", "raid-wrath-of-the-machine", "raid-vault-of-glass"] {
+        let a = Arc::clone(lib.by_id(id).unwrap());
+        let hash = a.activity_hashes[0];
+        let path = std::env::temp_dir().join(format!("d1-raid-store-{id}-{}.control", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let index = 15u16; // any client index: the table only maps the hash
+        let store = Arc::new(ControlFileCheckpointStore::new(&path, 1, [(hash, index)].into()));
+        let script = a.script.as_ref().unwrap_or_else(|| panic!("{id} has a script block"));
+        let (mut run, _) = ActivityRun::start(Arc::clone(&a), hash, &[1], Modifiers::default(), store.clone(), NOW);
+        let mut opened = vec![];
+        for phase in &script.phases {
+            let fx = run.handle(Event::ScriptPhase(phase.clone()));
+            opened.extend(fx.iter().filter_map(|f| match f {
+                Effect::EncounterBegan { id, .. } => Some(id.clone()),
+                _ => None,
+            }));
+        }
+        // Every encounter after the first opened on its phase; the first began with the run.
+        let want: Vec<String> = a.encounters[1..].iter().map(|e| e.id.clone()).collect();
+        assert_eq!(opened, want, "{id}");
+        let fx = run.handle(Event::ActivityCompleted);
+        assert!(matches!(fx.last(), Some(Effect::ActivityCompleted { .. })), "{id}");
+        let lines: Vec<String> = std::fs::read_to_string(&path).unwrap().lines().map(String::from).collect();
+        let _ = std::fs::remove_file(&path);
+        // The lines the definition implies, in order: as each encounter completes, its loot is
+        // marked (when it has any) and the checkpoint moves to the next checkpointed encounter.
+        let week = d1_activity_host::checkpoints::reset_week(NOW);
+        let mut expected = vec![];
+        for (i, e) in a.encounters.iter().enumerate() {
+            if !e.rewards.is_empty() {
+                expected.push(format!("lockout {index} {} week={week}", e.id));
+            }
+            if let Some((j, n)) = a.encounters.iter().enumerate().skip(i + 1).find(|(_, n)| n.checkpoint) {
+                expected.push(format!("checkpoint {index} {j} {} week={week}", n.id));
+            }
+        }
+        expected.push(format!("checkpoint {index} -"));
+        assert_eq!(lines, expected, "{id}");
+        // The loot lockout is on the encounter just finished, never the one just opened.
+        let first_lockout = a.encounters.iter().find(|e| !e.rewards.is_empty()).unwrap();
+        assert_eq!(lines.iter().find(|l| l.starts_with("lockout ")).unwrap(), &format!("lockout {index} {} week={week}", first_lockout.id), "{id}");
+    }
 }
 
 #[test]

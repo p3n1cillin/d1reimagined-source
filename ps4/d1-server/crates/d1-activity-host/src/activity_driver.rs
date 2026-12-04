@@ -301,7 +301,7 @@ mod tests {
             .activities
             .iter()
             .filter(|d| !d.activity_hashes.is_empty() && d.encounters.len() >= 2)
-            .filter(|d| d.encounters.iter().skip(1).any(|e| matches!(e.begins_on, Trigger::SliceEntered(_) | Trigger::Trigger(_))))
+            .filter(|d| d.encounters.iter().skip(1).any(|e| e.begins_on.client_reported()))
             .cloned()
             .collect();
         v.sort_by(|a, b| a.id.cmp(&b.id));

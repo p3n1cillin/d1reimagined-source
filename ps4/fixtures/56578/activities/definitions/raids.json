@@ -27,29 +27,56 @@
     "source": "encounter list; the manifest holds no encounters"
    },
    "sequence": "raid-vault-of-glass",
+   "script": {
+    "activity": "venus_raid_1",
+    "bundle": "venus_raid_1",
+    "phases": [
+     "landing_phase01",
+     "bridge_phase00",
+     "bridge_phase01",
+     "bridge_phase02",
+     "bridge_phase03",
+     "pit_phase01",
+     "pit_phase00",
+     "throne_phase00",
+     "throne_phase01",
+     "throne_phase02"
+    ],
+    "start_only_stub": false
+   },
    "encounters": [
     {
      "id": "the-spire",
      "name": "Opening the Vault",
-     "begins_on": "previous_complete",
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "landing_phase01"
+      }
+     ],
      "checkpoint": false,
      "darkness": false,
      "boss": null,
      "evidence": {
       "kind": "live-capture",
-      "source": "darkness (the hard-wipe row) 76-266 s: clear on the public instance of a live run (Vault-of-Glass, 51539, five players); name and order are D1 knowledge, which segment is which encounter is our reading"
+      "source": "darkness (the hard-wipe row) 76-266 s: clear on the public instance of a live run (Vault-of-Glass, 51539, five players); name and order are D1 knowledge, which segment is which encounter is our reading. LAB stand-in: a scripted run opens it at script phase landing_phase01 of venus_raid_1 (ours)"
      }
     },
     {
      "id": "confluxes",
      "name": "The Confluxes",
-     "begins_on": "previous_complete",
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "bridge_phase01"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": null,
      "evidence": {
       "kind": "live-capture",
-      "source": "darkness (the hard-wipe row) armed 386.6-996 s of a live run (Vault-of-Glass, 51539, five players); name and order are D1 knowledge, which segment is which encounter is our reading"
+      "source": "darkness (the hard-wipe row) armed 386.6-996 s of a live run (Vault-of-Glass, 51539, five players); name and order are D1 knowledge, which segment is which encounter is our reading. LAB stand-in: a scripted run opens it at script phase bridge_phase01 of venus_raid_1 (ours)"
      },
      "rewards": [
       {
@@ -70,25 +97,35 @@
     {
      "id": "oracles",
      "name": "The Oracles",
-     "begins_on": "previous_complete",
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "bridge_phase02"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": null,
      "evidence": {
       "kind": "live-capture",
-      "source": "darkness (the hard-wipe row) armed 996-1537 s of a live run (Vault-of-Glass, 51539, five players); name and order are D1 knowledge, which segment is which encounter is our reading"
+      "source": "darkness (the hard-wipe row) armed 996-1537 s of a live run (Vault-of-Glass, 51539, five players); name and order are D1 knowledge, which segment is which encounter is our reading. LAB stand-in: a scripted run opens it at script phase bridge_phase02 of venus_raid_1 (ours)"
      }
     },
     {
      "id": "templar",
      "name": "The Templar",
-     "begins_on": "previous_complete",
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "bridge_phase03"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": "The Templar",
      "evidence": {
       "kind": "live-capture",
-      "source": "darkness (the hard-wipe row) armed 1537-1770.3 s of a live run (Vault-of-Glass, 51539, five players); name and order are D1 knowledge, which segment is which encounter is our reading"
+      "source": "darkness (the hard-wipe row) armed 1537-1770.3 s of a live run (Vault-of-Glass, 51539, five players); name and order are D1 knowledge, which segment is which encounter is our reading. LAB stand-in: a scripted run opens it at script phase bridge_phase03 of venus_raid_1 (ours)"
      },
      "rewards": [
       {
@@ -125,37 +162,52 @@
     {
      "id": "gorgons-labyrinth",
      "name": "The Gorgons' Labyrinth",
-     "begins_on": "previous_complete",
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "pit_phase00"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": null,
      "evidence": {
       "kind": "live-capture",
-      "source": "darkness (the hard-wipe row) armed 1923.9-2244.2 s (clear on the walk before it, 1770-1924 s) of a live run (Vault-of-Glass, 51539, five players); name and order are D1 knowledge, which segment is which encounter is our reading"
+      "source": "darkness (the hard-wipe row) armed 1923.9-2244.2 s (clear on the walk before it, 1770-1924 s) of a live run (Vault-of-Glass, 51539, five players); name and order are D1 knowledge, which segment is which encounter is our reading. LAB stand-in: a scripted run opens it at script phase pit_phase00 of venus_raid_1 (ours)"
      }
     },
     {
      "id": "the-jump",
      "name": "The Glass Throne approach",
-     "begins_on": "previous_complete",
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "throne_phase00"
+      }
+     ],
      "checkpoint": true,
      "darkness": false,
      "boss": null,
      "evidence": {
       "kind": "live-capture",
-      "source": "darkness (the hard-wipe row) clear 2244-2362 s of a live run (Vault-of-Glass, 51539, five players); name and order are D1 knowledge, which segment is which encounter is our reading"
+      "source": "darkness (the hard-wipe row) clear 2244-2362 s of a live run (Vault-of-Glass, 51539, five players); name and order are D1 knowledge, which segment is which encounter is our reading. LAB stand-in: a scripted run opens it at script phase throne_phase00 of venus_raid_1 (ours)"
      }
     },
     {
      "id": "gatekeepers",
      "name": "The Gatekeepers",
-     "begins_on": "previous_complete",
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "throne_phase01"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": null,
      "evidence": {
       "kind": "live-capture",
-      "source": "darkness (the hard-wipe row) armed 2361.8-2561 s of a live run (Vault-of-Glass, 51539, five players); name and order are D1 knowledge, which segment is which encounter is our reading"
+      "source": "darkness (the hard-wipe row) armed 2361.8-2561 s of a live run (Vault-of-Glass, 51539, five players); name and order are D1 knowledge, which segment is which encounter is our reading. LAB stand-in: a scripted run opens it at script phase throne_phase01 of venus_raid_1 (ours)"
      },
      "rewards": [
       {
@@ -179,13 +231,18 @@
     {
      "id": "atheon",
      "name": "Atheon, Time's Conflux",
-     "begins_on": "previous_complete",
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "throne_phase02"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": "Atheon, Time's Conflux",
      "evidence": {
       "kind": "live-capture",
-      "source": "darkness (the hard-wipe row) armed 2561-2751.7 s of a live run (Vault-of-Glass, 51539, five players); name and order are D1 knowledge, which segment is which encounter is our reading"
+      "source": "darkness (the hard-wipe row) armed 2561-2751.7 s of a live run (Vault-of-Glass, 51539, five players); name and order are D1 knowledge, which segment is which encounter is our reading. LAB stand-in: a scripted run opens it at script phase throne_phase02 of venus_raid_1 (ours)"
      },
      "rewards": [
       {
@@ -238,7 +295,8 @@
    ],
    "needs_evidence": [
     "checkpoint placement (D1 knowledge)",
-    "each difficulty and Age of Triumph challenge rule (activity hashes: 2659248071 level 26 tier 1, 2659248068 level 30 tier 2, 2659248069 level 31 tier 3, 856898338 level 42 tier 2, 4038697181 level 42 tier 2)"
+    "each difficulty and Age of Triumph challenge rule (activity hashes: 2659248071 level 26 tier 1, 2659248068 level 30 tier 2, 2659248069 level 31 tier 3, 856898338 level 42 tier 2, 4038697181 level 42 tier 2)",
+    "LAB stand-in: 10 script phases but 8 encounters; phase to encounter pairing is ours; phases opening no encounter: bridge_phase00, pit_phase01"
    ]
   },
   {
@@ -266,19 +324,37 @@
     "source": "encounter list; the manifest holds no encounters"
    },
    "sequence": "raid-crotas-end",
+   "script": {
+    "activity": "moon_raid_1",
+    "bundle": "moon_raid_1",
+    "phases": [
+     "raid1_hellmouth_descent_phase",
+     "raid1_abyss_maze_phase",
+     "raid1_lens_bridge_phase",
+     "raid1_lens_hall_phase",
+     "raid1_lens_council_phase",
+     "raid1_lens_finale_phase"
+    ],
+    "start_only_stub": false
+   },
    "encounters": [
     {
      "id": "the-abyss",
      "name": "The Abyss",
-     "begins_on": {
-      "slice_entered": 16
-     },
+     "begins_on": [
+      {
+       "slice_entered": 16
+      },
+      {
+       "script_phase": "raid1_abyss_maze_phase"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": null,
      "evidence": {
       "kind": "live-capture",
-      "source": "opened at +26.1 s of the live run (Crotas-End); which segment is which encounter is our reading"
+      "source": "opened at +26.1 s of the live run (Crotas-End); which segment is which encounter is our reading. LAB stand-in: a scripted run opens it at script phase raid1_abyss_maze_phase of moon_raid_1 (ours)"
      },
      "rewards": [
       {
@@ -308,15 +384,20 @@
     {
      "id": "the-bridge",
      "name": "The Bridge",
-     "begins_on": {
-      "slice_entered": 32
-     },
+     "begins_on": [
+      {
+       "slice_entered": 32
+      },
+      {
+       "script_phase": "raid1_lens_bridge_phase"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": null,
      "evidence": {
       "kind": "live-capture",
-      "source": "opened at +419.4 s of the live run (Crotas-End); which segment is which encounter is our reading"
+      "source": "opened at +419.4 s of the live run (Crotas-End); which segment is which encounter is our reading. LAB stand-in: a scripted run opens it at script phase raid1_lens_bridge_phase of moon_raid_1 (ours)"
      },
      "rewards": [
       {
@@ -339,15 +420,20 @@
     {
      "id": "ir-yut",
      "name": "Ir Yut, the Deathsinger",
-     "begins_on": {
-      "trigger": "0xf8b8a075/29/46"
-     },
+     "begins_on": [
+      {
+       "trigger": "0xf8b8a075/29/46"
+      },
+      {
+       "script_phase": "raid1_lens_council_phase"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": "Ir Yut, the Deathsinger",
      "evidence": {
       "kind": "live-capture",
-      "source": "opened at +1571.4 s of the live run (Crotas-End), when the lens-hall phase completes (0xf8b8a075/29/46, pt_raid1_lens_hall_complete in the 56578 rows); which segment is which encounter is our reading. Corrected: this began at 0x94b164df/29/86 (+1552.2 s), but in the 56578 rows 0x94b164df is raid1_lens_bridge (fnv1 of its name), so that trigger is the end of the Bridge, 2.5 s before pt_raid1_lens_bridge_complete. That the council hall is Ir Yut's is inferred from its contents"
+      "source": "opened at +1571.4 s of the live run (Crotas-End), when the lens-hall phase completes (0xf8b8a075/29/46, pt_raid1_lens_hall_complete in the 56578 rows); which segment is which encounter is our reading. Corrected: this began at 0x94b164df/29/86 (+1552.2 s), but in the 56578 rows 0x94b164df is raid1_lens_bridge (fnv1 of its name), so that trigger is the end of the Bridge, 2.5 s before pt_raid1_lens_bridge_complete. That the council hall is Ir Yut's is inferred from its contents. LAB stand-in: a scripted run opens it at script phase raid1_lens_council_phase of moon_raid_1 (ours)"
      },
      "rewards": [
       {
@@ -382,15 +468,20 @@
     {
      "id": "crota",
      "name": "Crota, Son of Oryx",
-     "begins_on": {
-      "trigger": "0xcbf226c5/29/58"
-     },
+     "begins_on": [
+      {
+       "trigger": "0xcbf226c5/29/58"
+      },
+      {
+       "script_phase": "raid1_lens_finale_phase"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": "Crota, Son of Oryx",
      "evidence": {
       "kind": "live-capture",
-      "source": "opened at +2137.3 s of the live run (Crotas-End), the first trigger of the lens-finale group (0xcbf226c5/29/58, pt_right_chamber_exit in the 56578 rows); which segment is which encounter is our reading. Corrected: this began at 0x51d22aa9/29/58 (+2125.9 s), but in the 56578 rows 0x51d22aa9 is raid1_lens_council, not the finale. That the finale hall is Crota's is inferred from its contents"
+      "source": "opened at +2137.3 s of the live run (Crotas-End), the first trigger of the lens-finale group (0xcbf226c5/29/58, pt_right_chamber_exit in the 56578 rows); which segment is which encounter is our reading. Corrected: this began at 0x51d22aa9/29/58 (+2125.9 s), but in the 56578 rows 0x51d22aa9 is raid1_lens_council, not the finale. That the finale hall is Crota's is inferred from its contents. LAB stand-in: a scripted run opens it at script phase raid1_lens_finale_phase of moon_raid_1 (ours)"
      },
      "rewards": [
       {
@@ -442,7 +533,8 @@
    ],
    "needs_evidence": [
     "checkpoint placement (D1 knowledge)",
-    "each difficulty and Age of Triumph challenge rule (activity hashes: 1836893116 level 30 tier 1, 1836893119 level 33 tier 2, 2324706853 level 42 tier 2, 4000873610 level 42 tier 2)"
+    "each difficulty and Age of Triumph challenge rule (activity hashes: 1836893116 level 30 tier 1, 1836893119 level 33 tier 2, 2324706853 level 42 tier 2, 4000873610 level 42 tier 2)",
+    "LAB stand-in: 6 script phases but 4 encounters; phase to encounter pairing is ours; phases opening no encounter: raid1_hellmouth_descent_phase, raid1_lens_hall_phase"
    ]
   },
   {
@@ -469,17 +561,38 @@
     "kind": "d1-knowledge",
     "source": "encounter list; the manifest holds no encounters"
    },
+   "script": {
+    "activity": "raid_epiphany",
+    "bundle": "raid_epiphany",
+    "phases": [
+     "ring_of_blood_phase",
+     "platforming_phase",
+     "control_phase",
+     "knight_boss_phase",
+     "chamber_phase",
+     "ogre_boss_phase",
+     "traps_phase",
+     "scepter_phase",
+     "oryx_boss_phase"
+    ],
+    "start_only_stub": false
+   },
    "encounters": [
     {
      "id": "hall-of-souls",
      "name": "The Hall of Souls",
-     "begins_on": "previous_complete",
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "ring_of_blood_phase"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": null,
      "evidence": {
-      "kind": "d1-knowledge",
-      "source": "encounter name and order"
+      "kind": "stand-in",
+      "source": "LAB stand-in: a scripted run opens it at script phase ring_of_blood_phase of raid_epiphany (ours); the encounter name and order are D1 knowledge"
      },
      "rewards": [
       {
@@ -497,25 +610,35 @@
     {
      "id": "tomb-ships",
      "name": "The Tomb Ships",
-     "begins_on": "previous_complete",
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "platforming_phase"
+      }
+     ],
      "checkpoint": false,
      "darkness": true,
      "boss": null,
      "evidence": {
-      "kind": "d1-knowledge",
-      "source": "encounter name and order"
+      "kind": "stand-in",
+      "source": "LAB stand-in: a scripted run opens it at script phase platforming_phase of raid_epiphany (ours); the encounter name and order are D1 knowledge"
      }
     },
     {
      "id": "annihilator-totems",
      "name": "The Annihilator Totems",
-     "begins_on": "previous_complete",
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "control_phase"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": null,
      "evidence": {
-      "kind": "d1-knowledge",
-      "source": "encounter name and order"
+      "kind": "stand-in",
+      "source": "LAB stand-in: a scripted run opens it at script phase control_phase of raid_epiphany (ours); the encounter name and order are D1 knowledge"
      },
      "rewards": [
       {
@@ -538,13 +661,18 @@
     {
      "id": "warpriest",
      "name": "The Warpriest",
-     "begins_on": "previous_complete",
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "knight_boss_phase"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": "The Warpriest",
      "evidence": {
-      "kind": "d1-knowledge",
-      "source": "encounter name and order"
+      "kind": "stand-in",
+      "source": "LAB stand-in: a scripted run opens it at script phase knight_boss_phase of raid_epiphany (ours); the encounter name and order are D1 knowledge"
      },
      "rewards": [
       {
@@ -575,13 +703,18 @@
     {
      "id": "golgoroth",
      "name": "Golgoroth",
-     "begins_on": "previous_complete",
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "ogre_boss_phase"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": "Golgoroth",
      "evidence": {
-      "kind": "d1-knowledge",
-      "source": "encounter name and order"
+      "kind": "stand-in",
+      "source": "LAB stand-in: a scripted run opens it at script phase ogre_boss_phase of raid_epiphany (ours); the encounter name and order are D1 knowledge"
      },
      "rewards": [
       {
@@ -612,13 +745,18 @@
     {
      "id": "daughters",
      "name": "The Daughters of Oryx",
-     "begins_on": "previous_complete",
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "scepter_phase"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": "The Daughters of Oryx",
      "evidence": {
-      "kind": "d1-knowledge",
-      "source": "encounter name and order"
+      "kind": "stand-in",
+      "source": "LAB stand-in: a scripted run opens it at script phase scepter_phase of raid_epiphany (ours); the encounter name and order are D1 knowledge"
      },
      "rewards": [
       {
@@ -639,13 +777,18 @@
     {
      "id": "oryx",
      "name": "Oryx, the Taken King",
-     "begins_on": "previous_complete",
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "oryx_boss_phase"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": "Oryx, the Taken King",
      "evidence": {
-      "kind": "d1-knowledge",
-      "source": "encounter name and order"
+      "kind": "stand-in",
+      "source": "LAB stand-in: a scripted run opens it at script phase oryx_boss_phase of raid_epiphany (ours); the encounter name and order are D1 knowledge"
      },
      "rewards": [
       {
@@ -693,7 +836,8 @@
    ],
    "needs_evidence": [
     "checkpoint placement (D1 knowledge)",
-    "each difficulty and Age of Triumph challenge rule (activity hashes: 1016659723 level 42 tier 2, 1733556769 level 42 tier 1, 3534581229 level 42 tier 1, 3978884648 level 42 tier 2)"
+    "each difficulty and Age of Triumph challenge rule (activity hashes: 1016659723 level 42 tier 2, 1733556769 level 42 tier 1, 3534581229 level 42 tier 1, 3978884648 level 42 tier 2)",
+    "LAB stand-in: 9 script phases but 7 encounters; phase to encounter pairing is ours; phases opening no encounter: chamber_phase, traps_phase"
    ]
   },
   {
@@ -720,17 +864,39 @@
     "kind": "d1-knowledge",
     "source": "encounter list; the manifest holds no encounters"
    },
+   "script": {
+    "activity": "raid_promise",
+    "bundle": "raid_promise",
+    "phases": [
+     "foundry_phase",
+     "nest_phase",
+     "nest_boss_phase",
+     "nest_exit_phase",
+     "horizon_cinematic_phase",
+     "horizon_phase",
+     "horizon_trench_phase",
+     "guard_caves_phase",
+     "guard_phase",
+     "guard_boss_phase"
+    ],
+    "start_only_stub": false
+   },
    "encounters": [
     {
      "id": "entering-the-wall",
      "name": "Entering the Wall",
-     "begins_on": "previous_complete",
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "foundry_phase"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": null,
      "evidence": {
-      "kind": "d1-knowledge",
-      "source": "encounter name and order"
+      "kind": "stand-in",
+      "source": "LAB stand-in: a scripted run opens it at script phase foundry_phase of raid_promise (ours); the encounter name and order are D1 knowledge"
      },
      "rewards": [
       {
@@ -749,13 +915,18 @@
     {
      "id": "vosik",
      "name": "Vosik, the Archpriest",
-     "begins_on": "previous_complete",
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "nest_boss_phase"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": "Vosik, the Archpriest",
      "evidence": {
-      "kind": "d1-knowledge",
-      "source": "encounter name and order"
+      "kind": "stand-in",
+      "source": "LAB stand-in: a scripted run opens it at script phase nest_boss_phase of raid_promise (ours); the encounter name and order are D1 knowledge"
      },
      "rewards": [
       {
@@ -786,13 +957,18 @@
     {
      "id": "siege-engine",
      "name": "The Siege Engine",
-     "begins_on": "previous_complete",
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "horizon_phase"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": null,
      "evidence": {
-      "kind": "d1-knowledge",
-      "source": "encounter name and order"
+      "kind": "stand-in",
+      "source": "LAB stand-in: a scripted run opens it at script phase horizon_phase of raid_promise (ours); the encounter name and order are D1 knowledge"
      },
      "rewards": [
       {
@@ -817,13 +993,18 @@
     {
      "id": "perfection-complex",
      "name": "The Perfection Complex",
-     "begins_on": "previous_complete",
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "guard_caves_phase"
+      }
+     ],
      "checkpoint": false,
      "darkness": true,
      "boss": null,
      "evidence": {
-      "kind": "d1-knowledge",
-      "source": "encounter name and order"
+      "kind": "stand-in",
+      "source": "LAB stand-in: a scripted run opens it at script phase guard_caves_phase of raid_promise (ours); the encounter name and order are D1 knowledge"
      },
      "rewards": [
       {
@@ -844,13 +1025,18 @@
     {
      "id": "aksis",
      "name": "Aksis, Archon Prime",
-     "begins_on": "previous_complete",
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "guard_boss_phase"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": "Aksis, Archon Prime",
      "evidence": {
-      "kind": "d1-knowledge",
-      "source": "encounter name and order"
+      "kind": "stand-in",
+      "source": "LAB stand-in: a scripted run opens it at script phase guard_boss_phase of raid_promise (ours); the encounter name and order are D1 knowledge"
      },
      "rewards": [
       {
@@ -902,7 +1088,8 @@
    ],
    "needs_evidence": [
     "checkpoint placement (D1 knowledge)",
-    "each difficulty and Age of Triumph challenge rule (activity hashes: 260765522 level 42 tier 1, 430160982 level 42 tier 2, 1387993552 level 42 tier 1, 3356249023 level 42 tier 2)"
+    "each difficulty and Age of Triumph challenge rule (activity hashes: 260765522 level 42 tier 1, 430160982 level 42 tier 2, 1387993552 level 42 tier 1, 3356249023 level 42 tier 2)",
+    "LAB stand-in: 10 script phases but 5 encounters; phase to encounter pairing is ours; phases opening no encounter: nest_phase, nest_exit_phase, horizon_cinematic_phase, horizon_trench_phase, guard_phase"
    ]
   }
  ]
