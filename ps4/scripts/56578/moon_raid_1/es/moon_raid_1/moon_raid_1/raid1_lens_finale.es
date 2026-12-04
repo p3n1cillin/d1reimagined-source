@@ -118,7 +118,7 @@ script sc_finale():
         place_group([sq_thrall[i], sq_thrall_upper[i]], obj_thrall_waves)
         sleep_until(group_dead([sq_thrall[i], sq_thrall_upper[i]]))
     place_group([sq_thrall[4]], obj_thrall_waves)
-    sleep_until(sq_ultra_knight__boss.is_alive())
+    sleep_until_timeout(sq_ultra_knight__boss.is_alive(), 30)  # open value: a boss killed before it is seen standing must not hang the phase
     sleep_until(not sq_ultra_knight__boss.is_alive())
     boss_dead = true
 

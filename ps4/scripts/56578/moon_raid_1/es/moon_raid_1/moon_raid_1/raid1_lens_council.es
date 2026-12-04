@@ -153,7 +153,7 @@ script sc_council():
     place_group(boss_room_squads(), obj_boss_room)
     place_group(sq_ogres, obj_boss_room)
     place_group(sq_ogre_acolytes, obj_boss_room)
-    sleep_until(sq_boss__cell_1.is_alive())
+    sleep_until_timeout(sq_boss__cell_1.is_alive(), 30)  # open value: a boss killed before it is seen standing must not hang the phase
     sleep_until(not sq_boss__cell_1.is_alive())
     council_done = true
 
