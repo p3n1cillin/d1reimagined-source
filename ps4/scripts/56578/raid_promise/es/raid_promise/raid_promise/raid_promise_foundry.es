@@ -81,7 +81,7 @@ script sc_foundry():
         sleep_until(group_dead([sq_grunts_center[round], sq_grunts_right[round], sq_grunts_left[round]]))
     place_group(shanks(), obj_shank)
     sleep_until(group_dead(shanks()))
-    sleep_until(sq_machine__boss.is_alive())
+    sleep_until_timeout(sq_machine__boss.is_alive(), 30)  # open value: a boss killed before it is seen standing must not hang the phase
     sleep_until(not sq_machine__boss.is_alive())
     boss_dead = true
 

@@ -66,7 +66,7 @@ const PHASE_BUNDLE = {
 };
 
 const ASSIST_SECONDS = 20;
-const LIMIT_SECONDS = 7200;
+const LIMIT_SECONDS = 7200; // ours: a generous replay budget in script seconds, not a game value
 
 const skipCompile = findBullshcript() ? false : "no built BullShcript checkout (set D1_BULLSHCRIPT_DIR)";
 const bundlesFile = bundlesPathFor("raid_promise");
@@ -92,7 +92,7 @@ function sourceFiles(dir) {
 describe("the Wrath of the Machine script folder", () => {
   it("carries the licence header in every script", () => {
     const files = sourceFiles(FOLDER);
-    assert.ok(files.length >= 25, "the folder has its scripts");
+    assert.ok(files.length >= 25, "the folder has its scripts"); // ours: a floor just under the folder's script count
     for (const path of files) {
       const head = readFileSync(path, "utf8").split("\n", 2);
       assert.match(head[0], /^# SPDX-FileCopyrightText: /, path);

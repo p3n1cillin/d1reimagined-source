@@ -109,7 +109,7 @@ script sc_war_rig():
     place_group(second_stage_small(), obj_p2)
     sleep_until(group_dead(second_stage_small()))
     place_group([sq_p2_drop_squad_war_rig_cpt, sq_p2_drop_squad_war_rig_vandals], obj_p2)
-    sleep_until(sq_p2_drop_squad_war_rig_cpt__captain.is_alive())
+    sleep_until_timeout(sq_p2_drop_squad_war_rig_cpt__captain.is_alive(), 30)  # open value: a boss killed before it is seen standing must not hang the phase
     sleep_until(not sq_p2_drop_squad_war_rig_cpt__captain.is_alive())
     place_group(second_stage_large(), obj_p2)
     sleep_until(group_dead(second_stage_large()))

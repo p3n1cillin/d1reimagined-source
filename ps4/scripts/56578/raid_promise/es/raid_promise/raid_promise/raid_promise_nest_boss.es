@@ -90,7 +90,7 @@ script sc_nest_boss():
     sleep_until(sq_machine__boss.get_health_fraction() < 0.5)  # community, unverified
     place_group(second_phase(), obj_add_waves)
     sleep_until(group_dead(second_phase()))
-    sleep_until(sq_machine__boss.is_alive())
+    sleep_until_timeout(sq_machine__boss.is_alive(), 30)  # open value: a boss killed before it is seen standing must not hang the phase
     sleep_until(not sq_machine__boss.is_alive())
     boss_dead = true
 

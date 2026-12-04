@@ -62,7 +62,7 @@ script sc_aksis():
         sleep_until(boss.safe_zone[round].reached())
     sleep_until(boss.sq_boss__boss.get_health_fraction() < 0.05)  # community, uncited
     sleep_until(boss.safe_zone[3].reached())
-    sleep_until(boss.sq_boss__boss.is_alive())
+    sleep_until_timeout(boss.sq_boss__boss.is_alive(), 30)  # open value: a boss killed before it is seen standing must not hang the phase
     sleep_until(not boss.sq_boss__boss.is_alive())
     boss_dead = true
 
