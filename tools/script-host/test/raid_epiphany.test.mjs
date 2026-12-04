@@ -36,15 +36,19 @@ const PHASES = [
   "oryx_boss_phase",
 ];
 
-// Script seconds the replay may take with an assist of ASSIST_SECONDS.
+// Test budgets, ours: an assist of 20 s (the lab's usual) and an hour of script time (the replay
+// needs under 2700 s). Not content or community values.
 const ASSIST_SECONDS = 20;
 const LIMIT_SECONDS = 3600;
 
 const skipCompile = findBullshcript() ? false : "no built BullShcript checkout (set D1_BULLSHCRIPT_DIR)";
 const bundlesFile = bundlesPathFor("raid_epiphany");
+const mainDir = process.env.D1_SCRIPTS_DIR;
 const skipReplay = skipCompile
   ? skipCompile
-  : !bundlesFile
+  : !(mainDir && existsSync(mainDir))
+    ? "D1_SCRIPTS_DIR is not set to the local restored-scripts folder (the shared story_common binder comes from it)"
+    : !bundlesFile
     ? "D1_BUNDLES_DIR is not set to the content export folder holding raid_epiphany.json"
     : false;
 if (skipReplay) {
@@ -92,7 +96,7 @@ describe("the King's Fall script folder", () => {
 describe("the King's Fall replay on the content export", { skip: skipReplay }, () => {
   it("runs from phase 0 to activity_complete through every encounter in order, every assist logged", async () => {
     const bs = await loadBullshcript();
-    const scripts = ScriptSet.fromDir(bs.api, FOLDER);
+    const scripts = ScriptSet.fromDirWithShared(bs.api, FOLDER, mainDir);
     const bundles = readBundlesFile(bundlesFile);
     const session = await ActivitySession.create({
       activity: "raid_epiphany",
@@ -143,5 +147,35 @@ describe("the King's Fall replay on the content export", { skip: skipReplay }, (
       assists.length,
       "every assist is logged"
     );
+  });
+});
+
+describe("a per-activity folder with shared files from the main folder", { skip: skipCompile }, () => {
+  it("takes the shared binders it lacks, lets its own win, and logs where each came from", async () => {
+    const { mkdtempSync, mkdirSync, rmSync, writeFileSync } = await import("node:fs");
+    const { tmpdir } = await import("node:os");
+    const bs = await loadBullshcript();
+    const root = mkdtempSync(join(tmpdir(), "d1-shared-"));
+    try {
+      const put = (dir, path, text) => {
+        mkdirSync(dirname(join(root, dir, path)), { recursive: true });
+        writeFileSync(join(root, dir, path), text);
+      };
+      const binder = (name, extra) =>
+        `@activity_bundle("${name}")\nclass c_encounter__${name} : c_encounter:\n    int ${extra}\n`;
+      put("main", "bs/activities/common/a_common.bs", binder("a_common", "from_main"));
+      put("main", "bs/activities/common/b_common.bs", binder("b_common", "from_main"));
+      put("main", "es/world/not_shared.es", "int x\n");
+      put("own", "bs/activities/common/b_common.bs", binder("b_common", "from_own"));
+      const lines = [];
+      const set = ScriptSet.fromDirWithShared(bs.api, join(root, "own"), join(root, "main"), (t) => lines.push(t));
+      assert.deepEqual([...set.byPath.keys()].sort(), ["bs/activities/common/a_common.bs", "bs/activities/common/b_common.bs"]);
+      assert.match(set.byPath.get("bs/activities/common/b_common.bs").text, /from_own/, "the activity's folder wins");
+      assert.match(set.byPath.get("bs/activities/common/a_common.bs").text, /from_main/);
+      assert.ok(lines.some((l) => l.includes("a_common.bs") && l.includes("main script folder")));
+      assert.ok(lines.some((l) => l.includes("b_common.bs") && l.includes("activity's folder")));
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
   });
 });

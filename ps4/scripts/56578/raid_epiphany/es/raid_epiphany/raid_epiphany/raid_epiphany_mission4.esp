@@ -8,6 +8,7 @@
 # (community (Destinypedia), unverified). The chest and the teleporters the
 # phase row carries open after he falls.
 
+# our guess: retail's flag is unknown
 @hard_wipe()
 raid_epiphany_objective po_defeat_boss
 raid_epiphany_chest chest_reward

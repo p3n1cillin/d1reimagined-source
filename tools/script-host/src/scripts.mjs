@@ -20,6 +20,8 @@ import {
 
 const ARRAY_TYPE = /^(static|dynamic)_array<\s*([A-Za-z_]\w*)\s*(?:,\s*(\d+)\s*)?>$/;
 const MAX_DEPTH = 8;
+// Folders of a main script folder an activity folder may borrow from.
+const SHARED_PREFIXES = ["bs/activities/common/", "es/utility_scripts/"];
 
 // D1_SCRIPTS_DIR, or for one activity the folder D1_SCRIPTS_DIR_FOR names (lab): `activity=folder`
 // entries separated by `;`. It lets one activity run another restored revision of its scripts, for
@@ -68,6 +70,19 @@ export class ScriptSet {
   static fromDir(api, dir) {
     const folder = api.loadScriptFolder(dir);
     return new ScriptSet(api, folder.files, { dir });
+  }
+
+  // A per-activity folder (D1_SCRIPTS_DIR_FOR) plus the shared files it lacks, from the main
+  // folder (D1_SCRIPTS_DIR): the common binders and utility scripts. The per-activity folder
+  // wins on a path both have. `log` is told which shared files came from where.
+  static fromDirWithShared(api, dir, sharedDir, log = () => {}) {
+    const own = api.loadScriptFolder(dir).files;
+    const have = new Set(own.map((f) => f.path));
+    const isShared = (f) => SHARED_PREFIXES.some((p) => f.path.startsWith(p));
+    const shared = api.loadScriptFolder(sharedDir).files.filter((f) => isShared(f) && !have.has(f.path));
+    for (const f of shared) log(`shared script ${f.path} from the main script folder`);
+    for (const f of own.filter(isShared)) log(`shared script ${f.path} from the activity's folder`);
+    return new ScriptSet(api, [...own, ...shared], { dir });
   }
 
   // The compiled class decl of a file (its first class), or undefined.

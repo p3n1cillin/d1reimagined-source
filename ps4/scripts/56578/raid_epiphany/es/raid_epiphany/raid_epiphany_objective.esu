@@ -15,15 +15,15 @@ sequence _completion_sequence
 # Shown as incoming, the incoming line plays, then it goes active.
 def announce():
     _player_objective.set_incoming()
-    sleep(2)
+    sleep(2)  # convention from the restored scripts, unverified
     _incoming_sequence.start()
-    sleep_until_timeout(_incoming_sequence.is_done(), 10)
+    sleep_until_timeout(_incoming_sequence.is_done(), 10)  # convention from the restored scripts, unverified
     _player_objective.set_active()
 
 # The completion line plays, the objective ticks over and clears.
 def finish():
     _completion_sequence.start()
-    sleep_until_timeout(_completion_sequence.is_done(), 10)
+    sleep_until_timeout(_completion_sequence.is_done(), 10)  # convention from the restored scripts, unverified
     _player_objective.set_complete()
-    sleep(2)
+    sleep(2)  # convention from the restored scripts, unverified
     _player_objective.clear()

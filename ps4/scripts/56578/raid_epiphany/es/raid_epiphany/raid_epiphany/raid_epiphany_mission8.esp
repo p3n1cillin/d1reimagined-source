@@ -8,6 +8,7 @@
 # the chest and the way on (pm_door_to_scepter_complete). Hard wipe armed
 # (retail's flag is unknown).
 
+# our guess: retail's flag is unknown
 @hard_wipe()
 raid_epiphany_objective po_scepter
 raid_epiphany_chest chest_reward

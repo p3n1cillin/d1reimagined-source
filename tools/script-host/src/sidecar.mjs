@@ -50,11 +50,17 @@ export class Sidecar {
     this.write({ fatal, text, type: "error" });
   }
 
-  async scriptSet(bs, dir) {
-    if (!this.scriptSets.has(dir)) {
-      this.scriptSets.set(dir, ScriptSet.fromDir(bs.api, dir));
+  async scriptSet(bs, dir, sharedDir) {
+    const key = sharedDir ? `${dir}|${sharedDir}` : dir;
+    if (!this.scriptSets.has(key)) {
+      this.scriptSets.set(
+        key,
+        sharedDir
+          ? ScriptSet.fromDirWithShared(bs.api, dir, sharedDir, (t) => this.write({ text: t, type: "log" }))
+          : ScriptSet.fromDir(bs.api, dir)
+      );
     }
-    return this.scriptSets.get(dir);
+    return this.scriptSets.get(key);
   }
 
   async hello(msg) {
@@ -73,7 +79,10 @@ export class Sidecar {
     if (!dir) {
       return this.error("no script folder: set D1_SCRIPTS_DIR or send scripts_dir", true);
     }
-    const scripts = await this.scriptSet(bs, dir);
+    // An activity's own folder (D1_SCRIPTS_DIR_FOR) borrows the shared binders from D1_SCRIPTS_DIR.
+    const main = env.D1_SCRIPTS_DIR;
+    const sharedDir = !msg.scripts_dir && main && main !== dir ? main : undefined;
+    const scripts = await this.scriptSet(bs, dir, sharedDir);
     const incidents = IncidentTable.load(msg.incidents_path);
     const bundlesPath = msg.bundles_path ?? bundlesPathFor(msg.activity, env);
     const bundles = msg.bundles ?? (bundlesPath ? readBundlesFile(bundlesPath) : undefined);

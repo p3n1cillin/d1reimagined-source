@@ -14,5 +14,8 @@ def spawn():
     spawner_object.create()
     _squad.place()
 
+def respawn():
+    _squad.respawn()
+
 def is_clear():
     return _squad.alive_count() == 0

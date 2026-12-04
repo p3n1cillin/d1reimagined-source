@@ -13,8 +13,13 @@ A project-authored BullShcript script for Destiny 1's King's Fall raid (activiti
   **community's description of the D1 raid** (Destinypedia: King's Fall, Warpriest and Golgoroth pages,
   read 4 Dec 2026; D1 parts only, D2 changes excluded). Fukugen's scripts were read only for the
   conventions (decorators, phases, objectives, archetype classes); no text is taken from them.
-- The two small shared pieces, `bs/activities/common/story_common.bs` (the lifetime binder, fixed by the
-  bundle's rows) and `raid_epiphany_objective.esu`, are our own wording of what the rows dictate.
+- `raid_epiphany_objective.esu` follows the restored scripts' objective idiom (the API calls and their
+  order: incoming, sequence, active; completion sequence, complete, clear); the bodies are written
+  here, not copied. Its `sleep(2)` and timeout `10` are conventions from those scripts, unverified.
+- **The shared `story_common` binder is not in this folder.** The bundle's lifetime rows need it and it
+  is functionally the restored scripts' binder (the rows dictate it), so this repository does not carry
+  it: the loader takes it from the local restored-scripts folder (`D1_SCRIPTS_DIR`). Nothing from that
+  folder is in this repository.
 - **Everything here is offline.** It compiles, and it replays from phase 0 to `activity_complete` in the
   sidecar against the content export with the lab assist releasing player-only waits. Nothing has been
   seen in game. The mechanics are the community's description, level-matched to the rows; where a
@@ -98,6 +103,12 @@ All carry `community (Destinypedia), unverified` in the script:
   shooting rounds" or "ten minutes"; both are used, the timer only runs).
 - Counts taken from rows instead: six statue locks, three monoliths, four waves and four backfills,
   six waves and six runes, four door plates, four ziggurats, three lure triggers.
+- Oryx cycles: five is the community's; four platforms come from the rows, so which platform the fifth
+  cycle uses is our guess (it wraps to the first, whose squads are brought back with `respawn()`, which
+  BullShcript's NATIVES.md describes as bringing a squad back up to the number placed, never placed
+  twice). The aura knight likewise is placed once and respawned.
+- Test budgets (assist 20 s, 3600 s limit) and `end_game(30)` are conventions from the restored scripts
+  and the assist docs, not content or community values.
 - Armed hard wipes (Warpriest, Golgoroth, Daughters, Oryx) are our guess; retail's flags are unknown.
 - The order of squads within a round and which wave answers which round are ours, not data.
 
@@ -129,9 +140,15 @@ All carry `community (Destinypedia), unverified` in the script:
 
 ## Loading it
 
-`scripts.mjs` takes a folder with `es/<destination>/...` and `bs/...` under it; this folder is such a
-folder (destination `raid_epiphany`). It has its own `story_common` binder, so it is loaded **instead
-of** the 56578 folder for this one activity:
+`scripts.mjs` takes a folder with `es/<destination>/...` under it; this folder is such a folder
+(destination `raid_epiphany`). The encounter and mission files sit one level below the root
+(`es/raid_epiphany/raid_epiphany/`) on purpose: the root and the shared helper archetypes (`*.esu`)
+are in `es/raid_epiphany/`, the encounters and phases in the activity folder, as the restored scripts
+lay out a world and an activity. The folder has no `story_common` binder: when an activity loads from a
+`D1_SCRIPTS_DIR_FOR` folder and `D1_SCRIPTS_DIR` is set, the loader also takes the shared files this
+folder lacks (`bs/activities/common/`, `es/utility_scripts/`) from `D1_SCRIPTS_DIR`, this folder winning
+on a conflict, and logs which came from where. **`D1_SCRIPTS_DIR` is therefore required**, pointing at
+the local restored-scripts folder.
 
 ```sh
 D1_SCRIPTS_DIR=<fukugen 56578 folder> \
@@ -149,6 +166,6 @@ uses `164:160`).
 
 `node --test` in `tools/script-host` runs `test/raid_epiphany.test.mjs`: licence headers, the folder
 compiles with no errors and starts `raid_epiphany` with nine phases in order, and, with
-`D1_BUNDLES_DIR` set (it skips with a printed reason otherwise), the offline replay with assist 20 seconds from
+`D1_BUNDLES_DIR` and `D1_SCRIPTS_DIR` set (it skips with a printed reason otherwise), the offline replay with assist 20 seconds from
 phase 0 to `activity_complete` through the nine phases in order, nothing unresolved, no failed
 thread, every assist logged.
