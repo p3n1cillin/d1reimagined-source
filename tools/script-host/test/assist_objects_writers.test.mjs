@@ -66,6 +66,15 @@ ${common}
 script main():
     sleep_until(assist_chain.captain_is_dead())
 `,
+  // a wait mixing an assistable read with a variable the held-back chain writes
+  assist_mixed: `player_trigger pt_m
+encounter_handle assist_mixed
+squad sq_after
+${common}
+script main():
+    sleep_until(pt_m.is_triggered() and assist_mixed.cap_dead)
+    sq_after.place()
+`,
 };
 
 // text added to a bundle's own .es
@@ -86,6 +95,8 @@ script sc_cap():
     cap_dead = true
 `,
 };
+
+BUNDLE_EXTRA.assist_mixed = BUNDLE_EXTRA.assist_chain;
 
 const FILES = [
   ...SYNTHETIC_FILES,
@@ -263,6 +274,50 @@ describe("assist: a writer started by a held-back script of its file", { skip },
     s.activeBundles.add(s.own);
     const note = s.assist.writersNote("assist_chain.captain_is_dead()", undefined);
     assert.match(note, /cap_dead is written by sc_cap \(assist_chain\.es\): no live thread$/);
+  });
+});
+
+describe("assist: a wait mixing an assistable read with a held-back writer's variable", { skip }, () => {
+  async function mixed(kinds, active = true) {
+    const { assist } = assistFromEnv({ D1_AH_SCRIPTS_ASSIST: "5", D1_AH_SCRIPTS_ASSIST_KINDS: kinds });
+    const s = await started("assist_mixed", assist);
+    if (active) s.handle({ bundles: [0x1badcafe], type: "active_bundles" });
+    s.own = s.scripts.files.find((f) => f.path.endsWith("assist_mixed/assist_mixed.es")).activityBundle >>> 0;
+    return s;
+  }
+  it("activates the writer's bundle, keeps the trigger override, and releases", async () => {
+    const s = await mixed("trigger,squad");
+    assert.ok(!s.activeBundles.has(s.own));
+    const out = run(s, 40);
+    const lines = assistLines(out).filter((m) => /pt_m|is_triggered/.test(m.text));
+    assert.ok(s.activeBundles.has(s.own), JSON.stringify(logs(out).slice(-5)));
+    assert.match(lines[0].text, new RegExp(`bundle ${s.own.toString(16)} active`));
+    assert.match(lines[0].text, /native reads stay overridden/);
+    assert.equal(lines.length, 2, JSON.stringify(logs(out).map((m) => m.text).slice(-8)));
+    assert.match(lines[1].text, /\[trigger=true\/0\]/);
+    assert.ok(placed(out).length > 0, "the wait ended");
+  });
+  it("an unrelated bundle is not activated", async () => {
+    const s = await mixed("trigger");
+    s.activeBundles.add(0xabc);
+    run(s, 40);
+    assert.deepEqual([...s.assist.extraBundles], [s.own]);
+  });
+  it("with the writer not held back the diagnostic names it and nothing is activated", async () => {
+    const s = await mixed("trigger");
+    s.activeBundles.add(s.own);
+    const out = run(s, 40);
+    assert.equal(s.assist.extraBundles.size, 0);
+    const line = logs(out).find((m) => /not released/.test(m.text));
+    assert.ok(line, JSON.stringify(logs(out).slice(-5)));
+    assert.match(line.text, /cap_dead is written by/);
+  });
+  it("without the knob nothing is installed", async () => {
+    const s = await started("assist_mixed", undefined);
+    s.handle({ bundles: [0x1badcafe], type: "active_bundles" });
+    const out = run(s, 40);
+    assert.equal(assistLines(out).length, 0);
+    assert.equal(placed(out).length, 0);
   });
 });
 
