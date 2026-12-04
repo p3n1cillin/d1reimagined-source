@@ -1134,7 +1134,7 @@ pub struct AssistKnob {
 }
 
 /// The kinds the sidecar assists when `D1_AH_SCRIPTS_ASSIST_KINDS` is empty.
-pub const ASSIST_DEFAULT_KINDS: &str = "squad,trigger,interactable,cinematic";
+pub const ASSIST_DEFAULT_KINDS: &str = "squad,trigger,interactable,cinematic,ready";
 
 /// The text the sidecar's assist lines begin with (tools/script-host/src/assist.mjs).
 pub const ASSIST_LOG_PREFIX: &str = "⚠ ASSIST (lab, synthetic):";
