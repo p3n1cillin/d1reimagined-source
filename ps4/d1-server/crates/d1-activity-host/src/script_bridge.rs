@@ -2446,7 +2446,10 @@ impl ScriptBridge {
                             self.relist_phase_slice(region);
                         }
                     }
-                    self.resend_on_slice_report(region);
+                    // Only a report that names a slice set (0x3FF = none yet) spends the one re-send.
+                    if region != 0x3FF {
+                        self.resend_on_slice_report(region);
+                    }
                 }
             }
             _ => {}
@@ -6097,6 +6100,9 @@ mod tests {
         b.on_client_message(&join(2), 165, HOST, t);
         run_for(&mut b, &mut t, 0.25, &mut wire);
         assert_eq!(fulls(&shared), 1);
+        b.on_client_message(&slice_unnamed(0x3FF), 165, HOST, t);
+        run_for(&mut b, &mut t, 0.25, &mut wire);
+        assert_eq!(fulls(&shared), 1, "a report of no slice set (0x3FF) does not spend the re-send");
         b.on_client_message(&slice_unnamed(25), 165, HOST, t);
         run_for(&mut b, &mut t, 0.25, &mut wire);
         assert_eq!(fulls(&shared), 2, "the report before any udt 6: the full list again");
