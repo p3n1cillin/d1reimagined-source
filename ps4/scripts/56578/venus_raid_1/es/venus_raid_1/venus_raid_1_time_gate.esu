@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\venus_raid_1\venus_raid_1_time_gate.esu
+#
+# One of the Glass Throne's four time gates (rows vex_raid_time_gate_past_a,
+# _past_b, future_a and future_b): two sources, the gate itself and six
+# destinations. Which destination a source sends a player to is not in the
+# rows; the gate is raised with all its pieces. Our name for the class.
+
+object _source_a
+object _source_b
+object _time_gate
+object _destination_a
+object _destination_b
+object _destination_c
+object _destination_d
+object _destination_e
+object _destination_f
+
+def open():
+    _source_a.create()
+    _source_b.create()
+    _time_gate.create()
+    _destination_a.create()
+    _destination_b.create()
+    _destination_c.create()
+    _destination_d.create()
+    _destination_e.create()
+    _destination_f.create()
+
+def close():
+    _time_gate.delete_object()

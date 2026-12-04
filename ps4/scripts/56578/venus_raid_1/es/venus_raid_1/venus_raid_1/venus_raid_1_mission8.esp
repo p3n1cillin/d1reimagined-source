@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\venus_raid_1\venus_raid_1\venus_raid_1_mission8.esp
+#
+# Phase 8, throne_phase00: the jump across the chasm, in raid_throne (slice
+# set 144, reached at 2229.2 s in the capture). No darkness here. The phase's
+# monitor pm_chasm_end over tv_chasm_end is the far side. pm_throne01_encounter
+# (over tv_throne01_encounter) is not used: it is the party at the throne
+# room's door and the rows do not say what starts there. Which of the
+# throne's three phases is which encounter is inferred (README).
+
+venus_raid_1_objective raid_phase07_objective
+trigger_volume tv_chasm_end
+player_monitor pm_chasm_end bind(tv_chasm_end)
+encounter_handle enc_raid_blocks
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    raid_phase07_objective.announce()
+    enc_raid_blocks.begin()
+    sleep_until(pm_chasm_end.test_any_inside())
+    sleep_until(enc_raid_blocks.cleared())
+    raid_phase07_objective.finish()

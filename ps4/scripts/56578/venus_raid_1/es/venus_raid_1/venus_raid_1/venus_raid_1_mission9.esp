@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\venus_raid_1\venus_raid_1\venus_raid_1_mission9.esp
+#
+# Phase 9, throne_phase01: the Gatekeepers (INFERRED, weak: the throne region
+# has three phases and three encounters and nothing in the content says which
+# is which; the relic bundle's waves, three hydras with warp gates and its
+# centre pillar fit the community's Gatekeepers, README). pt_entrance_door is
+# the party at the throne room's door (the capture reports it at 2312 s,
+# 50 s before the hard-wipe window opens at 2361.8 s); pt_future_relic and
+# pt_past_relic are the two relics reaching their volumes. The capture reports
+# pt_past_relic at 2593.6 s, inside the Atheon window: the triggers may be
+# armed whichever phase is active. Hard wipe is armed here.
+
+@hard_wipe()
+venus_raid_1_objective raid_phase05_objective
+trigger_volume tv_entrance_door
+player_trigger pt_entrance_door bind(tv_entrance_door)
+trigger_volume tv_future_relic
+player_trigger pt_future_relic bind(tv_future_relic)
+trigger_volume tv_past_relic
+player_trigger pt_past_relic bind(tv_past_relic)
+encounter_handle enc_raid_throne_relic
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    raid_phase05_objective.announce()
+    sleep_until(pt_entrance_door.is_triggered())
+    enc_raid_throne_relic.begin()
+    sleep_until(pt_future_relic.is_triggered())
+    sleep_until(pt_past_relic.is_triggered())
+    sleep_until(enc_raid_throne_relic.cleared())
+    raid_phase05_objective.finish()

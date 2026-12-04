@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\venus_raid_1\venus_raid_1_oracle.esu
+#
+# One Vex Oracle station. Every oracle row group of the raid has this shape
+# (vex_security_<note> in the Oracles' bundle, oracle[n] and oracle_h[n] at the
+# Templar, oracle_present_* and ultra_minotaur_oracle_*[n] at the Gatekeepers
+# and Atheon): the oracle to destroy, the hop-on that pairs with it and the
+# sound line. The tier hostile object and its filter are not written. Our name.
+
+object _destruct
+object _hop_on
+sequence _sound
+
+def appear():
+    _destruct.create()
+    _hop_on.create()
+    _sound.start()
+
+def vanish():
+    _destruct.delete_object()
+
+def destroyed():
+    return not _destruct.is_alive()

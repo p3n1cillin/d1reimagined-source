@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\venus_raid_1\venus_raid_1\venus_raid_1_mission5.esp
+#
+# Phase 5, bridge_phase03: the Templar. The Aegis relic (the prefab
+# venus_raid_relic_1) stands when the phase begins and the Templar is
+# summoned with it (community (Destinypedia), unverified). The phase ends at
+# pt_phase03_end. Hard wipe is armed here (the capture re-arms it at 1537 s).
+# The relic container (tv_relic_container, om_relic_container, of_relic) and
+# the expulsion action point (ps_boss_expulsion) are not written: the rows do
+# not say what they do.
+
+@hard_wipe()
+venus_raid_1_objective raid_phase03_objective
+venus_raid_1_relic venus_raid_relic_1
+trigger_volume tv_phase03_end
+player_trigger pt_phase03_end bind(tv_phase03_end)
+encounter_handle enc_raid_bridge_boss
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    raid_phase03_objective.announce()
+    venus_raid_relic_1.raise()
+    enc_raid_bridge_boss.begin()
+    sleep_until(enc_raid_bridge_boss.cleared())
+    sleep_until(pt_phase03_end.is_triggered())
+    raid_phase03_objective.finish()

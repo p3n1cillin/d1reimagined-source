@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\venus_raid_1\venus_raid_1_switch_pillar.esu
+#
+# One of the opening's three switch pillars (rows left_switch_pillar.*,
+# right_switch_pillar.* and center_switch_pillar.*): the altar, the volume
+# the party stands in and the monitor over it, and the objective the pillar's
+# defenders take. The attack-point sets and firing areas are not written. The
+# community (Destinypedia, unverified) calls them the three sync plates.
+# Our name for the class.
+
+trigger_volume _volume
+player_monitor pm_volume bind(_volume)
+objective _ai_objective
+object o_altar
+
+def raise():
+    o_altar.create()
+
+def assign(sq):
+    sq.set_objective(_ai_objective)
+
+def held():
+    return pm_volume.test_any_inside()
