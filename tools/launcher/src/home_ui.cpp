@@ -43,7 +43,15 @@ std::vector<Tile> tilesFor(const HomeModel& m) {
         std::string tag = "Not checked";
         std::string body = "Not checked yet. Open Setup to point the launcher at your game dump.";
         const d1l_wizard::Summary& s = m.setup;
-        if (s.state == d1l_wizard::Summary::State::Checking) {
+        using Problem = d1l_wizard::Summary::Problem;
+        if (s.problem == Problem::ScriptMissing) {
+            tag = "Script missing";
+            body = "The setup script is missing, so this copy of Destiny is incomplete. Download the release again.";
+        } else if (s.problem == Problem::TimedOut) {
+            body = "The setup check did not finish in time. Open Setup to run it again.";
+        } else if (s.problem == Problem::NoResults) {
+            body = "The setup check printed no results. Open Setup to run it again.";
+        } else if (s.state == d1l_wizard::Summary::State::Checking) {
             tag = "Checking...";
             body = "Checking your setup...";
         } else if (s.state != d1l_wizard::Summary::State::Unknown) {
@@ -163,7 +171,9 @@ HomeAct drawHome(HomeState& st, const HomeModel& m, ImVec2 size, float dt, bool&
     }
     if (m.tester) {
         const d1l_wizard::Summary& s = m.setup;
-        const char* label = "Setup not checked";
+        const char* label = s.problem == d1l_wizard::Summary::Problem::TimedOut ? "Setup not checked (timed out)"
+                            : s.problem == d1l_wizard::Summary::Problem::ScriptMissing ? "Setup script missing"
+                                                                                        : "Setup not checked";
         Icon icon = Icon::Bang;
         PillLook look{colour::secondary, rgba(255, 255, 255, 0.06f), rgba(255, 255, 255, 0.2f)};
         if (s.state == d1l_wizard::Summary::State::Complete) {

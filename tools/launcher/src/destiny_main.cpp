@@ -90,6 +90,7 @@ struct App {
     bool wasSettingsOpen = false;
     d1ui::HomeAct pending;     // what the frame asked for, run after the frame
     bool closeAsked = false;
+    bool gfxReported = false;  // the "lost the graphics device" box was shown
 } app;
 
 constexpr wchar_t kChoosePrompt[] = L"Choose where to start";
@@ -628,7 +629,15 @@ void renderFrame() {
     d1ui::beginLayout(size);
     ImGuiIO& io = ImGui::GetIO();
     io.ConfigFlags = d1l_wizard::isOpen() ? ImGuiConfigFlags_NavEnableKeyboard : ImGuiConfigFlags_None;
-    d1ui::gfxBegin();
+    if (!d1ui::gfxBegin()) {
+        // The device was lost and could not be rebuilt (hardware or software): say so once and end cleanly.
+        if (!app.gfxReported) {
+            app.gfxReported = true;
+            MessageBoxW(app.window, L"Destiny lost its Direct3D 11 graphics device and could not create a new one.  Close other graphics-heavy programs, update the graphics driver and start Destiny again.",                         L"Destiny stopped", MB_OK | MB_ICONERROR);
+            PostMessageW(app.window, WM_CLOSE, 0, 0);
+        }
+        return;
+    }
     ImGui::SetNextWindowPos(ImVec2(0, 0));
     ImGui::SetNextWindowSize(size);
     constexpr ImGuiWindowFlags kRoot = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoSavedSettings |
@@ -665,7 +674,8 @@ void renderFrame() {
 void runPending() {
     const d1ui::HomeAct act = app.pending;
     app.pending = {};
-    d1l_wizard::afterFrame(app.window);
+    bool did = d1l_wizard::afterFrame(app.window);
+    if (did) invalidate();
     if (app.closeAsked) {
         app.closeAsked = false;
         if (d1l_wizard::isOpen() && d1l_wizard::requestClose(app.window)) invalidate();
@@ -725,7 +735,13 @@ LRESULT CALLBACK wndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         const UINT dpi = GetDpiForWindow(w);
         RECT r{0, 0, MulDiv(960, static_cast<int>(dpi), 96), MulDiv(600, static_cast<int>(dpi), 96)};
         AdjustWindowRectExForDpi(&r, WS_OVERLAPPEDWINDOW, FALSE, 0, dpi);
-        reinterpret_cast<MINMAXINFO*>(lp)->ptMinTrackSize = {r.right - r.left, r.bottom - r.top};
+        LONG minW = r.right - r.left, minH = r.bottom - r.top;
+        MONITORINFO mi{sizeof mi};
+        if (GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), &mi)) {  // never larger than the screen's work area
+            minW = std::min(minW, mi.rcWork.right - mi.rcWork.left);
+            minH = std::min(minH, mi.rcWork.bottom - mi.rcWork.top);
+        }
+        reinterpret_cast<MINMAXINFO*>(lp)->ptMinTrackSize = {minW, minH};
         return 0;
     }
     case WM_DPICHANGED: {
@@ -904,9 +920,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     DwmSetWindowAttribute(app.window, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof dark);
     app.textFont = CreateFontW(18, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);  // the folder pickers
-    if (!d1ui::gfxInit(app.window)) {
-        MessageBoxW(nullptr, L"Destiny needs Direct3D 11 to draw its window, and it could not be started on this PC.", L"Destiny could not start",
-                    MB_OK | MB_ICONERROR);
+    const d1ui::GfxInit gfx = d1ui::gfxInit(app.window);
+    if (gfx != d1ui::GfxInit::Ok) {
+        MessageBoxW(nullptr,
+                    gfx == d1ui::GfxInit::NoFonts ? L"Destiny could not load its built-in fonts. This copy of Destiny.exe is damaged: download the release again."
+                                                  : L"Destiny needs Direct3D 11 to draw its window, and it could not be started on this PC (neither a graphics card nor the software renderer).",
+                    L"Destiny could not start", MB_OK | MB_ICONERROR);
         d1ui::gfxShutdown();
         return 1;
     }
@@ -946,6 +965,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         const bool minuteChanged = app.lastMinute != t.wHour * 60 + t.wMinute;
         const ULONGLONG now = GetTickCount64();
         const bool visible = IsWindowVisible(app.window) && !IsIconic(app.window);
+        if (!visible) {  // minimised or hidden: draw nothing and wake only for messages
+            app.redraw = 0;
+            app.animating = false;
+        }
         const bool wanted = app.redraw > 0 || app.animating || minuteChanged;
         if (visible && wanted && (app.redraw > 0 || minuteChanged || now - lastRender >= 33)) {
             renderFrame();
@@ -954,7 +977,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             runPending();
             if (!app.window) break;
         }
-        DWORD wait = 1000;  // idle: wake for the clock
+        DWORD wait = visible ? 1000 : INFINITE;  // idle: wake for the clock (not while hidden)
         if (app.redraw > 0 || app.animating) wait = 8;
         if (app.animating && app.redraw == 0) {
             const ULONGLONG since = GetTickCount64() - lastRender;

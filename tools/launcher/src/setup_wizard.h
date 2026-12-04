@@ -25,6 +25,9 @@ bool testerMode();
 struct Summary {
     enum class State { Unknown, Checking, Complete, Needed };
     State state = State::Unknown;
+    // Why there is no usable result: the script could not run in time, printed nothing, or is missing from this copy.
+    enum class Problem { None, TimedOut, NoResults, ScriptMissing };
+    Problem problem = Problem::None;
     int passed = 0, total = 0;
     std::vector<std::string> failed;  // plain labels of the failed checks
 };
@@ -46,8 +49,9 @@ bool requestClose(HWND parent);
 bool draw(ImVec2 size);
 // The main window got kMsgDone.
 void onWorkerDone();
-// Runs what the screen asked for that must not happen inside a frame (the folder pickers). Call after the frame.
-void afterFrame(HWND parent);
+// Runs what the screen asked for that must not happen inside a frame (the folder pickers, the refusal box of Close). Call
+// after the frame; true when something was done (draw again).
+bool afterFrame(HWND parent);
 
 // Runs the setup checks (d1-tester-setup.ps1 -Json) and returns the failed ones, each with its fix, except
 // emulator_config (a session start writes that file). "" when nothing blocks a start. Blocks: use a worker thread.

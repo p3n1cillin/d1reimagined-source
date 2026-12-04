@@ -17,7 +17,9 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -48,6 +50,7 @@ struct JobState {
     unsigned long exitCode = 1;
     std::wstring note;  // a problem that stopped the job (script missing, UAC declined...)
     bool networkLeftRunning = false;  // the elevated network setup outlived the wait
+    Summary::Problem problem = Summary::Problem::None;
 };
 
 constexpr size_t kBox = 2048;
@@ -66,6 +69,7 @@ struct Wizard {
     std::string status;                    // the line under the buttons
     float scroll = 0.0f;
     int pendingBrowse = 0;  // 1 data folder, 2 game dump: opened after the frame
+    bool pendingClose = false;  // the Close button: handled after the frame (it may show a message box)
 } w;
 
 // The outcome of the last check, whoever ran it (guarded: workers write it).
@@ -74,16 +78,33 @@ struct Last {
     bool have = false;
     std::vector<d1l::CheckResult> checks;
     unsigned long exitCode = 1;
-    bool noteOnly = false;  // the script could not run
+    Summary::Problem problem = Summary::Problem::None;  // the last check could not produce results
 } last;
+std::mutex bgLock;  // the startup check: preflight waits for it instead of running a second one
+std::condition_variable bgDone;
+bool bgRunning = false;
+
+// Every check the Setup code runs is put in one kill-on-close job, so a check still running when the launcher ends is not left behind.
+HANDLE checkJob() {
+    static HANDLE job = [] {
+        HANDLE h = CreateJobObjectW(nullptr, nullptr);
+        if (h) {
+            JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits{};
+            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            SetInformationJobObject(h, JobObjectExtendedLimitInformation, &limits, sizeof limits);
+        }
+        return h;
+    }();
+    return job;
+}
 std::atomic<int> checking{0};
 
 void recordLast(const JobState& j) {
     std::lock_guard<std::mutex> g(last.lock);
-    last.have = true;
+    last.problem = j.problem;
+    last.have = j.problem == Summary::Problem::None || j.problem == Summary::Problem::ScriptMissing;
     last.checks = j.checks;
     last.exitCode = j.exitCode;
-    last.noteOnly = !j.note.empty() && j.checks.empty();
 }
 
 struct CheckingScope {  // counts the running checks for the "Checking" state of the home status
@@ -229,21 +250,27 @@ void workCheck(JobState& j) {
     }
     if (!exists(script)) {
         j.note = L"The setup script is missing: " + script + L"\nThis copy of Destiny is incomplete. Download the release again.";
+        j.problem = Summary::Problem::ScriptMissing;
         recordLast(j);
         return;
     }
     std::string out;
     DWORD code = 1;
     const d1l::Command cmd = d1l::setupCheckCommand(narrow(j.pwsh), narrow(script));
-    const bool finished = d1lw::runCapture(widen(cmd.line()), j.root, 240000, out, code);
+    const bool finished = d1lw::runCapture(widen(cmd.line()), j.root, 240000, out, code, checkJob());
     out = utf8Output(out);
     if (!finished) {
         j.note = L"The checks did not finish in four minutes.\n" + widen(d1l::lastLines(out, 8));
+        j.problem = Summary::Problem::TimedOut;
+        recordLast(j);
         return;
     }
     j.exitCode = code;
     j.checks = d1l::parseCheckOutput(out);
-    if (j.checks.empty()) j.note = L"The setup script printed no check results.\n" + widen(d1l::lastLines(out, 8));
+    if (j.checks.empty()) {
+        j.note = L"The setup script printed no check results.\n" + widen(d1l::lastLines(out, 8));
+        j.problem = Summary::Problem::NoResults;
+    }
     recordLast(j);
 }
 
@@ -257,7 +284,7 @@ void workPrepare(JobState& j) {
     std::string out;
     DWORD code = 1;
     const d1l::Command cmd = d1l::setupMakeManifestCommand(narrow(j.pwsh), narrow(script));
-    const bool finished = d1lw::runCapture(widen(cmd.line()), j.root, 3600000, out, code);
+    const bool finished = d1lw::runCapture(widen(cmd.line()), j.root, 3600000, out, code, checkJob());
     out = utf8Output(out);
     if (!finished) {
         j.note = L"Preparing the game data did not finish within an hour.\n" + widen(d1l::lastLines(out, 8));
@@ -341,13 +368,18 @@ bool testerMode() {
 Summary summary() {
     Summary s;
     std::lock_guard<std::mutex> g(last.lock);
-    if (last.have) {
+    s.problem = last.problem;
+    if (last.have && last.problem == Summary::Problem::None) {
         s.total = static_cast<int>(last.checks.size());
         s.passed = static_cast<int>(d1l::passedCount(last.checks));
         for (const d1l::CheckResult& c : last.checks) {
             if (!c.ok) s.failed.push_back(d1l::plainCheckLabel(c.id));
         }
-        s.state = !last.noteOnly && d1l::allChecksPassed(last.checks, last.exitCode) ? Summary::State::Complete : Summary::State::Needed;
+        s.state = d1l::allChecksPassed(last.checks, last.exitCode) ? Summary::State::Complete : Summary::State::Needed;
+    } else if (last.problem == Summary::Problem::ScriptMissing) {
+        s.state = Summary::State::Needed;
+    } else if (last.problem != Summary::Problem::None) {
+        s.state = Summary::State::Unknown;  // timed out or no results: not checked
     } else if (checking.load() > 0) {
         s.state = Summary::State::Checking;
     }
@@ -355,11 +387,20 @@ Summary summary() {
 }
 
 void startBackgroundCheck(HWND notify, const std::wstring& root, const std::wstring& pwsh) {
+    {
+        std::lock_guard<std::mutex> g(bgLock);
+        bgRunning = true;
+    }
     std::thread([notify, root, pwsh] {
         JobState j;
         j.root = root;
         j.pwsh = pwsh;
         workCheck(j);
+        {
+            std::lock_guard<std::mutex> g(bgLock);
+            bgRunning = false;
+        }
+        bgDone.notify_all();
         PostMessageW(notify, kMsgSummary, 0, 0);
     }).detach();
 }
@@ -368,6 +409,14 @@ bool isOpen() { return w.open; }
 bool busy() { return w.open && w.busy; }
 
 std::wstring blockingProblems(const std::wstring& root, const std::wstring& pwsh) {
+    {
+        // The startup check is still running: wait for it and use its result instead of running a second one.
+        std::unique_lock<std::mutex> g(bgLock);
+        if (bgRunning && bgDone.wait_for(g, std::chrono::minutes(5), [] { return !bgRunning; })) {
+            std::lock_guard<std::mutex> l(last.lock);
+            if (last.have && last.problem == Summary::Problem::None && !last.checks.empty()) return widen(d1l::blockingChecksText(last.checks));
+        }
+    }
     JobState j;
     j.root = root;
     j.pwsh = pwsh;
@@ -430,10 +479,16 @@ void open(HWND notify, const std::wstring& root, const std::wstring& pwsh, bool 
     }
 }
 
-void afterFrame(HWND parent) {
+bool afterFrame(HWND parent) {
+    bool did = false;
+    if (w.pendingClose) {
+        w.pendingClose = false;
+        requestClose(parent);
+        did = true;
+    }
     const int what = w.pendingBrowse;
     w.pendingBrowse = 0;
-    if (what == 0 || !w.open) return;
+    if (what == 0 || !w.open) return did;
     if (what == 1) {
         if (const std::wstring p = browse(parent, L"Choose the data folder (game data and run files are kept here)"); !p.empty()) setBox(w.data, p);
     } else {
@@ -441,6 +496,7 @@ void afterFrame(HWND parent) {
     }
     ImGui::GetIO().ClearInputKeys();
     ImGui::GetIO().ClearInputMouse();
+    return true;
 }
 
 // --- the screen --------------------------------------------------------------------------------------------
@@ -646,7 +702,7 @@ bool draw(ImVec2 size) {
 
     // Close: refused while a step is running, as the window's own close was (Esc does the same).
     if (button("Close", ImVec2(x0 + leftW - S(104), S(34) - S(3)), ImVec2(S(104), S(40)), "Close", ButtonKind::Outline, true).pressed) {
-        requestClose(w.notify);
+        w.pendingClose = true;
     }
     return animating;
 }

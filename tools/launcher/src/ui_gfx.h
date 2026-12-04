@@ -8,13 +8,17 @@
 
 namespace d1ui {
 
-// Creates the device, the swap chain (vsync) and the ImGui context with the embedded fonts. False when Direct3D 11 is not available.
-bool gfxInit(HWND window);
+enum class GfxInit { Ok, NoDevice, NoFonts };
+// Creates the device (hardware, else the software rasteriser), the swap chain (vsync) and the ImGui context with the embedded fonts.
+GfxInit gfxInit(HWND window);
 void gfxShutdown();
 // The window was resized (client size in pixels).
 void gfxResize(UINT width, UINT height);
 // One frame: gfxBegin() ... build the UI with ImGui calls ... gfxEnd() (draws and presents).
-void gfxBegin();
+// False when the device was lost and could not be rebuilt (gfxFailed()): draw nothing.
+bool gfxBegin();
+// True once the device was lost and neither hardware nor software could be recreated.
+bool gfxFailed();
 void gfxEnd();
 // Message hook for the window procedure: true when ImGui took the message.
 bool gfxWndProc(HWND window, UINT msg, WPARAM wparam, LPARAM lparam, LRESULT& result);

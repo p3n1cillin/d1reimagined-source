@@ -25,6 +25,9 @@ IDXGISwapChain* g_swap = nullptr;
 ID3D11RenderTargetView* g_target = nullptr;
 bool g_occluded = false;
 bool g_imguiUp = false;
+HWND g_window = nullptr;
+bool g_needRecover = false;  // the device was removed or reset: rebuild it before the next frame
+bool g_failed = false;       // it could not be rebuilt
 
 void makeTarget() {
     ID3D11Texture2D* back = nullptr;
@@ -40,6 +43,16 @@ void dropTarget() {
     }
 }
 
+void releaseDevice() {
+    dropTarget();
+    if (g_swap) { g_swap->Release(); g_swap = nullptr; }
+    if (g_context) { g_context->Release(); g_context = nullptr; }
+    if (g_device) { g_device->Release(); g_device = nullptr; }
+}
+
+bool deviceLost(HRESULT hr) { return hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET; }
+
+// Hardware first, the software rasteriser when that fails.
 bool makeDevice(HWND window) {
     DXGI_SWAP_CHAIN_DESC sd{};
     sd.BufferCount = 2;
@@ -53,13 +66,18 @@ bool makeDevice(HWND window) {
     D3D_FEATURE_LEVEL got{};
     HRESULT hr = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, levels, 2, D3D11_SDK_VERSION, &sd, &g_swap,
                                                &g_device, &got, &g_context);
-    if (hr == DXGI_ERROR_UNSUPPORTED) {  // no hardware device (a virtual machine): the software rasteriser
+    if (FAILED(hr)) {  // whatever the reason (no hardware device, a driver that failed): the software rasteriser
+        releaseDevice();
         hr = D3D11CreateDeviceAndSwapChain(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, levels, 2, D3D11_SDK_VERSION, &sd, &g_swap, &g_device,
                                            &got, &g_context);
     }
     if (FAILED(hr)) return false;
     makeTarget();
-    return g_target != nullptr;
+    if (!g_target) {
+        releaseDevice();
+        return false;
+    }
+    return true;
 }
 
 // One embedded font (RCDATA). The memory stays valid for the life of the process, so ImGui does not own it.
@@ -76,8 +94,9 @@ ImFont* embedded(int id) {
 
 }  // namespace
 
-bool gfxInit(HWND window) {
-    if (!makeDevice(window)) return false;
+GfxInit gfxInit(HWND window) {
+    g_window = window;
+    if (!makeDevice(window)) return GfxInit::NoDevice;
     IMGUI_CHECKVERSION();
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
@@ -88,12 +107,12 @@ bool gfxInit(HWND window) {
     fonts.inter600 = embedded(IDR_FONT_INTER_600);
     fonts.sg700 = embedded(IDR_FONT_SPACE_GROTESK_BOLD);
     fonts.sg600 = fonts.sg700;
-    if (!fonts.inter400 || !fonts.inter500 || !fonts.inter600 || !fonts.sg700) return false;
+    if (!fonts.inter400 || !fonts.inter500 || !fonts.inter600 || !fonts.sg700) return GfxInit::NoFonts;
     io.FontDefault = fonts.inter400;
     ImGui_ImplWin32_Init(window);
     ImGui_ImplDX11_Init(g_device, g_context);
     g_imguiUp = true;
-    return true;
+    return GfxInit::Ok;
 }
 
 void gfxShutdown() {
@@ -103,23 +122,42 @@ void gfxShutdown() {
         ImGui::DestroyContext();
         g_imguiUp = false;
     }
-    dropTarget();
-    if (g_swap) { g_swap->Release(); g_swap = nullptr; }
-    if (g_context) { g_context->Release(); g_context = nullptr; }
-    if (g_device) { g_device->Release(); g_device = nullptr; }
+    releaseDevice();
 }
+
+namespace {
+// The device was removed or reset (a driver update, a GPU reset): rebuild the device, the swap chain and the ImGui
+// DX11 objects (its textures are recreated by the backend). False when nothing could be created.
+bool recover() {
+    g_needRecover = false;
+    ImGui_ImplDX11_Shutdown();
+    releaseDevice();
+    if (!makeDevice(g_window) || !ImGui_ImplDX11_Init(g_device, g_context)) {
+        releaseDevice();
+        g_failed = true;
+        return false;
+    }
+    return true;
+}
+}  // namespace
+
+bool gfxFailed() { return g_failed; }
 
 void gfxResize(UINT width, UINT height) {
     if (!g_swap || width == 0 || height == 0) return;
     dropTarget();
-    g_swap->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0);
-    makeTarget();
+    if (deviceLost(g_swap->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0))) g_needRecover = true;
+    else makeTarget();
+    if (!g_target) g_needRecover = true;
 }
 
-void gfxBegin() {
+bool gfxBegin() {
+    if (g_failed) return false;
+    if ((g_needRecover || !g_target) && !recover()) return false;
     ImGui_ImplDX11_NewFrame();
     ImGui_ImplWin32_NewFrame();
     ImGui::NewFrame();
+    return true;
 }
 
 void gfxEnd() {
@@ -132,6 +170,7 @@ void gfxEnd() {
     }
     const HRESULT hr = g_swap->Present(1, g_occluded ? DXGI_PRESENT_TEST : 0);  // vsync
     g_occluded = hr == DXGI_STATUS_OCCLUDED;
+    if (deviceLost(hr)) g_needRecover = true;
 }
 
 bool gfxWndProc(HWND window, UINT msg, WPARAM wparam, LPARAM lparam, LRESULT& result) {

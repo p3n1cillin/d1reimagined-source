@@ -65,8 +65,9 @@ inline std::wstring findPwsh() {
 
 // Runs a command line hidden, with nothing on stdin, and returns what it wrote to stdout and stderr.
 // False when it could not be started or did not end within `timeoutMs` (it is then terminated).
+// When `job` is given the process is put in that job object (kill-on-close, so it ends with the launcher).
 inline bool runCapture(const std::wstring& commandLine, const std::wstring& workDir, DWORD timeoutMs, std::string& output,
-                       DWORD& exitCode) {
+                       DWORD& exitCode, HANDLE job = nullptr) {
     SECURITY_ATTRIBUTES inherit{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
     HANDLE readEnd = nullptr, writeEnd = nullptr;
     if (!CreatePipe(&readEnd, &writeEnd, &inherit, 0)) return false;
@@ -89,6 +90,7 @@ inline bool runCapture(const std::wstring& commandLine, const std::wstring& work
         return false;
     }
     CloseHandle(pi.hThread);
+    if (job) AssignProcessToJobObject(job, pi.hProcess);
     const ULONGLONG started = GetTickCount64();
     bool finished = false;
     for (;;) {
