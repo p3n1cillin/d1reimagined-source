@@ -35,7 +35,7 @@ struct Mode {
     const wchar_t* label;
 };
 const Mode kModes[] = {{"", L"The emulator's own setting"}, {"off", L"Windowed"}, {"borderless", L"Fullscreen (borderless)"}, {"exclusive", L"Fullscreen (exclusive)"}};
-// D1_FPS: -1 = unset (the title's own 30), 0 = uncapped.
+// D1_FPS: -1 = unset (the session's default, 60), 0 = uncapped.
 const int kRates[] = {-1, 60, 90, 120, 144, 165, 240, 0};
 const wchar_t* const kGuards[] = {L"Off", L"Quick guard", L"Keep game speed (recommended above 30)"};
 
@@ -141,7 +141,7 @@ void load() {
 
     pick = 0;
     for (int i = 0; i < static_cast<int>(std::size(kRates)); ++i) {
-        const std::wstring item = kRates[i] < 0 ? L"Default (the game's 30)" : kRates[i] == 0 ? L"Uncapped" : std::to_wstring(kRates[i]) + L" fps";
+        const std::wstring item = kRates[i] < 0 ? L"Default (the session's 60)" : kRates[i] == 0 ? L"Uncapped" : std::to_wstring(kRates[i]) + L" fps";
         SendMessageW(s.rate, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item.c_str()));
         if (kRates[i] == v.fps) pick = i;
     }

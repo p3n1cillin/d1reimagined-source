@@ -162,7 +162,7 @@ The knob names are the fork's (`d1/README.md`, `d1/PC-CONTROLS.md`).
 |---|---|---|
 | Render size (1920x1080, 2560x1440, 3840x2160) | `D1_VIDEO=1` with `D1_LAUNCHER_WIDTH`/`HEIGHT`, applied as `D1Video.width`/`height` in the emulator's `user/config.json` **for one session** | The fork's D1 Video controls read the size from `D1Video`; the lab keeps them off (`D1_VIDEO=0`). Only when a size other than 1920x1080 is chosen, the launcher saves the original `config.json` bytes beside it (`config.json.d1launcher-backup`), writes the size, and when the session ends (game closed, Cancel, an error, the job kill) waits for the emulator to be gone and puts the original bytes back, checking the hash. If the launcher itself is killed, the backup is restored at the next start. With no size chosen, `config.json` is never touched. |
 | Window mode | `D1_FULLSCREEN` = `off`, `borderless`, `exclusive` (unset: the emulator's own setting) | |
-| Frame rate target | `D1_FPS` (unset: the title's 30; `0`: uncapped) | |
+| Frame rate target | `D1_FPS` (unset: the session's default, 60; `0`: uncapped) | |
 | Show the frame rate | `D1_OVERLAY=1` | |
 | Keep game speed | `D1_FPS_FAST_GUARD` (`1` or `2`) and `D1_FPS_FLOOR` (10 to 60) | The guard from `d1/README.md`: `2` keeps game time at real time without lowering the frame rate. |
 | The PC layout | `D1_PC_LAYOUT=1` with `D1_MOUSE_CURSOR`, `D1_MOUSE_BUTTONS`, `D1_MOUSE_LOOK`, `D1_PAD_KEEP_KEYBOARD` | Off unsets all five. |

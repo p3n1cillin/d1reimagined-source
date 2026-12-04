@@ -63,7 +63,7 @@ struct LauncherSettings {
     int width = 1920, height = 1080;  // D1Video size, applied to config.json for one session; not 1920x1080 turns D1_VIDEO on
     bool towerNpcs = false;           // the Tower session places the characters of all three areas (experimental)
     std::string fullscreen;           // D1_FULLSCREEN: "", "off", "borderless", "exclusive"
-    int fps = -1;                     // D1_FPS: -1 = unset (the title's 30), 0 = uncapped, else 10..1000
+    int fps = -1;                     // D1_FPS: -1 = unset (the session's default, 60), 0 = uncapped, else 10..1000
     bool showFps = false;             // D1_OVERLAY=1
     int guard = 0;                    // D1_FPS_FAST_GUARD: 0 = off, 1 or 2
     int floorFps = 0;                 // D1_FPS_FLOOR: 0 = unset, else 10..60
