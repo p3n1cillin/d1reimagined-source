@@ -239,7 +239,10 @@ class DryRun(unittest.TestCase):
             r = subprocess.run([PWSH, '-NoProfile', '-NonInteractive', '-File', str(LAUNCHER), '-DryRun', '-Json',
                                 '-Profile', prof], capture_output=True, text=True, env=env, timeout=300)
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn('D1_MOVED is in [emulator] here but [server]', r.stderr + r.stdout)
+        # PowerShell on CI colours and wraps its error view: compare the text without escapes, line breaks or the "| " gutter.
+        plain = re.sub(r'\x1b\[[0-9;]*m', '', r.stderr + r.stdout)
+        plain = re.sub(r'\s*\n\s*\|?\s*', ' ', plain)
+        self.assertIn('D1_MOVED is in [emulator] here but [server]', re.sub(r'\s+', ' ', plain))
 
     def test_unknown_override_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
