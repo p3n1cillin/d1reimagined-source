@@ -499,7 +499,13 @@ export class ActivitySession {
     }
     const active = new Set(this.activeBundles ?? this.bundles.map((t) => t.bundle));
     if (start) active.add(bundle);
-    else active.delete(bundle);
+    else {
+      active.delete(bundle);
+      // a stop the host asks for beats the lab assist's own activation of the bundle
+      if (this.assist?.extraBundles.delete(bundle)) {
+        this.log(`assist (lab, synthetic): bundle ${bundle.toString(16)} stopped by the host; no longer kept active`);
+      }
+    }
     this.activeBundles = active;
     this.runtime.setActiveBundles(active);
     this.out.push({ ...reply, state: start ? "started" : "stopped" });

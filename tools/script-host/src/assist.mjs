@@ -38,7 +38,7 @@
 // for "it is cleared" (==0) by a count of 0, each after its own SECONDS. A condition that
 // no single override satisfies (two squads wanting opposite counts, say) is left blocked
 // and said so once. A health fraction read takes the mode's fraction (0, then 0.25, 0.5, 0.75, then
-// 1), so `< 0.6` is released by 0 and `> 0.5` by 1; `not is_alive()` by the final "false" mode and
+// 1), so `< 0.6` is released by 0 and `> 0.5` by 0.75 (the first fraction that satisfies it); `not is_alive()` by the final "false" mode and
 // `is_alive()` by "true", each only after its own SECONDS, so a wait for the boss to stand comes
 // before the wait for it to fall. Reads of other kinds, and of kinds not in the filter, are never touched.
 
@@ -120,7 +120,7 @@ export function classifyRead(self, method) {
       // An interactable_incident_listener bound by import_only_bind has a handle and no watch (the
       // listener's type is not on the instance, so: a listener field with a handle; a kill listener
       // is armed by bind_squad_*, which gives it a watch and is handled above).
-      if (self.handle !== undefined && /(?:^|\.)(?:k?e?il_[^.]*|_incident_listener)$/.test(self.path ?? "")) {
+      if (self.handle !== undefined && /(?:^|\.)(?:il_[^.]*|_incident_listener)$/.test(self.path ?? "")) {
         return { kind: "interactable", count: true };
       }
       return undefined;
@@ -338,10 +338,11 @@ export class Assist {
     let threads;
     for (const m of condition.matchAll(/([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)(\s*\()?/g)) {
       if (m[2]) continue;
-      const variable = m[1].slice(m[1].lastIndexOf(".") + 1);
-      if (seen.has(variable) || CONDITION_WORDS.has(variable)) continue;
-      seen.add(variable);
-      const writers = this.writersOf(variable);
+      const parts = m[1].split(".");
+      const variable = parts[parts.length - 1];
+      if (seen.has(m[1]) || CONDITION_WORDS.has(variable)) continue;
+      seen.add(m[1]);
+      const writers = this.writersOf(variable, parts.length > 1 ? parts[parts.length - 2] : undefined);
       if (writers.length === 0) continue;
       threads ??= this.session.runtime.debugSnapshot().threads.filter((t) => t.state !== "dead");
       const active = this.session.activeBundles;
@@ -372,6 +373,9 @@ export class Assist {
   // per bundle, and the line says so. Part of the "trigger" kind (region entry); true when it did.
   activateHeldBack(thread, gate, probe, waited) {
     if (!this.kinds.has("trigger") || !this.session.activeBundles) return false;
+    // only a pure read of script variables: no native call at all, so nothing else could be what
+    // blocks it (a condition like `x and not y.is_alive()` is left to the other kinds)
+    if (probe.calls.size > 0 || gate.describe().includes("(")) return false;
     const held = new Set(
       this.writerStates(gate.describe()).flatMap((w) => w.threads.flatMap((t) => (t.held === undefined ? [] : [t.held])))
     );
@@ -400,11 +404,22 @@ export class Assist {
     return true;
   }
 
-  // The script/def names whose bodies assign `name =`, from the loaded sources.
-  writersOf(name) {
+  // The script/def names whose bodies assign the top-level variable `name`, from the loaded
+  // sources. Only files that declare it at top level count (a local of the same name in an
+  // unrelated def is not a writer); `owner` (the instance path's last segment, e.g. the file
+  // `unknown_53a9d3d7` of `unknown_53a9d3d7.summit_clear`) narrows them to the file of that name
+  // when one declares it.
+  writersOf(name, owner) {
     const out = [];
     const assign = new RegExp(`^\\s+${name}\\s*=(?!=)`);
-    for (const file of this.session.scripts.files ?? []) {
+    const declares = new RegExp(`^(?!script |def |@|#)\\w[\\w<>, ]*\\s${name}\\s*(?:=.*)?$`);
+    const base = (f) => f.path.slice(f.path.lastIndexOf("/") + 1).replace(/\.\w+$/, "");
+    let files = (this.session.scripts.files ?? []).filter((f) =>
+      String(f.text ?? "").split(/\r?\n/).some((l) => declares.test(l))
+    );
+    const owned = owner === undefined ? [] : files.filter((f) => base(f) === owner);
+    if (owned.length > 0) files = owned;
+    for (const file of files) {
       let current;
       for (const line of String(file.text ?? "").split(/\r?\n/)) {
         const head = /^(?:script|def)\s+(\w+)\s*\(/.exec(line);

@@ -225,7 +225,7 @@ describe("classifyRead: listeners and squad members", () => {
     assert.deepEqual(r, { count: true, kind: "interactable" });
     assert.equal(classifyRead(at("some_counter", { handle: "x" }), "get_count"), undefined, "not a listener field name");
     assert.equal(classifyRead(at("il_vex_block", { handle: "x" }), "get_count")?.kind, "interactable");
-    assert.equal(classifyRead(at("kil_cyclops", { handle: "x" }), "get_count")?.kind, "interactable");
+    assert.equal(classifyRead(at("kil_cyclops", { handle: "x" }), "get_count"), undefined, "a kill listener name");
   });
   it("a listener with no handle, or armed by a kill bind, is not the interactable fallback", () => {
     assert.equal(classifyRead(at("po._incident_listener"), "get_count"), undefined);
@@ -241,5 +241,75 @@ describe("classifyRead: listeners and squad members", () => {
     const chest = at("chest", { row: { typeId: 1 } });
     assert.equal(classifyRead(chest, "is_alive"), undefined, "a world object's is_alive is not assisted");
     assert.equal(classifyRead(chest, "get_health_fraction"), undefined);
+  });
+});
+
+describe("assist: held-back activation is narrow", { skip }, () => {
+  const extra = {
+    path: "es/testland/assist_other/assist_other_m1.esp",
+    text: `squad sq_x
+${common}
+script main():
+    pass
+
+@startup()
+script sc_other():
+    w_done = 1
+`,
+  };
+  async function withOther(kinds) {
+    const bs = await loadBullshcript();
+    const { assist } = assistFromEnv({ D1_AH_SCRIPTS_ASSIST: "5", D1_AH_SCRIPTS_ASSIST_KINDS: kinds });
+    const s = await ActivitySession.create({
+      activity: "assist_var",
+      assist,
+      bs,
+      emit: () => undefined,
+      incidents: new IncidentTable(),
+      scripts: new ScriptSet(bs.api, [...FILES, extra]),
+    });
+    s.handle({ type: "start" });
+    s.handle({ key: "7", type: "player_spawned" });
+    // an unrelated thread of another bundle is held back, and so is the real writer's
+    const snapshot = s.runtime.debugSnapshot.bind(s.runtime);
+    s.runtime.debugSnapshot = () => {
+      const snap = snapshot();
+      return {
+        ...snap,
+        threads: [
+          ...snap.threads,
+          { bundle: "def", name: "sc_other", state: "ready", waitingOn: undefined },
+        ],
+      };
+    };
+    s.handle({ bundles: [0x1badcafe], type: "active_bundles" });
+    return s;
+  }
+
+  it("a same-named local in an unrelated held-back bundle is not a writer and is not activated", async () => {
+    const s = await withOther("trigger");
+    const out = run(s, 15);
+    assert.ok(!s.activeBundles.has(0xdef), "the unrelated bundle stays inactive");
+    assert.ok(!logs(out).some((m) => /sc_other/.test(m.text)), JSON.stringify(logs(out).slice(-4)));
+  });
+
+  it("a blind wait that is not a pure variable read does not activate anything", async () => {
+    const s = await withOther("trigger");
+    s.assist.writerStates = () => [{ threads: [{ held: 0xdef, text: "x" }], variable: "w_done" }];
+    const gate = { describe: () => "w_done and not other.is_alive()" };
+    assert.equal(s.assist.activateHeldBack({ name: "main" }, gate, { calls: new Set(), fn: undefined }, 9), false);
+    const gate2 = { describe: () => "w_done" };
+    assert.equal(s.assist.activateHeldBack({ name: "main" }, gate2, { calls: new Set(["x:is_alive"]) }, 9), false);
+    assert.ok(!s.activeBundles.has(0xdef));
+  });
+
+  it("a host event_stop of a bundle the assist activated drops it from the kept set", async () => {
+    const s = await withOther("trigger");
+    const bundle = s.bundles[0].bundle;
+    s.assist.extraBundles.add(bundle);
+    s.handle({ bundle, event_id: 1, type: "event_stop" });
+    assert.ok(!s.assist.extraBundles.has(bundle));
+    s.handle({ bundles: [0x1badcafe], type: "active_bundles" });
+    assert.ok(!s.activeBundles.has(bundle));
   });
 });
