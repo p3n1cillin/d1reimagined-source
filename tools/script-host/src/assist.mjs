@@ -230,6 +230,7 @@ function rowKeysTouched(leaf) {
   return keys;
 }
 
+const fileBase = (f) => f.path.slice(f.path.lastIndexOf("/") + 1).replace(/\.\w+$/, "");
 const CONDITION_WORDS = new Set(["and", "or", "not", "true", "false", "none", "self", "in", "if", "else"]);
 
 const truthy = (v) => v !== undefined && v !== null && v !== false;
@@ -460,13 +461,20 @@ export class Assist {
     const out = [];
     const seen = new Set();
     let threads;
+    const variables = [];
     for (const m of condition.matchAll(/([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)(\s*\()?/g)) {
-      if (m[2]) continue;
       const parts = m[1].split(".");
-      const variable = parts[parts.length - 1];
-      if (seen.has(m[1]) || CONDITION_WORDS.has(variable)) continue;
-      seen.add(m[1]);
-      const writers = this.writersOf(variable, parts.length > 1 ? parts[parts.length - 2] : undefined);
+      const name = parts[parts.length - 1];
+      if (CONDITION_WORDS.has(name)) continue;
+      const owner = parts.length > 1 ? parts[parts.length - 2] : undefined;
+      if (m[2]) variables.push(...this.defReads(name, owner, 0));
+      else variables.push({ owner, variable: name });
+    }
+    for (const { owner, variable } of variables) {
+      const key = `${owner ?? ""}.${variable}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const writers = this.writersOf(variable, owner);
       if (writers.length === 0) continue;
       threads ??= this.session.runtime.debugSnapshot().threads.filter((t) => t.state !== "dead");
       const active = this.session.activeBundles;
@@ -491,15 +499,67 @@ export class Assist {
     return out;
   }
 
+  // The script-defined `def name` bodies in the loaded sources: [{ body, file }], narrowed to the
+  // file whose name is `owner` (the instance path's last segment) when one defines it.
+  findDefs(name, owner) {
+    const head = new RegExp(`^def\\s+${name}\\s*\\(.*?\\)\\s*(?:->\\s*\\w+\\s*)?:(.*)$`);
+    const found = [];
+    for (const file of this.session.scripts.files ?? []) {
+      const lines = String(file.text ?? "").split(/\r?\n/);
+      for (let i = 0; i < lines.length; i++) {
+        const m = head.exec(lines[i]);
+        if (!m) continue;
+        const body = [m[1]];
+        for (let j = i + 1; j < lines.length && (/^\s/.test(lines[j]) || lines[j].trim() === ""); j++) body.push(lines[j]);
+        found.push({ body: body.join("\n"), file });
+      }
+    }
+    const owned = owner === undefined ? [] : found.filter((d) => fileBase(d.file) === owner);
+    return owned.length > 0 ? owned : found;
+  }
+
+  // The top-level variables of the def's own file that the def's body reads (calls of other defs of
+  // that file followed to a small depth): [{ owner: file name, variable }].
+  defReads(name, owner, depth) {
+    const out = [];
+    for (const { body, file } of this.findDefs(name, owner)) {
+      const base = fileBase(file);
+      const text = body.replace(/"[^"\n]*"/g, '""').replace(/#.*$/gm, "");
+      const lines = String(file.text ?? "").split(/\r?\n/);
+      for (const m of text.matchAll(/(\.\s*)?\b([A-Za-z_]\w*)(\s*\()?/g)) {
+        if (m[1] || CONDITION_WORDS.has(m[2]) || m[2] === "return") continue;
+        if (m[3]) {
+          if (depth < 3) out.push(...this.defReads(m[2], base, depth + 1));
+          continue;
+        }
+        const declares = new RegExp(`^(?!script |def |@|#)\\w[\\w<>, ]*\\s${m[2]}\\s*(?:=.*)?$`);
+        if (lines.some((l) => declares.test(l))) out.push({ owner: base, variable: m[2] });
+      }
+    }
+    return out;
+  }
+
+  // True when every call in the condition is of a script-defined def.
+  callsAreDefs(condition) {
+    for (const m of condition.matchAll(/([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*\(/g)) {
+      const parts = m[1].split(".");
+      const name = parts[parts.length - 1];
+      if (CONDITION_WORDS.has(name)) continue;
+      if (this.findDefs(name, parts.length > 1 ? parts[parts.length - 2] : undefined).length === 0) return false;
+    }
+    return true;
+  }
+
   // A wait on a script variable whose writer thread never started because its bundle is not in the
   // active set (the client never entered that slice set: the host's `active_bundles` follows the
   // client's own reports) is what a player walking there would end: the bundle is made active, once
   // per bundle, and the line says so. Part of the "trigger" kind (region entry); true when it did.
   activateHeldBack(thread, gate, probe, waited) {
     if (!this.kinds.has("trigger") || !this.session.activeBundles) return false;
-    // only a pure read of script variables: no native call at all, so nothing else could be what
-    // blocks it (a condition like `x and not y.is_alive()` is left to the other kinds)
-    if (probe.calls.size > 0 || gate.describe().includes("(")) return false;
+    // only a pure read of script variables: no native call seen, and any call in the condition is of
+    // a script def (whose variables are then the ones read), so nothing else could be what blocks
+    // it (a condition like `x and not y.is_alive()` is left to the other kinds)
+    if (probe.calls.size > 0 || !this.callsAreDefs(gate.describe())) return false;
     const held = new Set(
       this.writerStates(gate.describe()).flatMap((w) => w.threads.flatMap((t) => (t.held === undefined ? [] : [t.held])))
     );

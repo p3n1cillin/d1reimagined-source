@@ -146,6 +146,26 @@ script sc_w():
     sleep_until(sq_w.alive_count() > 0)
     w_done = true
 `,
+  // a def over a script variable: short-circuits before its native read while the writer is held back
+  assist_def: `squad sq_w
+squad sq_after
+bool w_done = false
+${common}
+def writer_is_done():
+    return w_done and sq_w.alive_count() == 0
+
+def wrapped():
+    return writer_is_done()
+
+script main():
+    sleep_until(wrapped())
+    sq_after.place()
+
+@startup()
+script sc_w():
+    sleep_until(sq_w.alive_count() > 0)
+    w_done = true
+`,
 };
 
 const FILES = [
@@ -274,6 +294,39 @@ describe("assist: listeners, bosses and variable waits", { skip }, () => {
       /w_done is written by sc_w \(assist_var_m1\.esp\): held back, bundle abc is not in active_bundles \(1 active\)/
     );
     assert.equal(assistLines(out).length, 0);
+  });
+});
+
+describe("assist: a wait on a script def that reads script variables", { skip }, () => {
+  it("is released by activating the held-back bundle of the thread that writes the variable", async () => {
+    const { assist } = assistFromEnv({ D1_AH_SCRIPTS_ASSIST: "5", D1_AH_SCRIPTS_ASSIST_KINDS: "trigger" });
+    const s = await started("assist_def", assist);
+    holdBack(s, "sc_w", 0xabc);
+    s.handle({ bundles: [0x1badcafe], type: "active_bundles" });
+    const out = run(s, 30);
+    const line = assistLines(out).find((m) => /wrapped\(\)/.test(m.text));
+    assert.ok(line, JSON.stringify(logs(out).slice(-5)));
+    assert.match(line.text, /\[trigger=bundle abc active: the client never entered/);
+    assert.ok(s.activeBundles.has(0xabc));
+  });
+
+  it("with the trigger kind left out the writer thread behind the def is named", async () => {
+    const { assist } = assistFromEnv({ D1_AH_SCRIPTS_ASSIST: "5", D1_AH_SCRIPTS_ASSIST_KINDS: "cinematic" });
+    const s = await started("assist_def", assist);
+    holdBack(s, "sc_w", 0xabc);
+    s.handle({ bundles: [0x1badcafe], type: "active_bundles" });
+    const out = run(s, 15);
+    const line = logs(out).find((m) => /reads nothing assistable/.test(m.text));
+    assert.ok(line, JSON.stringify(logs(out).slice(-5)));
+    assert.match(line.text, /w_done is written by sc_w \(assist_def_m1\.esp\): held back, bundle abc/);
+    assert.equal(assistLines(out).length, 0);
+  });
+
+  it("a call of anything but a script def is not a pure variable read", async () => {
+    const s = await started("assist_def", seconds5());
+    assert.equal(s.assist.callsAreDefs("wrapped()"), true);
+    assert.equal(s.assist.callsAreDefs("w_done and not sq_w.is_alive()"), false);
+    assert.equal(s.assist.callsAreDefs("no_such_def()"), false);
   });
 });
 
@@ -425,11 +478,11 @@ script sc_other():
     w_done = 1
 `,
   };
-  async function withOther(kinds) {
+  async function withOther(kinds, activity = "assist_var") {
     const bs = await loadBullshcript();
     const { assist } = assistFromEnv({ D1_AH_SCRIPTS_ASSIST: "5", D1_AH_SCRIPTS_ASSIST_KINDS: kinds });
     const s = await ActivitySession.create({
-      activity: "assist_var",
+      activity,
       assist,
       bs,
       emit: () => undefined,
@@ -456,6 +509,13 @@ script sc_other():
 
   it("a same-named local in an unrelated held-back bundle is not a writer and is not activated", async () => {
     const s = await withOther("trigger");
+    const out = run(s, 15);
+    assert.ok(!s.activeBundles.has(0xdef), "the unrelated bundle stays inactive");
+    assert.ok(!logs(out).some((m) => /sc_other/.test(m.text)), JSON.stringify(logs(out).slice(-4)));
+  });
+
+  it("a def's variable that only an unrelated file's local shares the name of is not activated", async () => {
+    const s = await withOther("trigger", "assist_def");
     const out = run(s, 15);
     assert.ok(!s.activeBundles.has(0xdef), "the unrelated bundle stays inactive");
     assert.ok(!logs(out).some((m) => /sc_other/.test(m.text)), JSON.stringify(logs(out).slice(-4)));
