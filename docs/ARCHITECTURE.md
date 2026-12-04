@@ -64,6 +64,9 @@ flowchart LR
    control file (`D1_AH_CONTROL_FILE`). That is how the unattended route serves waves of Fallen.
    With `D1_AH_STATUS_FILE=<path>` the host also writes a small JSON file (objectives, triggers,
    interactables, cinematics, squads, phase, lifetime, last incident) that the lab bot reads; off when unset.
+   With `D1_DISCORD_STATUS_FILE=<path>` the responder (sign-on, orbit) and the host (the activity it serves)
+   write a small JSON status (details, state, image keys, start, updated) that the emulator's Discord presence reads;
+   the launcher sets it to `${RUN}/discord-status.json`. Off when unset.
 
 What a run looked like, step by step, is in the dated [notes](../notes/README.md). The newest notes
 are the most accurate.

@@ -54,6 +54,7 @@ use clap::Parser;
 use serde_json::json;
 use tracing::{info, warn};
 
+mod discord_status; // D1_DISCORD_STATUS_FILE: sign-on / orbit for the emulator's Discord presence
 mod account_user_data; // D1_ACCOUNT_USER_DATA: investment 701's account data, kept and served back
 mod player_store;
 mod progression;
@@ -535,6 +536,7 @@ async fn signon(
     body: Bytes,
 ) -> impl IntoResponse {
     let seq = SIGNON_SEQ.fetch_add(1, Ordering::SeqCst);
+    discord_status::announce_orbit();
     info!("=== SIGNON REQUEST - the bootstrap ===");
     // The account/profile instance checksums differ between 01.29 and 56578; every later BAP
     // object for this client is stamped from what it reports here.
@@ -2352,6 +2354,7 @@ const KNOBS: &[(&str, &str, &str)] = &[
     ("D1_CHARACTER_FILE", "<unset>", "oracle-encoded character object"),
     ("D1_ACCOUNT_RSAT", "<unset>", "account payload override - profile NOT sent"),
     ("D1_ACCOUNT_FILE", "<unset>", "oracle-encoded account object, served with D1_PROFILE_FILE (e.g. currencies in field [6])"),
+    ("D1_DISCORD_STATUS_FILE", "<unset>", "Path of the Discord presence status file (JSON: details, state, image keys, start, updated). The responder writes it at sign-on (orbit); the activity host writes the activity it serves. Unset = off"),
     ("D1_ACCOUNT_USER_DATA", "<unset>", "1 = keep the account user data the client saves with investment 701 (the Settings choices; player store, else session memory per account) and serve it back in the account's field [5] at sign-in and on account pushes. Needs D1_EBOOT. Unset/0 = off, as before"),
     ("D1_ORBIT_DESTINATION", "2468353467", "last_orbited_destination; 0 = unset"),
     ("D1_PUSH_CHARACTER", "1", "push the character family at the trigger"),
