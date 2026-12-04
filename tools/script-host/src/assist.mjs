@@ -9,15 +9,17 @@
 // host's plumbing, never a played mission. Off unless the knob is set; with it unset
 // nothing here is installed and behaviour is unchanged.
 //
-// What may be assisted (D1_AH_SCRIPTS_ASSIST_KINDS, default all five):
+// What may be assisted (D1_AH_SCRIPTS_ASSIST_KINDS, default the five without destructible):
 //   squad         Squad.alive_count() / current_in_combat_count(), and the kill tally a
 //                 kill listener's get_count() reads; a named squad member's is_alive() and
 //                 get_health_fraction() (a fraction, tried as 0, 0.25, 0.5, 0.75, 1)
 //   trigger       PlayerTrigger.is_triggered(), a trigger/volume's test_any_inside() /
 //                 any_objects_are_inside(), a PlayerMonitor's get_count()
-//   interactable  Object.is_active() (an interactable used since clear()), and the use count of
+//   interactable  Object.is_active() / get_active() (an interactable used since clear(); get_active
+//                 also on the encounter_binding of a countdown_objective), and the use count of
 //                 an interactable_incident_listener bound by import_only_bind (no incident
 //                 watch of its own: get_count() > 0 is how interactable_objective completes)
+//   destructible  (opt-in, not in the default set) Object.is_alive() on a world object, tried false
 //   cinematic     Cinematic.is_done()
 //   ready         c_player_script_utilities.all_players_are_ready() (the host's own
 //                 ready signal is real; this only covers a client that never sends it)
@@ -49,7 +51,10 @@
 // respawn() of the squad drops that report: a new wave starts from its bodies. Forcing a count above 0
 // stays a read override for the waiting condition only (the script's own place() already says "spawned").
 
-export const ASSIST_KINDS = Object.freeze(["squad", "trigger", "interactable", "cinematic", "ready"]);
+// The kinds on when D1_AH_SCRIPTS_ASSIST_KINDS is unset, and the kinds that may be named. "destructible"
+// is opt-in: Object.is_alive() on a world object the player destroys (a Vex node), released as false.
+export const DEFAULT_ASSIST_KINDS = Object.freeze(["squad", "trigger", "interactable", "cinematic", "ready"]);
+export const ASSIST_KINDS = Object.freeze([...DEFAULT_ASSIST_KINDS, "destructible"]);
 export const ASSIST_LOG_PREFIX = "⚠ ASSIST (lab, synthetic):";
 
 // What the counts and booleans are tried as, in order.
@@ -79,7 +84,7 @@ export function assistFromEnv(env = process.env) {
     return { assist: undefined, problems };
   }
   const listed = (env.D1_SCRIPT_ASSIST_KINDS ?? env.D1_AH_SCRIPTS_ASSIST_KINDS ?? "").trim();
-  let kinds = new Set(ASSIST_KINDS);
+  let kinds = new Set(DEFAULT_ASSIST_KINDS);
   if (listed !== "") {
     kinds = new Set();
     for (const k of listed.split(/[\s,]+/).filter(Boolean)) {
@@ -101,7 +106,12 @@ export function classifyRead(self, method) {
     case "current_in_combat_count":
       return { kind: "squad", count: true };
     case "is_alive":
+      // an Object row is a world object the player destroys: only the opt-in destructible kind
+      if (typeId === types.Object) return { kind: "destructible", count: false };
       // a named squad member (an Actor row)
+      return typeId === types.Actor ? { kind: "squad", count: false } : undefined;
+    case "is_bound":
+      // a named squad member's placed-and-not-spent read
       return typeId === types.Actor ? { kind: "squad", count: false } : undefined;
     case "get_health_fraction":
       return typeId === types.Actor || typeId === types.Health ? { kind: "squad", count: "fraction" } : undefined;
@@ -114,6 +124,12 @@ export function classifyRead(self, method) {
       return /trigger_volume_objective$/.test(self.path ?? "") ? { kind: "trigger", count: false } : undefined;
     case "is_active":
       return typeId === types.Object ? { kind: "interactable", count: false } : undefined;
+    case "get_active":
+      // the same "used since clear()" read, spelled get_active: on an Object row, or on the
+      // encounter_binding a countdown_objective keeps for the thing the player uses (its _object)
+      return typeId === types.Object || (types.EncounterBinding !== undefined && typeId === types.EncounterBinding)
+        ? { kind: "interactable", count: false }
+        : undefined;
     case "is_done":
       return typeId === types.Cinematic ? { kind: "cinematic", count: false } : undefined;
     case "get_count": {
@@ -198,6 +214,7 @@ function patchBoundInstance(BoundInstance) {
         } else {
           forcing.touched.add(read.kind);
           if (read.kind === "squad" && forcing.mode.num === 0) forcing.reads.push({ method: invocation.method, self: this });
+          if (this.row?.typeId === this.types.PlayerMonitor && invocation.method === "get_count") forcing.monitors.push(this);
           return [read.count === "fraction" ? forcing.mode.frac : read.count ? forcing.mode.num : forcing.mode.bool];
         }
       }
@@ -247,6 +264,8 @@ export class Assist {
     this.mode = undefined;
     this.touched = new Set();
     this.reads = [];
+    this.monitors = [];
+    this.monitorMarks = new Map(); // monitor row key -> the count the assist reported
     this.probe = undefined;
     patchBoundInstance(session.bs.BoundInstance);
     patchTimeoutCalls(session.bs.LuaHostObject);
@@ -341,11 +360,14 @@ export class Assist {
       // A cleared squad is cleared for every later read too (the plain `if` after the wait).
       const cleared = this.clearSquads(forced);
       entry.cleared = cleared;
+      const occupied = this.reportMonitors(forced);
+      entry.occupied = occupied;
       this.assists.push(entry);
       this.session.log(
         `${ASSIST_LOG_PREFIX} ${this.where(thread, probe.fn)} ${entry.condition} after ${entry.after_s}s ` +
           `[${entry.kinds.join(",")}=${entry.override}]` +
-          (cleared.length > 0 ? ` (sidecar state: ${cleared.join(", ")} reported dead)` : "")
+          (cleared.length > 0 ? ` (sidecar state: ${cleared.join(", ")} reported dead)` : "") +
+          (occupied.length > 0 ? ` (sidecar state: ${occupied.join(", ")} reported occupied)` : "")
       );
       return true;
     };
@@ -367,7 +389,9 @@ export class Assist {
         if (!row) continue;
         if (method === "get_health_fraction") continue;
         const named = row.typeId === leaf.types.Actor;
-        if (method === "is_alive" && !named) continue;
+        if ((method === "is_alive" || method === "is_bound") && !named) continue;
+        // a wait for the member to stand (is_bound() true) is a read override only, never a death
+        if (method === "is_bound" && forced.mode.bool !== false) continue;
         const target = named ? row : (leaf.rows.owningSquad(row) ?? row);
         const key = rowKey(target);
         if (done.has(key)) continue;
@@ -384,6 +408,42 @@ export class Assist {
       }
     }
     return names;
+  }
+
+  // A released wait on a PlayerMonitor's count stands for a player in the volume, and a player stays
+  // there while a script charges something over a loop of plain `if` reads: the count the condition was
+  // released with is reported to the sidecar's own state, as the client's player_monitor report would.
+  // Only a count above 0 is reported (0 is what an unreported monitor already reads). A later wait on
+  // the same monitor released at 0 (the player left) drops the assist's own report, only if the record
+  // still holds exactly what the assist wrote: a client's report since then stays. Returns "name=count"
+  // for the log line.
+  reportMonitors(forced) {
+    const out = [];
+    const done = new Set();
+    const r = this.session.runtime;
+    for (const self of forced.monitors) {
+      const row = self.row;
+      if (!row || done.has(rowKey(row))) continue;
+      done.add(rowKey(row));
+      const key = rowKey(row);
+      if (forced.mode.num <= 0) {
+        const wrote = this.monitorMarks.get(key);
+        if (wrote !== undefined) {
+          this.monitorMarks.delete(key);
+          const record = r.world?.at?.(key);
+          if (record && record.monitorCount === wrote) record.monitorCount = undefined;
+        }
+        continue;
+      }
+      try {
+        r.reportPlayerMonitor({ bundle: row.bundle, typeIndex: row.typeIndex }, forced.mode.num);
+        this.monitorMarks.set(key, forced.mode.num);
+        out.push(`${row.name ?? self.path ?? rowKey(row)}=${forced.mode.num}`);
+      } catch (error) {
+        this.session.log(`assist (lab, synthetic): could not report ${row.name ?? rowKey(row)} occupied: ${error?.message ?? error}`);
+      }
+    }
+    return out;
   }
 
   // A named member's own death edge (spent, flag7), keeping whatever flag8 the client reported.
@@ -482,7 +542,29 @@ export class Assist {
       const list = [];
       for (const w of writers.slice(0, 6)) {
         const live = threads.filter((t) => t.name.slice(t.name.lastIndexOf(".") + 1) === w.script);
-        if (live.length === 0) list.push({ text: `${w.script} (${w.file}): no live thread` });
+        if (live.length === 0) {
+          // A writer that never started is started by another script of its file (a startup script that
+          // wakes it, usually through a chain): when that one is a thread the host never ran because its
+          // bundle is not in the active set, the writer is held back with it.
+          // Thread names are bare script names for a bundle's own scripts (an instance's are dotted), so the
+          // starter must be a bare name of the writer file's script blocks, in that file's own @activity_bundle
+          // (a file without one has no thread to match): one bundle at most, never another file's.
+          const mine = this.scriptNames(w.path);
+          const own = (this.session.scripts.files ?? []).find((f) => f.path === w.path)?.activityBundle;
+          const starters = threads.filter((t) => {
+            const bundle = t.bundle === undefined ? undefined : Number.parseInt(t.bundle, 16);
+            return (
+              active && own !== undefined && bundle === own >>> 0 && !active.has(bundle) && !t.waitingOn && !t.name.includes(".") && mine.has(t.name)
+            );
+          });
+          if (starters.length === 0) list.push({ text: `${w.script} (${w.file}): no live thread` });
+          for (const t of starters.slice(0, 3)) {
+            list.push({
+              held: Number.parseInt(t.bundle, 16),
+              text: `${w.script} (${w.file}): no live thread; ${t.name} of the same file is held back, bundle ${t.bundle} is not in active_bundles (${active.size} active)`,
+            });
+          }
+        }
         for (const t of live.slice(0, 3)) {
           const bundle = t.bundle === undefined ? undefined : Number.parseInt(t.bundle, 16);
           if (active && bundle !== undefined && !active.has(bundle) && !t.waitingOn) {
@@ -498,6 +580,17 @@ export class Assist {
       out.push({ threads: list, variable });
     }
     return out;
+  }
+
+  // The names of the `script` blocks of the loaded file at `path`.
+  scriptNames(path) {
+    const file = (this.session.scripts.files ?? []).find((f) => f.path === path);
+    const names = new Set();
+    for (const line of String(file?.text ?? "").split(/\r?\n/)) {
+      const m = /^script\s+(\w+)\s*\(/.exec(line);
+      if (m) names.add(m[1]);
+    }
+    return names;
   }
 
   // The ScriptFile a blocked condition was written in: the file whose line `line` (the function's
@@ -663,6 +756,7 @@ export class Assist {
       this.mode = mode;
       this.touched = new Set();
       this.reads = [];
+      this.monitors = [];
       current = this;
       let results = [];
       try {
@@ -674,7 +768,7 @@ export class Assist {
         this.mode = undefined;
       }
       if (this.touched.size > 0 && truthy(results[0])) {
-        return { mode, reads: this.reads, touched: this.touched };
+        return { mode, monitors: this.monitors, reads: this.reads, touched: this.touched };
       }
     }
     return undefined;

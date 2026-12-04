@@ -543,7 +543,7 @@ describe("classifyRead: listeners and squad members", () => {
     assert.deepEqual(classifyRead(member, "is_alive"), { count: false, kind: "squad" });
     assert.deepEqual(classifyRead(member, "get_health_fraction"), { count: "fraction", kind: "squad" });
     const chest = at("chest", { row: { typeId: 1 } });
-    assert.equal(classifyRead(chest, "is_alive"), undefined, "a world object's is_alive is not assisted");
+    assert.equal(classifyRead(chest, "is_alive")?.kind, "destructible", "a world object's is_alive is only the opt-in destructible kind (not in the default set)");
     assert.equal(classifyRead(chest, "get_health_fraction"), undefined);
   });
 });
