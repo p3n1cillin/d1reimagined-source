@@ -210,6 +210,37 @@ class DryRun(unittest.TestCase):
         self.assertIn('D1_STORE', out)
         self.assertRegex(out, r'(?m)^(READY|NOT READY)')
 
+    def two_profiles(self, base, later):
+        d = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, d, True)
+        (Path(d) / 'a.env').write_text(base, encoding='utf-8')
+        (Path(d) / 'b.env').write_text('@include a.env\n' + later, encoding='utf-8')
+        return str(Path(d) / 'b.env')
+
+    def test_a_knob_listed_in_both_sections_resolves_per_section(self):
+        prof = self.two_profiles('[server]\n# base\nD1_A=1\n',
+                                 '[server]\n# s\n?D1_SHARED=${RUN}/s.json\n[emulator]\n# e\n?D1_SHARED=${RUN}/e.json\n')
+        m = self.manifest('-Profile', prof)
+        rows = [k for k in m['knobs'] if k['key'] == 'D1_SHARED']
+        self.assertEqual(sorted(k['section'] for k in rows), ['emulator', 'server'])
+        by = {k['section']: k['value'] for k in rows}
+        self.assertTrue(by['server'].endswith('s.json') and by['emulator'].endswith('e.json'), by)
+        self.assertNotIn('${', json.dumps(rows))
+        # -Set with a section changes that section only.
+        m = self.manifest('-Profile', prof, '-Set', 'emulator:D1_SHARED=x')
+        by = {k['section']: k['value'] for k in m['knobs'] if k['key'] == 'D1_SHARED'}
+        self.assertEqual(by['emulator'], 'x')
+        self.assertTrue(by['server'].endswith('s.json'))
+
+    def test_a_knob_that_moves_section_is_still_refused(self):
+        prof = self.two_profiles('[server]\n# base\nD1_MOVED=1\n', '[emulator]\n# e\nD1_MOVED=2\n')
+        with tempfile.TemporaryDirectory() as tmp:
+            env = dict(os.environ, D1_ROOT=tmp, D1_PATHS_CONFIG=str(Path(tmp) / 'none.json'))
+            r = subprocess.run([PWSH, '-NoProfile', '-NonInteractive', '-File', str(LAUNCHER), '-DryRun', '-Json',
+                                '-Profile', prof], capture_output=True, text=True, env=env, timeout=300)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn('D1_MOVED is in [emulator] here but [server]', r.stderr + r.stdout)
+
     def test_unknown_override_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
             env = dict(os.environ, D1_ROOT=tmp, D1_PATHS_CONFIG=str(Path(tmp) / 'none.json'))
