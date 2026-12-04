@@ -8,20 +8,19 @@
 // player-only waits. The compile test needs only BullShcript; the replay skips
 // without D1_BUNDLES_DIR (the content export), saying so.
 //
-// The world's binder (bundle "raid_common") is not in the folder: it is the
-// same two rows every binder binds, and the test writes it into a scratch copy
-// of the folder. Offline: no emulator, no client, no player. Nothing here says
+// The world's binder (bundle "raid_common") is not in the folder: the script
+// host writes it in memory from the content's rows (synthesiseLifetimeBinders).
+// Offline: no emulator, no client, no player. Nothing here says
 // the raid works in game.
 
 import assert from "node:assert/strict";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { describe, it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { findBullshcript, loadBullshcript } from "../src/bullshcript.mjs";
 import { IncidentTable } from "../src/incidents.mjs";
-import { ScriptSet, scriptsDirFromEnv } from "../src/scripts.mjs";
+import { ScriptSet, scriptsDirFromEnv, synthesiseLifetimeBinders } from "../src/scripts.mjs";
 import { ActivitySession, bundlesPathFor, readBundlesFile } from "../src/session.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -72,28 +71,6 @@ function sourceFiles(dir) {
   return out;
 }
 
-// A scratch copy of the folder with the world's binder beside it.
-function folderWithBinder() {
-  const dir = mkdtempSync(join(tmpdir(), "moon_raid_1-"));
-  cpSync(FOLDER, dir, { recursive: true });
-  mkdirSync(join(dir, "bs/activities/common"), { recursive: true });
-  writeFileSync(
-    join(dir, "bs/activities/common/raid_common.bs"),
-    [
-      '@activity_bundle("raid_common")',
-      "class c_encounter__raid_common : c_encounter:",
-      "    lifetime lifetime",
-      "    timer lifetime_timer",
-      "",
-      "    def import():",
-      "        success = lifetime.import_only_bind(lifetime_timer)",
-      "        return success",
-      "",
-    ].join("\n")
-  );
-  return dir;
-}
-
 describe("the Crota's End script folder", () => {
   it("carries the licence header in every script", () => {
     const files = sourceFiles(FOLDER);
@@ -112,7 +89,7 @@ describe("the Crota's End script folder", () => {
 
   it("compiles with no errors and starts activity moon_raid_1 with six phases in order", { skip: skipCompile }, async () => {
     const bs = await loadBullshcript();
-    const scripts = ScriptSet.fromDir(bs.api, folderWithBinder());
+    const scripts = ScriptSet.fromDir(bs.api, FOLDER);
     const activity = scripts.activity("moon_raid_1");
     assert.ok(activity, "a script starts moon_raid_1");
     assert.deepEqual(activity.phases.map((p) => p.name), PHASES);
@@ -128,8 +105,10 @@ describe("the Crota's End script folder", () => {
 describe("the Crota's End replay on the content export", { skip: skipReplay }, () => {
   it("runs from phase 0 to activity_complete through the six phases in order, every assist logged", async () => {
     const bs = await loadBullshcript();
-    const scripts = ScriptSet.fromDir(bs.api, folderWithBinder());
     const bundles = readBundlesFile(bundlesFile);
+    const synth = synthesiseLifetimeBinders(ScriptSet.fromDir(bs.api, FOLDER), bundles);
+    assert.deepEqual(synth.notes, ["synthesised a lifetime binder for bundle 0x24c67333"], "only the world's group needs one");
+    const scripts = synth.scripts;
     const session = await ActivitySession.create({
       activity: "moon_raid_1",
       assist: { kinds: new Set(["squad", "trigger", "interactable", "cinematic", "ready"]), seconds: ASSIST_SECONDS },

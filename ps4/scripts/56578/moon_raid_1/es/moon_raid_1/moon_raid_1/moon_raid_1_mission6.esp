@@ -16,7 +16,7 @@ encounter_handle raid1_lens_finale
 script init(): pass
 
 script complete():
-    # 30: a convention from the restored scripts, unverified
+    # 30 follows the restored scripts' usage, unverified
     c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)
 
 script main():

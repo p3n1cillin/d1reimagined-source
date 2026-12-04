@@ -20,15 +20,16 @@ client and no player. Nothing here says the raid works in game.
 | `es/moon_raid_1/moon_raid_1/raid1_*.es` | one file per encounter bundle (squads, objects, the encounter's flow) |
 | `es/moon_raid_1/*.esu` | small classes for rows that come in groups (objective, bridge segments, sigils, sentinels) |
 
-## The binder is not in this folder
+## The binder is written from the rows
 
 The world's own group (`0x24c67333`, the FNV-1 of `raid_common`; the same group is in the raid_promise
 world) holds the lifetime, the lifetime timer, the scoreboard, `players[0..15]` and `hard_wipe_globals`.
-Its binder (`bs/activities/common/raid_common.bs`: bind the lifetime row to the timer row, two members)
-is the same body as the restored `story_common` binder, which must not be vendored. So it is **not**
-committed here: `tools/script-host/test/moon_raid_1.test.mjs` writes it into a scratch copy of this
-folder. A lab run needs that file placed next to these scripts by hand (open item for whoever deploys
-it). No restored `raid_common` exists to take it from.
+No script of this folder is its script, and there is none to restore. The script host writes the
+binder in memory from the rows (`synthesiseLifetimeBinders` in `tools/script-host/src/scripts.mjs`):
+a bundle whose only script-relevant rows are `lifetime` and `lifetime_timer`, with no loaded script
+for its group, gets a class named after its hex id (`c_encounter__b24c67333`) with members named
+after the two rows, and the sidecar logs `synthesised a lifetime binder for bundle 0x...`. Nothing
+about the binder is stored in this repository.
 
 ## Provenance of each thing
 
@@ -52,7 +53,8 @@ sets, group hashes and trigger names only); **community** = D1 community knowled
 | Abyss darkness and bridge, Bridge sword bearer and Gatekeeper, Ir Yut's death song, Crota's chalice, shield and Oversoul | community, unverified; only the pieces that have rows are written |
 | Hard wipe armed in the council and finale phases | ours: retail's flag is unknown; the capture wiped once in the finale hall |
 | Enrage length 600 s (`enrage_seconds` in `raid1_lens_finale.es`) | stand-in: no row has it, and no source is known. Not Bungie's value |
-| `end_game(30)`, the 2 s sleeps and 10 s timeouts of the objective class | convention from the restored scripts, unverified |
+| `end_game(30)` | follows the restored scripts' usage, unverified |
+| the 15 s limit on each objective line (`moon_raid_1_objective.esu`) | open value: a placeholder of ours |
 
 ## Phase to encounter mapping
 
@@ -91,7 +93,9 @@ seconds, nearly all of it assist waits (a player would be the real wait).
 - The grid and thrall triggers (arrays and `pt_grid_level_N`) are declared without a volume: the rows do
   not say which volume belongs to which trigger.
 - Which of the capture's unresolved triggers (`0x94b164df/29/89`, `/90`, `0x51d22aa9/29/58`, `/60`)
-  is what, in the 56578 bundle layout.
+  is what, in the 56578 bundle layout. The fixtures no longer read `0x94b164df/29/86` and
+  `0x51d22aa9/29/58` as the starts of Ir Yut and Crota: they start on the hall-complete trigger and
+  the finale group's first trigger.
 - The host's array of a name can run past this bundle's rows when another bundle has more rows of that
   name (`sq_thrall` has 4 rows in the Abyss, 5 in the finale, 6 in the hall); the Abyss script lists
   its four by index for that reason.
