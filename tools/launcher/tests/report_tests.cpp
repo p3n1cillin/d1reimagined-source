@@ -6,6 +6,7 @@
 // tests/test_bug_report.py reads back with Python's zipfile.
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
 #include <string>
 
@@ -51,6 +52,62 @@ int main(int argc, char** argv) {
         EXPECT(redactUserPaths("no paths here", "") == "no paths here");
         const std::string out = redactUserPaths("a C:\\Us" "ers\\Jane Doe\\one b C:\\Us" "ers\\Jane Doe\\two", profile);
         EXPECT(!has(out, "Jane") && !has(out, "Us" "ers"));
+    }
+
+    // --- the wider redaction: other folders, the bare names, other encodings.
+    {
+        const auto usr = [](const char* drive, const char* name) { return std::string(drive) + ":\\Us" + "ers\\" + name; };
+        Redaction r;
+        r.paths = {{usr("C", "Jane Doe"), "%USERPROFILE%"},
+                   {"C:\\Us" "ers\\Jane Doe\\AppData\\Local", "%LOCALAPPDATA%"},
+                   {"D:\\Apps\\Local", "%LOCALAPPDATA%"},            // LOCALAPPDATA on another drive
+                   {"D:\\OneDrive", "%ONEDRIVE%"},                  // a OneDrive away from the profile
+                   {"D:\\OneDrive\\Desktop", "%DESKTOP%"},           // its redirected Desktop: the longer folder wins
+                   {"\\\\fileserver\\homes\\jdoe", "%HOMESHARE%"}};  // a UNC home
+        r.names = {{"Jane Doe", "%USERNAME%"}, {"DESKTOP-ABC1", "%COMPUTERNAME%"}, {"ab", "%SHORT%"}};
+        EXPECT(redactUserPaths("D:\\OneDrive\\Desktop\\run\\x.log", r) == "%DESKTOP%\\run\\x.log");
+        EXPECT(redactUserPaths("D:\\OneDrive\\Documents\\a", r) == "%ONEDRIVE%\\Documents\\a");
+        EXPECT(redactUserPaths("\\\\fileserver\\homes\\jdoe\\Desktop\\z", r) == "%HOMESHARE%\\Desktop\\z");
+        EXPECT(redactUserPaths("D:\\Apps\\Local\\Temp\\d1reimagined", r) == "%LOCALAPPDATA%\\Temp\\d1reimagined");
+        EXPECT(redactUserPaths(usr("C", "Jane Doe") + "\\AppData\\Local\\Temp", r) == "%LOCALAPPDATA%\\Temp");  // the more specific one
+        // a bare user name inside a sentence (any case), with a space in it, and the computer name; whole tokens only
+        EXPECT(redactUserPaths("Signed in as jane doe, on host desktop-abc1.", r) == "Signed in as %USERNAME%, on host %COMPUTERNAME%.");
+        EXPECT(redactUserPaths("janedoe Jane Doer xJane Doe Jane Doe2", r) == "janedoe Jane Doer xJane Doe Jane Doe2");
+        EXPECT(redactUserPaths("ab and AB stay", r) == "ab and AB stay");   // under 3 characters: not a name
+        // the fallback takes the whole folder name up to a separator or quote, ASCII or not
+        EXPECT(redactUserPaths(usr("E", "Jos\xC3\xA9 Garc\xC3\xAD" "a") + "\\x \"" + usr("F", "\xD0\x98\xD0\xB2\xD0\xB0\xD0\xBD") + "\"", Redaction{}) ==
+               "%USERPROFILE%\\x \"%USERPROFILE%\"");
+        EXPECT(redactUserPaths("path " + usr("E", "bob") + " ok", Redaction{}) == "path %USERPROFILE% ok");   // no separator: up to the blank
+        // JosÃ© in UTF-8 and in the ANSI code page (Latin-1 \xE9): both are given, both are hidden, as paths and as names
+        Redaction j;
+        j.paths = {{usr("C", "Jos\xC3\xA9"), "%USERPROFILE%"}, {usr("C", "Jos\xE9"), "%USERPROFILE%"}};
+        j.names = {{"Jos\xC3\xA9", "%USERNAME%"}, {"Jos\xE9", "%USERNAME%"}};
+        EXPECT(redactUserPaths(usr("C", "Jos\xC3\xA9") + "\\a and " + usr("C", "Jos\xE9") + "\\b", j) == "%USERPROFILE%\\a and %USERPROFILE%\\b");
+        EXPECT(redactUserPaths("hello Jos\xC3\xA9 and Jos\xE9!", j) == "hello %USERNAME% and %USERNAME%!");
+        EXPECT(redactUserPaths("Jos\xC3\xA9s stays", j) == "Jos\xC3\xA9s stays");
+        // the report text hides them too
+        std::vector<CheckResult> checks = {{"game", false, "no folder " + usr("C", "Jane Doe") + "\\dump on DESKTOP-ABC1", ""}};
+        const std::string t = buildReportText("L", "", checks, {}, r, {"the last run folder is not inside the data folder"});
+        EXPECT(has(t, "%USERPROFILE%\\dump on %COMPUTERNAME%") && !has(t, "Jane") && has(t, "notes:") && has(t, "not inside the data folder"));
+    }
+
+    // --- pathInside: below, not equal, not a sibling that shares a prefix; case, "." and ".." do not matter.
+    {
+        namespace fs = std::filesystem;
+        const fs::path base = fs::temp_directory_path() / "d1l_report_tests";
+        fs::remove_all(base);
+        fs::create_directories(base / "Data" / "runs" / "a");
+        fs::create_directories(base / "Data2");
+        EXPECT(pathInside(base / "Data" / "runs" / "a", base / "Data"));
+        EXPECT(pathInside(base / "Data" / "runs" / "a", base / "DATA" / "runs"));                 // case
+        EXPECT(pathInside(base / "Data" / "runs" / ".." / "runs" / "a", base / "Data"));          // ..
+        EXPECT(pathInside(base / "Data" / "not-made-yet" / "x", base / "Data"));                  // need not exist
+        EXPECT(!pathInside(base / "Data", base / "Data"));                                       // equal is not inside
+        EXPECT(!pathInside(base / "Data2" / "a", base / "Data"));                                // a shared prefix
+        EXPECT(!pathInside(base / "Data" / ".." / "Data2", base / "Data"));                      // climbs out
+        EXPECT(!pathInside(base / "Data", base / "Data" / "runs"));                              // the parent is not inside
+        EXPECT(!pathInside(fs::path(), base) && !pathInside(base, fs::path()));
+        fs::remove_all(base);
     }
 
     // --- the exclusion list: only logs, and never game data, frames, config or secrets.
@@ -105,12 +162,12 @@ int main(int argc, char** argv) {
         std::vector<CheckResult> checks = {{"pwsh", true, "PowerShell 7.5", ""},
                                            {"game", false, "not a folder: C:\\Us" "ers\\Jane Doe\\dump", "Choose it"}};
         const std::string t = buildReportText("Tester release 0.1.0", "D1 Reimagined tester release 0.1.0\ncommit abc123\n", checks,
-                                              {"run/a.err", "launcher/b.log"}, "C:\\Us" "ers\\Jane Doe");
+                                              {"run/a.err", "launcher/b.log"}, Redaction::forProfile("C:\\Us" "ers\\Jane Doe"));
         EXPECT(has(t, "Tester release 0.1.0") && has(t, "commit abc123"));
         EXPECT(has(t, "1 of 2 passed") && has(t, "FAIL game") && has(t, "ok   pwsh") && has(t, "fix: Choose it"));
         EXPECT(has(t, "run/a.err") && has(t, "Never included"));
         EXPECT(!has(t, "Jane") && has(t, "%USERPROFILE%\\dump"));
-        const std::string none = buildReportText("Developer checkout", "", {}, {}, "");
+        const std::string none = buildReportText("Developer checkout", "", {}, {}, Redaction{});
         EXPECT(has(none, "not checked yet") && has(none, "(none found)") && has(none, "not found: a developer checkout"));
     }
 

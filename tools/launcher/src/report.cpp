@@ -36,35 +36,102 @@ constexpr const char* kProfile = "%USERPROFILE%";
 
 }  // namespace
 
-std::string redactUserPaths(std::string_view text, std::string_view userProfile) {
-    while (!userProfile.empty() && (isSlash(userProfile.back()) || userProfile.back() == ' ')) userProfile.remove_suffix(1);
+Redaction Redaction::forProfile(std::string_view userProfile) {
+    Redaction r;
+    if (!userProfile.empty()) r.paths.push_back({std::string(userProfile), kProfile});
+    return r;
+}
+
+std::string redactUserPaths(std::string_view text, std::string_view userProfile) { return redactUserPaths(text, Redaction::forProfile(userProfile)); }
+
+std::string redactUserPaths(std::string_view text, const Redaction& what) {
+    // The folders without a trailing slash, longest first (the more specific folder names the more specific replacement).
+    std::vector<std::pair<std::string, std::string>> paths;
+    for (const auto& [folder, repl] : what.paths) {
+        std::string_view f = folder;
+        while (!f.empty() && (isSlash(f.back()) || f.back() == ' ')) f.remove_suffix(1);
+        if (!f.empty()) paths.push_back({std::string(f), repl});
+    }
+    std::stable_sort(paths.begin(), paths.end(), [](const auto& a, const auto& b) { return a.first.size() > b.first.size(); });
+    std::vector<std::pair<std::string, std::string>> names;
+    for (const auto& n : what.names) {
+        if (n.first.size() >= 3) names.push_back(n);
+    }
+    // A word character: a name only matches as a whole token (bytes of a multi-byte character count as word characters).
+    const auto isWord = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || static_cast<unsigned char>(c) >= 0x80; };
+
     std::string out;
     out.reserve(text.size());
     size_t i = 0;
     while (i < text.size()) {
         size_t end = std::string_view::npos;
-        if (!userProfile.empty() && (i == 0 || !isNameChar(text[i - 1]))) {
-            end = matchAt(text, i, userProfile);
-            if (end != std::string_view::npos && end < text.size() && isNameChar(text[end])) end = std::string_view::npos;  // "...\lukem2" is not "...\lukem"
+        std::string_view repl = kProfile;
+        const bool startsPath = i == 0 || !isNameChar(text[i - 1]);
+        if (startsPath) {
+            for (const auto& [folder, r] : paths) {
+                size_t e = matchAt(text, i, folder);
+                if (e == std::string_view::npos || (e < text.size() && isNameChar(text[e]))) continue;  // "...\lukem2" is not "...\lukem"
+                end = e;
+                repl = r;
+                break;
+            }
         }
-        // Any <drive>:\Users\<name>: another user's folder, an 8.3 short name, a profile on another drive's \Users.
-        if (end == std::string_view::npos && i + 2 < text.size() && std::isalpha(static_cast<unsigned char>(text[i])) && text[i + 1] == ':' &&
-            isSlash(text[i + 2]) && (i == 0 || !isNameChar(text[i - 1]))) {
-            size_t e = matchAt(text, i + 2, "/Users/");
+        // Any <drive>:\Users\<name>: another user's folder, an 8.3 short name, a profile on another drive's \Users. The name is
+        // taken up to the next separator or quote (it may hold blanks and non-ASCII characters); with no separator after it, up to the
+        // first blank.
+        if (end == std::string_view::npos && startsPath && i + 2 < text.size() && std::isalpha(static_cast<unsigned char>(text[i])) &&
+            text[i + 1] == ':' && isSlash(text[i + 2])) {
+            const size_t e = matchAt(text, i + 2, "/Users/");
             if (e != std::string_view::npos) {
                 size_t n = e;
-                while (n < text.size() && isNameChar(text[n])) ++n;
-                if (n > e) end = n;
+                const auto stops = [](unsigned char c) { return c < 0x20 || c == '/' || c == '\\' || c == '"' || c == '\'' || c == '<' || c == '>' || c == '|' || c == '*' || c == '?'; };
+                while (n < text.size() && !stops(static_cast<unsigned char>(text[n]))) ++n;
+                const bool bounded = n < text.size() && (isSlash(text[n]) || text[n] == '"' || text[n] == '\'');
+                if (!bounded) {
+                    const size_t blank = text.substr(e, n - e).find(' ');
+                    if (blank != std::string_view::npos) n = e + blank;
+                }
+                if (n > e) {
+                    end = n;
+                    repl = kProfile;
+                }
+            }
+        }
+        // Bare names, whole tokens only.
+        if (end == std::string_view::npos && (i == 0 || !isWord(text[i - 1]))) {
+            for (const auto& [name, r] : names) {
+                size_t e = matchAt(text, i, name);
+                if (e == std::string_view::npos || (e < text.size() && isWord(text[e]))) continue;
+                end = e;
+                repl = r;
+                break;
             }
         }
         if (end != std::string_view::npos) {
-            out += kProfile;
+            out += repl;
             i = end;
         } else {
             out.push_back(text[i++]);
         }
     }
     return out;
+}
+
+bool pathInside(const std::filesystem::path& child, const std::filesystem::path& parent) {
+    const auto norm = [](const std::filesystem::path& p) {
+        std::error_code ec;
+        std::filesystem::path c = std::filesystem::weakly_canonical(p, ec);
+        if (ec) c = std::filesystem::absolute(p, ec).lexically_normal();
+        const std::u8string u = c.generic_u8string();
+        std::string s(u.begin(), u.end());
+        for (char& ch : s) ch = lower(ch);
+        while (s.size() > 1 && s.back() == '/') s.pop_back();
+        return s;
+    };
+    if (child.empty() || parent.empty()) return false;
+    const std::string c = norm(child), p = norm(parent);
+    if (p.empty() || c.size() <= p.size()) return false;
+    return c.compare(0, p.size(), p) == 0 && (p.back() == '/' || c[p.size()] == '/');
 }
 
 bool reportFileAllowed(std::string_view relativePath) {
@@ -119,7 +186,7 @@ std::string zipEntryName(std::string_view name) {
 }
 
 std::string buildReportText(std::string_view releaseLabel, std::string_view releaseTxt, const std::vector<CheckResult>& checks,
-                            const std::vector<std::string>& logNames, std::string_view userProfile) {
+                            const std::vector<std::string>& logNames, const Redaction& what, const std::vector<std::string>& notes) {
     std::string t = "D1 Reimagined bug report\n\n";
     t += "launcher: " + std::string(releaseLabel) + "\n";
     t += "release file (RELEASE.txt):\n";
@@ -149,9 +216,13 @@ std::string buildReportText(std::string_view releaseLabel, std::string_view rele
     t += "\nlogs in this report (errors first):\n";
     if (logNames.empty()) t += "  (none found)\n";
     for (const std::string& n : logNames) t += "  " + n + "\n";
+    if (!notes.empty()) {
+        t += "\nnotes:\n";
+        for (const std::string& n : notes) t += "  " + n + "\n";
+    }
     t += "\nNever included: game files, the manifest and ELF, frames, screenshots, config.json, paths.json, keys. Your home folder\n"
          "appears as %USERPROFILE%. Look through the logs before you share them.\n";
-    return redactUserPaths(t, userProfile);
+    return redactUserPaths(t, what);
 }
 
 std::uint32_t crc32(std::string_view bytes) {

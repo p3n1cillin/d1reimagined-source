@@ -59,6 +59,18 @@ class WindowsSide(unittest.TestCase):
         for name in ('config.json', 'paths.json', 'manifest', 'eboot', 'screenshot', 'frame', '.key', '.pem', '.pkg', '.elf'):
             self.assertIn(f'"{name}"', self.core, name)
 
+    def test_the_run_folder_must_be_inside_the_data_folder_and_links_are_not_followed(self):
+        self.assertIn('pathInside(', self.src)
+        self.assertIn('FILE_ATTRIBUTE_REPARSE_POINT', self.src)
+        self.assertIn('not inside the data folder', self.src)
+
+    def test_the_redaction_covers_the_environment_the_folders_and_the_names(self):
+        for var in ('USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'HOMESHARE', 'OneDrive', 'OneDriveCommercial', 'OneDriveConsumer', 'USERNAME', 'COMPUTERNAME'):
+            self.assertIn(f'L"{var}"', self.src, var)
+        for folder in ('FOLDERID_Desktop', 'FOLDERID_Documents', 'FOLDERID_Downloads'):
+            self.assertIn(folder, self.src)
+        self.assertIn('CP_ACP', self.src)
+
     def test_the_zip_goes_to_the_desktop_with_the_agreed_name(self):
         self.assertIn('FOLDERID_Desktop', self.src)
         self.assertRegex(self.src, r'D1Reimagined-report-')

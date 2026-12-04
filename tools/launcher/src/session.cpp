@@ -88,9 +88,16 @@ std::string runFolderFromLog(std::string_view log) {
         std::string_view line = log.substr(pos, end - pos);
         pos = end + 1;
         while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.remove_suffix(1);
-        const std::size_t at = line.find(kKey);
-        if (at == std::string_view::npos) continue;
-        std::string_view rest = line.substr(at + kKey.size());
+        // The line starts with the key, or with the timestamp the lab script puts in front of it (an ISO time, one word).
+        while (!line.empty() && (line.front() == ' ' || line.front() == '\t')) line.remove_prefix(1);
+        if (!line.empty() && line.front() >= '0' && line.front() <= '9') {
+            const std::size_t sp = line.find(' ');
+            if (sp == std::string_view::npos) continue;
+            line.remove_prefix(sp + 1);
+            while (!line.empty() && line.front() == ' ') line.remove_prefix(1);
+        }
+        if (line.substr(0, kKey.size()) != kKey) continue;
+        std::string_view rest = line.substr(kKey.size());
         const std::size_t paren = rest.find(" (manifest.json");
         if (paren != std::string_view::npos) rest = rest.substr(0, paren);
         if (!rest.empty()) found.assign(rest);

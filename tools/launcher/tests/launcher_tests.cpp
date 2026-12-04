@@ -39,6 +39,11 @@ int main() {
     EXPECT(runFolderFromLog("x\n2026-12-03T10:00:00Z run folder: C:\\runs\\a b\\play-1 (manifest.json, boot\\)\r\ny\n") == "C:\\runs\\a b\\play-1");
     EXPECT(runFolderFromLog("run folder: one (manifest.json)\nrun folder: two\n") == "two");
     EXPECT(runFolderFromLog("nothing here\n").empty());
+    // anchored at the line's start (after the lab script's ISO timestamp): the key in the middle of a line is not a run folder
+    EXPECT(runFolderFromLog("2026-12-03T10:00:00.1234567Z run folder: C:\\r\\one (manifest.json)\n") == "C:\\r\\one");
+    EXPECT(runFolderFromLog("log: run folder: C:\\evil\nsee run folder: D:\\evil2\n").empty());
+    EXPECT(runFolderFromLog("  run folder: C:\\r\\two (manifest.json)\nthe run folder: C:\\evil\n") == "C:\\r\\two");
+    EXPECT(runFolderFromLog("2026-12-03T10:00:00Z nothing run folder: C:\\evil\n").empty());
     {
         const std::string t = startFailureText("Refusing launch: network\r\n", "ignored", "started: x", "L.log", true);
         EXPECT(t.rfind("The start was refused:\n\nRefusing launch: network", 0) == 0);

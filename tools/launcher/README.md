@@ -57,7 +57,7 @@ of the game is in the zip.
    folder: `report.txt` (launcher label, `RELEASE.txt`, the check results) and the last run folder's `.err` then `.log` files plus
    the launcher's own logs (`src/bug_report.cpp`, core `d1l/report.h`). Only `.log` and `.err` files are taken, never anything
    whose name or folder says manifest, eboot, ELF, frames, screenshots, `config.json`, `paths.json` or a key; `%USERPROFILE%`
-   replaces the user's home folder. **Logs folder** and **Data folder** open those folders. Nothing is sent anywhere.
+   replaces the user's home folder, and likewise %LOCALAPPDATA%, %APPDATA%, %HOMESHARE%, OneDrive, a Desktop, Documents or Downloads moved elsewhere, and the bare user name and computer name (%USERNAME%, %COMPUTERNAME%; in UTF-8 and in the ANSI code page). Only a run folder inside the data folder (or beside paths.json) is read, junctions and links are not followed; otherwise report.txt says the run's logs were left out. **Logs folder** and **Data folder** open those folders. Nothing is sent anywhere.
 
 The portable logic (dump-folder pick, `paths.json` merge, check-line parsing, plain check labels, tester-mode detection) is in
 `src/setup.cpp` and tested by `tests/setup_tests.cpp`; the Setup screen is `src/setup_wizard.cpp`.

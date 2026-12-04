@@ -6,8 +6,10 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "d1l/setup.h"
@@ -20,9 +22,24 @@ struct ReportFile {
     std::string bytes;  // already redacted
 };
 
-// `text` with the user's home folder and any other drive:\Users\<name> folder replaced by %USERPROFILE%. Blanks, slash styles
-// (/ \ and doubled \\ as in JSON) and case do not matter. A drive letter stays. `userProfile` may be empty.
+// What a report hides. `paths` are folders (any slash style, case does not matter) and their replacement ("%APPDATA%"); the
+// longest folder wins where they overlap. `names` are bare words (the user name, the computer name) replaced wherever they stand as
+// a whole token, case-insensitively, when they have at least 3 characters. The caller adds a name in every encoding the logs may
+// hold it in (UTF-8 and the ANSI code page); the bytes are matched as they are.
+struct Redaction {
+    std::vector<std::pair<std::string, std::string>> paths;
+    std::vector<std::pair<std::string, std::string>> names;
+    static Redaction forProfile(std::string_view userProfile);  // just the home folder -> %USERPROFILE%
+};
+
+// `text` with the Redaction applied, and any other <drive>:\Users\<name> folder (another user, an 8.3 name, a non-ASCII name: it
+// is taken up to the next path separator or quote) replaced by %USERPROFILE%. Doubled backslashes as in JSON match too. A drive
+// letter stays.
+std::string redactUserPaths(std::string_view text, const Redaction& what);
 std::string redactUserPaths(std::string_view text, std::string_view userProfile);
+
+// True when `child` is below `parent` (not equal), after making both absolute and removing . and .. , ignoring case.
+bool pathInside(const std::filesystem::path& child, const std::filesystem::path& parent);
 
 // Whether a file of the last run folder (a path relative to it, '/' or '\') may be put in a report. Only log files
 // (.log, .err) are, and never one whose name or folder says it is a frame, a screenshot, game data, a configuration or a
@@ -40,8 +57,9 @@ std::string zipEntryName(std::string_view name);
 
 // The first file of the zip, report.txt: the launcher label, RELEASE.txt (with its commit), the check results, the logs
 // that follow and what is never included. User paths are redacted.
+// `notes` are lines that explain what was left out (a run folder outside the data folder, say).
 std::string buildReportText(std::string_view releaseLabel, std::string_view releaseTxt, const std::vector<CheckResult>& checks,
-                            const std::vector<std::string>& logNames, std::string_view userProfile);
+                            const std::vector<std::string>& logNames, const Redaction& what, const std::vector<std::string>& notes = {});
 
 // A zip (stored, no compression; UTF-8 names) of the files, in order. Entries are limited to 4 GB by the format; the caller keeps
 // reports small.

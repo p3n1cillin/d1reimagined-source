@@ -19,6 +19,8 @@ d1-tester-setup.ps1 does (title id, update, then eboot.bin's size and, when the 
   d1-find-game.ps1                  # readable lines
   d1-find-game.ps1 -Json            # {"candidates":[{"path","title_id","version","region","supported","reason"}],
                                     #  "searched":[...], "timed_out":bool}
+                                    # "supported" is null for a dump whose title and update match but whose eboot.bin was not hashed because the
+                                    # time ran out (reason "not verified (time limit)").
   d1-tester-setup.ps1 -FindGame -Json   # the same
 
 -SearchRoot (or the environment variable D1_FIND_GAME_ROOTS, ';' separated) replaces the places above with the
@@ -30,6 +32,8 @@ param(
     [string[]]$SearchRoot = @(),
     [int]$MaxDepth = 3,
     [int]$TimeLimitSeconds = 20,
+    # Hashing eboot.bin counts against the same budget; once this many seconds have passed it is skipped ("supported": null). Default: the time limit. The tests set 0.
+    [double]$VerifyBudgetSeconds = -1,
     # The release folder (default: the one holding tools\ps4_setup).
     [string]$Release = ''
 )
@@ -60,6 +64,8 @@ function Find-Dumps([string]$Root, [int]$Depth, [Collections.Generic.List[string
         if (-not $Seen.Add($full.ToLowerInvariant())) { continue }
         if (Test-DumpFolder $dir) { $Found.Add($full); continue }
         if ($level -ge $Depth) { continue }
+        # The deadline is checked above, before each folder is listed. One listing that blocks (a hung share, a sleeping disk)
+        # cannot be interrupted from here; the launcher ends this script after 60 s as the backstop.
         $kids = try { [IO.Directory]::GetDirectories($dir) } catch { @() }
         foreach ($k in $kids) {
             $name = [IO.Path]::GetFileName($k)
@@ -72,6 +78,16 @@ function Find-Dumps([string]$Root, [int]$Depth, [Collections.Generic.List[string
 }
 
 # -- where to look ------------------------------------------------------------------------------------------
+# Only a path on a fixed or removable local drive is searched (a UNC path, a mapped network drive or a CD is skipped).
+function Test-LocalPlace([string]$Path) {
+    if (-not $Path -or $Path.StartsWith('\\')) { return $false }
+    try {
+        $root = [IO.Path]::GetPathRoot([IO.Path]::GetFullPath($Path))
+        if (-not $root -or $root.StartsWith('\\')) { return $false }
+        $t = ([IO.DriveInfo]::new($root)).DriveType
+        return ($t -eq [IO.DriveType]::Fixed -or $t -eq [IO.DriveType]::Removable)
+    } catch { return $false }
+}
 $places = [Collections.Generic.List[object]]::new()   # @{ Path; Depth }
 $override = @($SearchRoot | Where-Object { $_ })
 if (-not $override.Count -and $env:D1_FIND_GAME_ROOTS) { $override = @($env:D1_FIND_GAME_ROOTS -split ';' | Where-Object { $_ }) }
@@ -80,13 +96,13 @@ if ($override.Count) {
 } else {
     $rel = if ($Release) { $Release } else { [IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..\..')) }
     $relParent = Split-Path $rel.TrimEnd('\', '/') -Parent
-    if ($relParent) { $places.Add(@{ Path = $relParent; Depth = 2 }) }
-    $places.Add(@{ Path = $rel; Depth = 1 })
+    if ($relParent -and (Test-LocalPlace $relParent)) { $places.Add(@{ Path = $relParent; Depth = 2 }) }
+    if (Test-LocalPlace $rel) { $places.Add(@{ Path = $rel; Depth = 1 }) }
     foreach ($f in 'Desktop', 'MyDocuments') {
-        $p = [Environment]::GetFolderPath($f); if ($p) { $places.Add(@{ Path = $p; Depth = $MaxDepth }) }
+        $p = [Environment]::GetFolderPath($f); if ($p -and (Test-LocalPlace $p)) { $places.Add(@{ Path = $p; Depth = $MaxDepth }) }
     }
     $dl = if ($env:USERPROFILE) { Join-Path $env:USERPROFILE 'Downloads' } else { $null }
-    if ($dl) { $places.Add(@{ Path = $dl; Depth = $MaxDepth }) }
+    if ($dl -and (Test-LocalPlace $dl)) { $places.Add(@{ Path = $dl; Depth = $MaxDepth }) }
     foreach ($d in [IO.DriveInfo]::GetDrives()) {
         # Only fixed and removable drives; a network or optical drive is never touched (it can hang).
         if ($d.DriveType -ne [IO.DriveType]::Fixed -and $d.DriveType -ne [IO.DriveType]::Removable) { continue }
@@ -110,37 +126,42 @@ $entry = $null
 try { $entry = (Get-D1BuildRegistry).Entry } catch { }
 $candidates = [Collections.Generic.List[object]]::new()
 foreach ($dir in $found) {
-    $sfo = Read-D1Sfo (Join-Path $dir 'sce_sys\param.sfo')
-    $region = if ($sfo.Ok -and $sfo.TitleId -and $script:D1KnownTitles.ContainsKey([string]$sfo.TitleId)) { $script:D1KnownTitles[[string]$sfo.TitleId] } else { 'unknown' }
-    $supported = $false; $reason = ''
-    if (-not $sfo.Ok) { $reason = $sfo.Error }
-    elseif (-not $entry) { $reason = 'no build registry entry to compare with' }
-    else {
-        $mm = Get-D1DumpMismatch (Join-Path $dir 'sce_sys\param.sfo') $entry
-        if ($mm) { $reason = $mm.Detail }
+    $supported = $false; $reason = ''; $region = 'unknown'; $titleId = ''; $version = ''
+    try {
+        $sfo = Read-D1Sfo (Join-Path $dir 'sce_sys\param.sfo')
+        $titleId = [string]$sfo.TitleId; $version = [string]$sfo.Version
+        if ($sfo.Ok -and $sfo.TitleId -and $script:D1KnownTitles.ContainsKey([string]$sfo.TitleId)) { $region = $script:D1KnownTitles[[string]$sfo.TitleId] }
+        if (-not $sfo.Ok) { $reason = $sfo.Error }
+        elseif (-not $entry) { $reason = 'no build registry entry to compare with' }
         else {
-            # The title and update match: the eboot's size is the cheap check, its hash only when the size fits.
-            $eb = Join-Path $dir 'eboot.bin'
-            $len = (Get-Item -LiteralPath $eb).Length
-            if ($entry.launch_bytes -and $len -ne $entry.launch_bytes) { $reason = "eboot.bin is $len bytes, not the supported build's image" }
-            elseif ($entry.launch_sha256 -and (Get-FileHash -LiteralPath $eb -Algorithm SHA256).Hash.ToLowerInvariant() -ne $entry.launch_sha256) { $reason = 'eboot.bin is not the supported build''s image (see docs/REGIONS.md)' }
-            else { $supported = $true }
+            $mm = Get-D1DumpMismatch (Join-Path $dir 'sce_sys\param.sfo') $entry
+            if ($mm) { $reason = $mm.Detail }
+            else {
+                # The title and update match: the eboot's size is the cheap check, its hash only when the size fits and
+                # there is time left (the hash counts against the same budget as the search; "supported": null = not verified).
+                $eb = Join-Path $dir 'eboot.bin'
+                $len = (Get-Item -LiteralPath $eb).Length
+                if ($entry.launch_bytes -and $len -ne $entry.launch_bytes) { $reason = "eboot.bin is $len bytes, not the supported build's image" }
+                elseif ($entry.launch_sha256 -and $deadline.Elapsed.TotalSeconds -gt $(if ($VerifyBudgetSeconds -ge 0) { $VerifyBudgetSeconds } else { $limit.TotalSeconds })) { $supported = $null; $reason = 'not verified (time limit)'; $script:timedOut = $true }
+                elseif ($entry.launch_sha256 -and (Get-FileHash -LiteralPath $eb -Algorithm SHA256).Hash.ToLowerInvariant() -ne $entry.launch_sha256) { $reason = 'eboot.bin is not the supported build''s image (see docs/REGIONS.md)' }
+                else { $supported = $true }
+            }
         }
-    }
-    if (-not $supported -and $region -ne 'US' -and $region -ne 'unknown') { $reason = $reason.TrimEnd('.') + '. See docs/REGIONS.md for other regions.' }
+    } catch { $supported = $false; $reason = 'could not read this dump (eboot.bin or param.sfo is unreadable)' }
+    if ($supported -eq $false -and $region -ne 'US' -and $region -ne 'unknown') { $reason = $reason.TrimEnd('.') + '. See docs/REGIONS.md for other regions.' }
     $candidates.Add([ordered]@{
-        path = $dir; title_id = [string]$sfo.TitleId; version = [string]$sfo.Version; region = $region
+        path = $dir; title_id = $titleId; version = $version; region = $region
         supported = $supported; reason = $reason.Trim()
     })
 }
-# Supported dumps first, then by path.
-$sorted = @($candidates | Sort-Object @{ Expression = { -not $_.supported } }, @{ Expression = { $_.path } })
+# Supported dumps first, then the unverified, then by path.
+$sorted = @($candidates | Sort-Object @{ Expression = { if ($_.supported -eq $true) { 0 } elseif ($null -eq $_.supported) { 1 } else { 2 } } }, @{ Expression = { $_.path } })
 
 $out = [ordered]@{ candidates = @($sorted); searched = @($searched); timed_out = [bool]$script:timedOut }
 if ($Json) { $out | ConvertTo-Json -Depth 5 -Compress; exit 0 }
 if (-not $sorted.Count) { 'no game dump found' + $(if ($script:timedOut) { ' (the search stopped at the time limit)' } else { '' }) }
 foreach ($c in $sorted) {
-    '{0,-12} {1} {2} ({3}) {4}' -f $(if ($c.supported) { 'supported' } else { 'unsupported' }), $c.title_id, $c.version, $c.region, $c.path
+    '{0,-12} {1} {2} ({3}) {4}' -f $(if ($c.supported -eq $true) { 'supported' } elseif ($null -eq $c.supported) { 'unverified' } else { 'unsupported' }), $c.title_id, $c.version, $c.region, $c.path
     if ($c.reason) { '             ' + $c.reason }
 }
 if ($script:timedOut -and $sorted.Count) { '(the search stopped at the time limit)' }

@@ -53,10 +53,21 @@ std::wstring desktopFolder() {
     return out;
 }
 
+// A junction, a symbolic link or any other reparse point: never followed (it can lead out of the run folder).
+bool isReparse(const fs::path& p) {
+    const DWORD a = GetFileAttributesW(p.c_str());
+    return a == INVALID_FILE_ATTRIBUTES || (a & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+}
+
 // Log files of the run folder (two levels: the run's own and boot\), allowed by d1l::reportFileAllowed.
 void collectRunLogs(const fs::path& run, std::vector<std::pair<std::string, fs::path>>& found) {
+    if (isReparse(run)) return;
     std::error_code ec;
     for (fs::recursive_directory_iterator it(run, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
+        if (isReparse(it->path())) {  // a link or junction, to a file or a folder: not read, not entered
+            it.disable_recursion_pending();
+            continue;
+        }
         if (it.depth() > 2) {
             it.disable_recursion_pending();
             continue;
@@ -70,7 +81,63 @@ void collectRunLogs(const fs::path& run, std::vector<std::pair<std::string, fs::
     }
 }
 
+// The bytes of a wide string in the ANSI code page ("" when it cannot be converted).
+std::string ansiBytes(const std::wstring& w) {
+    if (w.empty()) return {};
+    const int n = WideCharToMultiByte(CP_ACP, 0, w.data(), static_cast<int>(w.size()), nullptr, 0, nullptr, nullptr);
+    if (n <= 0) return {};
+    std::string s(static_cast<size_t>(n), '\0');
+    WideCharToMultiByte(CP_ACP, 0, w.data(), static_cast<int>(w.size()), s.data(), n, nullptr, nullptr);
+    return s;
+}
+
+void addPath(d1l::Redaction& r, const std::wstring& path, const char* replacement) {
+    if (path.empty()) return;
+    r.paths.push_back({narrow(path), replacement});
+    const std::string ansi = ansiBytes(path);
+    if (!ansi.empty() && ansi != r.paths.back().first) r.paths.push_back({ansi, replacement});
+}
+
+void addName(d1l::Redaction& r, const std::wstring& name, const char* replacement) {
+    if (name.size() < 3) return;
+    r.names.push_back({narrow(name), replacement});
+    const std::string ansi = ansiBytes(name);
+    if (!ansi.empty() && ansi != r.names.back().first) r.names.push_back({ansi, replacement});
+}
+
+std::wstring knownFolder(const KNOWNFOLDERID& id) {
+    PWSTR p = nullptr;
+    std::wstring out;
+    if (SUCCEEDED(SHGetKnownFolderPath(id, 0, nullptr, &p)) && p) out = p;
+    CoTaskMemFree(p);
+    return out;
+}
+
 }  // namespace
+
+d1l::Redaction thisPcRedaction() {
+    d1l::Redaction r;
+    const std::wstring profile = d1lw::envVar(L"USERPROFILE");
+    addPath(r, profile, "%USERPROFILE%");
+    addPath(r, d1lw::envVar(L"LOCALAPPDATA"), "%LOCALAPPDATA%");
+    addPath(r, d1lw::envVar(L"APPDATA"), "%APPDATA%");
+    addPath(r, d1lw::envVar(L"HOMESHARE"), "%HOMESHARE%");
+    addPath(r, d1lw::envVar(L"OneDrive"), "%ONEDRIVE%");
+    addPath(r, d1lw::envVar(L"OneDriveCommercial"), "%ONEDRIVECOMMERCIAL%");
+    addPath(r, d1lw::envVar(L"OneDriveConsumer"), "%ONEDRIVECONSUMER%");
+    // Desktop, Documents and Downloads may be redirected away from the profile (a OneDrive or a server folder).
+    const struct {
+        const KNOWNFOLDERID& id;
+        const char* repl;
+    } folders[] = {{FOLDERID_Desktop, "%DESKTOP%"}, {FOLDERID_Documents, "%DOCUMENTS%"}, {FOLDERID_Downloads, "%DOWNLOADS%"}};
+    for (const auto& f : folders) {
+        const std::wstring p = knownFolder(f.id);
+        if (!p.empty() && (profile.empty() || !d1l::pathInside(fs::path(p), fs::path(profile)))) addPath(r, p, f.repl);
+    }
+    addName(r, d1lw::envVar(L"USERNAME"), "%USERNAME%");
+    addName(r, d1lw::envVar(L"COMPUTERNAME"), "%COMPUTERNAME%");
+    return r;
+}
 
 std::wstring launcherLogFolder() {
     std::wstring base = d1lw::envVar(L"LOCALAPPDATA");
@@ -90,14 +157,22 @@ void openFolder(const std::wstring& folder) {
 }
 
 std::wstring write(const std::wstring& root, const std::string& releaseLabel, const std::vector<d1l::CheckResult>& checks,
-                   const std::wstring& launcherLog, std::wstring& zipPath) {
+                   const std::wstring& launcherLog, const std::vector<std::wstring>& runRoots, std::wstring& zipPath) {
     const std::wstring desktop = desktopFolder();
     if (desktop.empty()) return L"The Desktop folder could not be found, so the report was not written.";
-    const std::string profile = narrow(d1lw::envVar(L"USERPROFILE"));
+    const d1l::Redaction hide = thisPcRedaction();
+    std::vector<std::string> notes;
 
     std::vector<std::pair<std::string, fs::path>> sources;
     const std::wstring run = lastRunFolder(launcherLog);
-    if (!run.empty()) collectRunLogs(fs::path(run), sources);
+    if (run.empty()) {
+        notes.push_back("no run folder is named in the start log: only the launcher's own logs are included");
+    } else {
+        bool inside = false;
+        for (const std::wstring& r : runRoots) inside = inside || d1l::pathInside(fs::path(run), fs::path(r));
+        if (inside) collectRunLogs(fs::path(run), sources);
+        else notes.push_back("the last run folder named in the start log is not inside the data folder, so its logs were left out");
+    }
     for (const wchar_t* name : {L"destiny-launcher.log", L"destiny-launcher-events.log"}) {
         const fs::path p = fs::path(launcherLogFolder()) / name;
         std::error_code ec;
@@ -110,14 +185,14 @@ std::wstring write(const std::wstring& root, const std::string& releaseLabel, co
         std::string bytes = readTail(path, kPerFile);
         if (bytes.empty() || total + bytes.size() > kTotal) continue;
         total += bytes.size();
-        logs.push_back({name, d1l::redactUserPaths(bytes, profile)});
+        logs.push_back({name, d1l::redactUserPaths(bytes, hide)});
     }
     d1l::orderReportFiles(logs);
 
     std::vector<std::string> names;
     for (const d1l::ReportFile& f : logs) names.push_back(f.name);
     std::vector<d1l::ReportFile> all;
-    all.push_back({"report.txt", d1l::buildReportText(releaseLabel, d1lw::readFile(root + L"\\RELEASE.txt"), checks, names, profile)});
+    all.push_back({"report.txt", d1l::buildReportText(releaseLabel, d1lw::readFile(root + L"\\RELEASE.txt"), checks, names, hide, notes)});
     for (d1l::ReportFile& f : logs) all.push_back(std::move(f));
 
     SYSTEMTIME t;

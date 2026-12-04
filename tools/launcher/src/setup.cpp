@@ -327,6 +327,7 @@ bool parseFindGame(std::string_view text, FindResult& out) {
             str("region", g.region);
             str("reason", g.reason);
             if (const Json* v = c.find("supported"); v && v->type() == Json::Type::Bool) g.supported = v->asBool();
+            else if (v && v->type() == Json::Type::Null && c.find("path")) g.unverified = true;  // "supported": null
             if (g.path.empty()) continue;
             r.candidates.push_back(std::move(g));
         }
@@ -351,7 +352,7 @@ Command setupFindGameCommand(std::string_view pwsh, std::string_view script) {
 std::vector<GameCandidate> supportedCandidates(const FindResult& r) {
     std::vector<GameCandidate> v;
     for (const GameCandidate& c : r.candidates) {
-        if (c.supported) v.push_back(c);
+        if (c.usable()) v.push_back(c);
     }
     return v;
 }

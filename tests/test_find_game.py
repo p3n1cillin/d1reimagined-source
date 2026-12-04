@@ -116,6 +116,35 @@ class FindGame(unittest.TestCase):
         self.assertEqual(out['candidates'], [])
         self.assertFalse(self.find(self.tree)['timed_out'])
 
+    def test_hashing_past_the_budget_gives_an_unverified_candidate(self):
+        make_dump(self.tree / 'us')
+        make_dump(self.tree / 'eu', sfo=make_sfo(title_id='CUSA00568'))
+        out = self.find(self.tree, extra=['-VerifyBudgetSeconds', '0'])
+        by = {Path(c['path']).name: c for c in out['candidates']}
+        self.assertIsNone(by['us']['supported'])
+        self.assertEqual(by['us']['reason'], 'not verified (time limit)')
+        self.assertFalse(by['eu']['supported'])             # a wrong title needs no hash
+        self.assertEqual([Path(c['path']).name for c in out['candidates']], ['us', 'eu'])   # unverified before unsupported
+
+    @unittest.skipUnless(os.name == 'nt', 'a file opened without sharing is a Windows way to make it unreadable')
+    def test_an_unreadable_eboot_is_unsupported_and_the_others_still_print(self):
+        import ctypes
+        make_dump(self.tree / 'locked')
+        make_dump(self.tree / 'ok')
+        k32 = ctypes.windll.kernel32
+        k32.CreateFileW.restype = ctypes.c_void_p
+        h = k32.CreateFileW(str(self.tree / 'locked' / 'eboot.bin'), 0x80000000, 0, None, 3, 0, None)   # read, no sharing
+        self.assertNotEqual(h, ctypes.c_void_p(-1).value)
+        try:
+            out = self.find(self.tree)
+        finally:
+            k32.CloseHandle(ctypes.c_void_p(h))
+        by = {Path(c['path']).name: c for c in out['candidates']}
+        self.assertEqual(set(by), {'locked', 'ok'})
+        self.assertTrue(by['ok']['supported'])
+        self.assertFalse(by['locked']['supported'])
+        self.assertIn('unreadable', by['locked']['reason'])
+
     def test_a_missing_root_is_skipped_and_nothing_found_is_an_empty_list(self):
         out = self.find(self.tree / 'nowhere')
         self.assertEqual((out['candidates'], out['searched'], out['timed_out']), ([], [], False))

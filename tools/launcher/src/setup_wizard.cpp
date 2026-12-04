@@ -496,9 +496,29 @@ bool takeFirstRunFind() {
 
 void setReleaseLabel(const std::string& label) { releaseLabelText = label; }
 
+// Where run folders live: the data folder (paths.json "root", else the default) and the folder of paths.json (tester runs are
+// written beside it), plus D1_ROOT and D1_STAGING for a developer checkout. A run folder anywhere else is not read.
+std::vector<std::wstring> runFolderRoots() {
+    std::vector<std::wstring> roots;
+    std::wstring dataRoot = widen(d1l::defaultDataRoot(narrow(d1lw::envVar(L"LOCALAPPDATA"))));
+    d1l::Json j;
+    std::string err;
+    const std::string existing = d1lw::readFile(pathsJsonFile());
+    if (!existing.empty() && d1l::Json::parse(existing, j, err) && j.isObject()) {
+        if (const d1l::Json* r = j.find("root"); r && r->isString() && !r->asString().empty()) dataRoot = widen(r->asString());
+    }
+    roots.push_back(dataRoot);
+    if (const std::wstring file = pathsJsonFile(); !file.empty()) roots.push_back(std::filesystem::path(file).parent_path().wstring());
+    for (const wchar_t* name : {L"D1_ROOT", L"D1_STAGING"}) {
+        if (const std::wstring v = d1lw::envVar(name); !v.empty()) roots.push_back(v);
+    }
+    return roots;
+}
+
 void bugReport(HWND parent, const std::wstring& root) {
     std::wstring zip;
-    const std::wstring problem = d1_report::write(root, releaseLabelText, lastChecks(), d1_report::launcherLogFolder() + L"\\destiny-launcher.log", zip);
+    const std::wstring problem = d1_report::write(root, releaseLabelText, lastChecks(), d1_report::launcherLogFolder() + L"\\destiny-launcher.log",
+                                                  runFolderRoots(), zip);
     if (!problem.empty()) {
         MessageBoxW(parent, problem.c_str(), L"Destiny bug report", MB_OK | MB_ICONERROR);
         return;
@@ -758,9 +778,9 @@ void foundPanel(ImDrawList* dl, ImVec2 min, ImVec2 max, float top, float bottom)
         if (y + std::max(h, S(60)) > bottom) break;
         float ty = y + S(12);
         ty += drawText(dl, fonts.inter600, 14, ImVec2(min.x + pad, ty), colour::text, c.path.c_str(), textW) + S(3);
-        ty += drawText(dl, fonts.inter400, 12.5f, ImVec2(min.x + pad, ty), c.supported ? colour::successText : colour::muted, ident.c_str(), textW);
-        if (!c.supported && !c.reason.empty()) drawText(dl, fonts.inter400, 12.5f, ImVec2(min.x + pad, ty + S(3)), colour::warnText, c.reason.c_str(), textW);
-        if (c.supported &&
+        ty += drawText(dl, fonts.inter400, 12.5f, ImVec2(min.x + pad, ty), c.usable() ? colour::successText : colour::muted, ident.c_str(), textW);
+        if (!c.reason.empty() && !c.supported) drawText(dl, fonts.inter400, 12.5f, ImVec2(min.x + pad, ty + S(3)), c.unverified ? colour::muted : colour::warnText, c.reason.c_str(), textW);
+        if (c.usable() &&
             button(("Use##found" + std::to_string(i)).c_str(), ImVec2(max.x - pad - btnW, y + S(10)), ImVec2(btnW, S(40)), "Use this", ButtonKind::Primary, !w.busy).pressed) {
             useGame(widen(c.path));
         }

@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "d1l/report.h"
 #include "d1l/setup.h"
 
 namespace d1_report {
@@ -14,9 +15,14 @@ namespace d1_report {
 // Writes %DESKTOP%\D1Reimagined-report-<time>.zip holding report.txt (launcher version, RELEASE.txt, `checks`) and the server and
 // launcher logs of the last run, .err files first, with user paths redacted. Never game files, frames, the manifest, the ELF,
 // config.json, paths.json or keys. Opens the Desktop folder with the file selected. Returns "" and sets `zipPath` on success,
-// else what went wrong. `root` is the release folder, `launcherLog` the start log (it names the last run folder).
+// else what went wrong. `root` is the release folder, `launcherLog` the start log (it names the last run folder). Only a run folder
+// inside one of `runRoots` (the data folder, the folder of paths.json) is read; any other is skipped, with a note in report.txt.
 std::wstring write(const std::wstring& root, const std::string& releaseLabel, const std::vector<d1l::CheckResult>& checks,
-                   const std::wstring& launcherLog, std::wstring& zipPath);
+                   const std::wstring& launcherLog, const std::vector<std::wstring>& runRoots, std::wstring& zipPath);
+
+// What the report hides on this PC: the user's folders (%USERPROFILE%, %LOCALAPPDATA%, %APPDATA%, %HOMESHARE%, OneDrive, and
+// Desktop, Documents and Downloads when they are elsewhere), the user name and the computer name, each also in the ANSI code page.
+d1l::Redaction thisPcRedaction();
 
 // The last run folder named by the start log ("run folder: ..."), "" when none or it no longer exists.
 std::wstring lastRunFolder(const std::wstring& launcherLog);

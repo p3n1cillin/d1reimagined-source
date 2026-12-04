@@ -102,7 +102,9 @@ Command setupMakeManifestCommand(std::string_view pwsh, std::string_view script)
 struct GameCandidate {
     std::string path, titleId, version, region;
     bool supported = false;  // the supported US build (title, update and eboot pin)
-    std::string reason;      // why not, with the region message ("" when supported)
+    bool unverified = false; // "supported": null: title and update match, but eboot.bin was not hashed (time limit); the checks decide
+    std::string reason;      // why not, with the region message ("" when supported); "not verified (time limit)" when unverified
+    bool usable() const { return supported || unverified; }  // fill it in / offer it: "probably, will be checked"
 };
 struct FindResult {
     std::vector<GameCandidate> candidates;  // supported ones first, as the script sorts them
@@ -114,7 +116,7 @@ struct FindResult {
 bool parseFindGame(std::string_view text, FindResult& out);
 // `<pwsh> -NoProfile -ExecutionPolicy Bypass -File <script> -FindGame -Json`.
 Command setupFindGameCommand(std::string_view pwsh, std::string_view script);
-// The supported candidates of a result, in order.
+// The usable candidates of a result (supported, or unverified), in order.
 std::vector<GameCandidate> supportedCandidates(const FindResult& r);
 
 // --- the one next step ----------------------------------------------------------------------------------------

@@ -225,6 +225,14 @@ int main() {
         FindResult e;
         EXPECT(parseFindGame("{\"candidates\":[],\"searched\":[],\"timed_out\":false}", e) && e.candidates.empty() && !e.timedOut);
         EXPECT(!parseFindGame("", e) && !parseFindGame("no json\n{\"check\":\"pwsh\",\"ok\":true}\n", e) && !parseFindGame("{broken", e));
+        // "supported": null is a dump that was not hashed (time limit): usable, not supported
+        FindResult nul;
+        EXPECT(parseFindGame("{\"candidates\":[{\"path\":\"p\",\"title_id\":\"CUSA00219\",\"supported\":null,\"reason\":\"not verified (time limit)\"},"
+                             "{\"path\":\"q\",\"supported\":false},{\"path\":\"r\",\"supported\":true}],\"timed_out\":true}", nul));
+        EXPECT(nul.candidates.size() == 3 && !nul.candidates[0].supported && nul.candidates[0].unverified && nul.candidates[0].usable());
+        EXPECT(nul.candidates[0].reason == "not verified (time limit)");
+        EXPECT(!nul.candidates[1].unverified && !nul.candidates[1].usable() && nul.candidates[2].supported && !nul.candidates[2].unverified);
+        EXPECT(supportedCandidates(nul).size() == 2 && supportedCandidates(nul)[0].path == "p");
         // an entry without a path is dropped, a non-bool supported is not supported
         FindResult odd;
         EXPECT(parseFindGame("{\"candidates\":[{\"title_id\":\"X\"},{\"path\":\"p\",\"supported\":1}],\"timed_out\":false}", odd) && odd.candidates.size() == 1 && !odd.candidates[0].supported);
