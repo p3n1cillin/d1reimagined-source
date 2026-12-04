@@ -15,6 +15,7 @@
   - kf2 and pg160b1, with 307, 435 and 3390 all served: still refused. The first expression read 3390 = set
     and was false, so it wants 3390 **clear**.
   - pg160d1, with **435 set** and 307 and 3390 clear: **the gate passes** ("Starting world-transition").
+- Each pass below is one probe, with flags seeded into a lab store; it is not how a real account gets them.
 - King's Fall's lists, both the same, are six expressions: 3390 clear, 307 clear, 435 set, 2668 set, 5021
   set, and one that reads 834, 833 and 830, satisfied by 834 set with 833 and 830 clear.
 - With those flags, King's Fall loaded and our authored script ran phases 0 to 5 with the lab assist (run
