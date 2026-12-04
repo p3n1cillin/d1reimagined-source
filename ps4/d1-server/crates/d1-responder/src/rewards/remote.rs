@@ -173,6 +173,7 @@ pub fn parse(fields: &[&str]) -> Result<GrantCommand> {
                 let n = u32::try_from(num64(n)?).map_err(|_| anyhow!("{t:?}: the amount is not 32-bit"))?;
                 c.reputation.push((name.to_string(), n));
             }
+            Some(("item" | "items", _)) if c.item.is_some() => bail!("{t:?}: a grant names item= or items= once"),
             Some(("item", "tutorial-special")) => c.item = Some(NamedItem::TutorialSpecial),
             Some(("item", v)) => {
                 c.item = Some(NamedItem::Hash(u32::try_from(num64(v)?).map_err(|_| anyhow!("{t:?}: the item hash is not 32-bit"))?))
@@ -675,6 +676,9 @@ mod tests {
         assert_eq!(c.source.as_deref(), Some("encounter:the-abyss"));
         assert_eq!(format(&c), line);
         assert_eq!(parse(&["0xd100000000000101", "1", "completed", "items=0x10"]).unwrap().item, Some(NamedItem::List(vec![16])));
+        for both in [["item=5", "items=1,2"], ["items=1,2", "item=5"], ["items=1", "items=2"], ["item=1", "item=2"]] {
+            assert!(parse(&["0xd100000000000101", "1", "completed", both[0], both[1]]).is_err(), "{both:?}");
+        }
         for bad in ["items=", "items=1,,2", "items=4294967296", "items=x"] {
             assert!(parse(&["0xd100000000000101", "1", "completed", bad]).is_err(), "{bad}");
         }

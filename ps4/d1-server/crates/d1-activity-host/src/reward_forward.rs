@@ -44,7 +44,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Mutex};
 
-/// Raid loot as unsolicited pushes (live D1: no client claim): encounter loot and the chest go to
+/// Raid loot as unsolicited pushes (private capture analysis, build 51539: no client claim): encounter loot and the chest go to
 /// the store as `items=` grants. Default off.
 pub const RAID_LOOT_PUSH_KNOB: &str = "D1_RAID_LOOT_PUSH";
 
@@ -279,7 +279,7 @@ impl GrantForwarder {
     }
 
     /// `D1_RAID_LOOT_PUSH=1` on top of [`Self::from_vars`]: the forwarder that carries a raid's
-    /// encounter loot and chest (live D1 pushed them unsolicited; no client claim). `None` when
+    /// encounter loot and chest (private capture analysis, build 51539: pushed unsolicited, no client claim). `None` when
     /// the knob is off (the default).
     pub fn loot_push_from_vars(var: impl Fn(&str) -> Option<String>) -> Option<Self> {
         if !var(RAID_LOOT_PUSH_KNOB).is_some_and(|v| v.trim() == "1") {

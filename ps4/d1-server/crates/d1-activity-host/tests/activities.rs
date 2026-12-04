@@ -232,6 +232,10 @@ fn scripted_raids_write_checkpoints_and_lockouts_through_the_store() {
                 expected.push(format!("checkpoint {index} {j} {} week={week}", n.id));
             }
         }
+        if !a.rewards.is_empty() {
+            // The end chest locks under the activity's own id, once the last encounter's is marked.
+            expected.push(format!("lockout {index} {} week={week}", a.id));
+        }
         expected.push(format!("checkpoint {index} -"));
         assert_eq!(lines, expected, "{id}");
         // The loot lockout is on the encounter just finished, never the one just opened.

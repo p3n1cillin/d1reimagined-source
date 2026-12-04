@@ -191,7 +191,8 @@ impl RunDriver {
         let fx = self.run.handle(ev);
         self.log(&fx);
         // The chest is in the same effects as the completion: it goes out before the grant below
-        // (live D1: about a second before the completion chain).
+        // (private capture analysis, build 51539: the chest came about a second before the
+        // completion chain; not seen in game here).
         self.push_loot(&fx);
         if self.finished() {
             self.grant();
@@ -270,7 +271,9 @@ impl RunDriver {
                 continue;
             };
             if let Err(err) = f.forward_loot(c, self.activity_hash, encounter, items, page.clone()) {
-                tracing::warn!("activity framework: loot for {c:?} ({encounter:?}): {err}");
+                // The lockout was marked when the effect was made, so a failed forward has used
+                // it up: the list is logged so it can be granted by hand.
+                tracing::warn!("activity framework: loot for {c:?} ({encounter:?}) NOT forwarded ({err}); grant by hand: items={items:?}");
             }
         }
     }
@@ -417,6 +420,43 @@ mod tests {
         let tail = format!(" 0x6d7cc3bc completed page=crotas-end-reprised items={} source=encounter:{}", join(&loot0), def.encounters[0].id);
         assert!(lines[0].starts_with("grant id:") && lines[0].ends_with(&tail), "{}", lines[0]);
         assert!(lines[1].ends_with(&format!(" completed page=crotas-end-reprised items={} source=chest", join(&chest))), "{}", lines[1]);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A second clear in the same week: the encounter and the chest are locked (RewardsLocked),
+    /// and a locked effect sends no line.
+    #[test]
+    fn a_second_clear_in_the_week_sends_no_loot_lines() {
+        let lib = lib();
+        let dir = std::env::temp_dir().join(format!("d1-raid-loot-lock-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("control.txt");
+        let _ = std::fs::remove_file(&path);
+        let f = GrantForwarder::new(&path);
+        let store = Arc::new(MemoryCheckpointStore::new());
+        let me = identity(0xD100_0000_0000_0101);
+        let clear = |expect_locked: bool| {
+            let (d, _) = RunDriver::start(&lib, store.clone(), None, 1_836_893_116, std::slice::from_ref(&me), true, 1_000).unwrap();
+            let mut d = d.with_loot_push(Some(f.clone()));
+            let mut fx = d.feed(Event::EncounterCompleted);
+            fx.extend(d.feed(Event::ActivityCompleted));
+            let locked = fx.iter().filter(|e| matches!(e, Effect::RewardsLocked { .. })).count();
+            assert_eq!(locked, if expect_locked { 2 } else { 0 }, "{fx:?}");
+        };
+        clear(false);
+        clear(true);
+        // A sentinel behind the writer's queue: the second clear added nothing before it.
+        f.send("sentinel".into()).unwrap();
+        for _ in 0..300 {
+            if std::fs::read_to_string(&path).is_ok_and(|t| t.lines().count() >= 3) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let text = std::fs::read_to_string(&path).unwrap();
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 3, "{text}");
+        assert!(lines[0].contains("source=encounter:") && lines[1].contains("source=chest") && lines[2] == "sentinel", "{text}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
