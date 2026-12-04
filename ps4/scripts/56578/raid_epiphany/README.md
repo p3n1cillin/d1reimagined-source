@@ -13,9 +13,9 @@ A project-authored BullShcript script for Destiny 1's King's Fall raid (activiti
   **community's description of the D1 raid** (Destinypedia: King's Fall, Warpriest and Golgoroth pages,
   read 4 Dec 2026; D1 parts only, D2 changes excluded). Fukugen's scripts were read only for the
   conventions (decorators, phases, objectives, archetype classes); no text is taken from them.
-- `raid_epiphany_objective.esu` follows the restored scripts' objective idiom (the API calls and their
-  order: incoming, sequence, active; completion sequence, complete, clear); the bodies are written
-  here, not copied. Its `sleep(2)` and timeout `10` are conventions from those scripts, unverified.
+- `raid_epiphany_objective.esu` uses only the player-objective and sequence API (set_incoming,
+  set_active, set_complete, clear; start, is_done) in our own order. How long a line may hold the
+  objective is unknown: its 15 s limit is our placeholder, marked as an open value.
 - **The shared `story_common` binder is not in this folder.** The bundle's lifetime rows need it and it
   is functionally the restored scripts' binder (the rows dictate it), so this repository does not carry
   it: the loader takes it from the local restored-scripts folder (`D1_SCRIPTS_DIR`). Nothing from that
@@ -107,8 +107,8 @@ All carry `community (Destinypedia), unverified` in the script:
   cycle uses is our guess (it wraps to the first, whose squads are brought back with `respawn()`, which
   BullShcript's NATIVES.md describes as bringing a squad back up to the number placed, never placed
   twice). The aura knight likewise is placed once and respawned.
-- Test budgets (assist 20 s, 3600 s limit) and `end_game(30)` are conventions from the restored scripts
-  and the assist docs, not content or community values.
+- Test budgets (assist 20 s, 3600 s limit) are ours. `end_game(30)` follows the restored scripts' usage
+  (unverified). Neither is a content or community value.
 - Armed hard wipes (Warpriest, Golgoroth, Daughters, Oryx) are our guess; retail's flags are unknown.
 - The order of squads within a round and which wave answers which round are ours, not data.
 
