@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\moon_raid_1\moon_raid_1\moon_raid_1_mission5.esp
+#
+# Phase 5, raid1_lens_council_phase: the council hall, whose boss squad is
+# inferred to be Ir Yut (the Deathsinger) from its contents. Hard wipe armed
+# (retail's flag is unknown): it is a wipe-able boss fight (community,
+# unverified). The phase ends at pt_raid1_lens_council_complete.
+
+@hard_wipe()
+moon_raid_1_objective raid1_lens_council_obj
+trigger_volume tv_raid1_lens_council_complete
+player_trigger pt_raid1_lens_council_complete bind(tv_raid1_lens_council_complete)
+encounter_handle raid1_lens_council
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    raid1_lens_council_obj.announce()
+    raid1_lens_council.begin()
+    sleep_until(raid1_lens_council.cleared())
+    sleep_until(pt_raid1_lens_council_complete.is_triggered())
+    raid1_lens_council_obj.finish()

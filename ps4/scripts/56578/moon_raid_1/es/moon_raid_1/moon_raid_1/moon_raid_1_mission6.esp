@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\moon_raid_1\moon_raid_1\moon_raid_1_mission6.esp
+#
+# Phase 6, raid1_lens_finale_phase: Crota's hall (the boss squad is inferred
+# to be Crota from its contents). When he falls the raid is complete; the
+# lifetime ends the game. Hard wipe armed (retail's flag is unknown; the
+# capture wiped here once). The phase row has no complete trigger: the bundle's
+# own pt_chest_door sits at the root and is not written here.
+
+@hard_wipe()
+moon_raid_1_objective raid1_lens_finale_obj
+encounter_handle raid1_lens_finale
+
+script init(): pass
+
+script complete():
+    # 30: a convention from the restored scripts, unverified
+    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)
+
+script main():
+    raid1_lens_finale_obj.announce()
+    raid1_lens_finale.begin()
+    sleep_until(raid1_lens_finale.cleared())
+    raid1_lens_finale_obj.finish()
+    set_activity_complete()

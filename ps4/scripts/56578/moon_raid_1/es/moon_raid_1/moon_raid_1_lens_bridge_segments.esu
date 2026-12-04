@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\moon_raid_1\moon_raid_1_lens_bridge_segments.esu
+#
+# The Bridge itself (rows specops_lens_bridge.o_bridge0 to o_bridge6): seven
+# pieces. The rows count from 0; the build order here is 0 to 6, ours. The
+# export lists them in the reverse order. Our name for the class.
+
+object o_bridge0
+object o_bridge1
+object o_bridge2
+object o_bridge3
+object o_bridge4
+object o_bridge5
+object o_bridge6
+
+def build():
+    o_bridge0.create()
+    o_bridge1.create()
+    o_bridge2.create()
+    o_bridge3.create()
+    o_bridge4.create()
+    o_bridge5.create()
+    o_bridge6.create()

@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\moon_raid_1\moon_raid_1\moon_raid_1_mission4.esp
+#
+# Phase 4, raid1_lens_hall_phase: the hall between the Bridge and the
+# council. The capture has the whole phase last about 16 s from the
+# Bridge's complete trigger to its own. The encounter runs and the phase ends
+# at pt_raid1_lens_hall_complete.
+
+moon_raid_1_objective raid1_lens_hall_obj
+trigger_volume tv_raid1_lens_hall_complete
+player_trigger pt_raid1_lens_hall_complete bind(tv_raid1_lens_hall_complete)
+encounter_handle raid1_lens_hall
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    raid1_lens_hall_obj.announce()
+    raid1_lens_hall.begin()
+    sleep_until(raid1_lens_hall.cleared())
+    sleep_until(pt_raid1_lens_hall_complete.is_triggered())
+    raid1_lens_hall_obj.finish()

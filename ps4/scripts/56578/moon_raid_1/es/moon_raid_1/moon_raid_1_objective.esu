@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\moon_raid_1\moon_raid_1_objective.esu
+#
+# The raid's phase objective: a player objective with the two sequences the
+# bundle keeps beside it (rows <phase>.<phase>_obj._player_objective,
+# ._incoming_sequence and ._completion_sequence). It has no completion rule of
+# its own; the phase that owns it decides when it is done. Our name for it;
+# Bungie's is unknown.
+
+player_objective _player_objective
+sequence _incoming_sequence
+sequence _completion_sequence
+
+# Shown as incoming, the incoming line plays, then it goes active.
+def announce():
+    _player_objective.set_incoming()
+    sleep(2)
+    _incoming_sequence.start()
+    sleep_until_timeout(_incoming_sequence.is_done(), 10)
+    _player_objective.set_active()
+
+# The completion line plays, the objective ticks over and clears.
+def finish():
+    _completion_sequence.start()
+    sleep_until_timeout(_completion_sequence.is_done(), 10)
+    _player_objective.set_complete()
+    sleep(2)
+    _player_objective.clear()
