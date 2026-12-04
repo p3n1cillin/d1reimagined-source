@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\moon_raid_1\moon_raid_1_lens_sigil.esu
+#
+# The Bridge's near sigil (rows specops_lens_sigil.*): a platform and the
+# monitor over it. Our name for the class; the far one is its own class
+# because its platform object has another name.
+
+object o_sigil_platform
+trigger_volume tv_sigil
+player_monitor pm_sigil bind(tv_sigil)
+
+def raise():
+    o_sigil_platform.create()
+
+def occupied():
+    return pm_sigil.test_any_inside()

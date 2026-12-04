@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\moon_raid_1\moon_raid_1_sentinel.esu
+#
+# One of the Bridge's four sentinels (rows specops_bridge_sentinel_<n>.*): its
+# object, the trigger volume and the monitor over it. The bundle keeps a
+# hostile object (ho_wipe) beside them, left out here. Our name for the class.
+
+object o_sentinel
+trigger_volume tv_sentinel
+player_monitor pm_sentinel bind(tv_sentinel)
+
+def raise():
+    o_sentinel.create()
+
+def reached():
+    return pm_sentinel.test_any_inside()

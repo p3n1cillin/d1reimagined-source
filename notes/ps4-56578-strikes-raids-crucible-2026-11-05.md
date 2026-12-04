@@ -134,8 +134,8 @@ The encounter lists are D1 knowledge. The manifest holds no encounters.
 **Crota's End** opens its encounters at the capture's own reports:
 - the Abyss from the start;
 - the Bridge at slice set 32;
-- Ir Yût at trigger `0x94b164df/29/86`;
-- Crota at `0x51d22aa9/29/58`.
+- Ir Yût at trigger `0xf8b8a075/29/46` (the lens-hall phase complete, +1571.4 s; first read as `0x94b164df/29/86`, which is the end of the Bridge);
+- Crota at `0xcbf226c5/29/58` (the lens-finale group's first trigger, +2137.3 s; first read as `0x51d22aa9/29/58`, which is in the council hall's group).
 
 Which segment is which encounter is our reading of the run.
 

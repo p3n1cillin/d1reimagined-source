@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\moon_raid_1\moon_raid_1_abyss_bridge.esu
+#
+# The bridge the Abyss' sigil builds (rows
+# finale_sigil.specops_abyss_bridge.*): seven segments and the monitor over the
+# area the party must stand in for it to count. Our name for the class.
+
+static_array<object, 7> o_bridge_segment
+trigger_volume tv_valid_finale_area
+player_monitor pm_valid_finale_area bind(tv_valid_finale_area)
+
+def build():
+    for segment in o_bridge_segment:
+        segment.create()
+
+def party_in_place():
+    return pm_valid_finale_area.test_any_inside()

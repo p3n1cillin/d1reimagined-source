@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\moon_raid_1\moon_raid_1_abyss_sigil.esu
+#
+# The Abyss' finale sigil (rows finale_sigil.*): its controller object, the
+# player trigger over it and the bridge it builds. Our name for the class.
+
+object o_sigil_controller
+trigger_volume tv_sigil
+player_trigger pt_sigil bind(tv_sigil)
+moon_raid_1_abyss_bridge specops_abyss_bridge
+
+def raise():
+    o_sigil_controller.create()
+
+def stood_on():
+    return pt_sigil.is_triggered()
