@@ -63,6 +63,25 @@ class CoverageRegister(unittest.TestCase):
             self.assertNotIn(key, ids)
             ids.add(key)
 
+    def test_sources_are_unknown_or_existing_repo_files(self):
+        for r in self.rows:
+            src = r["source"]
+            if src == "unknown":
+                continue
+            path = re.sub(r":\d+(-\d+)?$", "", src)
+            self.assertTrue((ROOT / path).is_file(), f"{r['id']}: source {src!r} is not a repo file")
+
+    def test_architecture_does_not_say_leader_console(self):
+        for r in self.rows:
+            self.assertNotIn("leader", r["bungie_architecture"].lower(), r["id"])
+
+    def test_working_rows_do_not_rely_on_assist_or_remap(self):
+        for r in self.rows:
+            if r["state"] == "works in game":
+                text = (r["evidence"] + " " + r["next_step"]).lower()
+                self.assertNotIn("assist", text, r["id"])
+                self.assertNotIn("remap", text, r["id"])
+
     def test_required_systems_present(self):
         have = " ".join(r["name"].lower() for r in self.syss)
         for need in ["story", "strike", "raid", "patrol", "public event", "prison of elders", "crucible", "iron banner",
