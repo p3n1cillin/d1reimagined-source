@@ -78,5 +78,28 @@ its own copy of the lab's start-up, its hosts-file check and its administrator h
 and the documented lab network setup do that work here. Platinum Banner's other source (its native-port
 experiments and emulator patches) is not part of this repository.
 
+### What the launcher's window is drawn with (`tools/launcher/third_party/`)
+
+Vendored, unmodified, with their licences beside them; they are compiled or embedded into `Destiny.exe` and
+nothing else is downloaded at build time.
+
+- [Dear ImGui](https://github.com/ocornut/imgui) 1.93.1 (MIT, Omar Cornut and contributors): the core
+  (`imgui*.cpp`, `imgui*.h`, `imstb_*.h`) and the Win32 and Direct3D 11 backends, in
+  `tools/launcher/third_party/imgui/` (licence: `LICENSE.txt` there). Release tag `v1.93.1`; the source archive
+  `https://github.com/ocornut/imgui/archive/refs/tags/v1.93.1.zip`, downloaded 4 December 2026, has SHA-256
+  `46995be2b3185c6132491673635945b0b18b22a4d28f31ef0e6f331ac165a267`. Only the files the launcher builds were
+  copied (no demo, examples, docs or other backends). `ui_gfx.cpp`'s device set-up follows ImGui's own
+  `example_win32_directx11`.
+- [Inter](https://github.com/rsms/inter) 4.1 (SIL Open Font License 1.1, The Inter Project Authors): Regular,
+  Medium and SemiBold TTFs, `tools/launcher/third_party/fonts/inter/` with its `OFL.txt`. Release archive
+  `Inter-4.1.zip` SHA-256 `9883fdd4a49d4fb66bd8177ba6625ef9a64aa45899767dde3d36aa425756b11e`.
+- [Space Grotesk](https://github.com/floriankarsten/space-grotesk) 2.0.0 (SIL Open Font License 1.1, The Space
+  Grotesk Project Authors): the Bold static TTF, `tools/launcher/third_party/fonts/space-grotesk/` with its
+  `OFL.txt`. Release archive `SpaceGrotesk-2.0.0.zip` SHA-256
+  `53b415577d4139248555300710bea0d268c7a5be67b93de53b716a9736cabffd`. The release ships no SemiBold static
+  file, so the 600-weight titles use Bold.
+
+The fonts are embedded in `Destiny.exe` as resources (`src/destiny.rc`), so a tester release is still the one exe.
+
 Each upstream project retains its own licence. Consult that project's licence before copying
 or redistributing its implementation; these links do not grant additional rights.

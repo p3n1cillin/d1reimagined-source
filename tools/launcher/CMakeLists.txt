@@ -4,7 +4,7 @@
 # Destiny.exe, the one-click launcher (tools/launcher/README.md). Adapted from the Platinum Banner
 # launcher's CMake files (xpbeats00-sudo). Build: tools/launcher/build.ps1
 cmake_minimum_required(VERSION 3.24)
-project(D1ReimaginedLauncher VERSION 0.1.0 DESCRIPTION "One-click launcher for D1 Reimagined" LANGUAGES CXX)
+project(D1ReimaginedLauncher VERSION 0.1.0 DESCRIPTION "One-click launcher for D1 Reimagined" LANGUAGES CXX RC)
 
 if(NOT WIN32)
     message(FATAL_ERROR "Destiny.exe is a Windows program.")
@@ -28,10 +28,23 @@ add_library(d1l_core STATIC src/json.cpp src/session.cpp src/bindings.cpp src/fi
 target_include_directories(d1l_core PUBLIC include)
 target_link_libraries(d1l_core PRIVATE d1l_options)
 
-# Destiny.exe: the one program to double-click.
-add_executable(destiny_launcher WIN32 src/destiny_main.cpp src/destiny_settings.cpp src/setup_wizard.cpp)
+# Dear ImGui (MIT, third_party/imgui) with its Win32 + Direct3D 11 backends: the window's presentation. Built without
+# the project's warning flags (it is not our code).
+add_library(imgui STATIC
+    third_party/imgui/imgui.cpp third_party/imgui/imgui_draw.cpp third_party/imgui/imgui_tables.cpp third_party/imgui/imgui_widgets.cpp
+    third_party/imgui/backends/imgui_impl_win32.cpp third_party/imgui/backends/imgui_impl_dx11.cpp)
+target_include_directories(imgui PUBLIC third_party/imgui)
+target_compile_definitions(imgui PUBLIC NOMINMAX IMGUI_DISABLE_DEMO_WINDOWS IMGUI_DISABLE_DEBUG_TOOLS)
+if(MSVC)
+    target_compile_options(imgui PRIVATE /W3 /utf-8)
+endif()
+target_link_libraries(imgui PUBLIC d3d11 dxgi d3dcompiler dwmapi)
+
+# Destiny.exe: the one program to double-click. The fonts (Inter, Space Grotesk; SIL OFL 1.1) are embedded by destiny.rc.
+add_executable(destiny_launcher WIN32 src/destiny_main.cpp src/destiny_settings.cpp src/setup_wizard.cpp src/home_ui.cpp
+               src/ui_draw.cpp src/ui_gfx.cpp src/destiny.rc)
 set_target_properties(destiny_launcher PROPERTIES OUTPUT_NAME Destiny)
-target_link_libraries(destiny_launcher PRIVATE d1l_core d1l_options user32 gdi32 shell32 advapi32 ole32)
+target_link_libraries(destiny_launcher PRIVATE d1l_core d1l_options imgui user32 gdi32 shell32 advapi32 ole32)
 
 if(D1L_BUILD_TESTS)
     enable_testing()

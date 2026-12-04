@@ -7,15 +7,19 @@
 // game-window watch and error dialogs are theirs). It starts this repository's own contained boot
 // path (tools/launcher/Start-D1Session.ps1, which runs tools/ps4_setup/d1-full-game.ps1 or
 // d1-agr-run.ps1) as a hidden child inside a job object that kills everything it started when the
-// game window closes, the start is cancelled or this program ends. It shows a small start window until
+// game window closes, the start is cancelled or this program ends. It shows a progress screen until
 // the game's own window appears and reports a failed start in a readable dialog.
 //
+// The window is drawn with Dear ImGui (MIT; Win32 + Direct3D 11 backends, tools/launcher/third_party/imgui): home_ui.cpp
+// (home and progress screens), setup_wizard.cpp (the Setup screen) and ui_draw.cpp (drawing helpers). Everything
+// below the presentation is unchanged: the job object, the preflight, the file guard and the session commands.
+//
 // It changes no firewall rule, network adapter, hosts entry or system setting. Destiny.exe never elevates
-// itself; in a tester release the Setup window can start tools\ps4_setup\d1-lab-net.cmd as administrator
+// itself; in a tester release the Setup screen can start tools\ps4_setup\d1-lab-net.cmd as administrator
 // through Windows' own UAC prompt, only when the tester presses "Set up network (administrator)". The
 // contained boot checks the lab network itself.
 //
-//   Destiny.exe                      the start window
+//   Destiny.exe                      the home screen (console style: tiles, Play, Setup, Settings)
 //   Destiny.exe --orbit              start at once: the geared Guardian at orbit, the Director open
 //   Destiny.exe --mission1           start at once: A Guardian Rises, hand-played
 //   Destiny.exe --tower              start at once: the Tower, by the story's own door
@@ -23,6 +27,8 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <tlhelp32.h>
+#include <dwmapi.h>
+#include <objbase.h>
 
 #include <algorithm>
 #include <atomic>
@@ -37,14 +43,17 @@
 #include "d1l/file_guard.h"
 #include "d1l/session.h"
 #include "destiny_settings.h"
+#include "home_ui.h"
 #include "setup_wizard.h"
+#include "ui_draw.h"
+#include "ui_gfx.h"
 #include "win_util.h"
 
 namespace {
 
 constexpr wchar_t kClass[] = L"D1ReimaginedDestinyLauncher";
 constexpr wchar_t kTitle[] = L"Destiny";
-constexpr int kIdOrbit = 101, kIdMission = 102, kIdCancel = 103, kIdSettings = 104, kIdTower = 105, kIdSetup = 106;
+constexpr int kIdOrbit = 101, kIdMission = 102, kIdTower = 105;  // WM_COMMAND ids of the --orbit / --mission1 / --tower starts
 constexpr UINT_PTR kTimer = 1;
 constexpr UINT kMsgChecked = WM_APP + 1;  // the file check finished
 
@@ -54,9 +63,8 @@ struct App {
     std::wstring root;      // the repository (the folder above tools\launcher)
     std::wstring pwsh;      // PowerShell 7
     std::wstring logPath;   // what the start script wrote
-    HWND window = nullptr, status = nullptr, detail = nullptr, orbit = nullptr, mission = nullptr, cancel = nullptr,
-         settings = nullptr, tower = nullptr, setup = nullptr, towerNote = nullptr;
-    HFONT titleFont = nullptr, textFont = nullptr;
+    HWND window = nullptr;
+    HFONT textFont = nullptr;  // for the classic Settings window
     HANDLE job = nullptr, process = nullptr;
     Phase phase = Phase::Choose;
     d1l::Session session = d1l::Session::Orbit;
@@ -69,8 +77,22 @@ struct App {
     // The emulator's files (config.json, the input_config ini files) while they are changed for the session.
     std::vector<std::unique_ptr<d1l::FileGuard>> guards;
     bool setupNeeded = false;  // tester mode: the preflight failed on something the setup window fixes
-    std::wstring notice;  // shown on the start window: a stale recovery ran, a setting was ignored
+    std::wstring notice;  // shown on the progress screen: a stale recovery ran, a setting was ignored
+    // Presentation.
+    std::wstring statusLine = L"Choose where to start", detailLine;  // the home note / the progress screen's text
+    d1ui::HomeState home;
+    std::string releaseLabel;
+    bool discordOn = true;
+    int redraw = 3;            // frames still wanted (input arrived)
+    bool animating = false;    // the last frame asked for more soon
+    int lastMinute = -1;       // the clock, drawn at its last minute
+    bool wasSettingsOpen = false;
+    d1ui::HomeAct pending;     // what the frame asked for, run after the frame
+    bool closeAsked = false;
 } app;
+
+constexpr wchar_t kChoosePrompt[] = L"Choose where to start";
+void invalidate(int frames = 3) { app.redraw = std::max(app.redraw, frames); }
 
 using d1lw::exists;
 using d1lw::narrow;
@@ -184,15 +206,11 @@ HWND gameWindow(const std::vector<DWORD>& emulatorIds) {
 }
 
 void setStatus(const std::wstring& line, const std::wstring& detail = L"") {
-    SetWindowTextW(app.status, line.c_str());
-    SetWindowTextW(app.detail, detail.c_str());
+    app.statusLine = line;
+    app.detailLine = detail;
+    invalidate();
 }
-void showChoice(bool choosing) {
-    for (HWND h : {app.orbit, app.mission, app.tower, app.settings}) ShowWindow(h, choosing ? SW_SHOW : SW_HIDE);
-    if (app.setup) ShowWindow(app.setup, choosing ? SW_SHOW : SW_HIDE);
-    if (app.towerNote) ShowWindow(app.towerNote, choosing ? SW_SHOW : SW_HIDE);
-    ShowWindow(app.cancel, choosing ? SW_HIDE : SW_SHOW);
-}
+void showChoice(bool) { invalidate(); }  // the phase picks the screen
 void fail(const std::wstring& text) {
     MessageBoxW(app.window, text.c_str(), L"Destiny could not start", MB_OK | MB_ICONERROR);
 }
@@ -480,8 +498,8 @@ void checked() {
         showChoice(true);
         setStatus(L"Choose where to start");
         if (app.setupNeeded) {
-            setStatus(L"Setup is not finished", L"The setup window shows what to fix");
-            d1l_wizard::open(app.window, app.root, app.pwsh, app.textFont, true);
+            setStatus(L"Setup is not finished", L"The Setup screen shows what to fix");
+            d1l_wizard::open(app.window, app.root, app.pwsh, true);
         } else {
             fail(app.checkResult);
         }
@@ -563,28 +581,157 @@ void tick() {
         showChoice(true);
         setStatus(L"Choose where to start");
         fail(widen(text));
-        if (tester && !(refused.empty() && bootErr.empty())) d1l_wizard::open(app.window, app.root, app.pwsh, app.textFont, true);
+        if (tester && !(refused.empty() && bootErr.empty())) d1l_wizard::open(app.window, app.root, app.pwsh, true);
         return;
     }
     DestroyWindow(app.window);
 }
 
+// --- the window and its frame ---------------------------------------------------------------------------
+
+// "Tester release 0.1.0" from the RELEASE.txt the release script writes at the zip's root ("D1 Reimagined tester release
+// 0.1.0"); "Developer checkout" outside tester mode.
+std::string releaseLabel() {
+    if (!d1l_wizard::testerMode()) return "Developer checkout";
+    const std::string text = readFile(app.root + L"\\RELEASE.txt");
+    const std::string key = "tester release ";
+    const size_t at = text.find(key);
+    if (at == std::string::npos) return "Tester release";
+    size_t end = text.find_first_of("\r\n", at);
+    std::string version = text.substr(at + key.size(), end == std::string::npos ? std::string::npos : end - at - key.size());
+    while (!version.empty() && version.back() == ' ') version.pop_back();
+    return version.empty() ? "Tester release" : "Tester release " + version;
+}
+
+// D1_DISCORD in launcher.env: the sessions turn the presence on; "0" there turns it off.
+void loadDiscordState() {
+    const auto knobs = d1l::parseKnobs(readFile(settingsFile()));
+    const auto it = knobs.find("D1_DISCORD");
+    app.discordOn = it == knobs.end() || it->second != "0";
+}
+
+void openSettings() {
+    // The classic Settings window keeps its fixed pixel layout: it is created DPI-unaware so Windows scales it.
+    const DPI_AWARENESS_CONTEXT old = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE);
+    d1l_settings::open(app.window, app.root, app.pwsh, app.textFont);
+    if (old) SetThreadDpiAwarenessContext(old);
+    invalidate();
+}
+
+// One frame: the screen for the phase, then what it asked for is run after the frame (never inside it).
+void renderFrame() {
+    RECT rc{};
+    GetClientRect(app.window, &rc);
+    const ImVec2 size(static_cast<float>(rc.right - rc.left), static_cast<float>(rc.bottom - rc.top));
+    if (size.x < 1 || size.y < 1) return;
+    d1ui::beginLayout(size);
+    ImGuiIO& io = ImGui::GetIO();
+    io.ConfigFlags = d1l_wizard::isOpen() ? ImGuiConfigFlags_NavEnableKeyboard : ImGuiConfigFlags_None;
+    d1ui::gfxBegin();
+    ImGui::SetNextWindowPos(ImVec2(0, 0));
+    ImGui::SetNextWindowSize(size);
+    constexpr ImGuiWindowFlags kRoot = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoSavedSettings |
+                                       ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollWithMouse;
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+    ImGui::Begin("##root", nullptr, kRoot);
+    d1ui::drawBackground(ImGui::GetWindowDrawList(), size);
+    bool animating = false;
+    if (d1l_wizard::isOpen()) {
+        animating = d1l_wizard::draw(size);
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !io.WantTextInput) app.closeAsked = true;  // Esc closes the overlay
+    } else if (app.phase == Phase::Choose) {
+        d1ui::HomeModel model;
+        model.tester = d1l_wizard::testerMode();
+        model.releaseLabel = app.releaseLabel;
+        model.discordOn = app.discordOn;
+        model.setup = d1l_wizard::summary();
+        if (app.statusLine != kChoosePrompt) model.note = narrow(app.statusLine + (app.detailLine.empty() ? L"" : L". " + app.detailLine));
+        app.pending = d1ui::drawHome(app.home, model, size, io.DeltaTime, animating);
+    } else {
+        if (d1ui::drawProgress(narrow(app.statusLine), narrow(app.detailLine), size)) PostMessageW(app.window, WM_CLOSE, 0, 0);  // Cancel
+        animating = true;  // the spinner
+    }
+    ImGui::End();
+    ImGui::PopStyleVar();
+    d1ui::gfxEnd();
+    app.animating = animating || io.WantTextInput;  // a text caret blinks
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    app.lastMinute = t.wHour * 60 + t.wMinute;
+}
+
+// What the last frame asked for.
+void runPending() {
+    const d1ui::HomeAct act = app.pending;
+    app.pending = {};
+    d1l_wizard::afterFrame(app.window);
+    if (app.closeAsked) {
+        app.closeAsked = false;
+        if (d1l_wizard::isOpen() && d1l_wizard::requestClose(app.window)) invalidate();
+    }
+    switch (act.kind) {
+    case d1ui::HomeKind::Play: start(act.session); break;
+    case d1ui::HomeKind::OpenSetup: d1l_wizard::open(app.window, app.root, app.pwsh, false); break;
+    case d1ui::HomeKind::OpenSettings: openSettings(); break;
+    case d1ui::HomeKind::None: return;
+    }
+    invalidate();  // something was done: draw its result
+}
+
+bool inputMessage(UINT msg) {
+    return (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST) || (msg >= WM_KEYFIRST && msg <= WM_KEYLAST) || msg == WM_SETFOCUS ||
+           msg == WM_KILLFOCUS || msg == WM_ACTIVATE || msg == WM_MOUSELEAVE || msg == WM_NCMOUSELEAVE || msg == WM_SIZE ||
+           msg == WM_DPICHANGED || msg == WM_PAINT || msg == WM_IME_STARTCOMPOSITION || msg == WM_IME_ENDCOMPOSITION ||
+           msg == WM_IME_COMPOSITION || msg == WM_INPUTLANGCHANGE || msg == WM_ENABLE || msg == WM_SHOWWINDOW;
+}
+
 LRESULT CALLBACK wndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
+    LRESULT handled = 0;
+    if (inputMessage(msg)) invalidate();
+    if (d1ui::gfxWndProc(w, msg, wp, lp, handled)) return handled;
     switch (msg) {
-    case WM_COMMAND:
+    case WM_COMMAND:  // the --orbit / --mission1 / --tower starts posted at launch
         if (LOWORD(wp) == kIdOrbit) start(d1l::Session::Orbit);
         if (LOWORD(wp) == kIdMission) start(d1l::Session::Mission1);
-        if (LOWORD(wp) == kIdSetup) d1l_wizard::open(w, app.root, app.pwsh, app.textFont, false);
         if (LOWORD(wp) == kIdTower) start(d1l::Session::Tower);
-        if (LOWORD(wp) == kIdSettings) d1l_settings::open(w, app.root, app.pwsh, app.textFont);
-        if (LOWORD(wp) == kIdCancel) SendMessageW(w, WM_CLOSE, 0, 0);
         return 0;
     case WM_TIMER:
         tick();
         return 0;
     case kMsgChecked:
         checked();
+        invalidate();
         return 0;
+    case d1l_wizard::kMsgDone:
+        d1l_wizard::onWorkerDone();
+        invalidate();
+        return 0;
+    case d1l_wizard::kMsgSummary:
+        invalidate();
+        return 0;
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        BeginPaint(w, &ps);
+        EndPaint(w, &ps);
+        return 0;
+    }
+    case WM_SIZE:
+        if (wp != SIZE_MINIMIZED) d1ui::gfxResize(LOWORD(lp), HIWORD(lp));
+        return 0;
+    case WM_GETMINMAXINFO: {  // 960 x 600 client at least, whatever the monitor's scale
+        const UINT dpi = GetDpiForWindow(w);
+        RECT r{0, 0, MulDiv(960, static_cast<int>(dpi), 96), MulDiv(600, static_cast<int>(dpi), 96)};
+        AdjustWindowRectExForDpi(&r, WS_OVERLAPPEDWINDOW, FALSE, 0, dpi);
+        reinterpret_cast<MINMAXINFO*>(lp)->ptMinTrackSize = {r.right - r.left, r.bottom - r.top};
+        return 0;
+    }
+    case WM_DPICHANGED: {
+        const RECT* r = reinterpret_cast<const RECT*>(lp);
+        SetWindowPos(w, nullptr, r->left, r->top, r->right - r->left, r->bottom - r->top, SWP_NOZORDER | SWP_NOACTIVATE);
+        return 0;
+    }
     case WM_QUERYENDSESSION:
         return TRUE;  // allowed; the job is stopped and the emulator's files restored when the session really ends
     case WM_ENDSESSION:
@@ -593,28 +740,12 @@ LRESULT CALLBACK wndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             stopEverything();
         }
         return 0;
-    case WM_CTLCOLORSTATIC: {
-        HDC dc = reinterpret_cast<HDC>(wp);
-        SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, reinterpret_cast<HWND>(lp) == app.detail ? RGB(150, 160, 175) : RGB(235, 238, 243));
-        return static_cast<LRESULT>(GetClassLongPtrW(w, GCLP_HBRBACKGROUND));
-    }
-    case WM_PAINT: {
-        PAINTSTRUCT ps;
-        HDC dc = BeginPaint(w, &ps);
-        RECT r;
-        GetClientRect(w, &r);
-        r.top = 26;
-        r.bottom = 86;
-        SetBkMode(dc, TRANSPARENT);
-        SetTextColor(dc, RGB(255, 255, 255));
-        HGDIOBJ old = SelectObject(dc, app.titleFont);
-        DrawTextW(dc, L"D E S T I N Y", -1, &r, DT_CENTER | DT_SINGLELINE | DT_VCENTER);
-        SelectObject(dc, old);
-        EndPaint(w, &ps);
-        return 0;
-    }
     case WM_CLOSE:
+        // A Setup step in progress is never abandoned: the same refusal as the Setup screen's own Close.
+        if (d1l_wizard::busy()) {
+            d1l_wizard::requestClose(w);
+            return 0;
+        }
         KillTimer(w, kTimer);
         stopEverything();
         DestroyWindow(w);
@@ -625,13 +756,6 @@ LRESULT CALLBACK wndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     default:
         return DefWindowProcW(w, msg, wp, lp);
     }
-}
-
-HWND child(const wchar_t* cls, const wchar_t* text, DWORD style, int x, int y, int cx, int cy, int id) {
-    HWND h = CreateWindowExW(0, cls, text, WS_CHILD | style, x, y, cx, cy, app.window,
-                             reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), GetModuleHandleW(nullptr), nullptr);
-    SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(app.textFont), TRUE);
-    return h;
 }
 
 // --- --dry-run: print, start nothing -------------------------------------------------------------------
@@ -715,6 +839,7 @@ int dryRun(const std::vector<d1l::Session>& sessions) {
 }  // namespace
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
+    SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);  // before any window exists
     app.root = findRoot();
     app.pwsh = d1lw::findPwsh();
 
@@ -757,48 +882,84 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     wc.hInstance = instance;
     wc.lpszClassName = kClass;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-    wc.hbrBackground = CreateSolidBrush(RGB(18, 22, 30));
+    wc.hbrBackground = nullptr;  // every pixel is drawn by Direct3D
     RegisterClassW(&wc);
 
-    const int width = 520, height = 320;
-    const int x = (GetSystemMetrics(SM_CXSCREEN) - width) / 2, y = (GetSystemMetrics(SM_CYSCREEN) - height) / 2;
-    app.window = CreateWindowExW(0, kClass, kTitle, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, x, y, width, height,
-                                 nullptr, nullptr, instance, nullptr);
-    app.titleFont = CreateFontW(34, 0, 0, 0, FW_LIGHT, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
+    // 1280 x 720 client at this monitor's scale, kept inside the work area.
+    const UINT dpi = GetDpiForSystem();
+    RECT work{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    RECT frame{0, 0, MulDiv(1280, static_cast<int>(dpi), 96), MulDiv(720, static_cast<int>(dpi), 96)};
+    AdjustWindowRectExForDpi(&frame, WS_OVERLAPPEDWINDOW, FALSE, 0, dpi);
+    int width = frame.right - frame.left, height = frame.bottom - frame.top;
+    width = std::min<int>(width, work.right - work.left);
+    height = std::min<int>(height, work.bottom - work.top);
+    const int x = work.left + (work.right - work.left - width) / 2, y = work.top + (work.bottom - work.top - height) / 2;
+    app.window = CreateWindowExW(0, kClass, kTitle, WS_OVERLAPPEDWINDOW, x, y, width, height, nullptr, nullptr, instance, nullptr);
+    const BOOL dark = TRUE;
+    DwmSetWindowAttribute(app.window, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof dark);
     app.textFont = CreateFontW(18, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
-    RECT client;
-    GetClientRect(app.window, &client);
-    const int cw = client.right;
-    app.status = child(L"STATIC", L"Choose where to start", SS_CENTER | WS_VISIBLE, 0, 104, cw, 24, 0);
-    app.detail = child(L"STATIC", L"", SS_CENTER | WS_VISIBLE, 0, 130, cw, 22, 0);
-    app.orbit = child(L"BUTTON", L"Play (orbit)", BS_DEFPUSHBUTTON | WS_VISIBLE | WS_TABSTOP, cw / 2 - 235, 176, 130, 40, kIdOrbit);
-    app.mission = child(L"BUTTON", L"Mission 1", BS_PUSHBUTTON | WS_VISIBLE | WS_TABSTOP, cw / 2 - 65, 176, 130, 40, kIdMission);
-    app.tower = child(L"BUTTON", L"The Tower", BS_PUSHBUTTON | WS_VISIBLE | WS_TABSTOP, cw / 2 + 105, 176, 130, 40, kIdTower);
-    const bool tester = d1l_wizard::testerMode();
-    app.settings = child(L"BUTTON", L"Settings", BS_PUSHBUTTON | WS_VISIBLE | WS_TABSTOP, tester ? cw / 2 - 130 : cw / 2 - 60, 226, 120, 30, kIdSettings);
-    if (tester) {
-        // The tester release: first-run setup is re-runnable, and the Tower needs setup the release does not bring yet.
-        app.setup = child(L"BUTTON", L"Setup", BS_PUSHBUTTON | WS_VISIBLE | WS_TABSTOP, cw / 2 + 10, 226, 120, 30, kIdSetup);
-        EnableWindow(app.tower, FALSE);
-        app.towerNote = child(L"STATIC", L"The Tower needs extra setup (coming later)", SS_CENTER | WS_VISIBLE, 0, 264, cw, 22, 0);
+    CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);  // the folder pickers
+    if (!d1ui::gfxInit(app.window)) {
+        MessageBoxW(nullptr, L"Destiny needs Direct3D 11 to draw its window, and it could not be started on this PC.", L"Destiny could not start",
+                    MB_OK | MB_ICONERROR);
+        d1ui::gfxShutdown();
+        return 1;
     }
-    app.cancel = child(L"BUTTON", L"Cancel", BS_PUSHBUTTON, cw / 2 - 60, 180, 120, 34, kIdCancel);
+    app.releaseLabel = releaseLabel();
+    loadDiscordState();
     ShowWindow(app.window, SW_SHOW);
 
     // Destiny.exe --orbit / --mission1 / --tower starts at once (for shortcuts).
     if (autostart) PostMessageW(app.window, WM_COMMAND, autostart, 0);
+    // The home status pill shows the last setup check: one is run in the background when the tester release opens.
+    else if (d1l_wizard::testerMode()) d1l_wizard::startBackgroundCheck(app.window, app.root, app.pwsh);
 
-    MSG msg;
-    while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
-        if (d1l_settings::preTranslate(msg)) continue;
-        if (d1l_wizard::preTranslate(msg)) continue;
-        if (d1l_wizard::window() && IsDialogMessageW(d1l_wizard::window(), &msg)) continue;
-        if (d1l_settings::window() && IsDialogMessageW(d1l_settings::window(), &msg)) continue;
-        if (!IsDialogMessageW(app.window, &msg)) {
+    // Render on input, on the timer's changes and once a minute (the clock); about 30 frames a second while something moves.
+    bool quit = false;
+    ULONGLONG lastRender = 0;
+    while (!quit) {
+        MSG msg;
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+            if (msg.message == WM_QUIT) {
+                quit = true;
+                break;
+            }
+            if (d1l_settings::preTranslate(msg)) continue;
+            if (d1l_settings::window() && IsDialogMessageW(d1l_settings::window(), &msg)) continue;
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
+        if (quit || !app.window) break;
+        const bool settingsOpen = d1l_settings::window() != nullptr;
+        if (app.wasSettingsOpen && !settingsOpen) {
+            loadDiscordState();  // the Settings window may have changed D1_DISCORD
+            invalidate();
+        }
+        app.wasSettingsOpen = settingsOpen;
+        SYSTEMTIME t;
+        GetLocalTime(&t);
+        const bool minuteChanged = app.lastMinute != t.wHour * 60 + t.wMinute;
+        const ULONGLONG now = GetTickCount64();
+        const bool visible = IsWindowVisible(app.window) && !IsIconic(app.window);
+        const bool wanted = app.redraw > 0 || app.animating || minuteChanged;
+        if (visible && wanted && (app.redraw > 0 || minuteChanged || now - lastRender >= 33)) {
+            renderFrame();
+            lastRender = GetTickCount64();
+            if (app.redraw > 0) --app.redraw;
+            runPending();
+            if (!app.window) break;
+        }
+        DWORD wait = 1000;  // idle: wake for the clock
+        if (app.redraw > 0 || app.animating) wait = 8;
+        if (app.animating && app.redraw == 0) {
+            const ULONGLONG since = GetTickCount64() - lastRender;
+            wait = since >= 33 ? 1 : static_cast<DWORD>(33 - since);
+            if (ImGui::GetIO().WantTextInput && wait < 200) wait = 200;
+        }
+        MsgWaitForMultipleObjects(0, nullptr, FALSE, wait, QS_ALLINPUT);
     }
+    d1ui::gfxShutdown();
     stopEverything();
     if (once) CloseHandle(once);
     return app.exitCode;

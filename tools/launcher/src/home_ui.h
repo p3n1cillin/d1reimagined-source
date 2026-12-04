@@ -1,0 +1,44 @@
+// SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Destiny.exe - the console-style home screen (tiles, hero, footer) and the start-progress screen. Drawing and input
+// only: what a click does is decided by destiny_main.cpp from the HomeAct returned here.
+#pragma once
+
+#include <string>
+
+#include "d1l/session.h"
+#include "imgui.h"
+#include "setup_wizard.h"
+
+namespace d1ui {
+
+struct HomeModel {
+    bool tester = false;            // tester release: the Setup tile and pill show, The Tower is "Coming later"
+    std::string releaseLabel;       // "Tester release 0.1.0" or "Developer checkout"
+    bool discordOn = true;          // launcher.env D1_DISCORD is not "0"
+    d1l_wizard::Summary setup;      // the last setup check
+    std::string note;               // a line above the footer (a setup problem, a stale-file recovery)
+};
+
+struct HomeState {
+    int selected = 0;               // index into the visible tiles
+    float grow[4] = {1, 0, 0, 0};   // 0..1 per tile: how selected it is (animated)
+    int focus = 0;                  // the keyboard's place: 0 tiles, 1 Play, 2 Options, 3 status pill, 4 settings
+    bool focusVisible = false;
+};
+
+enum class HomeKind { None, Play, OpenSetup, OpenSettings };  // the hero's Options button is OpenSettings
+struct HomeAct {
+    HomeKind kind = HomeKind::None;
+    d1l::Session session = d1l::Session::Orbit;  // for Play
+};
+
+// Draws the home screen inside the full-window ImGui window and reads the keys (left/right, Tab, Enter). `animating` is set
+// when the next frames are needed soon (a tile still growing).
+HomeAct drawHome(HomeState& state, const HomeModel& model, ImVec2 size, float dt, bool& animating);
+
+// The screen shown while the files are checked and the game starts: a title, a line of detail and Cancel. True when Cancel was pressed.
+bool drawProgress(const std::string& title, const std::string& detail, ImVec2 size);
+
+}  // namespace d1ui
