@@ -146,6 +146,26 @@ script sc_w():
     sleep_until(sq_w.alive_count() > 0)
     w_done = true
 `,
+  // a def over a script variable: short-circuits before its native read while the writer is held back
+  assist_def: `squad sq_w
+squad sq_after
+bool w_done = false
+${common}
+def writer_is_done():
+    return w_done and sq_w.alive_count() == 0
+
+def wrapped():
+    return writer_is_done()
+
+script main():
+    sleep_until(wrapped())
+    sq_after.place()
+
+@startup()
+script sc_w():
+    sleep_until(sq_w.alive_count() > 0)
+    w_done = true
+`,
 };
 
 const FILES = [
@@ -274,6 +294,122 @@ describe("assist: listeners, bosses and variable waits", { skip }, () => {
       /w_done is written by sc_w \(assist_var_m1\.esp\): held back, bundle abc is not in active_bundles \(1 active\)/
     );
     assert.equal(assistLines(out).length, 0);
+  });
+});
+
+describe("assist: a wait on a script def that reads script variables", { skip }, () => {
+  it("is released by activating the held-back bundle of the thread that writes the variable", async () => {
+    const { assist } = assistFromEnv({ D1_AH_SCRIPTS_ASSIST: "5", D1_AH_SCRIPTS_ASSIST_KINDS: "trigger" });
+    const s = await started("assist_def", assist);
+    holdBack(s, "sc_w", 0xabc);
+    s.handle({ bundles: [0x1badcafe], type: "active_bundles" });
+    const out = run(s, 30);
+    const line = assistLines(out).find((m) => /wrapped\(\)/.test(m.text));
+    assert.ok(line, JSON.stringify(logs(out).slice(-5)));
+    assert.match(line.text, /\[trigger=bundle abc active: the client never entered/);
+    assert.ok(s.activeBundles.has(0xabc));
+  });
+
+  it("with the trigger kind left out the writer thread behind the def is named", async () => {
+    const { assist } = assistFromEnv({ D1_AH_SCRIPTS_ASSIST: "5", D1_AH_SCRIPTS_ASSIST_KINDS: "cinematic" });
+    const s = await started("assist_def", assist);
+    holdBack(s, "sc_w", 0xabc);
+    s.handle({ bundles: [0x1badcafe], type: "active_bundles" });
+    const out = run(s, 15);
+    const line = logs(out).find((m) => /reads nothing assistable/.test(m.text));
+    assert.ok(line, JSON.stringify(logs(out).slice(-5)));
+    assert.match(line.text, /w_done is written by sc_w \(assist_def_m1\.esp\): held back, bundle abc/);
+    assert.equal(assistLines(out).length, 0);
+  });
+
+  it("a call of anything but a script def is not a pure variable read", async () => {
+    const s = await started("assist_def", seconds5());
+    assert.equal(s.assist.callsAreDefs("wrapped()"), true);
+    assert.equal(s.assist.callsAreDefs("w_done and not sq_w.is_alive()"), false);
+    assert.equal(s.assist.callsAreDefs("no_such_def()"), false);
+  });
+});
+
+describe("assist: a def resolves only in the file it is called from", { skip }, () => {
+  const file = (name, text) => ({ path: `es/testland/${name}/${name}.es`, text });
+  const A = file("dup_a", `bool flag = false
+bool flag2 = false
+bool only_a = false
+def is_dead():
+    return flag
+def is_complete():
+    return only_a
+def outer():
+    return inner()
+def inner():
+    return flag
+def with_param(flag):
+    return flag
+def with_local():
+    flag = true
+    return flag
+def only_written():
+    flag = true
+def with_comment():
+    x = 1
+# a column-0 comment inside the body
+    return flag2
+`);
+  const Bf = file("dup_b", `bool other = false
+def is_dead():
+    return other
+def inner():
+    return other
+`);
+  const C = file("dup_c", `bool c_var = false
+def outer2():
+    return inner()
+`);
+  async function assistOf() {
+    const bs = await loadBullshcript();
+    const s = await ActivitySession.create({
+      activity: "assist_def",
+      assist: seconds5(),
+      bs,
+      emit: () => undefined,
+      incidents: new IncidentTable(),
+      scripts: new ScriptSet(bs.api, [...FILES, A, Bf, C]),
+    });
+    return { assist: s.assist, files: s.scripts.files };
+  }
+  const get = (files, name) => files.find((f) => f.path.includes(name));
+
+  it("a bare call is a def only of the file it is written in; a qualified one only of its owner's file", async () => {
+    const { assist, files } = await assistOf();
+    const a = get(files, "dup_a");
+    const found = assist.findDefs("is_dead", undefined, a);
+    assert.equal(found.length, 1);
+    assert.equal(found[0].file, a);
+    assert.equal(assist.findDefs("is_dead", undefined, undefined).length, 0, "no calling file: nothing to resolve in");
+    assert.equal(assist.findDefs("is_dead", "dup_b", a)[0].file, get(files, "dup_b"));
+    assert.equal(assist.findDefs("is_dead", "no_such_file", a).length, 0);
+    assert.deepEqual(assist.defReads("is_dead", "dup_b", 0, a), [{ owner: "dup_b", variable: "other" }]);
+  });
+
+  it("a nested bare call stays in the def's own file", async () => {
+    const { assist } = await assistOf();
+    assert.deepEqual(assist.defReads("outer", "dup_a", 0, undefined), [{ owner: "dup_a", variable: "flag" }]);
+    assert.deepEqual(assist.defReads("outer2", "dup_c", 0, undefined), [], "dup_b's inner() is not dup_c's");
+  });
+
+  it("a native verb on a bound object sharing a def's name is not a def", async () => {
+    const { assist } = await assistOf();
+    assert.equal(assist.callsAreDefs("flag and obj.is_complete()", undefined), false);
+    assert.equal(assist.callsAreDefs("dup_a.is_complete()", undefined), true);
+    assert.equal(assist.callsAreDefs("is_dead()", undefined), false, "written in two files: the calling file is not known");
+  });
+
+  it("parameters, locals and write-only names are not reads; a column-0 comment does not end the body", async () => {
+    const { assist } = await assistOf();
+    for (const d of ["with_param", "with_local", "only_written"]) {
+      assert.deepEqual(assist.defReads(d, "dup_a", 0, undefined), [], d);
+    }
+    assert.deepEqual(assist.defReads("with_comment", "dup_a", 0, undefined), [{ owner: "dup_a", variable: "flag2" }]);
   });
 });
 
@@ -425,11 +561,11 @@ script sc_other():
     w_done = 1
 `,
   };
-  async function withOther(kinds) {
+  async function withOther(kinds, activity = "assist_var") {
     const bs = await loadBullshcript();
     const { assist } = assistFromEnv({ D1_AH_SCRIPTS_ASSIST: "5", D1_AH_SCRIPTS_ASSIST_KINDS: kinds });
     const s = await ActivitySession.create({
-      activity: "assist_var",
+      activity,
       assist,
       bs,
       emit: () => undefined,
@@ -456,6 +592,13 @@ script sc_other():
 
   it("a same-named local in an unrelated held-back bundle is not a writer and is not activated", async () => {
     const s = await withOther("trigger");
+    const out = run(s, 15);
+    assert.ok(!s.activeBundles.has(0xdef), "the unrelated bundle stays inactive");
+    assert.ok(!logs(out).some((m) => /sc_other/.test(m.text)), JSON.stringify(logs(out).slice(-4)));
+  });
+
+  it("a def's variable that only an unrelated file's local shares the name of is not activated", async () => {
+    const s = await withOther("trigger", "assist_def");
     const out = run(s, 15);
     assert.ok(!s.activeBundles.has(0xdef), "the unrelated bundle stays inactive");
     assert.ok(!logs(out).some((m) => /sc_other/.test(m.text)), JSON.stringify(logs(out).slice(-4)));

@@ -230,6 +230,7 @@ function rowKeysTouched(leaf) {
   return keys;
 }
 
+const fileBase = (f) => f.path.slice(f.path.lastIndexOf("/") + 1).replace(/\.\w+$/, "");
 const CONDITION_WORDS = new Set(["and", "or", "not", "true", "false", "none", "self", "in", "if", "else"]);
 
 const truthy = (v) => v !== undefined && v !== null && v !== false;
@@ -309,7 +310,7 @@ export class Assist {
           this.session.log(
             `assist (lab, synthetic): ${this.where(thread, probe.fn)} ${gate.describe()} ` +
               `blocked ${Math.round(waited)}s and reads nothing assistable [${[...this.kinds].join(",")}]; reads: ${this.callList(probe)}` +
-              this.writersNote(gate.describe())
+              this.writersNote(gate.describe(), probe.fn?.prototype?.lineDefined)
           );
         }
         return false;
@@ -447,8 +448,8 @@ export class Assist {
   // scripts that assign each variable the condition mentions and what their threads are doing
   // ("held back" is a thread whose bundle is not in the active set: the client never entered its
   // slice set, so no assist can reach it). "" when no variable has a writer.
-  writersNote(condition) {
-    const notes = this.writerStates(condition).map(
+  writersNote(condition, line) {
+    const notes = this.writerStates(condition, line).map(
       (w) => `${w.variable} is written by ${w.threads.map((t) => t.text).join("; ")}`
     );
     return notes.length === 0 ? "" : `; ${notes.join("; ")}`;
@@ -456,17 +457,25 @@ export class Assist {
 
   // For each variable of the condition that some script assigns: the writer threads, as
   // { text, held } where `held` is the bundle (a number) keeping a thread from running, if any.
-  writerStates(condition) {
+  writerStates(condition, line) {
     const out = [];
     const seen = new Set();
     let threads;
+    const variables = [];
+    const caller = this.callerFile(condition, line);
     for (const m of condition.matchAll(/([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)(\s*\()?/g)) {
-      if (m[2]) continue;
       const parts = m[1].split(".");
-      const variable = parts[parts.length - 1];
-      if (seen.has(m[1]) || CONDITION_WORDS.has(variable)) continue;
-      seen.add(m[1]);
-      const writers = this.writersOf(variable, parts.length > 1 ? parts[parts.length - 2] : undefined);
+      const name = parts[parts.length - 1];
+      if (CONDITION_WORDS.has(name)) continue;
+      const owner = parts.length > 1 ? parts[parts.length - 2] : undefined;
+      if (m[2]) variables.push(...this.defReads(name, owner, 0, caller));
+      else variables.push({ owner, variable: name });
+    }
+    for (const { owner, variable } of variables) {
+      const key = `${owner ?? ""}.${variable}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const writers = this.writersOf(variable, owner);
       if (writers.length === 0) continue;
       threads ??= this.session.runtime.debugSnapshot().threads.filter((t) => t.state !== "dead");
       const active = this.session.activeBundles;
@@ -491,17 +500,104 @@ export class Assist {
     return out;
   }
 
+  // The ScriptFile a blocked condition was written in: the file whose line `line` (the function's
+  // lineDefined) holds the condition text, else the only file that holds it. Never guessed among
+  // several: undefined then (a bare call is then not resolved).
+  callerFile(condition, line) {
+    const squash = (t) => t.replace(/\s+/g, "");
+    const want = squash(condition);
+    const files = this.session.scripts.files ?? [];
+    const has = (f) => squash(String(f.text ?? "")).includes(want);
+    const at = files.filter((f) => {
+      const l = String(f.text ?? "").split(/\r?\n/)[line - 1];
+      return l !== undefined && squash(l).includes(want);
+    });
+    if (at.length === 1) return at[0];
+    const any = files.filter(has);
+    return at.length === 0 && any.length === 1 ? any[0] : undefined;
+  }
+
+  // The script-defined `def name` bodies a call resolves to: [{ body, file, params }]. Never across
+  // files: an instance-qualified call (`owner.name()`) resolves only in the file `owner` names (no
+  // such file: not a def, so a native verb on a bound object is never taken for one); a bare call
+  // only in `caller`, the file it is written in.
+  findDefs(name, owner, caller) {
+    const files = owner === undefined ? (caller ? [caller] : []) : (this.session.scripts.files ?? []).filter((f) => fileBase(f) === owner);
+    const head = new RegExp(`^def\\s+${name}\\s*\\((.*?)\\)\\s*(?:->\\s*\\w+\\s*)?:(.*)$`);
+    const found = [];
+    for (const file of files) {
+      const lines = String(file.text ?? "").split(/\r?\n/);
+      for (let i = 0; i < lines.length; i++) {
+        const m = head.exec(lines[i]);
+        if (!m) continue;
+        const body = [m[2]];
+        // the body runs to the next unindented code line: blank and comment-only lines belong to it
+        for (let j = i + 1; j < lines.length && (/^\s/.test(lines[j]) || /^\s*(#.*)?$/.test(lines[j])); j++) body.push(lines[j]);
+        const params = m[1].split(",").map((p) => /^\s*(?:[\w<>]+\s+)?(\w+)/.exec(p)?.[1]).filter(Boolean);
+        found.push({ body: body.join("\n"), file, params });
+      }
+    }
+    return found;
+  }
+
+  // The top-level variables of the def's own file that the def's body reads (bare calls of other
+  // defs of that file followed to a small depth): [{ owner: file name, variable }]. Parameters and
+  // names the body assigns before reading them are locals, and a name that is only written does not
+  // count.
+  defReads(name, owner, depth, caller) {
+    const out = [];
+    for (const { body, file, params } of this.findDefs(name, owner, caller)) {
+      const base = fileBase(file);
+      const lines = String(file.text ?? "").split(/\r?\n/);
+      const locals = new Set(params);
+      for (const line of body.split("\n")) {
+        const text = line.replace(/"[^"\n]*"/g, '""').replace(/#.*$/, "");
+        const target = /^\s*(?:[\w<>]+\s+)?(\w+)\s*=(?!=)/.exec(text)?.[1];
+        const loop = /^\s*for\s+(\w+)\s+in\b/.exec(text)?.[1];
+        const assigned = target ?? loop;
+        for (const m of text.matchAll(/(\.\s*)?\b([A-Za-z_]\w*)(\s*\()?/g)) {
+          if (m[1] || CONDITION_WORDS.has(m[2]) || m[2] === "return") continue;
+          if (m[3]) {
+            if (depth < 3) out.push(...this.defReads(m[2], undefined, depth + 1, file));
+            continue;
+          }
+          if (m[2] === assigned && !locals.has(m[2])) {
+            locals.add(m[2]); // first seen as a write: a local
+            continue;
+          }
+          if (locals.has(m[2])) continue;
+          const declares = new RegExp(`^(?!script |def |@|#)\\w[\\w<>, ]*\\s${m[2]}\\s*(?:=.*)?$`);
+          if (lines.some((l) => declares.test(l))) out.push({ owner: base, variable: m[2] });
+        }
+      }
+    }
+    return out;
+  }
+
+  // True when every call in the condition resolves to a script-defined def (see findDefs).
+  callsAreDefs(condition, line) {
+    const caller = this.callerFile(condition, line);
+    for (const m of condition.matchAll(/([A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*)\s*\(/g)) {
+      const parts = m[1].split(".");
+      const name = parts[parts.length - 1];
+      if (CONDITION_WORDS.has(name)) continue;
+      if (this.findDefs(name, parts.length > 1 ? parts[parts.length - 2] : undefined, caller).length === 0) return false;
+    }
+    return true;
+  }
+
   // A wait on a script variable whose writer thread never started because its bundle is not in the
   // active set (the client never entered that slice set: the host's `active_bundles` follows the
   // client's own reports) is what a player walking there would end: the bundle is made active, once
   // per bundle, and the line says so. Part of the "trigger" kind (region entry); true when it did.
   activateHeldBack(thread, gate, probe, waited) {
     if (!this.kinds.has("trigger") || !this.session.activeBundles) return false;
-    // only a pure read of script variables: no native call at all, so nothing else could be what
-    // blocks it (a condition like `x and not y.is_alive()` is left to the other kinds)
-    if (probe.calls.size > 0 || gate.describe().includes("(")) return false;
+    // only a pure read of script variables: no native call seen, and any call in the condition is of
+    // a script def (whose variables are then the ones read), so nothing else could be what blocks
+    // it (a condition like `x and not y.is_alive()` is left to the other kinds)
+    if (probe.calls.size > 0 || !this.callsAreDefs(gate.describe(), probe.fn?.prototype?.lineDefined)) return false;
     const held = new Set(
-      this.writerStates(gate.describe()).flatMap((w) => w.threads.flatMap((t) => (t.held === undefined ? [] : [t.held])))
+      this.writerStates(gate.describe(), probe.fn?.prototype?.lineDefined).flatMap((w) => w.threads.flatMap((t) => (t.held === undefined ? [] : [t.held])))
     );
     if (held.size === 0) return false;
     const bundles = [...held].sort((x, y) => x - y);
