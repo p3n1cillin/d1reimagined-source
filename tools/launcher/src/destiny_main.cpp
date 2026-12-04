@@ -633,7 +633,10 @@ void renderFrame() {
         // The device was lost and could not be rebuilt (hardware or software): say so once and end cleanly.
         if (!app.gfxReported) {
             app.gfxReported = true;
-            MessageBoxW(app.window, L"Destiny lost its Direct3D 11 graphics device and could not create a new one.  Close other graphics-heavy programs, update the graphics driver and start Destiny again.",                         L"Destiny stopped", MB_OK | MB_ICONERROR);
+            MessageBoxW(app.window,
+                        L"Destiny lost its Direct3D 11 graphics device and could not create a new one.\n\n"
+                        L"Close other graphics-heavy programs, update the graphics driver and start Destiny again.",
+                        L"Destiny stopped", MB_OK | MB_ICONERROR);
             PostMessageW(app.window, WM_CLOSE, 0, 0);
         }
         return;
@@ -663,7 +666,7 @@ void renderFrame() {
     }
     ImGui::End();
     ImGui::PopStyleVar();
-    d1ui::gfxEnd();
+    if (d1ui::gfxEnd()) invalidate();  // a lost device is rebuilt by the next frame
     app.animating = animating || io.WantTextInput;  // a text caret blinks
     SYSTEMTIME t;
     GetLocalTime(&t);
@@ -759,7 +762,7 @@ LRESULT CALLBACK wndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case WM_CLOSE:
         // A Setup step in progress is never abandoned: the same refusal as the Setup screen's own Close.
-        if (d1l_wizard::busy()) {
+        if (d1l_wizard::busy() && !d1ui::gfxFailed()) {  // (no graphics left: close anyway; the kill-on-close jobs end the step)
             d1l_wizard::requestClose(w);
             return 0;
         }
@@ -986,8 +989,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         }
         MsgWaitForMultipleObjects(0, nullptr, FALSE, wait, QS_ALLINPUT);
     }
+    stopEverything();  // the session job and the emulator's files first: never dependent on graphics teardown
     d1ui::gfxShutdown();
-    stopEverything();
     if (once) CloseHandle(once);
     return app.exitCode;
 }

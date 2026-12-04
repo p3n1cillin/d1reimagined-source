@@ -410,7 +410,8 @@ bool busy() { return w.open && w.busy; }
 
 std::wstring blockingProblems(const std::wstring& root, const std::wstring& pwsh) {
     {
-        // The startup check is still running: wait for it and use its result instead of running a second one.
+        // The startup check is still running: wait for it and use its result instead of running a second one. Deliberately only
+        // while it runs: a finished startup result may be stale (the tester can have changed things since), so it is never reused.
         std::unique_lock<std::mutex> g(bgLock);
         if (bgRunning && bgDone.wait_for(g, std::chrono::minutes(5), [] { return !bgRunning; })) {
             std::lock_guard<std::mutex> l(last.lock);

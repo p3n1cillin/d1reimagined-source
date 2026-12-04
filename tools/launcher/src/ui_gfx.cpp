@@ -25,6 +25,7 @@ IDXGISwapChain* g_swap = nullptr;
 ID3D11RenderTargetView* g_target = nullptr;
 bool g_occluded = false;
 bool g_imguiUp = false;
+bool g_dx11Up = false;  // the ImGui DX11 backend is initialised (it is shut down while a recovery is in progress)
 HWND g_window = nullptr;
 bool g_needRecover = false;  // the device was removed or reset: rebuild it before the next frame
 bool g_failed = false;       // it could not be rebuilt
@@ -110,14 +111,15 @@ GfxInit gfxInit(HWND window) {
     if (!fonts.inter400 || !fonts.inter500 || !fonts.inter600 || !fonts.sg700) return GfxInit::NoFonts;
     io.FontDefault = fonts.inter400;
     ImGui_ImplWin32_Init(window);
-    ImGui_ImplDX11_Init(g_device, g_context);
+    g_dx11Up = ImGui_ImplDX11_Init(g_device, g_context);
     g_imguiUp = true;
     return GfxInit::Ok;
 }
 
 void gfxShutdown() {
     if (g_imguiUp) {
-        ImGui_ImplDX11_Shutdown();
+        if (g_dx11Up) ImGui_ImplDX11_Shutdown();
+        g_dx11Up = false;
         ImGui_ImplWin32_Shutdown();
         ImGui::DestroyContext();
         g_imguiUp = false;
@@ -130,9 +132,11 @@ namespace {
 // DX11 objects (its textures are recreated by the backend). False when nothing could be created.
 bool recover() {
     g_needRecover = false;
-    ImGui_ImplDX11_Shutdown();
+    if (g_dx11Up) ImGui_ImplDX11_Shutdown();
+    g_dx11Up = false;
     releaseDevice();
-    if (!makeDevice(g_window) || !ImGui_ImplDX11_Init(g_device, g_context)) {
+    if (makeDevice(g_window)) g_dx11Up = ImGui_ImplDX11_Init(g_device, g_context);
+    if (!g_dx11Up) {
         releaseDevice();
         g_failed = true;
         return false;
@@ -160,7 +164,7 @@ bool gfxBegin() {
     return true;
 }
 
-void gfxEnd() {
+bool gfxEnd() {
     ImGui::Render();
     if (g_target) {
         const float clear[4] = {0.02f, 0.027f, 0.05f, 1.0f};
@@ -171,6 +175,7 @@ void gfxEnd() {
     const HRESULT hr = g_swap->Present(1, g_occluded ? DXGI_PRESENT_TEST : 0);  // vsync
     g_occluded = hr == DXGI_STATUS_OCCLUDED;
     if (deviceLost(hr)) g_needRecover = true;
+    return g_needRecover;
 }
 
 bool gfxWndProc(HWND window, UINT msg, WPARAM wparam, LPARAM lparam, LRESULT& result) {

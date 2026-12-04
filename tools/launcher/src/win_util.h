@@ -81,7 +81,7 @@ inline bool runCapture(const std::wstring& commandLine, const std::wstring& work
     si.hStdError = writeEnd;
     PROCESS_INFORMATION pi{};
     std::wstring mutableLine = commandLine;
-    const BOOL ok = CreateProcessW(nullptr, mutableLine.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW, nullptr,
+    const BOOL ok = CreateProcessW(nullptr, mutableLine.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | (job ? CREATE_SUSPENDED : 0), nullptr,
                                    workDir.empty() ? nullptr : workDir.c_str(), &si, &pi);
     CloseHandle(writeEnd);
     if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
@@ -89,8 +89,12 @@ inline bool runCapture(const std::wstring& commandLine, const std::wstring& work
         CloseHandle(readEnd);
         return false;
     }
+    if (job) {
+        // Created suspended and put in the job before it runs, so nothing it starts escapes the job; resumed even if that fails.
+        AssignProcessToJobObject(job, pi.hProcess);
+        ResumeThread(pi.hThread);
+    }
     CloseHandle(pi.hThread);
-    if (job) AssignProcessToJobObject(job, pi.hProcess);
     const ULONGLONG started = GetTickCount64();
     bool finished = false;
     for (;;) {

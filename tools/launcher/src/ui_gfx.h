@@ -19,7 +19,8 @@ void gfxResize(UINT width, UINT height);
 bool gfxBegin();
 // True once the device was lost and neither hardware nor software could be recreated.
 bool gfxFailed();
-void gfxEnd();
+// True when the device was lost during this frame: recovery is pending, so draw again at once.
+bool gfxEnd();
 // Message hook for the window procedure: true when ImGui took the message.
 bool gfxWndProc(HWND window, UINT msg, WPARAM wparam, LPARAM lparam, LRESULT& result);
 
