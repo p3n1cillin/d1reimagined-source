@@ -108,12 +108,29 @@ function Resolve-ProfilePath([string]$p, [string]$base) {
     foreach ($c in $cand) { if (Test-Path -LiteralPath $c -PathType Leaf) { return (Resolve-Path -LiteralPath $c).Path } }
     throw "profile not found: $p (looked in $base)"
 }
-$knobs = [ordered]@{}   # KEY -> entry
+$knobs = [ordered]@{}   # id -> entry; the id is the KEY, or KEY@section for a knob its profile lists in two sections
+# The entry id for KEY in a section: the plain KEY when that is the entry's section, else KEY@section if that exists.
+function Find-KnobId([string]$key, [string]$section) {
+    if ($knobs.Contains($key) -and $knobs[$key].section -eq $section) { return $key }
+    if ($knobs.Contains("$key@$section")) { return "$key@$section" }
+    $null
+}
 $chain = [Collections.Generic.List[string]]::new()
 function Read-Profile([string]$path, [string[]]$stack) {
     if ($stack -contains $path) { throw "profile include cycle: $(($stack + $path) -join ' -> ')" }
     $chain.Add($path)
     $section = $null; $comment = ''; $n = 0
+    # A knob this file lists in two sections is one the profile means for both (D1_DISCORD_STATUS_FILE:
+    # the servers write the file, the emulator reads it); each section keeps its own value.
+    $listed = @{}; $both = @{}; $sec0 = $null
+    foreach ($raw in Get-Content -LiteralPath $path) {
+        $t = $raw.Trim()
+        if ($t -match '^\[(\w+)\]$') { $sec0 = $Matches[1] }
+        elseif ($sec0 -and $t -match '^\??([A-Za-z_][A-Za-z0-9_]*)=') {
+            if ($listed.ContainsKey($Matches[1]) -and $listed[$Matches[1]] -ne $sec0) { $both[$Matches[1]] = $true }
+            if (-not $listed.ContainsKey($Matches[1])) { $listed[$Matches[1]] = $sec0 }
+        }
+    }
     foreach ($raw in Get-Content -LiteralPath $path) {
         $n++
         $line = $raw.Trim()
@@ -130,10 +147,14 @@ function Read-Profile([string]$path, [string[]]$stack) {
         $opt = [bool]$Matches[1]; $key = $Matches[2]; $value = $Matches[3]
         if (-not $section) { throw "${path}:${n}: $key is outside a section" }
         if ($section -ne 'launch' -and $key -notmatch '^D1_[A-Z0-9_]+$') { throw "${path}:${n}: $key is not a D1_ knob" }
-        if ($knobs.Contains($key) -and $knobs[$key].section -ne $section) {
-            throw "${path}:${n}: $key is in [$section] here but [$($knobs[$key].section)] in $($knobs[$key].file)"
+        $id = Find-KnobId $key $section
+        if (-not $id) {
+            if ($knobs.Contains($key) -and -not $both.ContainsKey($key)) {
+                throw "${path}:${n}: $key is in [$section] here but [$($knobs[$key].section)] in $($knobs[$key].file)"
+            }
+            $id = if ($knobs.Contains($key)) { "$key@$section" } else { $key }
         }
-        $knobs[$key] = [ordered]@{ section = $section; key = $key; raw = $value; optional = $opt
+        $knobs[$id] = [ordered]@{ section = $section; key = $key; raw = $value; optional = $opt
             source = $comment; file = (Split-Path $path -Leaf); line = $n; override = $false }
         $comment = ''
     }
@@ -147,9 +168,11 @@ $sets = @(foreach ($s in $Set) { $s -split ',(?=(?:(?:launch|server|sidecar|emul
 foreach ($s in $sets | Where-Object { $_ }) {
     if ($s -notmatch '^(?:(launch|server|sidecar|emulator):)?([A-Za-z_][A-Za-z0-9_]*)=(.*)$') { Write-Error "d1-full-game: -Set $s is not [section:]KEY=VALUE"; exit 1 }
     $sec = $Matches[1]; $key = $Matches[2]; $value = $Matches[3]
-    if ($knobs.Contains($key)) {
-        if ($sec -and $sec -ne $knobs[$key].section) { Write-Error "d1-full-game: -Set $key is in [$($knobs[$key].section)], not [$sec]"; exit 1 }
-        $knobs[$key].raw = $value; $knobs[$key].override = $true; $knobs[$key].optional = $false
+    $setIds = @(if ($sec) { $x = Find-KnobId $key $sec; if ($x) { $x } } else { $knobs.Keys | Where-Object { $knobs[$_].key -eq $key } })
+    if ($setIds.Count) {
+        foreach ($id in $setIds) { $knobs[$id].raw = $value; $knobs[$id].override = $true; $knobs[$id].optional = $false }
+    } elseif ($knobs.Contains($key)) {
+        Write-Error "d1-full-game: -Set $key is in [$($knobs[$key].section)], not [$sec]"; exit 1
     } elseif ($sec) {
         if ($sec -ne 'launch' -and $key -notmatch '^D1_[A-Z0-9_]+$') { Write-Error "d1-full-game: -Set $key is not a D1_ knob"; exit 1 }
         $knobs[$key] = [ordered]@{ section = $sec; key = $key; raw = $value; optional = $false; source = '-Set'; file = '-Set'; line = 0; override = $true }
@@ -174,7 +197,7 @@ function Tidy([string]$v) {
 }
 foreach ($k in @($knobs.Keys)) {
     $e = $knobs[$k]
-    if ($e.section -eq 'launch') { $launch[$k] = Tidy (Expand $e.raw $k); $e.value = $launch[$k] }
+    if ($e.section -eq 'launch') { $launch[$e.key] = Tidy (Expand $e.raw $k); $e.value = $launch[$e.key] }
 }
 foreach ($k in @($knobs.Keys)) {
     $e = $knobs[$k]
@@ -342,7 +365,7 @@ function Test-Knobs {
         $readers = if ($pending) { @() } else { @(Readers $e.section | Where-Object { $null -ne (Get-Text $_) }) }
         # The name, not a longer knob it begins (D1_SOCIAL is not D1_SOCIAL_INACTIVITY_MS). Literals
         # sit packed in a binary's data, so only a following `_` is taken as a longer name.
-        $found = if ($readers.Count) { [bool]@($readers | Where-Object { Test-Named (Get-Text $_) $k }).Count } else { $null }
+        $found = if ($readers.Count) { [bool]@($readers | Where-Object { Test-Named (Get-Text $_) $e.key }).Count } else { $null }
         $e.inCode = $found
         if ($e.value -eq '') { $e.state = 'unset'; continue }
         if ($null -eq $found) { $e.state = if ($pending) { 'build' } else { 'unchecked' }; continue }
@@ -470,7 +493,7 @@ $started = switch ($Only) { 'servers' { @('server', 'sidecar') } 'emulator' { @(
 foreach ($k in @($knobs.Keys)) {
     $e = $knobs[$k]
     if ($e.state -ne 'missing') { continue }
-    $m = "$k is not in the $($e.section) code that should read it ($((Readers $e.section | ForEach-Object { Split-Path $_ -Leaf }) -join ', ')): renamed, or a stale build?"
+    $m = "$($e.key) is not in the $($e.section) code that should read it ($((Readers $e.section | ForEach-Object { Split-Path $_ -Leaf }) -join ', ')): renamed, or a stale build?"
     if ($started -notcontains $e.section) { Warn "$m (not started with -Only $Only)" }
     elseif ($e.section -eq 'sidecar') { Warn "$m (passed on anyway: the sidecar may not read it yet)" }
     elseif ($e.section -eq 'server' -and $wantBuild) { Warn "$m (checked against the current, stale build; the build is checked again)" }
@@ -479,7 +502,7 @@ foreach ($k in @($knobs.Keys)) {
 
 # Variables inherited from this shell that the profile does not set reach the servers and emulator.
 $pathVars = @('D1_GAME', 'D1_SERVER_BIN', 'D1_MANIFEST', 'D1_EBOOT', 'D1_ROOT', 'D1_TOOLS', 'D1_SHADPS4', 'D1_LIBORBISPKG', 'D1_WORKSPACE', 'D1_STAGING', 'D1_PKG_DIR', 'D1_FIXTURES', 'D1_PATHS_CONFIG')
-$inherited = @(Get-ChildItem env: | Where-Object { $_.Name -like 'D1_*' -and -not $knobs.Contains($_.Name) -and $pathVars -notcontains $_.Name } | ForEach-Object { "$($_.Name)=$($_.Value)" })
+$inherited = @(Get-ChildItem env: | Where-Object { $_.Name -like 'D1_*' -and -not ($knobs.Values | Where-Object key -eq $_.Name) -and $pathVars -notcontains $_.Name } | ForEach-Object { "$($_.Name)=$($_.Value)" })
 foreach ($i in $inherited) { Warn "inherited from this shell, not in the profile: $i" }
 
 # -- git ------------------------------------------------------------------------------------------
@@ -501,7 +524,7 @@ if ($Only -eq 'emulator') { $bootArgs += '-NoServers' }
 $bootLine = 'pwsh ' + (($bootArgs | ForEach-Object { Q $_ }) -join ' ')
 
 function Lines([string]$section) {
-    @(foreach ($k in $knobs.Keys) { $e = $knobs[$k]; if ($e.section -eq $section -and $e.state -notin @('dropped')) { "$k=$($e.value)" } })
+    @(foreach ($k in $knobs.Keys) { $e = $knobs[$k]; if ($e.section -eq $section -and $e.state -notin @('dropped')) { "$($e.key)=$($e.value)" } })
 }
 
 $manifest = [ordered]@{
@@ -510,7 +533,7 @@ $manifest = [ordered]@{
     checkout = [ordered]@{ path = $Repo; revision = $rev; dirty = $dirty }
     locations = $loc; run = $loc.RUN; build = $buildId; labIp = $LabIp; minutes = $Minutes
     knobs = @(foreach ($k in $knobs.Keys) { $e = $knobs[$k]
-        [ordered]@{ key = $k; section = $e.section; value = $e.value; state = $e.state; optional = $e.optional
+        [ordered]@{ key = $e.key; section = $e.section; value = $e.value; state = $e.state; optional = $e.optional
             inCode = $(if ($e.Contains('inCode')) { $e.inCode } else { $null }); source = $e.source; from = "$($e.file):$($e.line)"; override = $e.override } })
     servers = @($Servers | ForEach-Object { $serverState[$_] }); targetDir = $TargetDir
     buildPlanned = [bool]$wantBuild; built = $didBuild; buildCommand = $(if ($wantBuild -or $didBuild) { $buildCmd } else { $null })
@@ -533,7 +556,7 @@ function Show {
             $v = if ($e.value.Length -gt 70) { $e.value.Substring(0, 67) + '...' } else { $e.value }
             $src = if ($e.override) { '(-Set)' } elseif ($e.source) { "# $($e.source)" } else { '' }
             if ($src.Length -gt 90) { $src = $src.Substring(0, 87) + '...' }
-            '  {0,-9} {1,-28} = {2}' -f $state, $k, $v
+            '  {0,-9} {1,-28} = {2}' -f $state, $e.key, $v
             if ($src -and $e.state -ne 'launch') { '            {0}' -f $src }
         }
     }
@@ -579,7 +602,7 @@ if ($Only -ne 'emulator') {
 }
 $manifest.servers = @($Servers | ForEach-Object { $serverState[$_] })
 $manifest.knobs = @(foreach ($k in $knobs.Keys) { $e = $knobs[$k]
-    [ordered]@{ key = $k; section = $e.section; value = $e.value; state = $e.state; optional = $e.optional; inCode = $e.inCode
+    [ordered]@{ key = $e.key; section = $e.section; value = $e.value; state = $e.state; optional = $e.optional; inCode = $e.inCode
         source = $e.source; from = "$($e.file):$($e.line)"; override = $e.override } })
 $manifest.emulatorSha256 = (Get-FileHash -LiteralPath $emuExe).Hash.ToLowerInvariant()
 $manifest.dryRun = $false
@@ -609,7 +632,7 @@ if ($Record -and $Only -ne 'servers') {
 foreach ($k in @($knobs.Keys)) {
     $e = $knobs[$k]
     if ($e.section -ne 'emulator' -or $e.state -eq 'dropped') { continue }
-    if ($e.value -eq '') { Remove-Item "env:$k" -ErrorAction SilentlyContinue } else { Set-Item "env:$k" $e.value }
+    if ($e.value -eq '') { Remove-Item "env:$($e.key)" -ErrorAction SilentlyContinue } else { Set-Item "env:$($e.key)" $e.value }
 }
 $recSince = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()  # before the emulator exists: its log must be newer
 $bootProc = Start-Process pwsh -WindowStyle Hidden -PassThru -ArgumentList (($bootArgs | ForEach-Object { Q $_ }) -join ' ') `

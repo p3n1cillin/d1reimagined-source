@@ -10,7 +10,9 @@
 //! its own wording, anything else its display name with the logo. Names are the manifest's, from
 //! `ps4/fixtures/56578/worlds/activities.tsv` (`D1_AH_WORLDS`); without that table the generic
 //! label "In an activity" is used. The file is written on change only, at most once a second, via
-//! `<path>.tmp` renamed over `<path>`. A failed write is logged once and never touches serving.
+//! `<path>.tmp` renamed over `<path>`; a change held back by that limit is written by a short
+//! background timer, so the latest state reaches the file within about a second. When the client
+//! leaves the activity the orbit status is written again. A failed write is logged once and never touches serving.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -67,30 +69,39 @@ pub struct Writer {
     last_write: Option<Instant>,
     pending: bool,
     warned: bool,
+    /// A background timer is waiting to write a held change.
+    timer: bool,
 }
 
 impl Writer {
     pub fn new(path: PathBuf) -> Self {
-        Self { path, current: None, start: 0, last_write: None, pending: false, warned: false }
+        Self { path, current: None, start: 0, last_write: None, pending: false, warned: false, timer: false }
     }
 
-    /// Show `p`. Nothing happens when it is what is already shown; a change inside
-    /// [`MIN_INTERVAL`] of the last write is held and written by the next `set` or `flush`.
-    pub fn set(&mut self, p: Presence, now: Instant) {
+    /// Show `p`. Nothing happens when it is what is already shown. A change inside
+    /// [`MIN_INTERVAL`] of the last write is held; the return value is how long until it may be
+    /// written, when the caller must arrange a `flush` then (see [`arm`]).
+    pub fn set(&mut self, p: Presence, now: Instant) -> Option<Duration> {
         if self.current.as_ref() != Some(&p) {
             self.start = unix_now().0;
             self.current = Some(p);
             self.pending = true;
         }
-        self.flush(now);
+        self.flush(now)
     }
 
-    /// Write a held change when the interval allows.
-    pub fn flush(&mut self, now: Instant) {
-        if !self.pending || self.last_write.is_some_and(|t| now.duration_since(t) < MIN_INTERVAL) {
-            return;
+    /// Write a held change when the interval allows; else say how long to wait.
+    pub fn flush(&mut self, now: Instant) -> Option<Duration> {
+        if !self.pending {
+            return None;
         }
-        let Some(p) = &self.current else { return };
+        if let Some(t) = self.last_write {
+            let since = now.duration_since(t);
+            if since < MIN_INTERVAL {
+                return Some(MIN_INTERVAL - since);
+            }
+        }
+        let Some(p) = &self.current else { return None };
         self.pending = false;
         self.last_write = Some(now);
         let text = render(p, self.start, unix_now().1);
@@ -100,6 +111,32 @@ impl Writer {
                 tracing::warn!("D1_DISCORD_STATUS_FILE {}: {e} (not retried loudly; serving is unaffected)", self.path.display());
             }
         }
+        None
+    }
+}
+
+/// Set `p` on the shared writer; a held change is written by a short-lived background thread once
+/// the second is up, so the latest state always reaches the file within about [`MIN_INTERVAL`].
+pub fn set_shared(w: &'static Mutex<Writer>, p: Presence) {
+    let Ok(mut g) = w.lock() else { return };
+    let wait = g.set(p, Instant::now());
+    if let (Some(d), false) = (wait, g.timer) {
+        g.timer = true;
+        drop(g);
+        std::thread::spawn(move || {
+            let mut d = d;
+            loop {
+                std::thread::sleep(d + Duration::from_millis(5));
+                let Ok(mut g) = w.lock() else { return };
+                match g.flush(Instant::now()) {
+                    Some(again) => d = again,
+                    None => {
+                        g.timer = false;
+                        return;
+                    }
+                }
+            }
+        });
     }
 }
 
@@ -163,9 +200,17 @@ pub fn announce_activity(index: u16) {
         Some((name, kind)) => presence_for(name, kind),
         None => Presence { details: "In an activity".into(), state: "In an activity".into(), large_image: "logo" },
     };
-    if let Ok(mut w) = s.writer.lock() {
-        w.set(p, Instant::now());
-    }
+    set_shared(&s.writer, p);
+}
+
+/// The client left the activity (its peer leave or a connectivity failure) and goes back to orbit,
+/// or to whatever it launches next, whose join then announces itself. A no-op unless the knob is set.
+pub fn announce_orbit() {
+    let Some(s) = shared() else { return };
+    set_shared(
+        &s.writer,
+        Presence { details: "In orbit".into(), state: "Choosing a destination".into(), large_image: "orbit" },
+    );
 }
 
 #[cfg(test)]
@@ -234,7 +279,9 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         w.set(presence_for("C", "STRIKE"), t0 + Duration::from_millis(5200)); // changed, within 1 s: held
         assert!(!path.exists());
-        w.flush(t0 + Duration::from_millis(6200));
+        assert!(w.flush(t0 + Duration::from_millis(5500)).is_some(), "not yet");
+        assert!(!path.exists());
+        assert_eq!(w.flush(t0 + Duration::from_millis(6200)), None);
         let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(v["details"], "C");
         std::fs::remove_dir_all(&dir).ok();
@@ -247,5 +294,28 @@ mod tests {
         w.set(presence_for("A", "STRIKE"), t0);
         w.set(presence_for("B", "STRIKE"), t0 + Duration::from_secs(2));
         assert!(w.warned);
+    }
+
+    #[test]
+    fn a_held_change_reaches_the_file_within_about_a_second() {
+        let dir = tmpdir("deferred");
+        let path = dir.join("s.json");
+        let w: &'static Mutex<Writer> = Box::leak(Box::new(Mutex::new(Writer::new(path.clone()))));
+        set_shared(w, presence_for("A", "STRIKE"));
+        set_shared(w, presence_for("B", "STRIKE")); // inside the second: held, timer armed
+        set_shared(w, presence_for("C", "STRIKE")); // still held: the latest wins
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(v["details"], "A");
+        let t = Instant::now();
+        loop {
+            let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            if v["details"] == "C" {
+                break;
+            }
+            assert!(t.elapsed() < Duration::from_millis(2500), "C never arrived");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(t.elapsed() < Duration::from_millis(1800));
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

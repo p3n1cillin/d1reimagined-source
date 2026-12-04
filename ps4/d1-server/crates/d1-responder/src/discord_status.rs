@@ -6,7 +6,9 @@
 //! at sign-on (which is when the client goes on to orbit); the activity host writes the same file
 //! when it serves an activity (`d1-activity-host/src/discord_status.rs`: the writer is duplicated,
 //! the two crates share no library). Written on change only, at most once a second, via
-//! `<path>.tmp` renamed over `<path>`. A failed write is logged once and never touches serving.
+//! `<path>.tmp` renamed over `<path>`; a change held back by that limit is written by a short
+//! background timer. The responder has no hook for the client leaving an activity (its 104 reply is
+//! a poll, not a leave), so the activity host writes the orbit status again at that point. A failed write is logged once and never touches serving.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -62,30 +64,39 @@ pub struct Writer {
     last_write: Option<Instant>,
     pending: bool,
     warned: bool,
+    /// A background timer is waiting to write a held change.
+    timer: bool,
 }
 
 impl Writer {
     pub fn new(path: PathBuf) -> Self {
-        Self { path, current: None, start: 0, last_write: None, pending: false, warned: false }
+        Self { path, current: None, start: 0, last_write: None, pending: false, warned: false, timer: false }
     }
 
-    /// Show `p`. Nothing happens when it is what is already shown; a change inside
-    /// [`MIN_INTERVAL`] of the last write is held and written by the next `set` or `flush`.
-    pub fn set(&mut self, p: Presence, now: Instant) {
+    /// Show `p`. Nothing happens when it is what is already shown. A change inside
+    /// [`MIN_INTERVAL`] of the last write is held; the return value is how long until it may be
+    /// written, when the caller must arrange a `flush` then (see [`arm`]).
+    pub fn set(&mut self, p: Presence, now: Instant) -> Option<Duration> {
         if self.current.as_ref() != Some(&p) {
             self.start = unix_now().0;
             self.current = Some(p);
             self.pending = true;
         }
-        self.flush(now);
+        self.flush(now)
     }
 
-    /// Write a held change when the interval allows.
-    pub fn flush(&mut self, now: Instant) {
-        if !self.pending || self.last_write.is_some_and(|t| now.duration_since(t) < MIN_INTERVAL) {
-            return;
+    /// Write a held change when the interval allows; else say how long to wait.
+    pub fn flush(&mut self, now: Instant) -> Option<Duration> {
+        if !self.pending {
+            return None;
         }
-        let Some(p) = &self.current else { return };
+        if let Some(t) = self.last_write {
+            let since = now.duration_since(t);
+            if since < MIN_INTERVAL {
+                return Some(MIN_INTERVAL - since);
+            }
+        }
+        let Some(p) = &self.current else { return None };
         self.pending = false;
         self.last_write = Some(now);
         let text = render(p, self.start, unix_now().1);
@@ -95,6 +106,32 @@ impl Writer {
                 tracing::warn!("D1_DISCORD_STATUS_FILE {}: {e} (not retried loudly; serving is unaffected)", self.path.display());
             }
         }
+        None
+    }
+}
+
+/// Set `p` on the shared writer; a held change is written by a short-lived background thread once
+/// the second is up, so the latest state always reaches the file within about [`MIN_INTERVAL`].
+pub fn set_shared(w: &'static Mutex<Writer>, p: Presence) {
+    let Ok(mut g) = w.lock() else { return };
+    let wait = g.set(p, Instant::now());
+    if let (Some(d), false) = (wait, g.timer) {
+        g.timer = true;
+        drop(g);
+        std::thread::spawn(move || {
+            let mut d = d;
+            loop {
+                std::thread::sleep(d + Duration::from_millis(5));
+                let Ok(mut g) = w.lock() else { return };
+                match g.flush(Instant::now()) {
+                    Some(again) => d = again,
+                    None => {
+                        g.timer = false;
+                        return;
+                    }
+                }
+            }
+        });
     }
 }
 
@@ -115,9 +152,7 @@ fn shared() -> Option<&'static Mutex<Writer>> {
 /// The client signed on and is heading to orbit. A no-op unless `D1_DISCORD_STATUS_FILE` is set.
 pub fn announce_orbit() {
     if let Some(w) = shared() {
-        if let Ok(mut w) = w.lock() {
-            w.set(orbit(), Instant::now());
-        }
+        set_shared(w, orbit());
     }
 }
 
@@ -167,5 +202,27 @@ mod tests {
         let mut w = Writer::new(PathBuf::from("Z:/no/such/dir/never/s.json"));
         w.set(orbit(), Instant::now());
         assert!(w.warned);
+    }
+
+    #[test]
+    fn a_held_change_reaches_the_file_within_about_a_second() {
+        let dir = std::env::temp_dir().join(format!("d1-discord-resp3-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("s.json");
+        let w: &'static Mutex<Writer> = Box::leak(Box::new(Mutex::new(Writer::new(path.clone()))));
+        set_shared(w, orbit());
+        let mut other = orbit();
+        other.details = "C".into();
+        set_shared(w, other); // inside the second: held, timer armed
+        let t = Instant::now();
+        loop {
+            let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            if v["details"] == "C" {
+                break;
+            }
+            assert!(t.elapsed() < Duration::from_millis(2500), "C never arrived");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        std::fs::remove_dir_all(&dir).ok();
     }
 }
