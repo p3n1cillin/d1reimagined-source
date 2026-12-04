@@ -112,8 +112,8 @@ GfxInit gfxInit(HWND window) {
     io.FontDefault = fonts.inter400;
     ImGui_ImplWin32_Init(window);
     g_dx11Up = ImGui_ImplDX11_Init(g_device, g_context);
-    g_imguiUp = true;
-    return GfxInit::Ok;
+    g_imguiUp = true;  // so gfxShutdown tears down what was set up, with or without the DX11 backend
+    return g_dx11Up ? GfxInit::Ok : GfxInit::NoDevice;
 }
 
 void gfxShutdown() {
