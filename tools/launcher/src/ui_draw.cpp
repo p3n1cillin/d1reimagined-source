@@ -120,27 +120,27 @@ void drawMark(ImDrawList* dl, ImVec2 pos, float px) {
         }
     }
 
-    // The D: the outline (left bar, then a half circle) and the same outline inset by the 22 stroke; the ring between them is
+    // The D: the outline (left bar, then a half circle) and the same outline inset by the 13 stroke; the ring between them is
     // drawn as quads whose vertices carry the #3a66ff -> #6f8dff gradient, top-left to bottom-right.
     const ImU32 blueA = IM_COL32(0x3a, 0x66, 0xff, 255), blueB = IM_COL32(0x6f, 0x8d, 0xff, 255);
     {
         const auto outline = [](float inset) {
             std::vector<ImVec2> pts;
-            const float top = 15 + inset, bottom = 85 - inset, left = 16 + inset, r = (bottom - top) / 2, cy = (top + bottom) / 2;
+            const float top = 18 + inset, bottom = 82 - inset, left = 22 + inset, r = (bottom - top) / 2, cy = (top + bottom) / 2;
             pts.push_back(ImVec2(left, top));
-            pts.push_back(ImVec2(50, top));
+            pts.push_back(ImVec2(48, top));
             for (int i = 1; i < 24; ++i) {
                 const float a = kPi * static_cast<float>(i) / 24.0f;
-                pts.push_back(ImVec2(50 + r * std::sin(a), cy - r * std::cos(a)));
+                pts.push_back(ImVec2(48 + r * std::sin(a), cy - r * std::cos(a)));
             }
-            pts.push_back(ImVec2(50, bottom));
+            pts.push_back(ImVec2(48, bottom));
             pts.push_back(ImVec2(left, bottom));
             return pts;
         };
-        const std::vector<ImVec2> outer = outline(0), inner = outline(22);
-        const auto colourAt = [&](ImVec2 p) {  // along (16,15) -> (85,85)
-            const float dx = 69.0f, dy = 70.0f;
-            return lerp(blueA, blueB, ((p.x - 16) * dx + (p.y - 15) * dy) / (dx * dx + dy * dy));
+        const std::vector<ImVec2> outer = outline(0), inner = outline(13);
+        const auto colourAt = [&](ImVec2 p) {  // along (22,18) -> (80,82)
+            const float dx = 58.0f, dy = 64.0f;
+            return lerp(blueA, blueB, ((p.x - 22) * dx + (p.y - 18) * dy) / (dx * dx + dy * dy));
         };
         const int n = static_cast<int>(outer.size());
         dl->PrimReserve(n * 6, n * 2);
@@ -162,12 +162,12 @@ void drawMark(ImDrawList* dl, ImVec2 pos, float px) {
         dl->AddPolyline(i2.data(), n, bgTop, ImDrawFlags_Closed, std::max(1.0f, px / 100.0f));
     }
 
-    // The orb: centre (47, 50), a halo of radius 20 fading white -> #dfe8ff -> transparent, a white core of radius 11, a highlight.
-    const ImVec2 orb = P(47, 50);
+    // The orb: centre (50, 50), a halo of radius 17 fading white -> #dfe8ff -> transparent, a white core of radius 10, a highlight.
+    const ImVec2 orb = P(50, 50);
     const Stop halo[] = {{0.0f, IM_COL32(255, 255, 255, 242)}, {0.55f, IM_COL32(0xdf, 0xe8, 0xff, 140)}, {1.0f, IM_COL32(0xdf, 0xe8, 0xff, 0)}};
-    radial(dl, orb, ImVec2(20 * k, 20 * k), halo, 3);
-    dl->AddCircleFilled(orb, 11 * k, IM_COL32(0xf4, 0xf7, 0xff, 255), 32);
-    dl->AddCircleFilled(P(43.6f, 46.2f), 3 * k, IM_COL32(255, 255, 255, 230), 16);
+    radial(dl, orb, ImVec2(17 * k, 17 * k), halo, 3);
+    dl->AddCircleFilled(orb, 10 * k, IM_COL32(0xf4, 0xf7, 0xff, 255), 32);
+    dl->AddCircleFilled(P(46.6f, 46.2f), 2.6f * k, IM_COL32(255, 255, 255, 230), 16);
 }
 
 float textWidth(ImFont* font, float designPx, const char* text) { return font->CalcTextSizeA(S(designPx), 100000.0f, 0.0f, text).x; }

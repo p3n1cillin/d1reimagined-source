@@ -3,13 +3,13 @@
   <!-- The geometry is mirrored in tools/branding/render-mark.py and tools/launcher/src/ui_draw.cpp. -->
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#141a33"/><stop offset="1" stop-color="#0d1124"/></linearGradient>
-    <linearGradient id="blue" gradientUnits="userSpaceOnUse" x1="16" y1="15" x2="84" y2="85"><stop offset="0" stop-color="#3a66ff"/><stop offset="1" stop-color="#6f8dff"/></linearGradient>
+    <linearGradient id="blue" gradientUnits="userSpaceOnUse" x1="22" y1="18" x2="80" y2="82"><stop offset="0" stop-color="#3a66ff"/><stop offset="1" stop-color="#6f8dff"/></linearGradient>
     <radialGradient id="halo"><stop offset="0" stop-color="#ffffff" stop-opacity="0.95"/><stop offset="0.55" stop-color="#dfe8ff" stop-opacity="0.55"/><stop offset="1" stop-color="#dfe8ff" stop-opacity="0"/></radialGradient>
     <radialGradient id="core" cx="0.4" cy="0.38" r="0.7"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e3ebff"/></radialGradient>
   </defs>
   <rect width="100" height="100" rx="22" fill="url(#bg)"/>
-  <path fill="url(#blue)" fill-rule="evenodd" d="M16 15H50A35 35 0 0 1 50 85H16ZM38 37H50A13 13 0 0 1 50 63H38Z"/>
-  <circle cx="47" cy="50" r="20" fill="url(#halo)"/>
-  <circle cx="47" cy="50" r="11" fill="url(#core)"/>
-  <circle cx="43.6" cy="46.2" r="3" fill="#ffffff" fill-opacity="0.9"/>
+  <path fill="url(#blue)" fill-rule="evenodd" d="M22 18H48A32 32 0 0 1 48 82H22ZM35 31H48A19 19 0 0 1 48 69H35Z"/>
+  <circle cx="50" cy="50" r="17" fill="url(#halo)"/>
+  <circle cx="50" cy="50" r="10" fill="url(#core)"/>
+  <circle cx="46.6" cy="46.2" r="2.6" fill="#ffffff" fill-opacity="0.9"/>
 </svg>

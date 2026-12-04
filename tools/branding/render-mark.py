@@ -18,14 +18,14 @@ from PIL import Image, ImageChops, ImageDraw
 # --- geometry (design units, 0..100) --------------------------------------------------------------------------
 CORNER = 22.0                              # rounded-square radius
 BG_TOP, BG_BOTTOM = (0x14, 0x1A, 0x33), (0x0D, 0x11, 0x24)
-D_LEFT, D_TOP, D_BOTTOM, D_ARC_X = 16.0, 15.0, 85.0, 50.0   # the D's outer outline: bar + half circle
-D_STROKE = 22.0                            # its thickness; the counter is the outline inset by this
+D_LEFT, D_TOP, D_BOTTOM, D_ARC_X = 22.0, 18.0, 82.0, 48.0   # the D's outer outline: bar + half circle
+D_STROKE = 13.0                            # its thickness; the counter is the outline inset by this
 BLUE_A, BLUE_B = (0x3A, 0x66, 0xFF), (0x6F, 0x8D, 0xFF)     # top-left -> bottom-right
-ORB = (47.0, 50.0)                         # orb centre, slightly left of the counter's centre
-ORB_CORE_R, ORB_HALO_R = 11.0, 20.0
+ORB = (50.0, 50.0)                         # orb centre: the counter's visual centre
+ORB_CORE_R, ORB_HALO_R = 10.0, 17.0
 HALO_STOPS = ((0.0, (255, 255, 255), 0.95), (0.55, (0xDF, 0xE8, 0xFF), 0.55), (1.0, (0xDF, 0xE8, 0xFF), 0.0))
 CORE_A, CORE_B = (255, 255, 255), (0xE3, 0xEB, 0xFF)
-SPEC = (43.6, 46.2, 3.0)                   # specular highlight (x, y, r), top-left of the orb
+SPEC = (46.6, 46.2, 2.6)                   # specular highlight (x, y, r), top-left of the orb
 
 
 def d_polygon(inset, steps=96):
