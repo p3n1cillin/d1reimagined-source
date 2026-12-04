@@ -203,16 +203,32 @@ function patchBoundInstance(BoundInstance) {
       }
     }
     if (invocation.method === "place" || invocation.method === "respawn") {
-      // a squad the assist reported dead is a new wave once the script places it again
-      for (const leaf of leavesOf(this)) clearedLeaves.get(leaf)?.();
+      // a squad the assist reported dead is a new wave once the script places it again: any handle
+      // (BoundInstances are one per script path, so several can name one row) that touches the squad
+      // or one of its named members drops the assist's own report of it
+      const marks = marksOf.get(this.context);
+      if (marks && marks.size > 0) {
+        for (const leaf of leavesOf(this)) for (const key of rowKeysTouched(leaf)) marks.get(key)?.();
+      }
     }
     return original.call(this, invocation);
   };
 }
 
-// BoundInstance leaves the assist reported dead -> what undoes that on the next place()/respawn().
-const clearedLeaves = new WeakMap();
+// host context -> (row key -> undo) for the squads and members the assist reported dead; the undo
+// drops the report on the next place()/respawn() that touches the row, only if it still holds
+// exactly what the assist wrote (a real client report since then stays).
+const marksOf = new WeakMap();
 const leavesOf = (self) => (self.children?.length > 0 ? self.children.flatMap(leavesOf) : [self]);
+const rowKey = (row) => `${(row.bundle >>> 0).toString(16)}:${row.typeIndex}`;
+// The rows a place()/respawn() on this leaf acts on: its own, and a squad's named members.
+function rowKeysTouched(leaf) {
+  const row = leaf.row;
+  if (!row) return [];
+  const keys = [rowKey(row)];
+  if (row.typeId === leaf.types.Squad) for (const m of leaf.rows.namedMembers?.(row) ?? []) keys.push(rowKey(m));
+  return keys;
+}
 
 const CONDITION_WORDS = new Set(["and", "or", "not", "true", "false", "none", "self", "in", "if", "else"]);
 
@@ -348,51 +364,73 @@ export class Assist {
       for (const leaf of leavesOf(self)) {
         const row = leaf.row;
         if (!row) continue;
-        const named = row.typeId === leaf.types.Actor;
-        if (method === "is_alive" ? !named : false) continue;
         if (method === "get_health_fraction") continue;
-        const owner = named ? undefined : (leaf.rows.owningSquad(row) ?? row);
-        const target = owner ?? row;
-        const item = { bundle: target.bundle, typeIndex: target.typeIndex };
-        const id = `${item.bundle}:${item.typeIndex}`;
-        if (done.has(id)) continue;
-        done.add(id);
+        const named = row.typeId === leaf.types.Actor;
+        if (method === "is_alive" && !named) continue;
+        const target = named ? row : (leaf.rows.owningSquad(row) ?? row);
+        const key = rowKey(target);
+        if (done.has(key)) continue;
+        done.add(key);
+        let marks = marksOf.get(leaf.context);
+        if (!marks) marksOf.set(leaf.context, (marks = new Map()));
         try {
-          if (named) {
-            r.reportActorBound(item, true, false);
-          } else {
-            const key = `${(item.bundle >>> 0).toString(16)}:${item.typeIndex}`;
-            const read = () => Number(leaf.invoke({ args: [], method: "alive_count" })[0] ?? 0);
-            const alive = read();
-            if (alive <= 0) {
-              r.reportSquadAlive(item, 0);
-            } else {
-              r.reportSquadAlive(item, alive);
-              read(); // the host sees the report: the placement is no longer pending
-              const tally = r.world.at?.(key)?.tally;
-              const lost = (tally ?? []).reduce((sum, v) => sum + Math.max(0, v), 0) + alive;
-              r.reportSquadTally(item, [lost]);
-              r.reportSquadAlive(item, 0);
-            }
-          }
-          // placed again: the client would report the new bodies, so the stale report goes
-          clearedLeaves.set(leaf, () => {
-            clearedLeaves.delete(leaf);
-            const record = r.world.at?.(`${(item.bundle >>> 0).toString(16)}:${item.typeIndex}`);
-            if (!record) return;
-            if (named) record.actorBound = undefined;
-            else {
-              record.squadAlive = undefined;
-              record.tally = undefined;
-            }
-          });
-          names.push(target.name ?? id);
+          if (named) this.spendMember(r, marks, target);
+          else this.clearSquad(r, marks, leaf, target);
+          names.push(target.name ?? key);
         } catch (error) {
-          this.session.log(`assist (lab, synthetic): could not report ${target.name ?? id} dead: ${error?.message ?? error}`);
+          this.session.log(`assist (lab, synthetic): could not report ${target.name ?? key} dead: ${error?.message ?? error}`);
         }
       }
     }
     return names;
+  }
+
+  // A named member's own death edge (spent, flag7), keeping whatever flag8 the client reported.
+  spendMember(r, marks, member) {
+    const key = rowKey(member);
+    const item = { bundle: member.bundle, typeIndex: member.typeIndex };
+    const flag8 = r.world.at?.(key)?.actorBound?.flag8 ?? false;
+    r.reportActorBound(item, true, flag8);
+    const wrote = r.world.at(key).actorBound;
+    marks.set(key, () => {
+      marks.delete(key);
+      const record = r.world.at?.(key);
+      if (record?.actorBound === wrote) record.actorBound = undefined;
+    });
+  }
+
+  // A squad's bodies lost: the alive report (the client's own if it sent one), the loss in the tally
+  // (anonymous bodies only: a named member's death is its own edge, never the tally's), 0 alive.
+  clearSquad(r, marks, leaf, squad) {
+    const key = rowKey(squad);
+    const item = { bundle: squad.bundle, typeIndex: squad.typeIndex };
+    const read = () => Number(leaf.invoke({ args: [], method: "alive_count" })[0] ?? 0);
+    const members = leaf.rows.namedMembers?.(squad) ?? [];
+    const standing = members.filter((m) => r.world.at?.(rowKey(m))?.actorBound?.flag7 !== true);
+    const record = r.world.at?.(key);
+    const real = record?.squadAlive;
+    const alive = read();
+    // the client's own count when it has one, else what the host answers less the named members
+    const anonymous = real > 0 ? real : Math.max(0, alive - standing.length) || (members.length === 0 ? alive : 0);
+    if (anonymous > 0) {
+      if (real !== anonymous) r.reportSquadAlive(item, anonymous);
+      read(); // the host sees the report: the placement is no longer pending
+      const previous = r.world.at(key).tally;
+      const tally = previous?.length > 0 ? previous.map((v, i) => (i === 0 ? Math.max(0, v) + anonymous : v)) : [anonymous];
+      r.reportSquadTally(item, tally);
+    }
+    r.reportSquadAlive(item, 0);
+    for (const m of standing) this.spendMember(r, marks, m);
+    const wrote = { alive: r.world.at(key).squadAlive, tally: r.world.at(key).tally };
+    marks.set(key, () => {
+      marks.delete(key);
+      const now = r.world.at?.(key);
+      // a real report since the assist's own stays
+      if (now && now.squadAlive === wrote.alive && now.tally === wrote.tally) {
+        now.squadAlive = undefined;
+        now.tally = undefined;
+      }
+    });
   }
 
   // The condition's calls (host object:verb) the last real evaluation made, capped.

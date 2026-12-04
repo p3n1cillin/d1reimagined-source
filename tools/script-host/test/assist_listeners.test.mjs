@@ -8,7 +8,7 @@
 // BullShcript checkout is found.
 
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { afterEach, describe, it } from "node:test";
 import { assistFromEnv, classifyRead } from "../src/assist.mjs";
 import { findBullshcript, loadBullshcript } from "../src/bullshcript.mjs";
 import { IncidentTable } from "../src/incidents.mjs";
@@ -99,6 +99,38 @@ script main():
     sleep(2)
     if sq_wave.alive_count() == 0:
         sq_after.place()
+`,
+  // a real client report lands between the release and the script's second place()
+  assist_realreport: `squad sq_wave
+${common}
+script main():
+    sq_wave.place()
+    sleep_until(sq_wave.alive_count() == 0)
+    sleep(2)
+    sq_wave.place()
+    sleep(30)
+`,
+  // a named member released as not alive, then its squad placed again
+  assist_namedreplace: `squad sq_boss
+squad_member sq_boss__boss
+squad sq_after
+${common}
+script main():
+    sq_boss.place()
+    sleep_until(not sq_boss__boss.is_alive())
+    sleep(2)
+    sq_boss.place()
+    sleep(30)
+
+# a squad with a named member, cleared by count
+`,
+  assist_namedcount: `squad sq_boss
+squad_member sq_boss__boss
+${common}
+script main():
+    sq_boss.place()
+    sleep_until(sq_boss.alive_count() == 0)
+    sleep(30)
 `,
   // main waits on a script variable only sc_w sets, and sc_w waits on a squad count
   assist_var: `squad sq_w
@@ -267,6 +299,89 @@ describe("assist: a squad placed again is a new wave", { skip }, () => {
     assert.ok(lines[1].text.includes("sq_wave.alive_count() == 0"));
     assert.ok(s.assistList()[1].t > s.assistList()[0].t + 5, "the second wave waited its own SECONDS");
     assert.ok(placed(out).length >= 3);
+  });
+});
+
+describe("assist: the report is the assist's own", { skip }, () => {
+  const records = (s, pick) => new Map(s.runtime.world.collect(pick));
+  const runUntilAssist = (s, limit = 300) => {
+    for (let i = 0; i < limit * 10 && s.assistList().length === 0; i++) s.handle({ now: s.ticks + 1, type: "tick" });
+    assert.equal(s.assistList().length, 1);
+  };
+  const item = (key) => {
+    const [bundle, typeIndex] = key.split(":");
+    return { bundle: Number.parseInt(bundle, 16), type_index: Number(typeIndex) };
+  };
+
+  // The synthetic content has no bundles, so no squad names a member: the squad's handle is given
+  // one (the Actor row the script reads, else a row of its own) the way content rows would.
+  let restore = () => undefined;
+  afterEach(() => restore());
+  async function startedWithMember(activity) {
+    const bs = await loadBullshcript();
+    const proto = bs.BoundInstance.prototype;
+    const invoke = proto.invoke;
+    restore = () => (proto.invoke = invoke);
+    let squad;
+    let member;
+    const fake = { bundle: 0x1234, name: "boss", typeIndex: 77 };
+    proto.invoke = function hook(invocation) {
+      if (this.row?.typeId === this.types.Squad && !squad && invocation.method === "place") {
+        squad = this;
+        fake.typeId = this.types.Actor;
+        this.rows.namedMembers = (row) => (row === this.row ? [member ?? fake] : []);
+      }
+      if (this.row?.typeId === this.types.Actor && !member && this.row !== fake) {
+        member = this.row;
+        this.rows.owningSquad = () => squad?.row;
+      }
+      return invoke.call(this, invocation);
+    };
+    return started(activity, seconds5());
+  }
+
+  it("a real client report that arrived before the squad is placed again is kept", async () => {
+    const s = await started("assist_realreport", seconds5());
+    runUntilAssist(s);
+    const [[key, zero]] = [...records(s, (r) => r.squadAlive)];
+    assert.equal(zero, 0);
+    s.handle({ ...item(key), count: 3, type: "squad_alive" });
+    s.handle({ ...item(key), tally: [2], type: "squad_tally" });
+    run(s, 4);
+    assert.equal(records(s, (r) => r.squadAlive).get(key), 3);
+    assert.deepEqual(records(s, (r) => r.tally).get(key), [2]);
+  });
+
+  it("without a real report the placement drops the assist's own", async () => {
+    const s = await started("assist_realreport", seconds5());
+    runUntilAssist(s);
+    assert.ok(records(s, (r) => r.tally).size > 0);
+    run(s, 4);
+    assert.equal(records(s, (r) => r.squadAlive).size, 0);
+    assert.equal(records(s, (r) => r.tally).size, 0);
+  });
+
+  it("a named member released as not alive is alive again when its squad is placed again", async () => {
+    const s = await startedWithMember("assist_namedreplace");
+    runUntilAssist(s);
+    const spent = records(s, (r) => r.actorBound);
+    assert.equal(spent.size, 1);
+    assert.equal([...spent.values()][0].flag7, true);
+    run(s, 4);
+    assert.equal([...records(s, (r) => r.actorBound).values()].filter((b) => b.flag7).length, 0);
+  });
+
+  it("a squad with a named member: the tally counts the anonymous bodies only", async () => {
+    const s = await startedWithMember("assist_namedcount");
+    runUntilAssist(s);
+    const loss = [...records(s, (r) => r.tally).values()].flat().reduce((a, b) => a + b, 0);
+    const named = [...records(s, (r) => r.actorBound).values()].filter((b) => b.flag7).length;
+    assert.ok(named > 0, "the standing named member got its own death edge");
+    const deaths = records(s, (r) => r.deaths);
+    const credited = [...deaths.values()].reduce((a, b) => a + b, 0);
+    assert.equal(credited, loss, "deaths and tally agree");
+    // the alive count the script saw (anonymous + named) less the named members is what was lost
+    assert.ok(loss + named <= 2, `loss ${loss} named ${named}`);
   });
 });
 
