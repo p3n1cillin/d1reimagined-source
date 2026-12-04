@@ -420,6 +420,8 @@ pub struct ActivityInstance {
     /// prerequisites are unmet - the `activity_failed_to_load_missing_dlc` of runs
     /// `20260809-054417` and `20260809-075545`, in one field.
     activity_index: u16,
+    /// The Discord status generation this instance announced (`discord_status::announce_activity`).
+    presence_gen: Option<u64>,
     /// ⭐⭐ The activity checksum published at `global_activity_state+0x5C`. `0` reproduces every
     /// run to date and is rejected by `FUN_00299100` with `Activity checksum mismatch!`.
     activity_checksum: u32,
@@ -789,6 +791,7 @@ impl ActivityInstance {
             // independent fields of this blob and no mapping between them exists in this tree.
             // 0 is what every run so far sent, and naming what 0 means is the point.
             activity_index: 0,
+            presence_gen: None,
             activity_checksum: 0,
             bubble_count: 0,
             bubble_chosen: Vec::new(),
@@ -1611,7 +1614,7 @@ impl ActivityInstance {
                         self.activity_index
                     );
                 }
-                crate::discord_status::announce_activity(self.activity_index);
+                self.presence_gen = crate::discord_status::announce_activity(self.activity_index);
                 if let Some(w) = self.world_table.get(&self.activity_index).cloned() {
                     tracing::info!(
                         "⭐ world table: activity index {} -> world {:?} (checksum {:#010x}, {} bubble(s))",
@@ -1880,7 +1883,11 @@ impl ActivityInstance {
             }
 
             ClientMessage::ConnectivityFailure { .. } => {
-                crate::discord_status::announce_orbit();
+                if !matches!(self.state, InstanceState::Evicted { .. }) {
+                    if let Some(g) = self.presence_gen.take() {
+                        crate::discord_status::announce_orbit(g);
+                    }
+                }
                 if let Some(p) = self.public.as_mut() { p.on_leave(now); } // ── stream G hook ──
                 self.state =
                     InstanceState::Evicted { reason: EvictionReason::ConnectivityFailure };
@@ -1893,7 +1900,11 @@ impl ActivityInstance {
             // instance to `error_host_crashed` - so it is downstream of the failure by a third of a
             // second. Recording it is worth doing; "handling" it would be treating the symptom.
             ClientMessage::PeerLeaveRequest { .. } => {
-                crate::discord_status::announce_orbit();
+                if !matches!(self.state, InstanceState::Evicted { .. }) {
+                    if let Some(g) = self.presence_gen.take() {
+                        crate::discord_status::announce_orbit(g);
+                    }
+                }
                 if let Some(p) = self.public.as_mut() { p.on_leave(now); } // ── stream G hook ──
                 self.state = InstanceState::Evicted { reason: EvictionReason::ClientLeft };
                 Vec::new()

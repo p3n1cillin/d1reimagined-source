@@ -47,14 +47,22 @@ pub fn render(p: &Presence, start: u64, updated_ms: u64) -> String {
     .to_string()
 }
 
-/// Write `text` to `<path>.tmp`, then rename it over `path`.
+/// Write `text` to `<path>.<pid>.tmp` (each process its own temp file: the responder and the host
+/// share the path), then rename it over `path`. A failed rename removes our temp file. A reader
+/// holding the file open (a sharing violation, or access denied on Windows) is an error like any
+/// other: the writer keeps the change and tries again.
 pub fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
     let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
+    tmp.push(format!(".{}.tmp", std::process::id()));
     let tmp = PathBuf::from(tmp);
     std::fs::write(&tmp, text.as_bytes())?;
-    std::fs::rename(&tmp, path)
+    std::fs::rename(&tmp, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
 }
+
+/// Tries per change (one a second from the timer) before giving up until the next change.
+pub const MAX_ATTEMPTS: u32 = 5;
 
 fn unix_now() -> (u64, u64) {
     let d = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
@@ -71,21 +79,26 @@ pub struct Writer {
     warned: bool,
     /// A background timer is waiting to write a held change.
     timer: bool,
+    /// Failed tries of the change being written.
+    attempts: u32,
+    /// The instance generation that last announced an activity (see [`announce_activity`]).
+    owner: Option<u64>,
 }
 
 impl Writer {
     pub fn new(path: PathBuf) -> Self {
-        Self { path, current: None, start: 0, last_write: None, pending: false, warned: false, timer: false }
+        Self { path, current: None, start: 0, last_write: None, pending: false, warned: false, timer: false, attempts: 0, owner: None }
     }
 
     /// Show `p`. Nothing happens when it is what is already shown. A change inside
     /// [`MIN_INTERVAL`] of the last write is held; the return value is how long until it may be
-    /// written, when the caller must arrange a `flush` then (see [`arm`]).
+    /// written, when the caller must arrange a `flush` then (`set_shared` does).
     pub fn set(&mut self, p: Presence, now: Instant) -> Option<Duration> {
         if self.current.as_ref() != Some(&p) {
             self.start = unix_now().0;
             self.current = Some(p);
             self.pending = true;
+            self.attempts = 0;
         }
         self.flush(now)
     }
@@ -102,23 +115,41 @@ impl Writer {
             }
         }
         let Some(p) = &self.current else { return None };
-        self.pending = false;
         self.last_write = Some(now);
         let text = render(p, self.start, unix_now().1);
-        if let Err(e) = write_atomic(&self.path, &text) {
-            if !self.warned {
-                self.warned = true;
-                tracing::warn!("D1_DISCORD_STATUS_FILE {}: {e} (not retried loudly; serving is unaffected)", self.path.display());
+        match write_atomic(&self.path, &text) {
+            Ok(()) => {
+                self.pending = false;
+                self.attempts = 0;
+                None
+            }
+            Err(e) => {
+                if !self.warned {
+                    self.warned = true;
+                    tracing::warn!("D1_DISCORD_STATUS_FILE {}: {e} (retried; serving is unaffected)", self.path.display());
+                }
+                // Keep the change: the next set or flush, or the timer, tries again.
+                self.attempts += 1;
+                if self.attempts >= MAX_ATTEMPTS {
+                    self.pending = false;
+                    self.attempts = 0;
+                    None
+                } else {
+                    Some(MIN_INTERVAL)
+                }
             }
         }
-        None
     }
 }
 
 /// Set `p` on the shared writer; a held change is written by a short-lived background thread once
 /// the second is up, so the latest state always reaches the file within about [`MIN_INTERVAL`].
 pub fn set_shared(w: &'static Mutex<Writer>, p: Presence) {
-    let Ok(mut g) = w.lock() else { return };
+    let Ok(g) = w.lock() else { return };
+    apply(w, g, p);
+}
+
+fn apply(w: &'static Mutex<Writer>, mut g: std::sync::MutexGuard<'static, Writer>, p: Presence) {
     let wait = g.set(p, Instant::now());
     if let (Some(d), false) = (wait, g.timer) {
         g.timer = true;
@@ -193,24 +224,49 @@ fn shared() -> Option<&'static Shared> {
     .as_ref()
 }
 
-/// The host serves activity `index`: show it. A no-op unless `D1_DISCORD_STATUS_FILE` is set.
-pub fn announce_activity(index: u16) {
-    let Some(s) = shared() else { return };
-    let p = match s.names.get(&index) {
-        Some((name, kind)) => presence_for(name, kind),
-        None => Presence { details: "In an activity".into(), state: "In an activity".into(), large_image: "logo" },
-    };
-    set_shared(&s.writer, p);
+/// The host serves activity `index`: show it. Returns the generation to give to
+/// [`announce_orbit`] when this instance's client leaves. A no-op (`None`) unless
+/// `D1_DISCORD_STATUS_FILE` is set.
+pub fn announce_activity(index: u16) -> Option<u64> {
+    let s = shared()?;
+    let p = presence_of(&s.names, index);
+    Some(announce_to(&s.writer, p))
 }
 
-/// The client left the activity (its peer leave or a connectivity failure) and goes back to orbit,
-/// or to whatever it launches next, whose join then announces itself. A no-op unless the knob is set.
-pub fn announce_orbit() {
-    let Some(s) = shared() else { return };
-    set_shared(
-        &s.writer,
-        Presence { details: "In orbit".into(), state: "Choosing a destination".into(), large_image: "orbit" },
-    );
+fn presence_of(names: &HashMap<u16, (String, String)>, index: u16) -> Presence {
+    match names.get(&index) {
+        Some((name, kind)) => presence_for(name, kind),
+        None => Presence { details: "In an activity".into(), state: "In an activity".into(), large_image: "logo" },
+    }
+}
+
+fn announce_to(w: &'static Mutex<Writer>, p: Presence) -> u64 {
+    static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let gen = GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    if let Ok(mut g) = w.lock() {
+        g.owner = Some(gen);
+        apply(w, g, p);
+    }
+    gen
+}
+
+fn orbit_for(w: &'static Mutex<Writer>, gen: u64) {
+    let Ok(mut g) = w.lock() else { return };
+    if g.owner != Some(gen) {
+        return; // a later activity announced itself, or this leave was already handled
+    }
+    g.owner = None;
+    apply(w, g, Presence { details: "In orbit".into(), state: "Choosing a destination".into(), large_image: "orbit" });
+}
+
+/// The client of the instance that announced generation `gen` left its activity (its peer leave or
+/// a connectivity failure) and goes back to orbit, or to whatever it launches next. Ignored unless
+/// that instance is still the one that last announced, so a late leave from an old instance does
+/// not overwrite a newer activity. A no-op unless the knob is set.
+pub fn announce_orbit(gen: u64) {
+    if let Some(s) = shared() {
+        orbit_for(&s.writer, gen);
+    }
 }
 
 #[cfg(test)]
@@ -294,6 +350,60 @@ mod tests {
         w.set(presence_for("A", "STRIKE"), t0);
         w.set(presence_for("B", "STRIKE"), t0 + Duration::from_secs(2));
         assert!(w.warned);
+    }
+
+    #[test]
+    fn a_late_leave_from_an_old_instance_changes_nothing() {
+        let dir = tmpdir("owner");
+        let path = dir.join("s.json");
+        let w: &'static Mutex<Writer> = Box::leak(Box::new(Mutex::new(Writer::new(path.clone()))));
+        let details = || -> String {
+            let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            v["details"].as_str().unwrap().to_string()
+        };
+        let a = announce_to(w, presence_for("A", "STRIKE"));
+        let b = announce_to(w, presence_for("B", "STRIKE")); // within the second: held
+        orbit_for(w, a); // A leaves late: B is the owner, so nothing changes
+        std::thread::sleep(Duration::from_millis(1500));
+        assert_eq!(details(), "B");
+        orbit_for(w, b); // B leaves: orbit
+        std::thread::sleep(Duration::from_millis(1500));
+        assert_eq!(details(), "In orbit");
+        std::fs::write(&path, "{}").unwrap();
+        orbit_for(w, b); // a repeated leave does nothing
+        std::thread::sleep(Duration::from_millis(1300));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "{}");
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_failed_write_is_retried_and_gives_up_after_five_tries() {
+        let dir = tmpdir("retry");
+        let path = dir.join("sub").join("s.json"); // the folder does not exist yet
+        let mut w = Writer::new(path.clone());
+        let t0 = Instant::now();
+        assert_eq!(w.set(presence_for("A", "STRIKE"), t0), Some(MIN_INTERVAL));
+        std::fs::create_dir_all(dir.join("sub")).unwrap();
+        assert_eq!(w.flush(t0 + Duration::from_millis(1100)), None);
+        assert!(path.exists(), "the retry wrote the kept change");
+        let leftovers: Vec<_> = std::fs::read_dir(dir.join("sub")).unwrap().flatten().collect();
+        assert_eq!(leftovers.len(), 1, "no temp file is left behind");
+        // Never succeeds: five tries, then it gives up until the next change.
+        let mut bad = Writer::new(dir.join("missing").join("s.json"));
+        let mut t = t0;
+        bad.set(presence_for("A", "STRIKE"), t);
+        let mut waits = 1;
+        loop {
+            t += Duration::from_millis(1100);
+            if bad.flush(t).is_none() {
+                break;
+            }
+            waits += 1;
+            assert!(waits < 10);
+        }
+        assert_eq!(waits, 4, "five failed tries in all");
+        assert!(!bad.pending);
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
