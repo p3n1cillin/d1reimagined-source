@@ -1880,6 +1880,7 @@ impl ActivityInstance {
             }
 
             ClientMessage::ConnectivityFailure { .. } => {
+                crate::discord_status::announce_orbit();
                 if let Some(p) = self.public.as_mut() { p.on_leave(now); } // ── stream G hook ──
                 self.state =
                     InstanceState::Evicted { reason: EvictionReason::ConnectivityFailure };
@@ -1892,6 +1893,7 @@ impl ActivityInstance {
             // instance to `error_host_crashed` - so it is downstream of the failure by a third of a
             // second. Recording it is worth doing; "handling" it would be treating the symptom.
             ClientMessage::PeerLeaveRequest { .. } => {
+                crate::discord_status::announce_orbit();
                 if let Some(p) = self.public.as_mut() { p.on_leave(now); } // ── stream G hook ──
                 self.state = InstanceState::Evicted { reason: EvictionReason::ClientLeft };
                 Vec::new()
