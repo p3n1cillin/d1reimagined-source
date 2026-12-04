@@ -78,7 +78,7 @@ class CoverageRegister(unittest.TestCase):
     def test_working_rows_do_not_rely_on_assist_or_remap(self):
         for r in self.rows:
             if r["state"] == "works in game":
-                text = (r["evidence"] + " " + r["next_step"]).lower()
+                text = " ".join(str(v) for v in r.values()).lower()
                 self.assertNotIn("assist", text, r["id"])
                 self.assertNotIn("remap", text, r["id"])
 
