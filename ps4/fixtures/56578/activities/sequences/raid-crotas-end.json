@@ -5,7 +5,7 @@
     "kind": "live-capture",
     "build": "51539 (Xbox 360)",
     "capture": "Crotas-End",
-    "note": "one solo run (Crota's End: a fireteam); incident ids are 51539's; see notes/d1-live-captures-2026-11-05.md"
+    "note": "one solo run (Crota's End: a fireteam); incident ids are 51539's; see notes/d1-live-captures-2026-11-05.md. Segments 4 and 5 begin on the lens-hall-complete trigger (0xf8b8a075/29/46) and the lens-finale group's first trigger (0xcbf226c5/29/58); they were first read as 0x94b164df/29/86 and 0x51d22aa9/29/58, which the 56578 rows place in the Bridge and the council hall (group ids are fnv1 of the bundle names raid1_lens_bridge and raid1_lens_council). Which segment is which boss is inferred from the halls' contents"
   },
   "host_session_s": 3118.5,
   "hosts": 1,
@@ -149,23 +149,23 @@
         "trigger": "0x94b164df/29/89"
       },
       "at_s": 558.4,
-      "duration_s": 993.8
+      "duration_s": 1013.0
     },
     {
       "index": 4,
       "begins_on": {
-        "trigger": "0x94b164df/29/86"
+        "trigger": "0xf8b8a075/29/46"
       },
-      "at_s": 1552.2,
-      "duration_s": 573.7
+      "at_s": 1571.4,
+      "duration_s": 565.9
     },
     {
       "index": 5,
       "begins_on": {
-        "trigger": "0x51d22aa9/29/58"
+        "trigger": "0xcbf226c5/29/58"
       },
-      "at_s": 2125.9,
-      "duration_s": 992.6
+      "at_s": 2137.3,
+      "duration_s": 981.2
     }
   ]
 }
