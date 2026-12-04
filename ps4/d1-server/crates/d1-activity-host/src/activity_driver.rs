@@ -42,6 +42,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 pub use crate::encounter_framework::host_events;
 use crate::checkpoints::{CharacterId, CheckpointStore, UnixSeconds};
 use crate::encounter_framework::{ActivityLibrary, ActivityRun, Effect, EndReason, Event, Modifiers, RunState};
+use crate::reward_forward::GrantForwarder;
 use crate::rewards::{ActivityOutcome, ActivityRewards, CharacterRef};
 
 /// Incidents the driver reads from the client (the 56578 catalogue's ids, as the script bridge
@@ -55,6 +56,9 @@ pub struct Framework {
     pub lib: Arc<ActivityLibrary>,
     pub store: Arc<dyn CheckpointStore>,
     pub rewards: Option<Arc<Mutex<dyn ActivityRewards + Send>>>,
+    /// `D1_RAID_LOOT_PUSH=1`: where a raid's encounter loot and chest go (an `items=` grant line
+    /// each, no client claim). `None` (the default): [`Effect::Rewards`] is only logged.
+    pub loot_push: Option<GrantForwarder>,
     /// The client's activity table (index -> hash), for an instance that knows only its index.
     pub hash_of_index: HashMap<u16, u32>,
 }
@@ -110,6 +114,8 @@ pub struct RunDriver {
     rewards: Option<Arc<Mutex<dyn ActivityRewards + Send>>>,
     granted: bool,
     last_tick: UnixSeconds,
+    /// Forwards [`Effect::Rewards`] as `items=` grants when `D1_RAID_LOOT_PUSH` is on.
+    loot_push: Option<GrantForwarder>,
 }
 
 impl std::fmt::Debug for RunDriver {
@@ -136,7 +142,7 @@ impl RunDriver {
         let ids: Vec<CharacterId> = players.iter().map(character_id).collect();
         let (run, fx) = ActivityRun::start(def, activity_hash, &ids, modifiers, store, now);
         let players = ids.into_iter().zip(players.iter().cloned()).collect();
-        let d = Self { run, activity_hash, players, grants: !scripted, rewards, granted: false, last_tick: now };
+        let d = Self { run, activity_hash, players, grants: !scripted, rewards, granted: false, last_tick: now, loot_push: None };
         d.log(&fx);
         Some((d, fx))
     }
@@ -144,7 +150,14 @@ impl RunDriver {
     /// [`Self::start`] on the installed [`Framework`].
     pub fn start_installed(activity_hash: u32, players: &[CharacterRef], scripted: bool) -> Option<(Self, Vec<Effect>)> {
         let f = Framework::get()?;
-        Self::start(&f.lib, Arc::clone(&f.store), f.rewards.clone(), activity_hash, players, scripted, unix_now())
+        let (d, fx) = Self::start(&f.lib, Arc::clone(&f.store), f.rewards.clone(), activity_hash, players, scripted, unix_now())?;
+        Some((d.with_loot_push(f.loot_push.clone()), fx))
+    }
+
+    /// Forward this run's encounter loot and chest through `f` (`D1_RAID_LOOT_PUSH`).
+    pub fn with_loot_push(mut self, f: Option<GrantForwarder>) -> Self {
+        self.loot_push = f;
+        self
     }
 
     pub fn run(&self) -> &ActivityRun {
@@ -177,6 +190,9 @@ impl RunDriver {
         }
         let fx = self.run.handle(ev);
         self.log(&fx);
+        // The chest is in the same effects as the completion: it goes out before the grant below
+        // (live D1: about a second before the completion chain).
+        self.push_loot(&fx);
         if self.finished() {
             self.grant();
         }
@@ -237,6 +253,25 @@ impl RunDriver {
             RunState::Ended(EndReason::Abandoned) => Some(ActivityOutcome::Abandoned),
             RunState::Ended(_) => Some(ActivityOutcome::EndedIncomplete),
             _ => None,
+        }
+    }
+
+    /// `D1_RAID_LOOT_PUSH`: each [`Effect::Rewards`] becomes one `items=` grant line for its
+    /// character (`source=encounter:<id>`; `source=chest` for the raid's chest, whose encounter id
+    /// is empty). The loot lists are the definition's labelled community stand-ins. A locked
+    /// encounter ([`Effect::RewardsLocked`]) sends nothing.
+    fn push_loot(&self, fx: &[Effect]) {
+        let Some(f) = &self.loot_push else { return };
+        let page = self.run.definition().community_page.clone();
+        for e in fx {
+            let Effect::Rewards { character, encounter, items } = e else { continue };
+            let Some(c) = self.players.get(character) else {
+                tracing::warn!("activity framework: loot for character {character:#018x}, who is not in the run");
+                continue;
+            };
+            if let Err(err) = f.forward_loot(c, self.activity_hash, encounter, items, page.clone()) {
+                tracing::warn!("activity framework: loot for {c:?} ({encounter:?}): {err}");
+            }
         }
     }
 
@@ -339,6 +374,50 @@ mod tests {
         assert_eq!(r.grants[0].1, hash);
         assert_eq!(r.grants[0].2, ActivityOutcome::Completed);
         assert_eq!(r.characters[0], me, "by the full identity");
+    }
+
+    /// D1_RAID_LOOT_PUSH: an encounter's loot and then the chest go out as `items=` grants, the
+    /// chest before the run's own grant; a driver without the forwarder sends nothing.
+    #[test]
+    fn encounter_loot_and_the_chest_are_forwarded_as_items_grants() {
+        let lib = lib();
+        let def = lib.by_hash(1_836_893_116).cloned().expect("the Crota's End definition");
+        assert!(!def.encounters[0].rewards.is_empty() && !def.rewards.is_empty(), "stand-in loot lists");
+        let loot0: Vec<u32> = def.encounters[0].rewards.iter().flat_map(|r| r.items.iter().copied()).collect();
+        let chest: Vec<u32> = def.rewards.iter().flat_map(|r| r.items.iter().copied()).collect();
+        let join = |v: &[u32]| v.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
+        let dir = std::env::temp_dir().join(format!("d1-raid-loot-drv-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("control.txt");
+        let _ = std::fs::remove_file(&path);
+        let read = |n: usize| {
+            for _ in 0..300 {
+                if std::fs::read_to_string(&path).is_ok_and(|t| t.lines().count() >= n) {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            std::fs::read_to_string(&path).unwrap_or_default()
+        };
+        let me = identity(0xD100_0000_0000_0101);
+        let start = |loot: Option<GrantForwarder>| {
+            let (d, _) = RunDriver::start(&lib, Arc::new(MemoryCheckpointStore::new()), None, 1_836_893_116, std::slice::from_ref(&me), true, 1_000).unwrap();
+            d.with_loot_push(loot)
+        };
+        // Off: nothing is written.
+        let mut off = start(None);
+        off.feed(Event::EncounterCompleted);
+        // On: the first encounter's loot, then the chest with the completion.
+        let mut d = start(Some(GrantForwarder::new(&path)));
+        d.feed(Event::EncounterCompleted);
+        d.feed(Event::ActivityCompleted);
+        let text = read(2);
+        let lines: Vec<&str> = text.lines().collect();
+        assert_eq!(lines.len(), 2, "{text}");
+        let tail = format!(" 0x6d7cc3bc completed page=crotas-end-reprised items={} source=encounter:{}", join(&loot0), def.encounters[0].id);
+        assert!(lines[0].starts_with("grant id:") && lines[0].ends_with(&tail), "{}", lines[0]);
+        assert!(lines[1].ends_with(&format!(" completed page=crotas-end-reprised items={} source=chest", join(&chest))), "{}", lines[1]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
