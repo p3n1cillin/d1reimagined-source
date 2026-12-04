@@ -108,6 +108,7 @@ pub mod script_bridge;
 pub mod sense;
 pub mod sensor_list;
 pub mod shared_scripts; // stream O3: one script bridge per shared instance
+pub mod discord_status; // D1_DISCORD_STATUS_FILE: what the player is doing, for the emulator's Discord presence
 pub mod state;
 pub mod status_file; // D1_AH_STATUS_FILE: the live mission state as JSON, for the lab bot
 pub mod worlds;
