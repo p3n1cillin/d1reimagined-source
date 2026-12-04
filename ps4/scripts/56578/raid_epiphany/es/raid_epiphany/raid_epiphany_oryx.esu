@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_epiphany\raid_epiphany_oryx.esu
+#
+# Oryx himself (rows oryx.*): the squad he stands as, its named member, the
+# spot he spawns at and the pocket dimension inside him. Our name for it.
+
+squad sq_dead_king
+squad_member sq_dead_king__dead_king
+raid_epiphany_oryx_pocket pocket_dimension
+
+def stand():
+    sq_dead_king.place()
+
+def health():
+    return sq_dead_king__dead_king.get_health_fraction()
+
+def is_dead():
+    return not sq_dead_king__dead_king.is_alive()

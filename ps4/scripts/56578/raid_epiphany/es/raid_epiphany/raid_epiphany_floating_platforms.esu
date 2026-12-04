@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_epiphany\raid_epiphany_floating_platforms.esu
+#
+# One ring of floating platforms and the orbs on it (rows
+# <field>.floating_platforms[n].o_platform[0..6] and .o_orb[0..5]). Our name.
+
+static_array<object, 7> o_platform
+static_array<object, 6> o_orb
+
+def build():
+    for platform in o_platform:
+        platform.create()
+
+def light_orbs():
+    for orb in o_orb:
+        orb.create()

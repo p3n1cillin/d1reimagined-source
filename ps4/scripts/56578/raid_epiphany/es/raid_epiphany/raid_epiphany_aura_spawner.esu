@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_epiphany\raid_epiphany_aura_spawner.esu
+#
+# Oryx's aura-knight spawner (rows aura_knight_spawner.spawner_object,
+# ._squad and ._squad__hive). Our name for it.
+
+object spawner_object
+squad _squad
+squad_member _squad__hive
+
+def spawn():
+    spawner_object.create()
+    _squad.place()
+
+def is_clear():
+    return _squad.alive_count() == 0

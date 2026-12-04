@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_epiphany\raid_epiphany\raid_epiphany_mission8.esp
+#
+# Phase 8, scepter_phase: the Daughters of Oryx. Through the door (the
+# traps volume closes behind the party), the twins until both are dead, then
+# the chest and the way on (pm_door_to_scepter_complete). Hard wipe armed
+# (retail's flag is unknown).
+
+@hard_wipe()
+raid_epiphany_objective po_scepter
+raid_epiphany_chest chest_reward
+trigger_volume tv_quarantine_traps
+player_trigger pt_quarantine_traps bind(tv_quarantine_traps)
+trigger_volume tv_door_to_scepter_complete
+player_monitor pm_door_to_scepter_complete bind(tv_door_to_scepter_complete)
+encounter_handle raid_epiphany_scepter
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    po_scepter.announce()
+    sleep_until(pt_quarantine_traps.is_triggered())
+    raid_epiphany_scepter.begin()
+    sleep_until(raid_epiphany_scepter.cleared())
+    chest_reward.reveal()
+    sleep_until(pm_door_to_scepter_complete.test_any_inside())
+    po_scepter.finish()

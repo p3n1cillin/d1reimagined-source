@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_epiphany\raid_epiphany\raid_epiphany_mission4.esp
+#
+# Phase 4, knight_boss_phase: the Warpriest. Retail's hard wipe flag for it is
+# unknown; it is armed here because the fight is a wipe-able boss fight
+# (community (Destinypedia), unverified). The chest and the teleporters the
+# phase row carries open after he falls.
+
+@hard_wipe()
+raid_epiphany_objective po_defeat_boss
+raid_epiphany_chest chest_reward
+object o_control_gate
+object o_teleport_source
+static_array<object, 6> o_teleport_destination
+encounter_handle raid_epiphany_knight_boss
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    po_defeat_boss.announce()
+    raid_epiphany_knight_boss.begin()
+    sleep_until(raid_epiphany_knight_boss.cleared())
+    chest_reward.reveal()
+    o_teleport_source.create()
+    for dest in o_teleport_destination:
+        dest.create()
+    o_control_gate.set_device_position(1)
+    po_defeat_boss.finish()

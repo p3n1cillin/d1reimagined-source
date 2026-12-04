@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_epiphany\raid_epiphany_dark_artifact.esu
+#
+# The dark artifact and its six runes (rows ogre_boss_phase.dark_artifact.* and
+# dark_artifact_scoreboard.* in the Transept's bundle). Our name for it.
+
+static_array<object, 6> o_rune
+object o_dark_artifact
+
+def raise():
+    o_dark_artifact.create()
+
+def light_rune(n):
+    o_rune[n].create()
