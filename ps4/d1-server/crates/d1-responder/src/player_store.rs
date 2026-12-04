@@ -909,6 +909,74 @@ impl Store {
         Ok(changed)
     }
 
+    /// Sign-on: the store holds only the served bytes (a reputation saved while no profile object
+    /// was decoded, p1b/p2), so [`Store::sync_reputation`] has nothing to work on. With reputation
+    /// progress or pending grants, decode the stored profile, fold the reputation in and serve the
+    /// re-encoded object. A decode or encode failure serves the stored bytes unchanged (⛔ logged,
+    /// the sign-on never fails) and the pending grants stay pending. Returns whether the served
+    /// profile changed; the caller saves the record.
+    pub fn fold_reputation_at_signon(
+        &mut self,
+        decode: impl FnOnce(&[u8]) -> anyhow::Result<Vec<u8>>,
+        encode: impl FnOnce(&[u8]) -> anyhow::Result<Vec<u8>>,
+    ) -> bool {
+        if self.chr().profile_object.is_some() || (self.chr().progress.is_empty() && self.chr().reputation_pending.is_empty()) {
+            return false;
+        }
+        let Some(payload) = self.chr().profile.clone() else { return false };
+        let object = match decode(&payload) {
+            Ok(o) if o.len() == layout::OBJECT_BYTES => o,
+            Ok(o) => {
+                tracing::warn!("      ⛔ player store: the stored profile decoded to {} bytes, not {}; serving it as stored, the reputation waits", o.len(), layout::OBJECT_BYTES);
+                return false;
+            }
+            Err(e) => {
+                tracing::warn!("      ⛔ player store: the stored profile did not decode ({e:#}); serving it as stored, the reputation waits");
+                return false;
+            }
+        };
+        let (progress, pending, summary, stale) = {
+            let c = self.chr();
+            (c.progress.clone(), c.reputation_pending.clone(), c.summary.clone(), c.profile_stale)
+        };
+        let restore = |s: &mut Store| {
+            let c = s.chr_mut();
+            c.profile_object = None;
+            c.progress = progress.clone();
+            c.reputation_pending = pending.clone();
+            c.summary = summary.clone();
+            c.profile_stale = stale;
+        };
+        self.chr_mut().profile_object = Some(object);
+        let changed = match self.sync_reputation() {
+            Ok(changed) => changed,
+            Err(e) => {
+                tracing::warn!("      ⛔ player store: reputation not folded into the stored profile ({e:#}); serving it as stored");
+                restore(self);
+                return false;
+            }
+        };
+        if !changed {
+            return false;
+        }
+        let object = self.chr().profile_object.clone().unwrap_or_default();
+        match encode(&object) {
+            Ok(encoded) => {
+                let c = self.chr_mut();
+                c.profile = Some(encoded);
+                c.profile_source = "store".into();
+                c.profile_stale = false;
+                tracing::warn!("      💾 the stored profile carries the store's reputation at sign-on");
+                true
+            }
+            Err(e) => {
+                tracing::warn!("      ⛔ player store: the profile with its reputation did not encode ({e:#}); serving it as stored");
+                restore(self);
+                false
+            }
+        }
+    }
+
     /// Reputation into the profile through the curve's exported runtime index; the object is then
     /// stale and [`push_profile`] delivers it. Without a decoded object the grant waits as a
     /// pending delta until one is adopted. A curve without a runtime index stays in the store
@@ -1431,6 +1499,12 @@ fn global() -> Option<&'static Mutex<Store>> {
                 }
                 // Reputation granted while the profile was undecoded, or a record from before the
                 // profile carried it, is folded in first; then a changed object is re-encoded.
+                // At sign-on only the served bytes exist: decode them for this (p1b/p2).
+                let oracle = crate::vendor::oracle_path();
+                s.fold_reputation_at_signon(
+                    |p| crate::vendor::decode_object(&oracle, "0x80801743", p, &crate::vendor::unique_name("signon-profile-in")),
+                    |o| crate::vendor::encode(&oracle, "0x80801743", o, &crate::vendor::unique_name("signon-profile-out")).map(|e| e.0),
+                );
                 if let Err(e) = s.sync_reputation() {
                     tracing::warn!("      ⛔ player store: reputation not folded into the profile ({e:#})");
                 }
@@ -2326,6 +2400,9 @@ pub enum Command {
     /// `lockout N ENCOUNTER week=W`: the encounter's loot was paid in reset week W.
     Lockout(u16, String, u64),
     Reputation(String, u32),
+    /// `give HASH [QTY]`: any item, by its manifest hash, into the character's inventory at no
+    /// cost, delivered as a purchase is (`vendors::purchase::give`, `vendor::give_item`).
+    Give(u32, u32),
     Unlock { add: Vec<u16>, clear: Vec<u16> },
     /// `grant CHARACTER ACTIVITY_HASH OUTCOME ...` from the activity host (`rewards::remote`).
     Grant(crate::rewards::remote::GrantCommand),
@@ -2379,6 +2456,15 @@ pub fn parse_command(line: &str) -> anyhow::Result<Command> {
             }
         }
         Some("reputation") => Command::Reputation(f.get(1).ok_or_else(|| anyhow::anyhow!("{line:?}: no progression"))?.to_string(), num(2)?),
+        Some("give") => {
+            anyhow::ensure!((2..=3).contains(&f.len()), "{line:?}: give takes HASH [QTY]");
+            let hash = f[1].strip_prefix("0x").map_or_else(|| f[1].parse::<u32>().ok(), |h| u32::from_str_radix(h, 16).ok())
+                .ok_or_else(|| anyhow::anyhow!("{line:?}: {:?} is not a 32-bit item hash", f[1]))?;
+            let quantity = if f.len() == 3 { num(2)? } else { 1 };
+            let cap = crate::vendors::purchase::GIVE_MAX_QUANTITY;
+            anyhow::ensure!((1..=cap).contains(&quantity), "{line:?}: QTY is 1 to {cap}");
+            Command::Give(hash, quantity)
+        }
         Some("unlock") => {
             let (mut add, mut clear) = (Vec::new(), Vec::new());
             for t in &f[1..] {
@@ -2390,7 +2476,7 @@ pub fn parse_command(line: &str) -> anyhow::Result<Command> {
             }
             Command::Unlock { add, clear }
         }
-        _ => anyhow::bail!("{line:?}: not a store command (activity, xp, complete, checkpoint, clear-checkpoint, lockout, grant, handoff, completed, started, ended, reputation, unlock)"),
+        _ => anyhow::bail!("{line:?}: not a store command (activity, xp, complete, checkpoint, clear-checkpoint, lockout, grant, handoff, completed, started, ended, reputation, unlock, give)"),
     })
 }
 
@@ -2485,6 +2571,12 @@ fn run_command(cmd: Command) -> anyhow::Result<String> {
                 write_push(&encoded)?;
             }
             return Ok(w);
+        }
+        Command::Give(hash, quantity) => {
+            // The purchase's delivery and push, at no cost (the live client has it at its next push).
+            let what = crate::vendor::give_item(*hash, *quantity)?;
+            tracing::warn!("      ⭐ give {hash:#010x} x{quantity}: {what}");
+            return Ok(what);
         }
         Command::Unlock { add, clear } => {
             let mut s = m.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
@@ -3407,6 +3499,78 @@ mod tests {
         drop(s);
         let s = open(&d.0, &Sources::default());
         assert_eq!((s.chr().progress["faction_pvp"], s.chr().reputation_pending["faction_pvp"]), (150, 50));
+    }
+
+    /// p1b/p2: a reputation saved while no profile object was decoded reaches the profile served
+    /// at the next sign-on, and is not counted twice. The codec is injected (the real one is the
+    /// client's).
+    #[test]
+    fn a_pending_reputation_is_in_the_profile_served_at_signon() {
+        let d = tempdir("signon-rep");
+        let mut s = open(&d.0, &Sources::default());
+        let vanguard = s.curves.by_name("faction_fotc_vanguard").and_then(|c| c.runtime_index).unwrap();
+        s.set_profile(b"stored", "push");
+        assert!(s.add_reputation("faction_fotc_vanguard", 5000).contains("waits for the decoded profile"));
+        s.save("reputation").unwrap();
+        drop(s);
+        // A restart: the record holds the served bytes and the pending grant, no object.
+        let mut s = open(&d.0, &Sources::default());
+        assert!(s.chr().profile_object.is_none());
+        assert_eq!(s.chr().reputation_pending["faction_fotc_vanguard"], 5000);
+        let encoded_from = std::cell::RefCell::new(Vec::new());
+        let changed = s.fold_reputation_at_signon(
+            |p| { assert_eq!(p, b"stored"); Ok(profile_object()) },
+            |o| { *encoded_from.borrow_mut() = o.to_vec(); Ok(b"re-encoded".to_vec()) },
+        );
+        assert!(changed);
+        assert_eq!(progression::progressions(&encoded_from.borrow()).get(&vanguard).map(|p| p.0), Some(5000));
+        assert_eq!(s.chr().profile.as_deref(), Some(&b"re-encoded"[..]), "the served profile is the re-encoded object");
+        assert_eq!(progress_at(&s, vanguard), Some(5000));
+        assert!(s.chr().reputation_pending.is_empty(), "cleared once applied");
+        assert!(!s.chr().profile_stale);
+        s.save("signed on").unwrap();
+        drop(s);
+        let s = open(&d.0, &Sources::default());
+        assert!(s.chr().reputation_pending.is_empty());
+        assert_eq!(s.chr().progress["faction_fotc_vanguard"], 5000);
+        assert_eq!(s.chr().profile.as_deref(), Some(&b"re-encoded"[..]));
+    }
+
+    /// A stored profile that does not decode (or a re-encode that fails) is served as stored; the
+    /// reputation stays pending for the next time.
+    #[test]
+    fn signon_serves_the_stored_bytes_when_the_codec_fails() {
+        let d = tempdir("signon-fail");
+        let mut s = open(&d.0, &Sources::default());
+        s.set_profile(b"stored", "push");
+        s.add_reputation("faction_fotc_vanguard", 5000);
+        let before = s.chr().clone();
+        assert!(!s.fold_reputation_at_signon(|_| anyhow::bail!("no codec"), |_| Ok(Vec::new())));
+        assert_eq!(s.chr(), &before, "a decode failure changes nothing");
+        assert!(!s.fold_reputation_at_signon(|_| Ok(vec![0; 10]), |_| Ok(Vec::new())));
+        assert_eq!(s.chr(), &before, "a wrong-sized object changes nothing");
+        assert!(!s.fold_reputation_at_signon(|_| Ok(profile_object()), |_| anyhow::bail!("no codec")));
+        assert_eq!(s.chr(), &before, "an encode failure puts the pending grant back");
+        assert_eq!(s.chr().profile.as_deref(), Some(&b"stored"[..]));
+        assert_eq!(s.chr().reputation_pending["faction_fotc_vanguard"], 5000);
+        // Nothing to fold: the codec is not even asked.
+        let mut none = open(&tempdir("signon-none").0, &Sources::default());
+        none.set_profile(b"stored", "push");
+        assert!(!none.fold_reputation_at_signon(|_| panic!("no reputation, no decode"), |_| panic!("no encode")));
+    }
+
+    #[test]
+    fn give_parses_a_hash_and_a_quantity() {
+        assert_eq!(parse_command("give 0x1cba8a98").unwrap(), Command::Give(0x1cba_8a98, 1));
+        assert_eq!(parse_command("give 482 3").unwrap(), Command::Give(482, 3));
+        assert!(parse_command("give").is_err());
+        assert!(parse_command("give 0xzz").is_err());
+        assert!(parse_command("give 1 2 3").is_err());
+        assert!(parse_command("give 1 many").is_err());
+        assert!(parse_command("give 0x1cba8a98 4294967295").is_err(), "QTY is capped at parse");
+        assert!(parse_command("give 0x1cba8a98 0").is_err());
+        assert_eq!(parse_command("give 5 9999").unwrap(), Command::Give(5, 9999));
+        assert!(parse_command("give 5 10000").is_err());
     }
 
     /// Stream O: `ps4/profiles/full-game.env`'s `[server]` knobs (#320) through the responder's
