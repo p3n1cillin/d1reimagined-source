@@ -1,0 +1,171 @@
+// SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+// SPDX-License-Identifier: GPL-2.0-or-later
+
+//! `D1_DISCORD_STATUS_FILE=<path>`: a small JSON file saying what the player is doing, for the
+//! emulator's Discord presence. Unset or empty: off, no file and no work. The responder writes it
+//! at sign-on (which is when the client goes on to orbit); the activity host writes the same file
+//! when it serves an activity (`d1-activity-host/src/discord_status.rs`: the writer is duplicated,
+//! the two crates share no library). Written on change only, at most once a second, via
+//! `<path>.tmp` renamed over `<path>`. A failed write is logged once and never touches serving.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+
+use serde_json::json;
+
+/// The most often the file is rewritten.
+pub const MIN_INTERVAL: Duration = Duration::from_secs(1);
+
+/// What the player is doing, as the file shows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Presence {
+    pub details: String,
+    pub state: String,
+    pub large_image: &'static str,
+}
+
+/// The file's contents for `p`, begun at `start` (unix seconds), updated at `updated_ms`.
+pub fn render(p: &Presence, start: u64, updated_ms: u64) -> String {
+    json!({
+        "details": p.details,
+        "state": p.state,
+        "large_image": p.large_image,
+        "large_text": "D1 Reimagined",
+        "small_image": "logo",
+        "small_text": "D1 Reimagined tester build",
+        "start": start,
+        "updated": updated_ms,
+    })
+    .to_string()
+}
+
+/// Write `text` to `<path>.tmp`, then rename it over `path`.
+pub fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
+    std::fs::write(&tmp, text.as_bytes())?;
+    std::fs::rename(&tmp, path)
+}
+
+fn unix_now() -> (u64, u64) {
+    let d = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+    (d.as_secs(), d.as_millis() as u64)
+}
+
+/// The throttled, change-only writer.
+pub struct Writer {
+    path: PathBuf,
+    current: Option<Presence>,
+    start: u64,
+    last_write: Option<Instant>,
+    pending: bool,
+    warned: bool,
+}
+
+impl Writer {
+    pub fn new(path: PathBuf) -> Self {
+        Self { path, current: None, start: 0, last_write: None, pending: false, warned: false }
+    }
+
+    /// Show `p`. Nothing happens when it is what is already shown; a change inside
+    /// [`MIN_INTERVAL`] of the last write is held and written by the next `set` or `flush`.
+    pub fn set(&mut self, p: Presence, now: Instant) {
+        if self.current.as_ref() != Some(&p) {
+            self.start = unix_now().0;
+            self.current = Some(p);
+            self.pending = true;
+        }
+        self.flush(now);
+    }
+
+    /// Write a held change when the interval allows.
+    pub fn flush(&mut self, now: Instant) {
+        if !self.pending || self.last_write.is_some_and(|t| now.duration_since(t) < MIN_INTERVAL) {
+            return;
+        }
+        let Some(p) = &self.current else { return };
+        self.pending = false;
+        self.last_write = Some(now);
+        let text = render(p, self.start, unix_now().1);
+        if let Err(e) = write_atomic(&self.path, &text) {
+            if !self.warned {
+                self.warned = true;
+                tracing::warn!("D1_DISCORD_STATUS_FILE {}: {e} (not retried loudly; serving is unaffected)", self.path.display());
+            }
+        }
+    }
+}
+
+/// What the player sees at sign-on and in orbit.
+pub fn orbit() -> Presence {
+    Presence { details: "In orbit".into(), state: "Choosing a destination".into(), large_image: "orbit" }
+}
+
+fn shared() -> Option<&'static Mutex<Writer>> {
+    static S: OnceLock<Option<Mutex<Writer>>> = OnceLock::new();
+    S.get_or_init(|| {
+        let path = std::env::var("D1_DISCORD_STATUS_FILE").ok().filter(|p| !p.trim().is_empty())?;
+        Some(Mutex::new(Writer::new(PathBuf::from(path))))
+    })
+    .as_ref()
+}
+
+/// The client signed on and is heading to orbit. A no-op unless `D1_DISCORD_STATUS_FILE` is set.
+pub fn announce_orbit() {
+    if let Some(w) = shared() {
+        if let Ok(mut w) = w.lock() {
+            w.set(orbit(), Instant::now());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn orbit_file_has_the_contract_keys_and_is_atomic() {
+        let dir = std::env::temp_dir().join(format!("d1-discord-resp-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("status.json");
+        let mut w = Writer::new(path.clone());
+        w.set(orbit(), Instant::now());
+        let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!(v["details"], "In orbit");
+        assert_eq!(v["state"], "Choosing a destination");
+        assert_eq!(v["large_image"], "orbit");
+        assert_eq!(v["large_text"], "D1 Reimagined");
+        assert_eq!(v["small_image"], "logo");
+        assert_eq!(v["small_text"], "D1 Reimagined tester build");
+        assert!(v["start"].as_u64().unwrap() > 0 && v["updated"].as_u64().unwrap() > 0);
+        assert!(!dir.join("status.json.tmp").exists());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn unchanged_is_not_rewritten_and_changes_are_throttled() {
+        let dir = std::env::temp_dir().join(format!("d1-discord-resp2-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("s.json");
+        let mut w = Writer::new(path.clone());
+        let t0 = Instant::now();
+        w.set(orbit(), t0);
+        std::fs::remove_file(&path).unwrap();
+        w.set(orbit(), t0 + Duration::from_secs(5));
+        assert!(!path.exists());
+        let mut other = orbit();
+        other.details = "x".into();
+        w.set(other, t0 + Duration::from_millis(5100));
+        assert!(path.exists());
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn a_failed_write_does_not_panic() {
+        let mut w = Writer::new(PathBuf::from("Z:/no/such/dir/never/s.json"));
+        w.set(orbit(), Instant::now());
+        assert!(w.warned);
+    }
+}
