@@ -162,7 +162,7 @@ encounters (`enc_*`) are separate bundles, and only content lists which ones an 
 | `hard_wipe_armed` | `armed` | whether a hard wipe may start |
 | `all_dead` | `dead` | with `armed`, start the membership hard-wipe handshake |
 | `tick_done` | `now`, `ticks`, `time` (script seconds), `threads?` | the barrier for one tick |
-| `log` | `text`, `stub?`, `missing?` | tracing. `stub` names a 56578 stub that ran; `missing` names a native nothing answered. Both are always sent; other Lua notes only with `log: "lua"` |
+| `log` | `text`, `stub?`, `missing?` | tracing. Lines starting `⚠ ASSIST (lab, synthetic):` (the lab assist, below) are always sent, and the host counts them in the status file. `stub` names a 56578 stub that ran; `missing` names a native nothing answered. Both are always sent; other Lua notes only with `log: "lua"` |
 | `error` | `text`, `fatal?` | a fatal error means the session did not start |
 | `snapshot` | `snapshot` | |
 | `bye` | none | |
