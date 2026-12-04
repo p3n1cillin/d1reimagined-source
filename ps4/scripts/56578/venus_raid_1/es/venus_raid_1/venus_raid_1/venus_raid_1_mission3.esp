@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\venus_raid_1\venus_raid_1\venus_raid_1_mission3.esp
+#
+# Phase 3, bridge_phase01: the Confluxes at the Templar's Well, in
+# raid_bridge. The phase has its own objective and three pillar objectives
+# (phase02_1_, phase02_2_ and phase02_3_pillar_objective); they are read as the
+# three stages of the community's description (Destinypedia, unverified): the
+# front Conflux, then the left and right, then all three. pt_start is the
+# party reaching the arena (the capture reports it at 395.8 s, about ten
+# seconds after the encounter's own start trigger). Hard wipe is armed here:
+# the capture's hard-wipe window opens at 386.6 s. The Expulsion hydra the
+# phase carries (sq_bridge_expulsion, sq_bridge_expulsion__hydra) is not
+# written: nothing says when it stands.
+
+@hard_wipe()
+venus_raid_1_objective raid_phase01_objective
+venus_raid_1_objective phase02_1_pillar_objective
+venus_raid_1_objective phase02_2_pillar_objective
+venus_raid_1_objective phase02_3_pillar_objective
+trigger_volume tv_start
+player_trigger pt_start bind(tv_start)
+encounter_handle enc_raid_bridge_defense
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    raid_phase01_objective.announce()
+    sleep_until(pt_start.is_triggered())
+    enc_raid_bridge_defense.begin()
+    phase02_1_pillar_objective.announce()
+    sleep_until(enc_raid_bridge_defense.stage_done(1))
+    phase02_1_pillar_objective.finish()
+    phase02_2_pillar_objective.announce()
+    sleep_until(enc_raid_bridge_defense.stage_done(2))
+    phase02_2_pillar_objective.finish()
+    phase02_3_pillar_objective.announce()
+    sleep_until(enc_raid_bridge_defense.stage_done(3))
+    phase02_3_pillar_objective.finish()
+    raid_phase01_objective.finish()

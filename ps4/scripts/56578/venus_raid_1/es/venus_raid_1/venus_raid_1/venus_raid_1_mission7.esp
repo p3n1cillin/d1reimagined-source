@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\venus_raid_1\venus_raid_1\venus_raid_1_mission7.esp
+#
+# Phase 7, pit_phase00: the Gorgons' Labyrinth. The community (Destinypedia,
+# unverified) has nine Gorgons to slip past and an exit hole; the rows have
+# twelve patrols and two cavern monitors (pm_cavern01_encounter and
+# pm_cavern02_encounter over the volumes of the same name), which are read as
+# the two halves of the maze. pit_door stands when the second half is
+# reached (our reading of the name). Hard wipe is armed here (the capture's
+# window opens at 1923.9 s and the party wiped twice inside it).
+
+@hard_wipe()
+venus_raid_1_objective raid_phase05_objective
+object pit_door
+trigger_volume tv_cavern01_encounter
+player_monitor pm_cavern01_encounter bind(tv_cavern01_encounter)
+trigger_volume tv_cavern02_encounter
+player_monitor pm_cavern02_encounter bind(tv_cavern02_encounter)
+encounter_handle enc_raid_cavern
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    raid_phase05_objective.announce()
+    enc_raid_cavern.begin()
+    sleep_until(pm_cavern01_encounter.test_any_inside())
+    enc_raid_cavern.first_half()
+    sleep_until(pm_cavern02_encounter.test_any_inside())
+    enc_raid_cavern.second_half()
+    pit_door.create()
+    sleep_until(enc_raid_cavern.cleared())
+    raid_phase05_objective.finish()

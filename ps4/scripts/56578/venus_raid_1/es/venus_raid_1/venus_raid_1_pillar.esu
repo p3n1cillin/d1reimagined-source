@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\venus_raid_1\venus_raid_1_pillar.esu
+#
+# One of the Glass Throne's pillars (rows past_pillar.* and future_pillar.*):
+# the altar, the volume and the monitor over it, and the objective its
+# defenders take. Our name for the class.
+
+trigger_volume _volume
+player_monitor pm_volume bind(_volume)
+objective _ai_objective
+object o_altar
+
+def raise():
+    o_altar.create()
+
+def held():
+    return pm_volume.test_any_inside()

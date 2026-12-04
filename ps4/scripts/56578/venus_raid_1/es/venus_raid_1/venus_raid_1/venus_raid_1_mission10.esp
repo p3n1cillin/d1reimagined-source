@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\venus_raid_1\venus_raid_1\venus_raid_1_mission10.esp
+#
+# Phase 10, throne_phase02: Atheon (INFERRED, weak: the boss bundle is
+# certain, which phase row holds it is not). The last relic (the prefab
+# final_relic) stands with the phase. The throne room's own bundle (time gates,
+# pillars, oracles) and Atheon's run together. When he falls the raid is
+# complete and the lifetime ends the game (the capture's activity-complete is
+# at 2751 s). tv_phase06_end has no monitor in the rows and is not used. Hard
+# wipe is armed here (the capture's window opens at 2561 s).
+
+@hard_wipe()
+venus_raid_1_objective raid_phase06_objective
+venus_raid_1_relic final_relic
+encounter_handle enc_raid_throne
+encounter_handle enc_raid_throne_boss
+
+script init(): pass
+
+script complete():
+    # 30 follows the restored scripts' usage, unverified
+    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)
+
+script main():
+    raid_phase06_objective.announce()
+    final_relic.raise()
+    enc_raid_throne.begin()
+    enc_raid_throne_boss.begin()
+    sleep_until(enc_raid_throne_boss.cleared())
+    raid_phase06_objective.finish()
+    set_activity_complete()

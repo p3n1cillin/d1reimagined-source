@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\venus_raid_1\venus_raid_1\venus_raid_1_mission4.esp
+#
+# Phase 4, bridge_phase02: the Oracles. The community (Destinypedia,
+# unverified) has seven fixed Oracle positions, each to be destroyed within
+# about fifteen seconds. pt_bridge02_encounter is the encounter's start: the
+# capture reports it at 397.7 s, 1.9 s after the Confluxes' pt_start and far
+# before the Oracles' hard-wipe window (996 s), so the trigger is latched early
+# and the encounter waits on it; why it fires there is not explained. Hard wipe
+# is armed here (the capture re-arms it at 996 s).
+
+@hard_wipe()
+venus_raid_1_objective raid_phase02_objective
+trigger_volume tv_bridge02_encounter
+player_trigger pt_bridge02_encounter bind(tv_bridge02_encounter)
+encounter_handle enc_raid_bridge_oracle
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    raid_phase02_objective.announce()
+    sleep_until(pt_bridge02_encounter.is_triggered())
+    enc_raid_bridge_oracle.begin()
+    sleep_until(enc_raid_bridge_oracle.cleared())
+    raid_phase02_objective.finish()

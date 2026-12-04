@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\venus_raid_1\venus_raid_1_teleport.esu
+#
+# One of the Templar's five teleports (rows
+# venus_raid_ultra_hydra_teleport[n].*): the indicator objects, the cue, and
+# the red circle (volume and monitor) a player stands in to keep him from
+# teleporting (community (Destinypedia), unverified). The debug timer object is
+# not written. Our name for the class.
+
+object no_teleport_indicator
+object no_teleport_indicator_ground
+sequence au_expulsion_cue
+trigger_volume tv_teleport_area
+player_monitor pm_teleport_area bind(tv_teleport_area)
+
+def show():
+    no_teleport_indicator.create()
+    no_teleport_indicator_ground.create()
+    au_expulsion_cue.start()
+
+def hide():
+    no_teleport_indicator.delete_object()
+    no_teleport_indicator_ground.delete_object()
+
+def stood_in():
+    return pm_teleport_area.test_any_inside()
