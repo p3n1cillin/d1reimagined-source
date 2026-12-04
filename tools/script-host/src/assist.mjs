@@ -15,7 +15,8 @@
 //                 get_health_fraction() (a fraction, tried as 0, 0.25, 0.5, 0.75, 1)
 //   trigger       PlayerTrigger.is_triggered(), a trigger/volume's test_any_inside() /
 //                 any_objects_are_inside(), a PlayerMonitor's get_count()
-//   interactable  Object.is_active() (an interactable used since clear()), and the use count of
+//   interactable  Object.is_active() / get_active() (an interactable used since clear(); get_active
+//                 also on the encounter_binding of a countdown_objective), and the use count of
 //                 an interactable_incident_listener bound by import_only_bind (no incident
 //                 watch of its own: get_count() > 0 is how interactable_objective completes)
 //   cinematic     Cinematic.is_done()
@@ -103,6 +104,9 @@ export function classifyRead(self, method) {
     case "is_alive":
       // a named squad member (an Actor row)
       return typeId === types.Actor ? { kind: "squad", count: false } : undefined;
+    case "is_bound":
+      // a named squad member's placed-and-not-spent read
+      return typeId === types.Actor ? { kind: "squad", count: false } : undefined;
     case "get_health_fraction":
       return typeId === types.Actor || typeId === types.Health ? { kind: "squad", count: "fraction" } : undefined;
     case "is_triggered":
@@ -114,6 +118,12 @@ export function classifyRead(self, method) {
       return /trigger_volume_objective$/.test(self.path ?? "") ? { kind: "trigger", count: false } : undefined;
     case "is_active":
       return typeId === types.Object ? { kind: "interactable", count: false } : undefined;
+    case "get_active":
+      // the same "used since clear()" read, spelled get_active: on an Object row, or on the
+      // encounter_binding a countdown_objective keeps for the thing the player uses (its _object)
+      return typeId === types.Object || (types.EncounterBinding !== undefined && typeId === types.EncounterBinding)
+        ? { kind: "interactable", count: false }
+        : undefined;
     case "is_done":
       return typeId === types.Cinematic ? { kind: "cinematic", count: false } : undefined;
     case "get_count": {
@@ -198,6 +208,7 @@ function patchBoundInstance(BoundInstance) {
         } else {
           forcing.touched.add(read.kind);
           if (read.kind === "squad" && forcing.mode.num === 0) forcing.reads.push({ method: invocation.method, self: this });
+          if (this.row?.typeId === this.types.PlayerMonitor && invocation.method === "get_count") forcing.monitors.push(this);
           return [read.count === "fraction" ? forcing.mode.frac : read.count ? forcing.mode.num : forcing.mode.bool];
         }
       }
@@ -247,6 +258,7 @@ export class Assist {
     this.mode = undefined;
     this.touched = new Set();
     this.reads = [];
+    this.monitors = [];
     this.probe = undefined;
     patchBoundInstance(session.bs.BoundInstance);
     patchTimeoutCalls(session.bs.LuaHostObject);
@@ -341,11 +353,14 @@ export class Assist {
       // A cleared squad is cleared for every later read too (the plain `if` after the wait).
       const cleared = this.clearSquads(forced);
       entry.cleared = cleared;
+      const occupied = this.reportMonitors(forced);
+      entry.occupied = occupied;
       this.assists.push(entry);
       this.session.log(
         `${ASSIST_LOG_PREFIX} ${this.where(thread, probe.fn)} ${entry.condition} after ${entry.after_s}s ` +
           `[${entry.kinds.join(",")}=${entry.override}]` +
-          (cleared.length > 0 ? ` (sidecar state: ${cleared.join(", ")} reported dead)` : "")
+          (cleared.length > 0 ? ` (sidecar state: ${cleared.join(", ")} reported dead)` : "") +
+          (occupied.length > 0 ? ` (sidecar state: ${occupied.join(", ")} reported occupied)` : "")
       );
       return true;
     };
@@ -367,7 +382,9 @@ export class Assist {
         if (!row) continue;
         if (method === "get_health_fraction") continue;
         const named = row.typeId === leaf.types.Actor;
-        if (method === "is_alive" && !named) continue;
+        if ((method === "is_alive" || method === "is_bound") && !named) continue;
+        // a wait for the member to stand (is_bound() true) is a read override only, never a death
+        if (method === "is_bound" && forced.mode.bool !== false) continue;
         const target = named ? row : (leaf.rows.owningSquad(row) ?? row);
         const key = rowKey(target);
         if (done.has(key)) continue;
@@ -384,6 +401,29 @@ export class Assist {
       }
     }
     return names;
+  }
+
+  // A released wait on a PlayerMonitor's count stands for a player in the volume, and a player stays
+  // there while a script charges something over a loop of plain `if` reads: the count the condition was
+  // released with is reported to the sidecar's own state, as the client's player_monitor report would.
+  // Only a count above 0 is reported (0 is what an unreported monitor already reads). Returns
+  // "name=count" for the log line.
+  reportMonitors(forced) {
+    const out = [];
+    const done = new Set();
+    for (const self of forced.monitors) {
+      const row = self.row;
+      if (!row || done.has(rowKey(row))) continue;
+      done.add(rowKey(row));
+      if (forced.mode.num <= 0) continue;
+      try {
+        this.session.runtime.reportPlayerMonitor({ bundle: row.bundle, typeIndex: row.typeIndex }, forced.mode.num);
+        out.push(`${row.name ?? self.path ?? rowKey(row)}=${forced.mode.num}`);
+      } catch (error) {
+        this.session.log(`assist (lab, synthetic): could not report ${row.name ?? rowKey(row)} occupied: ${error?.message ?? error}`);
+      }
+    }
+    return out;
   }
 
   // A named member's own death edge (spent, flag7), keeping whatever flag8 the client reported.
@@ -482,7 +522,23 @@ export class Assist {
       const list = [];
       for (const w of writers.slice(0, 6)) {
         const live = threads.filter((t) => t.name.slice(t.name.lastIndexOf(".") + 1) === w.script);
-        if (live.length === 0) list.push({ text: `${w.script} (${w.file}): no live thread` });
+        if (live.length === 0) {
+          // A writer that never started is started by another script of its file (a startup script that
+          // wakes it, usually through a chain): when that one is a thread the host never ran because its
+          // bundle is not in the active set, the writer is held back with it.
+          const mine = this.scriptNames(w.path);
+          const starters = threads.filter((t) => {
+            const bundle = t.bundle === undefined ? undefined : Number.parseInt(t.bundle, 16);
+            return active && bundle !== undefined && !active.has(bundle) && !t.waitingOn && mine.has(t.name.slice(t.name.lastIndexOf(".") + 1));
+          });
+          if (starters.length === 0) list.push({ text: `${w.script} (${w.file}): no live thread` });
+          for (const t of starters.slice(0, 3)) {
+            list.push({
+              held: Number.parseInt(t.bundle, 16),
+              text: `${w.script} (${w.file}): no live thread; ${t.name} of the same file is held back, bundle ${t.bundle} is not in active_bundles (${active.size} active)`,
+            });
+          }
+        }
         for (const t of live.slice(0, 3)) {
           const bundle = t.bundle === undefined ? undefined : Number.parseInt(t.bundle, 16);
           if (active && bundle !== undefined && !active.has(bundle) && !t.waitingOn) {
@@ -498,6 +554,17 @@ export class Assist {
       out.push({ threads: list, variable });
     }
     return out;
+  }
+
+  // The names of the `script` blocks of the loaded file at `path`.
+  scriptNames(path) {
+    const file = (this.session.scripts.files ?? []).find((f) => f.path === path);
+    const names = new Set();
+    for (const line of String(file?.text ?? "").split(/\r?\n/)) {
+      const m = /^script\s+(\w+)\s*\(/.exec(line);
+      if (m) names.add(m[1]);
+    }
+    return names;
   }
 
   // The ScriptFile a blocked condition was written in: the file whose line `line` (the function's
@@ -663,6 +730,7 @@ export class Assist {
       this.mode = mode;
       this.touched = new Set();
       this.reads = [];
+      this.monitors = [];
       current = this;
       let results = [];
       try {
@@ -674,7 +742,7 @@ export class Assist {
         this.mode = undefined;
       }
       if (this.touched.size > 0 && truthy(results[0])) {
-        return { mode, reads: this.reads, touched: this.touched };
+        return { mode, monitors: this.monitors, reads: this.reads, touched: this.touched };
       }
     }
     return undefined;
