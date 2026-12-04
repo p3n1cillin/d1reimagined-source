@@ -26,6 +26,9 @@ use serde_json::{json, Value};
 /// The most often the file is rewritten for changes other than a phase, objective stage or lifetime.
 pub const MIN_INTERVAL: Duration = Duration::from_millis(250);
 
+/// The most assist lines the file lists (the last ones); `assist_count` is the total.
+pub const MAX_ASSISTS_LISTED: usize = 200;
+
 /// A script row reference: bundle, type id, type index (the scripts' own numbering).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Ref {
@@ -113,6 +116,9 @@ pub struct StatusFile {
     squads: std::collections::BTreeSet<Ref>,
     squad_alive: BTreeMap<Ref, u32>,
     last_incident: Option<Incident>,
+    /// `D1_AH_SCRIPTS_ASSIST` (lab, synthetic): the sidecar's assist lines, in order.
+    assists: Vec<String>,
+    assist_total: usize,
     dirty: bool,
     last_write: Option<Instant>,
     /// What the last write's "write at once" fields were: phase index, lifetime, objective stages.
@@ -135,6 +141,8 @@ impl StatusFile {
             squads: std::collections::BTreeSet::new(),
             squad_alive: BTreeMap::new(),
             last_incident: None,
+            assists: Vec::new(),
+            assist_total: 0,
             dirty: false,
             last_write: None,
             last_key: None,
@@ -212,6 +220,18 @@ impl StatusFile {
             name: name.map(String::from),
             t_ms: self.ms(now),
         });
+        self.dirty = true;
+    }
+
+    /// `D1_AH_SCRIPTS_ASSIST` (lab, synthetic): the sidecar released a wait no player met. The file
+    /// then carries `assists` (the sidecar's last 200 lines) and `assist_count` (the total), so no run that used it can
+    /// be read as a played mission; without any assist neither key is written.
+    pub fn note_assist(&mut self, text: &str) {
+        self.assist_total += 1;
+        self.assists.push(text.to_string());
+        if self.assists.len() > MAX_ASSISTS_LISTED {
+            self.assists.remove(0);
+        }
         self.dirty = true;
     }
 
@@ -293,6 +313,15 @@ impl StatusFile {
 
     /// The JSON the file holds at `now`.
     pub fn snapshot(&self, now: Instant) -> Value {
+        let mut snapshot = self.snapshot_base(now);
+        if !self.assists.is_empty() {
+            snapshot["assists"] = json!(self.assists);
+            snapshot["assist_count"] = json!(self.assist_total);
+        }
+        snapshot
+    }
+
+    fn snapshot_base(&self, now: Instant) -> Value {
         json!({
             "schema": 1,
             "t_ms": self.ms(now),
@@ -386,6 +415,20 @@ mod tests {
 
     fn rf(bundle: u32, type_id: u8, index: i16) -> Ref {
         Ref::new(bundle, type_id, index)
+    }
+
+    #[test]
+    fn assists_list_the_last_200_and_count_them_all() {
+        let mut f = StatusFile::new(PathBuf::from("x.json"), Instant::now());
+        for i in 0..250 {
+            f.note_assist(&format!("assist {i}"));
+        }
+        let v = f.snapshot(Instant::now());
+        assert_eq!(v["assist_count"], 250);
+        let list = v["assists"].as_array().unwrap();
+        assert_eq!(list.len(), MAX_ASSISTS_LISTED);
+        assert_eq!(list[0], "assist 50");
+        assert_eq!(list[199], "assist 249");
     }
 
     #[test]

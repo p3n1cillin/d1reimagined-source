@@ -71,8 +71,11 @@ export async function loadBullshcript(env = process.env) {
   const api = await import(url(`versions/destiny1/${BULLSHCRIPT_BUILD}.js`));
   const bound = await import(url("host/bound/bound_object.js"));
   const support = await import(url("host/natives/native_support.js"));
+  const hostEnv = await import(url("hks/env/host_env.js"));
   const shape = await import(url("hks/env/script_shape.js"));
   loaded = {
+    BoundInstance: bound.BoundInstance,
+    LuaHostObject: hostEnv.LuaHostObject,
     api,
     dir,
     nativeRegistry: bound.nativeRegistry,

@@ -13,6 +13,7 @@
 // D1_SCRIPT_HOST_LOG=quiet|lua (stderr detail; default: no Lua notes).
 
 import { createInterface } from "node:readline";
+import { assistFromEnv } from "./assist.mjs";
 import { loadBullshcript } from "./bullshcript.mjs";
 import { IncidentTable } from "./incidents.mjs";
 import { guessAreaBundles, ScriptSet, scriptsDirFromEnv } from "./scripts.mjs";
@@ -37,7 +38,9 @@ export class Sidecar {
 
   send(msg) {
     // Lua notes only when asked; stub calls and unanswered natives always.
-    if (msg.type === "log" && !this.logLua && !msg.stub && !msg.missing) {
+    // The assist's lines (lab, synthetic) always go out so the host can count them.
+    const assisted = msg.type === "log" && typeof msg.text === "string" && /^(?:⚠ ASSIST|assist \(lab)/.test(msg.text);
+    if (msg.type === "log" && !this.logLua && !msg.stub && !msg.missing && !assisted) {
       return;
     }
     this.write(msg);
@@ -81,8 +84,12 @@ export class Sidecar {
     }
     const extraBundles =
       msg.extra_bundles === "guess" ? guessAreaBundles(scripts, activity) : (msg.extra_bundles ?? []);
+    // LAB ONLY: D1_AH_SCRIPTS_ASSIST=SECONDS (empty = off); see assist.mjs.
+    const { assist, problems } = assistFromEnv(env);
+    for (const text of problems) this.error(text);
     this.session = await ActivitySession.create({
       activity: msg.activity,
+      assist,
       bs,
       bundles,
       emit: (m) => this.send(m),
