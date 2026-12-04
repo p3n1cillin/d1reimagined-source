@@ -909,6 +909,41 @@ impl Store {
         Ok(changed)
     }
 
+    /// Sign-on: an emblem the character holds but has not equipped (equipped[12] empty: an emblem
+    /// given before emblems could be equipped) is equipped, the first one the emblem bucket holds.
+    /// The profile is decoded for it only when the summary shows no emblem equipped and no object is
+    /// held; a decode failure leaves everything as it was. The object is then stale (the caller
+    /// re-encodes it). Returns whether it equipped one.
+    pub fn equip_held_emblem_at_signon(&mut self, decode: impl FnOnce(&[u8]) -> anyhow::Result<Vec<u8>>) -> bool {
+        if self.chr().summary.as_ref().is_some_and(|m| m.equipped.iter().any(|(i, _)| *i as usize == EMBLEM_INDEX)) {
+            return false;
+        }
+        let mut object = match self.chr().profile_object.clone() {
+            Some(o) => o,
+            None => {
+                let Some(payload) = self.chr().profile.clone() else { return false };
+                match decode(&payload) {
+                    Ok(o) => o,
+                    Err(e) => {
+                        tracing::warn!("      ⛔ player store: the stored profile did not decode for the emblem ({e:#}); nothing equipped");
+                        return false;
+                    }
+                }
+            }
+        };
+        if object.len() != layout::OBJECT_BYTES {
+            return false;
+        }
+        let Some((soid, content)) = equip_held_emblem(&mut object) else { return false };
+        let summary = summarize(&object, &self.curves);
+        let c = self.chr_mut();
+        c.profile_object = Some(object);
+        c.summary = Some(summary);
+        c.profile_stale = true;
+        tracing::warn!("      💾 the emblem {content} (instance {soid:#x}) was held, not equipped: equipped at index {EMBLEM_INDEX}");
+        true
+    }
+
     /// Sign-on: the store holds only the served bytes (a reputation saved while no profile object
     /// was decoded, p1b/p2), so [`Store::sync_reputation`] has nothing to work on. With reputation
     /// progress or pending grants, decode the stored profile, fold the reputation in and serve the
@@ -1508,6 +1543,7 @@ fn global() -> Option<&'static Mutex<Store>> {
                 if let Err(e) = s.sync_reputation() {
                     tracing::warn!("      ⛔ player store: reputation not folded into the profile ({e:#})");
                 }
+                s.equip_held_emblem_at_signon(|p| crate::vendor::decode_object(&oracle, "0x80801743", p, &crate::vendor::unique_name("signon-emblem")));
                 if s.chr().profile_stale {
                     match reencode(&mut s) {
                         Ok(()) => tracing::warn!("      💾 the stored profile was edited since it was encoded: re-encoded"),
@@ -1921,10 +1957,12 @@ pub fn write_look(object: &mut [u8], look: &[u8; d1_bap::character_lifecycle::LO
 /// The peer view (`0x808017FD`): the family-0 type-1 roster card.
 const PEER_VIEW_TAG: &str = "0x808017FD";
 
-/// The buckets a created Guardian's class kit replaces: helmet, gauntlets, chest, legs, class item
-/// and Ghost. Weapons stay out (a new Guardian has none until the Khvostov), and so do the ship,
-/// vehicle, emblem, emote and horn the content list also names (their policy is unverified).
-const CLASS_KIT_BUCKETS: [u8; 6] = [0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0E];
+/// The buckets a created Guardian's class kit replaces: helmet, gauntlets, chest, legs, class item,
+/// Ghost and the emblem. Weapons stay out (a new Guardian has none until the Khvostov), and so do the
+/// ship, vehicle, emote and horn the content list also names (their policy is unverified). The emblem
+/// (829) is in the live A Guardian Rises capture's grant for a brand-new Warlock; that retail EQUIPPED
+/// it at creation is inferred (a Guardian always shows one emblem), not captured.
+const CLASS_KIT_BUCKETS: [u8; 7] = [0x07, 0x08, 0x09, 0x0A, 0x0B, 0x0E, EMBLEM_BUCKET];
 /// The starting subclass per class, by content index (56578 item index; the archived manifest names
 /// them): Titan Striker 710, Hunter Gunslinger 709, Warlock Voidwalker 713.
 const STARTING_SUBCLASS: [u16; 3] = [710, 709, 713];
@@ -2054,6 +2092,18 @@ pub fn set_item_content(item: &mut [u8], content: u16) -> bool {
     }
 }
 
+/// A new emblem instance for a created Guardian: a SOID minted from the store and its item element
+/// (the item template as a purchase uses, `D1_VENDOR_ITEM_TEMPLATE`, with the SOID and content),
+/// encoded with the client's codec. Nothing is minted unless the template is there.
+fn new_emblem_element(content: u16) -> anyhow::Result<(u64, Vec<u8>)> {
+    let template = std::env::var_os("D1_VENDOR_ITEM_TEMPLATE").and_then(|p| std::fs::read(p).ok())
+        .ok_or_else(|| anyhow::anyhow!("no item template (D1_VENDOR_ITEM_TEMPLATE) to build the element from"))?;
+    let soid = current_store().and_then(|m| m.lock().ok().map(|mut s| s.mint_item_soid()))
+        .ok_or_else(|| anyhow::anyhow!("no store to mint an instance from"))?;
+    let oracle = crate::vendor::oracle_path();
+    crate::vendor::item_sidecar(&template, soid, content, |item| Ok(crate::vendor::encode(&oracle, "0x80801732", item, &crate::vendor::unique_name("emblem-item"))?.0))
+}
+
 /// ⭐ 501 `login_create_character`: give the store's character the look the player chose. Until
 /// 7 November 2026 the served peer cards and profile kept their fixtures' look (an all-zero
 /// customization), so a created Guardian came out as the fixture's, whatever was picked (run new2:
@@ -2117,6 +2167,28 @@ pub fn apply_created_look(look: [u8; d1_bap::character_lifecycle::LOOK_BYTES]) {
                         second_from = Some((from, instance));
                     }
                     None => events.push(format!("second subclass {content}: no held subclass slot, or no empty one, or already held; not added")),
+                }
+            }
+            // The kit's emblem (retail granted 829; equipping it is inferred): an emblem the served
+            // profile holds takes its content (the loop below swaps its element) and is equipped; with
+            // none held, a new instance goes into the emblem bucket, equipped, with an element built
+            // from the item template as a given item's is.
+            if let Some(&(_, content)) = wants.iter().find(|w| w.0 == EMBLEM_BUCKET) {
+                if swapped.iter().any(|s| s.2 & 0x7F == EMBLEM_BUCKET) {
+                    if let Some((soid, ci)) = equip_held_emblem(&mut obj) {
+                        events.push(format!("emblem {ci} (instance {soid:#x}) equipped"));
+                    }
+                } else {
+                    match new_emblem_element(content) {
+                        Ok((instance, element)) => match add_equipped_emblem(&mut obj, content, instance) {
+                            Some(slot) => {
+                                events.push(format!("emblem: content {content} as instance {instance:#x} in slot {slot}, equipped"));
+                                new_items.push((instance, element));
+                            }
+                            None => events.push(format!("⛔ emblem {content}: no empty slot in the emblem bucket; not added")),
+                        },
+                        Err(e) => events.push(format!("⛔ emblem {content} not added ({e:#})")),
+                    }
                 }
             }
             // D1_CREATION_FLAGS=content: the creation record's flags, not the served save's.
@@ -2189,10 +2261,216 @@ pub fn apply_created_look(look: [u8; d1_bap::character_lifecycle::LOOK_BYTES]) {
     }));
 }
 
-/// The roster cards: the store's, or `D1_ROSTER_DIR`'s.
+/// The emblem bucket and its equipped-array index (`vendor::equipped_index`): bucket 0x19 is profile
+/// slots 210..220, equipped[12] at +0x2BE0.
+const EMBLEM_BUCKET: u8 = 0x19;
+const EMBLEM_INDEX: usize = 12;
+/// A card's "no emblem" content index.
+const NO_EMBLEM: u16 = 0xFFFF;
+/// The roster card (family 2, type 1; 48 B): its emblem content index is the u16 at +0x20.
+const ROSTER_CARD_TAG: &str = "0x80801810";
+const ROSTER_CARD_EMBLEM_AT: usize = 0x20;
+/// The peer view's equipment array: 20 elements of 64 B from +0x250. An element holds the item's
+/// instance SOID at +8 and its content index (u16) at +0x10; the emblem is element 12. The other
+/// fields of an emblem element stay as the card has them: the art arrangement (+0x14) and the eight
+/// extras (+0x16) are 0xFFFF for an emblem (item-art-arrangement: content 1512 has arrangement
+/// 65535), as the card's empty element already carries.
+const PEER_EQUIPMENT_AT: usize = 0x250;
+const PEER_EQUIPMENT_STRIDE: usize = 64;
+const PEER_ELEMENT_SOID: usize = 8;
+const PEER_ELEMENT_CONTENT: usize = 0x10;
+
+fn emblem_slots() -> Option<std::ops::Range<u16>> {
+    let info = crate::store::bucket(EMBLEM_BUCKET).filter(|i| i.scope == 0)?;
+    Some(info.first..info.first + info.count)
+}
+
+fn emblem_equipped_at() -> usize {
+    layout::EQUIPPED + 8 * EMBLEM_INDEX
+}
+
+/// The emblem a decoded profile has equipped: `(instance, content index)` of the instance
+/// equipped[12] names, found in the emblem bucket. None when equipped[12] is empty or names nothing
+/// the bucket holds.
+pub fn equipped_emblem(profile: &[u8]) -> Option<(u64, u16)> {
+    let at = emblem_equipped_at();
+    let soid = u64::from_le_bytes(profile.get(at..at + 8)?.try_into().ok()?);
+    if soid == 0 {
+        return None;
+    }
+    emblem_slots()?.find_map(|s| {
+        let e = crate::store::PROFILE_SLOTS + 32 * s as usize;
+        let entry = profile.get(e..e + 16)?;
+        let content = u16::from_le_bytes([entry[0], entry[1]]);
+        (content != NO_EMBLEM && u64::from_le_bytes(entry[8..16].try_into().ok()?) == soid).then_some((soid, content))
+    })
+}
+
+/// A held, unequipped emblem becomes the equipped one: when equipped[12] is empty and the emblem
+/// bucket holds an instance, equip the first. Returns what it equipped.
+pub fn equip_held_emblem(profile: &mut [u8]) -> Option<(u64, u16)> {
+    let at = emblem_equipped_at();
+    if profile.get(at..at + 8)? != [0u8; 8] {
+        return None;
+    }
+    let held = emblem_slots()?.find_map(|s| {
+        let e = crate::store::PROFILE_SLOTS + 32 * s as usize;
+        let entry = profile.get(e..e + 16)?;
+        let content = u16::from_le_bytes([entry[0], entry[1]]);
+        let soid = u64::from_le_bytes(entry[8..16].try_into().ok()?);
+        (content != NO_EMBLEM && soid != 0).then_some((soid, content))
+    })?;
+    profile[at..at + 8].copy_from_slice(&held.0.to_le_bytes());
+    Some(held)
+}
+
+/// Put an emblem instance in the emblem bucket's first empty slot (content, instance, quantity 0 as
+/// an instance is served) and equip it. Returns the slot; None when the bucket is full or the object
+/// is too short.
+pub fn add_equipped_emblem(profile: &mut [u8], content: u16, instance: u64) -> Option<u16> {
+    let slot = emblem_slots()?.find(|&s| {
+        let e = crate::store::PROFILE_SLOTS + 32 * s as usize;
+        profile.get(e..e + 32).is_some_and(|x| u16::from_le_bytes([x[0], x[1]]) == NO_EMBLEM)
+    })?;
+    let at = emblem_equipped_at();
+    profile.get(at..at + 8)?;
+    let e = crate::store::PROFILE_SLOTS + 32 * slot as usize;
+    profile[e..e + 2].copy_from_slice(&content.to_le_bytes());
+    profile[e + 8..e + 16].copy_from_slice(&instance.to_le_bytes());
+    profile[e + 0x10..e + 0x14].fill(0);
+    profile[at..at + 8].copy_from_slice(&instance.to_le_bytes());
+    Some(slot)
+}
+
+/// Write the emblem's content index into a decoded roster card (`0x80801810`); 0xFFFF for none.
+pub fn write_roster_emblem(card: &mut [u8], emblem: Option<u16>) -> bool {
+    match card.get_mut(ROSTER_CARD_EMBLEM_AT..ROSTER_CARD_EMBLEM_AT + 2) {
+        Some(at) => {
+            at.copy_from_slice(&emblem.unwrap_or(NO_EMBLEM).to_le_bytes());
+            true
+        }
+        None => false,
+    }
+}
+
+/// Write the emblem into element 12 of a decoded peer view's equipment array: its instance and
+/// content index; none is SOID 0 and content 0xFFFF.
+pub fn write_peer_emblem(card: &mut [u8], emblem: Option<(u64, u16)>) -> bool {
+    let at = PEER_EQUIPMENT_AT + PEER_EQUIPMENT_STRIDE * EMBLEM_INDEX;
+    let Some(element) = card.get_mut(at..at + PEER_EQUIPMENT_STRIDE) else { return false };
+    let (soid, content) = emblem.unwrap_or((0, NO_EMBLEM));
+    element[PEER_ELEMENT_SOID..PEER_ELEMENT_SOID + 8].copy_from_slice(&soid.to_le_bytes());
+    element[PEER_ELEMENT_CONTENT..PEER_ELEMENT_CONTENT + 2].copy_from_slice(&content.to_le_bytes());
+    true
+}
+
+/// A card read back: its emblem as `(instance, content)` (a roster card has no instance: 0).
+fn card_emblem(tag: &str, obj: &[u8]) -> Option<(u64, u16)> {
+    if tag == ROSTER_CARD_TAG {
+        let at = ROSTER_CARD_EMBLEM_AT;
+        return Some((0, u16::from_le_bytes(obj.get(at..at + 2)?.try_into().ok()?)));
+    }
+    let at = PEER_EQUIPMENT_AT + PEER_EQUIPMENT_STRIDE * EMBLEM_INDEX;
+    let e = obj.get(at..at + PEER_EQUIPMENT_STRIDE)?;
+    Some((
+        u64::from_le_bytes(e[PEER_ELEMENT_SOID..PEER_ELEMENT_SOID + 8].try_into().ok()?),
+        u16::from_le_bytes(e[PEER_ELEMENT_CONTENT..PEER_ELEMENT_CONTENT + 2].try_into().ok()?),
+    ))
+}
+
+/// Re-encode a roster card (`f2t1-*`, tag `0x80801810`) or peer view (`f0t1-*`, `0x808017FD`) so it
+/// carries `emblem` (the character's equipped emblem). Ok(None) when the card has none of those
+/// tags or already carries it (it keeps its served bytes). The re-encoded card is decoded again and
+/// must read back the same emblem; any failure is an Err and the caller keeps the card as it was.
+fn card_with_emblem(oracle: &str, name: &str, payload: &[u8], emblem: Option<(u64, u16)>) -> anyhow::Result<Option<Vec<u8>>> {
+    let tag = if name.starts_with("f0t1-") {
+        PEER_VIEW_TAG
+    } else if name.starts_with("f2t1-") {
+        ROSTER_CARD_TAG
+    } else {
+        return Ok(None);
+    };
+    let mut obj = crate::vendor::decode_object(oracle, tag, payload, "emblem-card")?;
+    let before = obj.clone();
+    let wrote = if tag == ROSTER_CARD_TAG {
+        write_roster_emblem(&mut obj, emblem.map(|e| e.1))
+    } else {
+        write_peer_emblem(&mut obj, emblem)
+    };
+    anyhow::ensure!(wrote, "the decoded card is too short");
+    if obj == before {
+        return Ok(None);
+    }
+    let encoded = crate::vendor::encode(oracle, tag, &obj, &crate::vendor::unique_name("emblem-card"))?.0;
+    let back = crate::vendor::decode_object(oracle, tag, &encoded, "emblem-card-check")?;
+    let want = if tag == ROSTER_CARD_TAG { emblem.map(|e| (0, e.1)).unwrap_or((0, NO_EMBLEM)) } else { emblem.unwrap_or((0, NO_EMBLEM)) };
+    anyhow::ensure!(card_emblem(tag, &back) == Some(want), "the re-encoded card does not read back the emblem");
+    Ok(Some(encoded))
+}
+
+/// Each roster card of `cards` made to carry `emblem`; returns the cards that changed.
+fn emblem_card_changes(oracle: &str, cards: &[(String, Vec<u8>)], emblem: Option<(u64, u16)>) -> (Vec<(String, Vec<u8>)>, Vec<String>) {
+    let mut changed = Vec::new();
+    let mut events = Vec::new();
+    for (name, payload) in cards {
+        match card_with_emblem(oracle, name, payload, emblem) {
+            Ok(Some(encoded)) => {
+                events.push(format!("{name} now carries the emblem {}", emblem.map(|e| e.1.to_string()).unwrap_or_else(|| "(none)".into())));
+                changed.push((name.clone(), encoded));
+            }
+            Ok(None) => {}
+            Err(e) => events.push(format!("⛔ emblem: {name} kept as it was ({e:#})")),
+        }
+    }
+    (changed, events)
+}
+
+/// The store's roster cards with the character's equipped emblem written in (and kept in the store,
+/// so the next ask finds them current). The emblem is read from the decoded profile (decoded from the
+/// served payload when no object is held); a card or profile that does not decode keeps its bytes.
+fn cards_following_emblem(cards: Vec<(String, Vec<u8>)>, object: Option<Vec<u8>>, payload: Option<Vec<u8>>) -> Vec<(String, Vec<u8>)> {
+    if !cards.iter().any(|(n, _)| n.starts_with("f0t1-") || n.starts_with("f2t1-")) {
+        return cards;
+    }
+    let oracle = crate::vendor::oracle_path();
+    let object = match (object, payload) {
+        (Some(o), _) => o,
+        (None, Some(p)) => match crate::vendor::decode_object(&oracle, "0x80801743", &p, "emblem-profile") {
+            Ok(o) => o,
+            Err(e) => {
+                tracing::warn!("      ⛔ player store: the profile did not decode for the cards' emblem ({e:#}); cards served as stored");
+                return cards;
+            }
+        },
+        (None, None) => return cards,
+    };
+    if object.len() != layout::OBJECT_BYTES {
+        return cards;
+    }
+    let (changed, events) = emblem_card_changes(&oracle, &cards, equipped_emblem(&object));
+    if changed.is_empty() && events.is_empty() {
+        return cards;
+    }
+    let mut cards = cards;
+    for (name, payload) in &changed {
+        if let Some(c) = cards.iter_mut().find(|c| &c.0 == name) {
+            c.1 = payload.clone();
+        }
+    }
+    with("roster emblem", |s| {
+        if !changed.is_empty() {
+            s.put_cards(changed);
+            s.touch("roster cards carry the equipped emblem");
+        }
+        Ok(events)
+    });
+    cards
+}
+
+/// The roster cards: the store's (carrying the equipped emblem), or `D1_ROSTER_DIR`'s.
 pub fn roster_cards() -> Option<Vec<(String, Vec<u8>)>> {
-    match view(|s| s.chr().roster.iter().map(|c| (c.name.clone(), c.payload.clone())).collect::<Vec<_>>()) {
-        Some(cards) => Some(cards),
+    match view(|s| (s.chr().roster.iter().map(|c| (c.name.clone(), c.payload.clone())).collect::<Vec<_>>(), s.chr().profile_object.clone(), s.chr().profile.clone())) {
+        Some((cards, object, payload)) => Some(cards_following_emblem(cards, object, payload)),
         None => read_roster_dir(&std::env::var("D1_ROSTER_DIR").ok().filter(|d| !d.is_empty())?),
     }
 }
@@ -3336,6 +3614,119 @@ mod tests {
             o[e..e + 2].copy_from_slice(&[0xFF, 0xFF]);
         }
         o
+    }
+
+    const EMBLEM_SOID: u64 = 0xD100_0000_0000_0601;
+
+    fn emblem_profile(equipped: bool) -> Vec<u8> {
+        let mut o = profile_object();
+        let e = crate::store::PROFILE_SLOTS + 32 * 210;
+        o[e..e + 2].copy_from_slice(&829u16.to_le_bytes());
+        o[e + 8..e + 16].copy_from_slice(&EMBLEM_SOID.to_le_bytes());
+        if equipped {
+            o[layout::EQUIPPED + 96..layout::EQUIPPED + 104].copy_from_slice(&EMBLEM_SOID.to_le_bytes());
+        }
+        o
+    }
+
+    /// The emblem is equipped[12] (+0x2BE0): found in bucket 0x19, equipped when held and bare, and a
+    /// new one goes into the first empty emblem slot.
+    #[test]
+    fn the_equipped_emblem_is_read_equipped_and_added() {
+        assert_eq!(equipped_emblem(&profile_object()), None);
+        assert_eq!(equipped_emblem(&emblem_profile(false)), None);
+        assert_eq!(equipped_emblem(&emblem_profile(true)), Some((EMBLEM_SOID, 829)));
+        let mut held = emblem_profile(false);
+        assert_eq!(equip_held_emblem(&mut held), Some((EMBLEM_SOID, 829)));
+        assert_eq!(&held[0x2BE0..0x2BE8], &EMBLEM_SOID.to_le_bytes());
+        assert_eq!(equip_held_emblem(&mut held), None, "already equipped: left alone");
+        assert_eq!(equip_held_emblem(&mut profile_object()), None, "nothing held");
+        let mut p = profile_object();
+        assert_eq!(add_equipped_emblem(&mut p, 829, EMBLEM_SOID), Some(210));
+        assert_eq!(equipped_emblem(&p), Some((EMBLEM_SOID, 829)));
+        assert_eq!(add_equipped_emblem(&mut p, 830, EMBLEM_SOID + 1), Some(211));
+    }
+
+    /// A held, bare emblem is equipped at sign-on, and the object is stale for the re-encode.
+    #[test]
+    fn a_held_emblem_is_equipped_at_signon() {
+        let d = tempdir("emblem-signon");
+        let mut s = open(&d.0, &lab_sources());
+        s.chr_mut().profile_object = None;
+        s.chr_mut().summary = None;
+        let held = emblem_profile(false);
+        assert!(s.equip_held_emblem_at_signon(|_| Ok(held.clone())));
+        let c = s.chr();
+        assert!(c.profile_stale);
+        assert_eq!(equipped_emblem(c.profile_object.as_ref().unwrap()), Some((EMBLEM_SOID, 829)));
+        assert!(c.summary.as_ref().unwrap().equipped.contains_key(&12));
+        // Already equipped (the summary says so): no decode.
+        assert!(!s.equip_held_emblem_at_signon(|_| panic!("an equipped emblem needs no decode")));
+        // Nothing held, or a profile that does not decode: unchanged.
+        s.chr_mut().profile_object = None;
+        s.chr_mut().summary = None;
+        assert!(!s.equip_held_emblem_at_signon(|_| Ok(profile_object())));
+        assert!(!s.equip_held_emblem_at_signon(|_| anyhow::bail!("no codec")));
+        assert!(s.chr().profile_object.is_none());
+    }
+
+    /// The card writers set what the client reads: the roster card's u16 at +0x20, the peer view's
+    /// element 12 (SOID at +8, content at +0x10); none is 0xFFFF.
+    #[test]
+    fn the_card_writers_set_the_emblem_fields() {
+        let mut roster = vec![0u8; 48];
+        assert!(write_roster_emblem(&mut roster, Some(829)));
+        assert_eq!(&roster[0x20..0x22], &829u16.to_le_bytes());
+        assert!(write_roster_emblem(&mut roster, None));
+        assert_eq!(&roster[0x20..0x22], &[0xFF, 0xFF]);
+        assert!(!write_roster_emblem(&mut roster[..0x21], Some(1)));
+        let mut peer = vec![0u8; 2632];
+        assert!(write_peer_emblem(&mut peer, Some((EMBLEM_SOID, 829))));
+        assert_eq!(&peer[0x558..0x560], &EMBLEM_SOID.to_le_bytes());
+        assert_eq!(&peer[0x560..0x562], &829u16.to_le_bytes());
+        assert!(write_peer_emblem(&mut peer, None));
+        assert_eq!(&peer[0x558..0x560], &[0u8; 8]);
+        assert_eq!(&peer[0x560..0x562], &[0xFF, 0xFF]);
+        assert!(!write_peer_emblem(&mut peer[..0x560], None));
+    }
+
+    /// The fixture cards, re-encoded with the client's codec to carry an emblem, decode back with it;
+    /// with nothing equipped they read 0xFFFF. Needs the owned eboot (`D1_EBOOT`) for the schemas.
+    #[test]
+    fn re_encoded_cards_carry_the_emblem() {
+        if !std::env::var_os("D1_EBOOT").is_some_and(|p| Path::new(&p).exists()) {
+            eprintln!("SKIP: set D1_EBOOT to the owned build 56578 executable (the codec's schemas)");
+            return;
+        }
+        let dir = fixtures().join("characters/rosters-f0-tutorial");
+        let read = |n: &str| std::fs::read(dir.join(n)).unwrap();
+        let (f0, f2) = (read("f0t1-d100000000000501.bin"), read("f2t1-d100000000000501.bin"));
+        let oracle = "unused";
+        let decode = |tag: &str, p: &[u8]| crate::vendor::decode_object(oracle, tag, p, "t").unwrap();
+        let emblem = Some((EMBLEM_SOID, 829));
+        // Fixtures carry no emblem: nothing equipped changes nothing (no re-encode).
+        assert!(card_with_emblem(oracle, "f2t1-d100000000000501.bin", &f2, None).unwrap().is_none());
+        assert!(card_with_emblem(oracle, "f0t1-d100000000000501.bin", &f0, None).unwrap().is_none());
+        // Other cards are left alone.
+        assert!(card_with_emblem(oracle, "f2t0-d100000000000001.bin", &f2, emblem).unwrap().is_none());
+        let new2 = card_with_emblem(oracle, "f2t1-d100000000000501.bin", &f2, emblem).unwrap().expect("re-encoded");
+        let o2 = decode(ROSTER_CARD_TAG, &new2);
+        assert_eq!(&o2[0x20..0x22], &829u16.to_le_bytes());
+        let new0 = card_with_emblem(oracle, "f0t1-d100000000000501.bin", &f0, emblem).unwrap().expect("re-encoded");
+        let o0 = decode(PEER_VIEW_TAG, &new0);
+        assert_eq!(&o0[0x558..0x560], &EMBLEM_SOID.to_le_bytes());
+        assert_eq!(&o0[0x560..0x562], &829u16.to_le_bytes());
+        // The rest of the card is untouched.
+        let before = decode(PEER_VIEW_TAG, &f0);
+        let diff: Vec<usize> = (0..before.len()).filter(|&i| before[i] != o0[i]).collect();
+        assert!(diff.iter().all(|i| (0x558..0x562).contains(i)), "only the emblem element changed: {diff:x?}");
+        // The emblem unequipped again: 0xFFFF and no instance.
+        let back2 = card_with_emblem(oracle, "f2t1-d100000000000501.bin", &new2, None).unwrap().expect("re-encoded");
+        assert_eq!(&decode(ROSTER_CARD_TAG, &back2)[0x20..0x22], &[0xFF, 0xFF]);
+        let back0 = card_with_emblem(oracle, "f0t1-d100000000000501.bin", &new0, None).unwrap().expect("re-encoded");
+        let b0 = decode(PEER_VIEW_TAG, &back0);
+        assert_eq!(&b0[0x558..0x560], &[0u8; 8]);
+        assert_eq!(&b0[0x560..0x562], &[0xFF, 0xFF]);
     }
 
     /// The post-game: the mid-mission push starts the activity, the outro's push completes it, and

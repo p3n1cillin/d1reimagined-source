@@ -143,6 +143,25 @@ mod tests {
         assert!(store::find_content(&s, Owner::Character(c.character.id), 0x07, titan_helm).is_none());
     }
 
+    /// The retail kit grants an emblem (content 829, the A Guardian Rises capture's new Warlock) in
+    /// every class row; the created Guardian wears it at equipped index 12. (That retail equipped it
+    /// at creation is inferred.)
+    #[test]
+    fn the_retail_kit_equips_its_emblem() {
+        let kit = parse_kit(include_str!("../../../../fixtures/56578/characters/starting-kit-retail.tsv"));
+        assert_eq!(kit.len(), 3);
+        for class in 0..3u8 {
+            assert!(kit[&class].contains(&(0x19, 829)), "class {class}'s row names the emblem");
+            let mut s = MemoryStore::new();
+            let made = create(&mut s, crate::tables::tables(), &kit, 0, 0, class, vec![]).unwrap();
+            let (_, _, soid) = *made.kit.iter().find(|(b, _, _)| *b == 0x19).expect("the emblem is in the kit");
+            assert_ne!(soid, 0);
+            assert_eq!(s.equipped(made.character.id)[12], soid, "the emblem is equipped at index 12");
+            let (_, held) = store::find_content(&s, Owner::Character(made.character.id), 0x19, 829).expect("the emblem bucket holds 829");
+            assert_eq!(held.instance, soid);
+        }
+    }
+
     #[test]
     fn a_bad_identity_or_kit_is_refused() {
         let t = crate::tables::tables();
