@@ -48,9 +48,12 @@
     {
      "id": "the-spire",
      "name": "Opening the Vault",
-     "begins_on": {
-      "script_phase": "landing_phase01"
-     },
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "landing_phase01"
+      }
+     ],
      "checkpoint": false,
      "darkness": false,
      "boss": null,
@@ -62,9 +65,12 @@
     {
      "id": "confluxes",
      "name": "The Confluxes",
-     "begins_on": {
-      "script_phase": "bridge_phase01"
-     },
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "bridge_phase01"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": null,
@@ -91,9 +97,12 @@
     {
      "id": "oracles",
      "name": "The Oracles",
-     "begins_on": {
-      "script_phase": "bridge_phase02"
-     },
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "bridge_phase02"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": null,
@@ -105,9 +114,12 @@
     {
      "id": "templar",
      "name": "The Templar",
-     "begins_on": {
-      "script_phase": "bridge_phase03"
-     },
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "bridge_phase03"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": "The Templar",
@@ -150,9 +162,12 @@
     {
      "id": "gorgons-labyrinth",
      "name": "The Gorgons' Labyrinth",
-     "begins_on": {
-      "script_phase": "pit_phase00"
-     },
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "pit_phase00"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": null,
@@ -164,9 +179,12 @@
     {
      "id": "the-jump",
      "name": "The Glass Throne approach",
-     "begins_on": {
-      "script_phase": "throne_phase00"
-     },
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "throne_phase00"
+      }
+     ],
      "checkpoint": true,
      "darkness": false,
      "boss": null,
@@ -178,9 +196,12 @@
     {
      "id": "gatekeepers",
      "name": "The Gatekeepers",
-     "begins_on": {
-      "script_phase": "throne_phase01"
-     },
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "throne_phase01"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": null,
@@ -210,9 +231,12 @@
     {
      "id": "atheon",
      "name": "Atheon, Time's Conflux",
-     "begins_on": {
-      "script_phase": "throne_phase02"
-     },
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "throne_phase02"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": "Atheon, Time's Conflux",
@@ -317,9 +341,14 @@
     {
      "id": "the-abyss",
      "name": "The Abyss",
-     "begins_on": {
-      "script_phase": "raid1_abyss_maze_phase"
-     },
+     "begins_on": [
+      {
+       "slice_entered": 16
+      },
+      {
+       "script_phase": "raid1_abyss_maze_phase"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": null,
@@ -355,9 +384,14 @@
     {
      "id": "the-bridge",
      "name": "The Bridge",
-     "begins_on": {
-      "script_phase": "raid1_lens_bridge_phase"
-     },
+     "begins_on": [
+      {
+       "slice_entered": 32
+      },
+      {
+       "script_phase": "raid1_lens_bridge_phase"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": null,
@@ -386,9 +420,14 @@
     {
      "id": "ir-yut",
      "name": "Ir Yut, the Deathsinger",
-     "begins_on": {
-      "script_phase": "raid1_lens_council_phase"
-     },
+     "begins_on": [
+      {
+       "trigger": "0xf8b8a075/29/46"
+      },
+      {
+       "script_phase": "raid1_lens_council_phase"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": "Ir Yut, the Deathsinger",
@@ -429,9 +468,14 @@
     {
      "id": "crota",
      "name": "Crota, Son of Oryx",
-     "begins_on": {
-      "script_phase": "raid1_lens_finale_phase"
-     },
+     "begins_on": [
+      {
+       "trigger": "0xcbf226c5/29/58"
+      },
+      {
+       "script_phase": "raid1_lens_finale_phase"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": "Crota, Son of Oryx",
@@ -537,9 +581,12 @@
     {
      "id": "hall-of-souls",
      "name": "The Hall of Souls",
-     "begins_on": {
-      "script_phase": "ring_of_blood_phase"
-     },
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "ring_of_blood_phase"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": null,
@@ -563,9 +610,12 @@
     {
      "id": "tomb-ships",
      "name": "The Tomb Ships",
-     "begins_on": {
-      "script_phase": "platforming_phase"
-     },
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "platforming_phase"
+      }
+     ],
      "checkpoint": false,
      "darkness": true,
      "boss": null,
@@ -577,9 +627,12 @@
     {
      "id": "annihilator-totems",
      "name": "The Annihilator Totems",
-     "begins_on": {
-      "script_phase": "control_phase"
-     },
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "control_phase"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": null,
@@ -608,9 +661,12 @@
     {
      "id": "warpriest",
      "name": "The Warpriest",
-     "begins_on": {
-      "script_phase": "knight_boss_phase"
-     },
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "knight_boss_phase"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": "The Warpriest",
@@ -647,9 +703,12 @@
     {
      "id": "golgoroth",
      "name": "Golgoroth",
-     "begins_on": {
-      "script_phase": "ogre_boss_phase"
-     },
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "ogre_boss_phase"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": "Golgoroth",
@@ -686,9 +745,12 @@
     {
      "id": "daughters",
      "name": "The Daughters of Oryx",
-     "begins_on": {
-      "script_phase": "scepter_phase"
-     },
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "scepter_phase"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": "The Daughters of Oryx",
@@ -715,9 +777,12 @@
     {
      "id": "oryx",
      "name": "Oryx, the Taken King",
-     "begins_on": {
-      "script_phase": "oryx_boss_phase"
-     },
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "oryx_boss_phase"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": "Oryx, the Taken King",
@@ -820,9 +885,12 @@
     {
      "id": "entering-the-wall",
      "name": "Entering the Wall",
-     "begins_on": {
-      "script_phase": "foundry_phase"
-     },
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "foundry_phase"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": null,
@@ -847,9 +915,12 @@
     {
      "id": "vosik",
      "name": "Vosik, the Archpriest",
-     "begins_on": {
-      "script_phase": "nest_boss_phase"
-     },
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "nest_boss_phase"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": "Vosik, the Archpriest",
@@ -886,9 +957,12 @@
     {
      "id": "siege-engine",
      "name": "The Siege Engine",
-     "begins_on": {
-      "script_phase": "horizon_phase"
-     },
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "horizon_phase"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": null,
@@ -919,9 +993,12 @@
     {
      "id": "perfection-complex",
      "name": "The Perfection Complex",
-     "begins_on": {
-      "script_phase": "guard_caves_phase"
-     },
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "guard_caves_phase"
+      }
+     ],
      "checkpoint": false,
      "darkness": true,
      "boss": null,
@@ -948,9 +1025,12 @@
     {
      "id": "aksis",
      "name": "Aksis, Archon Prime",
-     "begins_on": {
-      "script_phase": "guard_boss_phase"
-     },
+     "begins_on": [
+      "previous_complete",
+      {
+       "script_phase": "guard_boss_phase"
+      }
+     ],
      "checkpoint": true,
      "darkness": true,
      "boss": "Aksis, Archon Prime",

@@ -603,6 +603,8 @@ pub struct ActivityInstance {
     /// ([`crate::activity_driver`]), when `D1_AH_ACTIVITY_FRAMEWORK` installed the framework and
     /// a definition runs the launched hash. `None` otherwise: nothing changes.
     run_driver: Option<crate::activity_driver::RunDriver>,
+    /// The framework's "no definition" line was logged for this run (it logs once, not per join).
+    framework_gap_logged: bool,
     /// The identities that joined (the run's players).
     framework_players: Vec<crate::rewards::CharacterRef>,
     /// ── stream R hook ── `D1_AH_CRUCIBLE=1`: this connection's part in a Crucible match
@@ -856,6 +858,7 @@ impl ActivityInstance {
             shared_scripts: None,
             public: None,
             run_driver: None,
+            framework_gap_logged: false,
             framework_players: Vec::new(),
             crucible: None, // stream R
         }
@@ -2015,9 +2018,14 @@ impl ActivityInstance {
                     .into_iter()
                     .flatten()
                     .find(|h| fw.lib.by_hash(*h).is_some());
-                if hash.is_none() {
-                    if let Some(h) = fw.activity_hash(launched, self.activity_index) {
-                        tracing::info!("activity framework: no definition for {h:#010x}");
+                if hash.is_none() && !self.framework_gap_logged {
+                    self.framework_gap_logged = true;
+                    match fw.activity_hash(launched, self.activity_index) {
+                        Some(h) => tracing::info!("activity framework: no definition for {h:#010x}"),
+                        None => tracing::info!(
+                            "activity framework: no activity hash (no launched activity, and index {} is not in the activity table)",
+                            self.activity_index
+                        ),
                     }
                 }
                 match (self.run_driver.as_mut(), hash) {
@@ -2026,6 +2034,7 @@ impl ActivityInstance {
                     }
                     (_, Some(h)) => {
                         self.run_driver = RunDriver::start_installed(h, &self.framework_players, scripted).map(|(d, _)| d);
+                        self.framework_gap_logged = false;
                         if let Some(d) = &self.run_driver {
                             tracing::info!(
                                 "⭐ activity framework: running {} for activity {h:#010x} ({})",

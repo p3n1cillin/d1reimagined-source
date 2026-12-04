@@ -324,7 +324,9 @@ def raid_defs(catalog, sequences, community, prior=None):
                 e['evidence'] = was['evidence']
             if eid in pairs:
                 # A scripted run opens the encounter at this phase (it ignores slice sets and triggers).
-                e['begins_on'] = {'script_phase': pairs[eid]}
+                # Keep the existing opener (the capture's, or previous_complete) and add the phase beside it.
+                phase = {'script_phase': pairs[eid]}
+                e['begins_on'] = [e['begins_on'], phase]
                 note = f"LAB stand-in: a scripted run opens it at script phase {pairs[eid]} of {script['bundle']} (ours)"
                 if e['evidence']['kind'] == 'live-capture':
                     e['evidence'] = ev('live-capture', e['evidence']['source'].split('. LAB stand-in:')[0] + '. ' + note)

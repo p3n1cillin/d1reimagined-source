@@ -23,6 +23,11 @@ def load_generator():
     return mod
 
 
+def openers(encounter):
+    b = encounter['begins_on']
+    return b if isinstance(b, list) else [b]
+
+
 class RaidScriptPhases(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -41,9 +46,15 @@ class RaidScriptPhases(unittest.TestCase):
         for name, (folder, pairs) in self.gen.RAID_PHASE_FOR.items():
             by_id = {e['id']: e for e in self.raids[name]['encounters']}
             for eid, phase in pairs.items():
-                self.assertEqual(by_id[eid]['begins_on'], {'script_phase': phase}, f'{name}/{eid}')
+                self.assertIn({'script_phase': phase}, openers(by_id[eid]), f'{name}/{eid}')
             order = [self.raids[name]['script']['phases'].index(p) for p in pairs.values()]
             self.assertEqual(order, sorted(order), f'{name}: phases in play order')
+
+    def test_capture_openers_are_kept_beside_the_phase(self):
+        for e in self.raids["Crota's End"]['encounters']:
+            kinds = {next(iter(o)) if isinstance(o, dict) else o for o in openers(e)}
+            self.assertIn('script_phase', kinds, e['id'])
+            self.assertTrue(kinds & {'slice_entered', 'trigger'}, f"{e['id']} keeps the capture's opener")
 
     def test_a_count_mismatch_is_recorded(self):
         for name, r in self.raids.items():
