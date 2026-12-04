@@ -918,6 +918,12 @@ impl Store {
         if self.chr().summary.as_ref().is_some_and(|m| m.equipped.iter().any(|(i, _)| *i as usize == EMBLEM_INDEX)) {
             return false;
         }
+        // With a summary, the inventory says cheaply whether the emblem bucket holds anything.
+        if let (Some(m), Some(slots)) = (self.chr().summary.as_ref(), emblem_slots()) {
+            if !m.inventory.iter().any(|(slot, ..)| slots.contains(slot)) {
+                return false;
+            }
+        }
         let mut object = match self.chr().profile_object.clone() {
             Some(o) => o,
             None => {
@@ -2187,7 +2193,10 @@ pub fn apply_created_look(look: [u8; d1_bap::character_lifecycle::LOOK_BYTES]) {
                             }
                             None => events.push(format!("⛔ emblem {content}: no empty slot in the emblem bucket; not added")),
                         },
-                        Err(e) => events.push(format!("⛔ emblem {content} not added ({e:#})")),
+                        Err(e) => {
+                            tracing::warn!("      ⛔ player store: emblem {content} not added to the created Guardian ({e:#})");
+                            events.push(format!("⛔ emblem {content} not added ({e:#})"));
+                        }
                     }
                 }
             }
@@ -2267,18 +2276,24 @@ const EMBLEM_BUCKET: u8 = 0x19;
 const EMBLEM_INDEX: usize = 12;
 /// A card's "no emblem" content index.
 const NO_EMBLEM: u16 = 0xFFFF;
-/// The roster card (family 2, type 1; 48 B): its emblem content index is the u16 at +0x20.
+/// The roster card (family 2, type 1, `0x80801810`, 48 B): its emblem content index is the u16 at
+/// +0x20. Source: d1-oracle `roster::OFF_CARD_EMBLEM`, the reader `0xA2DF72 movzx esi,word [r15+0x20]`
+/// (build 56578) and the descriptor-derived field the oracle's roster decoder names "emblem"; the
+/// fixtures' f2t1 cards read 0xFFFF there. (Not re-measured in game by this change.)
 const ROSTER_CARD_TAG: &str = "0x80801810";
 const ROSTER_CARD_EMBLEM_AT: usize = 0x20;
-/// The peer view's equipment array: 20 elements of 64 B from +0x250. An element holds the item's
-/// instance SOID at +8 and its content index (u16) at +0x10; the emblem is element 12. The other
-/// fields of an emblem element stay as the card has them: the art arrangement (+0x14) and the eight
-/// extras (+0x16) are 0xFFFF for an emblem (item-art-arrangement: content 1512 has arrangement
-/// 65535), as the card's empty element already carries.
-const PEER_EQUIPMENT_AT: usize = 0x250;
+/// The peer view (`0x808017FD`, family 0 type 1): the shared `0x80801855` block sits at +0x30
+/// (d1-oracle `character::PEER_BLOCK`) and its equipment summary is 0x1E8 into the block, i.e. +0x218
+/// (the family-3/1 card's +0x250 minus its block at +0x68, `character::OFF_EQUIPMENT`). Elements are
+/// 64 B: instance SOID at +0, content index u16 at +8 (`EQUIP_ITEM_SOID`, `EQUIP_CONTENT_INDEX`). The
+/// emblem is element 12 (+0x518; fixtures: SOID 0, content 1512), after the Ghost at element 11. The
+/// other fields (art arrangement, extras) stay as the card has them: an emblem's arrangement is 0xFFFF
+/// (item-art-arrangement: content 1512 -> 65535).
+const PEER_BLOCK: usize = 0x30;
+const PEER_EQUIPMENT_AT: usize = PEER_BLOCK + (0x250 - 0x68);
 const PEER_EQUIPMENT_STRIDE: usize = 64;
-const PEER_ELEMENT_SOID: usize = 8;
-const PEER_ELEMENT_CONTENT: usize = 0x10;
+const PEER_ELEMENT_SOID: usize = 0;
+const PEER_ELEMENT_CONTENT: usize = 8;
 
 fn emblem_slots() -> Option<std::ops::Range<u16>> {
     let info = crate::store::bucket(EMBLEM_BUCKET).filter(|i| i.scope == 0)?;
@@ -2342,11 +2357,11 @@ pub fn add_equipped_emblem(profile: &mut [u8], content: u16, instance: u64) -> O
     Some(slot)
 }
 
-/// Write the emblem's content index into a decoded roster card (`0x80801810`); 0xFFFF for none.
-pub fn write_roster_emblem(card: &mut [u8], emblem: Option<u16>) -> bool {
+/// Write the emblem's content index into a decoded roster card (`0x80801810`).
+pub fn write_roster_emblem(card: &mut [u8], content: u16) -> bool {
     match card.get_mut(ROSTER_CARD_EMBLEM_AT..ROSTER_CARD_EMBLEM_AT + 2) {
         Some(at) => {
-            at.copy_from_slice(&emblem.unwrap_or(NO_EMBLEM).to_le_bytes());
+            at.copy_from_slice(&content.to_le_bytes());
             true
         }
         None => false,
@@ -2354,11 +2369,10 @@ pub fn write_roster_emblem(card: &mut [u8], emblem: Option<u16>) -> bool {
 }
 
 /// Write the emblem into element 12 of a decoded peer view's equipment array: its instance and
-/// content index; none is SOID 0 and content 0xFFFF.
-pub fn write_peer_emblem(card: &mut [u8], emblem: Option<(u64, u16)>) -> bool {
+/// content index.
+pub fn write_peer_emblem(card: &mut [u8], (soid, content): (u64, u16)) -> bool {
     let at = PEER_EQUIPMENT_AT + PEER_EQUIPMENT_STRIDE * EMBLEM_INDEX;
     let Some(element) = card.get_mut(at..at + PEER_EQUIPMENT_STRIDE) else { return false };
-    let (soid, content) = emblem.unwrap_or((0, NO_EMBLEM));
     element[PEER_ELEMENT_SOID..PEER_ELEMENT_SOID + 8].copy_from_slice(&soid.to_le_bytes());
     element[PEER_ELEMENT_CONTENT..PEER_ELEMENT_CONTENT + 2].copy_from_slice(&content.to_le_bytes());
     true
@@ -2379,10 +2393,12 @@ fn card_emblem(tag: &str, obj: &[u8]) -> Option<(u64, u16)> {
 }
 
 /// Re-encode a roster card (`f2t1-*`, tag `0x80801810`) or peer view (`f0t1-*`, `0x808017FD`) so it
-/// carries `emblem` (the character's equipped emblem). Ok(None) when the card has none of those
-/// tags or already carries it (it keeps its served bytes). The re-encoded card is decoded again and
-/// must read back the same emblem; any failure is an Err and the caller keeps the card as it was.
+/// carries `emblem`, the character's equipped emblem. Ok(None) when the card has neither tag or
+/// already carries it (it keeps its served bytes). With no emblem equipped the cards stay exactly as
+/// served (the fixtures' default is kept). The re-encoded card is decoded again and must read back
+/// the same emblem; any failure is an Err and the caller keeps the card as it was.
 fn card_with_emblem(oracle: &str, name: &str, payload: &[u8], emblem: Option<(u64, u16)>) -> anyhow::Result<Option<Vec<u8>>> {
+    let Some(emblem) = emblem else { return Ok(None) };
     let tag = if name.starts_with("f0t1-") {
         PEER_VIEW_TAG
     } else if name.starts_with("f2t1-") {
@@ -2392,87 +2408,94 @@ fn card_with_emblem(oracle: &str, name: &str, payload: &[u8], emblem: Option<(u6
     };
     let mut obj = crate::vendor::decode_object(oracle, tag, payload, "emblem-card")?;
     let before = obj.clone();
-    let wrote = if tag == ROSTER_CARD_TAG {
-        write_roster_emblem(&mut obj, emblem.map(|e| e.1))
-    } else {
-        write_peer_emblem(&mut obj, emblem)
-    };
+    let wrote = if tag == ROSTER_CARD_TAG { write_roster_emblem(&mut obj, emblem.1) } else { write_peer_emblem(&mut obj, emblem) };
     anyhow::ensure!(wrote, "the decoded card is too short");
     if obj == before {
         return Ok(None);
     }
     let encoded = crate::vendor::encode(oracle, tag, &obj, &crate::vendor::unique_name("emblem-card"))?.0;
     let back = crate::vendor::decode_object(oracle, tag, &encoded, "emblem-card-check")?;
-    let want = if tag == ROSTER_CARD_TAG { emblem.map(|e| (0, e.1)).unwrap_or((0, NO_EMBLEM)) } else { emblem.unwrap_or((0, NO_EMBLEM)) };
+    let want = if tag == ROSTER_CARD_TAG { (0, emblem.1) } else { emblem };
     anyhow::ensure!(card_emblem(tag, &back) == Some(want), "the re-encoded card does not read back the emblem");
     Ok(Some(encoded))
 }
 
-/// Each roster card of `cards` made to carry `emblem`; returns the cards that changed.
-fn emblem_card_changes(oracle: &str, cards: &[(String, Vec<u8>)], emblem: Option<(u64, u16)>) -> (Vec<(String, Vec<u8>)>, Vec<String>) {
-    let mut changed = Vec::new();
-    let mut events = Vec::new();
-    for (name, payload) in cards {
-        match card_with_emblem(oracle, name, payload, emblem) {
-            Ok(Some(encoded)) => {
-                events.push(format!("{name} now carries the emblem {}", emblem.map(|e| e.1.to_string()).unwrap_or_else(|| "(none)".into())));
-                changed.push((name.clone(), encoded));
-            }
-            Ok(None) => {}
-            Err(e) => events.push(format!("⛔ emblem: {name} kept as it was ({e:#})")),
-        }
-    }
-    (changed, events)
+/// `(card name, payload hash, emblem)` triples already settled: that payload carries (or needs no
+/// change for) that emblem, so a later serve skips the decode and encode.
+fn settled() -> &'static Mutex<std::collections::HashSet<(String, u64, Option<(u64, u16)>)>> {
+    static S: OnceLock<Mutex<std::collections::HashSet<(String, u64, Option<(u64, u16)>)>>> = OnceLock::new();
+    S.get_or_init(Default::default)
 }
 
-/// The store's roster cards with the character's equipped emblem written in (and kept in the store,
-/// so the next ask finds them current). The emblem is read from the decoded profile (decoded from the
-/// served payload when no object is held); a card or profile that does not decode keeps its bytes.
-fn cards_following_emblem(cards: Vec<(String, Vec<u8>)>, object: Option<Vec<u8>>, payload: Option<Vec<u8>>) -> Vec<(String, Vec<u8>)> {
+fn payload_hash(payload: &[u8]) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    payload.hash(&mut h);
+    h.finish()
+}
+
+/// The store's roster cards with the character's equipped emblem written in and kept in the store,
+/// all under the caller's one lock. The emblem is read from the decoded profile object; with none
+/// held, the summary says whether any emblem is equipped (none: the cards stay as served), and only
+/// otherwise is the served profile decoded. A card or profile that does not decode keeps its bytes.
+fn cards_following_emblem(s: &mut Store) -> Vec<(String, Vec<u8>)> {
+    let mut cards: Vec<(String, Vec<u8>)> = s.chr().roster.iter().map(|c| (c.name.clone(), c.payload.clone())).collect();
     if !cards.iter().any(|(n, _)| n.starts_with("f0t1-") || n.starts_with("f2t1-")) {
         return cards;
     }
-    let oracle = crate::vendor::oracle_path();
-    let object = match (object, payload) {
-        (Some(o), _) => o,
-        (None, Some(p)) => match crate::vendor::decode_object(&oracle, "0x80801743", &p, "emblem-profile") {
-            Ok(o) => o,
-            Err(e) => {
-                tracing::warn!("      ⛔ player store: the profile did not decode for the cards' emblem ({e:#}); cards served as stored");
-                return cards;
+    let emblem = match s.chr().profile_object.as_ref() {
+        Some(o) => equipped_emblem(o),
+        None if s.chr().summary.as_ref().is_some_and(|m| !m.equipped.contains_key(&(EMBLEM_INDEX as u8))) => None,
+        None => {
+            let Some(p) = s.chr().profile.clone() else { return cards };
+            match crate::vendor::decode_object(&crate::vendor::oracle_path(), "0x80801743", &p, "emblem-profile") {
+                Ok(o) if o.len() == layout::OBJECT_BYTES => equipped_emblem(&o),
+                Ok(_) => return cards,
+                Err(e) => {
+                    tracing::warn!("      ⛔ player store: the profile did not decode for the cards' emblem ({e:#}); cards served as stored");
+                    return cards;
+                }
             }
-        },
-        (None, None) => return cards,
+        }
     };
-    if object.len() != layout::OBJECT_BYTES {
-        return cards;
-    }
-    let (changed, events) = emblem_card_changes(&oracle, &cards, equipped_emblem(&object));
-    if changed.is_empty() && events.is_empty() {
-        return cards;
-    }
-    let mut cards = cards;
-    for (name, payload) in &changed {
-        if let Some(c) = cards.iter_mut().find(|c| &c.0 == name) {
-            c.1 = payload.clone();
+    let Some(emblem) = emblem else { return cards };
+    let oracle = crate::vendor::oracle_path();
+    let mut changed = Vec::new();
+    for (name, payload) in cards.iter_mut() {
+        let key = (name.clone(), payload_hash(payload), Some(emblem));
+        if settled().lock().map(|g| g.contains(&key)).unwrap_or(false) {
+            continue;
+        }
+        match card_with_emblem(&oracle, name, payload, Some(emblem)) {
+            Ok(Some(encoded)) => {
+                tracing::warn!("      💾 roster emblem: {name} now carries the emblem {} (instance {:#x})", emblem.1, emblem.0);
+                *payload = encoded.clone();
+                changed.push((name.clone(), encoded));
+            }
+            Ok(None) => {}
+            Err(e) => {
+                tracing::warn!("      ⛔ roster emblem: {name} kept as it was ({e:#})");
+                continue;
+            }
+        }
+        if let Ok(mut g) = settled().lock() {
+            g.insert((name.clone(), payload_hash(payload), Some(emblem)));
         }
     }
-    with("roster emblem", |s| {
-        if !changed.is_empty() {
-            s.put_cards(changed);
-            s.touch("roster cards carry the equipped emblem");
-        }
-        Ok(events)
-    });
+    if !changed.is_empty() {
+        s.put_cards(changed);
+        s.touch("roster cards carry the equipped emblem");
+    }
     cards
 }
 
-/// The roster cards: the store's (carrying the equipped emblem), or `D1_ROSTER_DIR`'s.
+/// The roster cards: the store's (carrying the equipped emblem), or `D1_ROSTER_DIR`'s. Without
+/// `D1_STORE=1` there is no store and the directory is read untouched.
 pub fn roster_cards() -> Option<Vec<(String, Vec<u8>)>> {
-    match view(|s| (s.chr().roster.iter().map(|c| (c.name.clone(), c.payload.clone())).collect::<Vec<_>>(), s.chr().profile_object.clone(), s.chr().profile.clone())) {
-        Some((cards, object, payload)) => Some(cards_following_emblem(cards, object, payload)),
-        None => read_roster_dir(&std::env::var("D1_ROSTER_DIR").ok().filter(|d| !d.is_empty())?),
+    if let Some(cards) = current_store().and_then(|m| m.lock().ok().map(|mut s| cards_following_emblem(&mut s))) {
+        return Some(cards);
     }
+    read_roster_dir(&std::env::var("D1_ROSTER_DIR").ok().filter(|d| !d.is_empty())?)
 }
 
 /// Decode `payload` with the client's codec off the caller's task, then adopt it.
@@ -3668,30 +3691,34 @@ mod tests {
         assert!(!s.equip_held_emblem_at_signon(|_| Ok(profile_object())));
         assert!(!s.equip_held_emblem_at_signon(|_| anyhow::bail!("no codec")));
         assert!(s.chr().profile_object.is_none());
+        // A summary showing nothing in the emblem bucket: no decode at all.
+        let none = profile_object();
+        s.chr_mut().summary = Some(summarize(&none, &s.curves));
+        assert!(!s.equip_held_emblem_at_signon(|_| panic!("an empty emblem bucket needs no decode")));
     }
 
     /// The card writers set what the client reads: the roster card's u16 at +0x20, the peer view's
-    /// element 12 (SOID at +8, content at +0x10); none is 0xFFFF.
+    /// element 12 (+0x518: SOID at +0, content at +8). Element 13 and the rest are not touched.
     #[test]
     fn the_card_writers_set_the_emblem_fields() {
         let mut roster = vec![0u8; 48];
-        assert!(write_roster_emblem(&mut roster, Some(829)));
+        assert!(write_roster_emblem(&mut roster, 829));
         assert_eq!(&roster[0x20..0x22], &829u16.to_le_bytes());
-        assert!(write_roster_emblem(&mut roster, None));
-        assert_eq!(&roster[0x20..0x22], &[0xFF, 0xFF]);
-        assert!(!write_roster_emblem(&mut roster[..0x21], Some(1)));
+        assert!(!write_roster_emblem(&mut roster[..0x21], 1));
         let mut peer = vec![0u8; 2632];
-        assert!(write_peer_emblem(&mut peer, Some((EMBLEM_SOID, 829))));
-        assert_eq!(&peer[0x558..0x560], &EMBLEM_SOID.to_le_bytes());
-        assert_eq!(&peer[0x560..0x562], &829u16.to_le_bytes());
-        assert!(write_peer_emblem(&mut peer, None));
-        assert_eq!(&peer[0x558..0x560], &[0u8; 8]);
-        assert_eq!(&peer[0x560..0x562], &[0xFF, 0xFF]);
-        assert!(!write_peer_emblem(&mut peer[..0x560], None));
+        assert!(write_peer_emblem(&mut peer, (EMBLEM_SOID, 829)));
+        assert_eq!(&peer[0x518..0x520], &EMBLEM_SOID.to_le_bytes());
+        assert_eq!(&peer[0x520..0x522], &829u16.to_le_bytes());
+        let touched: Vec<usize> = (0..peer.len()).filter(|&i| peer[i] != 0).collect();
+        assert!(touched.iter().all(|i| (0x518..0x522).contains(i)), "{touched:x?}");
+        assert!(!write_peer_emblem(&mut peer[..0x520], (1, 1)));
+        // Nothing equipped leaves a card as served, without a decode.
+        assert!(card_with_emblem("unused", "f0t1-d100000000000501.bin", &[1, 2, 3], None).unwrap().is_none());
     }
 
-    /// The fixture cards, re-encoded with the client's codec to carry an emblem, decode back with it;
-    /// with nothing equipped they read 0xFFFF. Needs the owned eboot (`D1_EBOOT`) for the schemas.
+    /// The fixture cards, re-encoded with the client's codec to carry an emblem, decode back with it
+    /// and nothing else changed. The fixtures' element 12 is SOID 0, content 1512; their f2t1 +0x20 is
+    /// 0xFFFF. Needs the owned eboot (`D1_EBOOT`) for the native codec's schemas.
     #[test]
     fn re_encoded_cards_carry_the_emblem() {
         if !std::env::var_os("D1_EBOOT").is_some_and(|p| Path::new(&p).exists()) {
@@ -3701,32 +3728,59 @@ mod tests {
         let dir = fixtures().join("characters/rosters-f0-tutorial");
         let read = |n: &str| std::fs::read(dir.join(n)).unwrap();
         let (f0, f2) = (read("f0t1-d100000000000501.bin"), read("f2t1-d100000000000501.bin"));
-        let oracle = "unused";
-        let decode = |tag: &str, p: &[u8]| crate::vendor::decode_object(oracle, tag, p, "t").unwrap();
+        // The native codec directly: a failure here panics rather than quietly taking another path.
+        let decode = |tag: &str, p: &[u8]| d1_rsat::decode(u32::from_str_radix(&tag[2..], 16).unwrap(), p).expect("native decode").object;
+        let before0 = decode(PEER_VIEW_TAG, &f0);
+        let before2 = decode(ROSTER_CARD_TAG, &f2);
+        assert_eq!(&before0[0x518..0x520], &[0u8; 8], "fixture element 12: no instance");
+        assert_eq!(&before0[0x520..0x522], &1512u16.to_le_bytes(), "fixture element 12: content 1512");
+        assert_eq!(&before2[0x20..0x22], &[0xFF, 0xFF], "fixture card: no emblem");
+        let oracle = "unused: the native codec takes these";
         let emblem = Some((EMBLEM_SOID, 829));
-        // Fixtures carry no emblem: nothing equipped changes nothing (no re-encode).
+        // Nothing equipped: left as served. Other cards: left alone.
         assert!(card_with_emblem(oracle, "f2t1-d100000000000501.bin", &f2, None).unwrap().is_none());
-        assert!(card_with_emblem(oracle, "f0t1-d100000000000501.bin", &f0, None).unwrap().is_none());
-        // Other cards are left alone.
         assert!(card_with_emblem(oracle, "f2t0-d100000000000001.bin", &f2, emblem).unwrap().is_none());
         let new2 = card_with_emblem(oracle, "f2t1-d100000000000501.bin", &f2, emblem).unwrap().expect("re-encoded");
         let o2 = decode(ROSTER_CARD_TAG, &new2);
         assert_eq!(&o2[0x20..0x22], &829u16.to_le_bytes());
+        let d2: Vec<usize> = (0..o2.len()).filter(|&i| o2[i] != before2[i]).collect();
+        assert!(d2.iter().all(|i| (0x20..0x22).contains(i)), "{d2:x?}");
         let new0 = card_with_emblem(oracle, "f0t1-d100000000000501.bin", &f0, emblem).unwrap().expect("re-encoded");
         let o0 = decode(PEER_VIEW_TAG, &new0);
-        assert_eq!(&o0[0x558..0x560], &EMBLEM_SOID.to_le_bytes());
-        assert_eq!(&o0[0x560..0x562], &829u16.to_le_bytes());
-        // The rest of the card is untouched.
-        let before = decode(PEER_VIEW_TAG, &f0);
-        let diff: Vec<usize> = (0..before.len()).filter(|&i| before[i] != o0[i]).collect();
-        assert!(diff.iter().all(|i| (0x558..0x562).contains(i)), "only the emblem element changed: {diff:x?}");
-        // The emblem unequipped again: 0xFFFF and no instance.
-        let back2 = card_with_emblem(oracle, "f2t1-d100000000000501.bin", &new2, None).unwrap().expect("re-encoded");
-        assert_eq!(&decode(ROSTER_CARD_TAG, &back2)[0x20..0x22], &[0xFF, 0xFF]);
-        let back0 = card_with_emblem(oracle, "f0t1-d100000000000501.bin", &new0, None).unwrap().expect("re-encoded");
-        let b0 = decode(PEER_VIEW_TAG, &back0);
-        assert_eq!(&b0[0x558..0x560], &[0u8; 8]);
-        assert_eq!(&b0[0x560..0x562], &[0xFF, 0xFF]);
+        assert_eq!(&o0[0x518..0x520], &EMBLEM_SOID.to_le_bytes());
+        assert_eq!(&o0[0x520..0x522], &829u16.to_le_bytes());
+        let d0: Vec<usize> = (0..o0.len()).filter(|&i| o0[i] != before0[i]).collect();
+        assert!(d0.iter().all(|i| (0x518..0x522).contains(i)), "only element 12's SOID and content changed (13 and the rest identical): {d0:x?}");
+        // Already carrying it: no second re-encode.
+        assert!(card_with_emblem(oracle, "f0t1-d100000000000501.bin", &new0, emblem).unwrap().is_none());
+    }
+
+    /// The store's serve path: a card follows the equipped emblem, once, under one lock.
+    #[test]
+    fn the_served_cards_follow_the_equipped_emblem() {
+        if !std::env::var_os("D1_EBOOT").is_some_and(|p| Path::new(&p).exists()) {
+            eprintln!("SKIP: set D1_EBOOT to the owned build 56578 executable (the codec's schemas)");
+            return;
+        }
+        let d = tempdir("emblem-cards");
+        let mut s = open(&d.0, &lab_sources());
+        let served = |s: &mut Store| cards_following_emblem(s);
+        let own = |s: &Store| s.chr().roster.clone();
+        // No emblem equipped: cards exactly as stored.
+        let stored: Vec<_> = own(&s).iter().map(|c| (c.name.clone(), c.payload.clone())).collect();
+        s.chr_mut().profile_object = Some(emblem_profile(false));
+        assert_eq!(served(&mut s), stored);
+        // Equipped: the f0t1 and f2t1 cards change and are kept in the store.
+        s.chr_mut().profile_object = Some(emblem_profile(true));
+        let cards = served(&mut s);
+        for (name, payload) in &cards {
+            let old = &stored.iter().find(|c| &c.0 == name).unwrap().1;
+            let carries = name.starts_with("f0t1-") || name.starts_with("f2t1-");
+            assert_eq!(payload != old, carries, "{name}");
+        }
+        assert_eq!(cards, own(&s).iter().map(|c| (c.name.clone(), c.payload.clone())).collect::<Vec<_>>(), "kept in the store");
+        // A second serve finds them current.
+        assert_eq!(served(&mut s), cards);
     }
 
     /// The post-game: the mid-mission push starts the activity, the outro's push completes it, and
