@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_promise\raid_promise\raid_promise_mission9.esp
+#
+# Phase 9, guard_phase: the way to Aksis. Three turrets (each with its power
+# node and generator) stand from the start and must come down (community
+# (Destinypedia), unverified: the party takes down the turrets before the boss
+# door); the lane waves of the guard bundle run beside them. When both are done
+# and the party reaches the boss-start trigger (pt_boss_start) the alpha-strike
+# lights and the boss-start object stand. The wipe, out-of-bounds and
+# quarantine hooks and volumes are not written.
+
+raid_promise_objective po_guard
+static_array<raid_promise_turret, 3> turret
+object o_alpha_strike_lights
+object o_boss_start
+trigger_volume tv_boss_start
+player_trigger pt_boss_start bind(tv_boss_start)
+encounter_handle raid_promise_guard
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    po_guard.announce()
+    raid_promise_guard.begin()
+    for t in turret:
+        t.raise()
+    for t in turret:
+        sleep_until(t.is_up())
+    for t in turret:
+        sleep_until(t.is_down())
+    sleep_until(raid_promise_guard.cleared())
+    sleep_until(pt_boss_start.is_triggered())
+    o_alpha_strike_lights.create()
+    o_boss_start.create()
+    po_guard.finish()

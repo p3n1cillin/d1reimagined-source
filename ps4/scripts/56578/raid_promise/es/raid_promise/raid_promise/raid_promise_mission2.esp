@@ -1,0 +1,46 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_promise\raid_promise\raid_promise_mission2.esp
+#
+# Phase 2, nest_phase: the way into the Splicer's Den. The phase's own rows are
+# the jump scares (two on the way, a pre-boss one and two snipers) and the
+# monitor that ends it (pm_complete_phase); its bundle in the slice set,
+# raid_promise_nest_boss, belongs to the next phase. Each jump scare wakes when
+# its own trigger fires (the pairing is the rows'; the order is the party's).
+
+raid_promise_objective po_nest
+raid_promise_jump_scare jump_scare
+raid_promise_jump_scare jump_scare_pre_boss
+static_array<raid_promise_jump_scare, 2> jump_scare_sniper
+trigger_volume tv_complete_phase
+player_monitor pm_complete_phase bind(tv_complete_phase)
+
+script init(): pass
+
+script complete(): pass
+
+script sc_scare():
+    sleep_until(jump_scare.sprung())
+    jump_scare.spring()
+
+script sc_scare_pre_boss():
+    sleep_until(jump_scare_pre_boss.sprung())
+    jump_scare_pre_boss.spring()
+
+script sc_scare_sniper_a():
+    sleep_until(jump_scare_sniper[0].sprung())
+    jump_scare_sniper[0].spring()
+
+script sc_scare_sniper_b():
+    sleep_until(jump_scare_sniper[1].sprung())
+    jump_scare_sniper[1].spring()
+
+script main():
+    po_nest.announce()
+    sc_scare.wake()
+    sc_scare_pre_boss.wake()
+    sc_scare_sniper_a.wake()
+    sc_scare_sniper_b.wake()
+    sleep_until(pm_complete_phase.test_any_inside())
+    po_nest.finish()

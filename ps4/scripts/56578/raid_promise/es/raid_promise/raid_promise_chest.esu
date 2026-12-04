@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\raid_promise\raid_promise_chest.esu
+#
+# A raid chest as the bundles carry it (rows <phase>.chest_rewards.o_chest,
+# .o_chest_fx and .o_loot_spawner). The effect shows first, then the chest and
+# the spawner that puts the loot in it (our order). Our name for the class.
+
+object o_chest_fx
+object o_chest
+object o_loot_spawner
+
+def reveal():
+    o_chest_fx.create()
+    o_chest.create()
+    o_loot_spawner.create()
