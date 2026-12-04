@@ -572,8 +572,7 @@ export function lifetimeBinderSource({ bundle, lifetime, timer }) {
     `    timer ${timer}`,
     "",
     "    def import():",
-    `        success = ${lifetime}.import_only_bind(${timer})`,
-    "        return success",
+    `        return ${lifetime}.import_only_bind(${timer})`,
     "",
   ].join("\n");
 }
