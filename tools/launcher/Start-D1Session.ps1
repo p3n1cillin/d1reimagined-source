@@ -334,7 +334,7 @@ $extra = @(
     "D1_PROFILE_PUSH_FILE=$S\profile-push.bin",
     'D1_INACTIVITY_MS=86400000',
     "D1_AH_SENSOR_CACHE=$S\sensor-cache",
-    # #NNN Discord presence: the servers write the player's status into the run folder (d1-agr-run.ps1's: staging\<Name>).
+    # #470 Discord presence: the servers write the player's status into the run folder (d1-agr-run.ps1's: staging\<Name>).
     "D1_DISCORD_STATUS_FILE=$S\$Name\discord-status.json"
 )
 if (Test-Path -LiteralPath $oracle) {
@@ -353,7 +353,7 @@ $watch = @($pwsh, '-NoProfile', '-File', (Join-Path $SetupRun 'd1-agr-postgame-w
 # The emulator's knobs: the profile's, then the settings' (an empty value unsets).
 $env_ = [ordered]@{}
 foreach ($e in $profileKnobs.GetEnumerator()) { $env_[$e.Key] = $e.Value }
-# #NNN Discord presence: the emulator reads the file the servers write (the profile's ${RUN} value is skipped above).
+# #470 Discord presence: the emulator reads the file the servers write (the profile's ${RUN} value is skipped above).
 $env_['D1_DISCORD_STATUS_FILE'] = "$S\$Name\discord-status.json"
 foreach ($e in $knobs.GetEnumerator()) { $env_[$e.Key] = $e.Value }
 
