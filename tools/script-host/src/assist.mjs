@@ -553,7 +553,20 @@ export class Assist {
       const active = this.session.activeBundles;
       const list = [];
       for (const w of writers.slice(0, 6)) {
-        const live = threads.filter((t) => t.name.slice(t.name.lastIndexOf(".") + 1) === w.script);
+        const tail = (t) => t.name.slice(t.name.lastIndexOf(".") + 1);
+        const live = threads.filter((t) => tail(t) === w.script);
+        // A def writer has no thread of its own: it runs inside the script thread that calls it (an
+        // oracle_done(node) called from sc_oracles). Those threads are its live threads; "no live
+        // thread" would send a reader looking for a player-driven start that is not the reason.
+        const via = new Set();
+        if (live.length === 0 && w.def) {
+          const callers = this.callersOf(w.script, w.path);
+          for (const t of threads.filter((t) => callers.has(tail(t)))) {
+            live.push(t);
+            via.add(t);
+          }
+        }
+        const runs = (t) => (via.has(t) ? ` runs ${w.script}` : "");
         if (live.length === 0) {
           // A writer that never started is started by another script of its file (a startup script that
           // wakes it, usually through a chain): when that one is a thread the host never ran because its
@@ -582,16 +595,40 @@ export class Assist {
           if (active && bundle !== undefined && !active.has(bundle) && !t.waitingOn) {
             list.push({
               held: bundle,
-              text: `${t.name} (${w.file}): held back, bundle ${t.bundle} is not in active_bundles (${active.size} active)`,
+              text: `${t.name} (${w.file})${runs(t)}: held back, bundle ${t.bundle} is not in active_bundles (${active.size} active)`,
             });
           } else {
-            list.push({ text: `${t.name} (${w.file}): ${t.waitingOn ? `waits on ${t.waitingOn}` : t.state}` });
+            list.push({ text: `${t.name} (${w.file})${runs(t)}: ${t.waitingOn ? `waits on ${t.waitingOn}` : t.state}` });
           }
         }
       }
       out.push({ threads: list, variable });
     }
     return out;
+  }
+
+  // The names of the blocks (scripts and defs) of the file at `path` that call def `name`, directly or
+  // through other defs of that file (bare calls only: a def is never reached across files).
+  callersOf(name, path) {
+    const file = (this.session.scripts.files ?? []).find((f) => f.path === path);
+    const bodies = new Map();
+    let current;
+    for (const line of String(file?.text ?? "").split(/\r?\n/)) {
+      const head = /^(?:script|def)\s+(\w+)\s*\(/.exec(line);
+      if (head) bodies.set((current = head[1]), []);
+      else if (current) bodies.get(current).push(line.replace(/"[^"\n]*"/g, '""').replace(/#.*$/, ""));
+    }
+    const callers = new Set();
+    const queue = [name];
+    while (queue.length > 0) {
+      const call = new RegExp(`(?<![\\w.])${queue.pop()}\\s*\\(`);
+      for (const [caller, lines] of bodies) {
+        if (caller === name || callers.has(caller) || !lines.some((l) => call.test(l))) continue;
+        callers.add(caller);
+        queue.push(caller);
+      }
+    }
+    return callers;
   }
 
   // The names of the `script` blocks of the loaded file at `path`.
@@ -748,11 +785,14 @@ export class Assist {
     if (owned.length > 0) files = owned;
     for (const file of files) {
       let current;
+      let isDef = false;
       for (const line of String(file.text ?? "").split(/\r?\n/)) {
         const head = /^(?:script|def)\s+(\w+)\s*\(/.exec(line);
-        if (head) current = head[1];
-        else if (current && assign.test(line) && !out.some((w) => w.script === current && w.path === file.path)) {
-          out.push({ file: file.path.slice(file.path.lastIndexOf("/") + 1), path: file.path, script: current });
+        if (head) {
+          current = head[1];
+          isDef = line.startsWith("def");
+        } else if (current && assign.test(line) && !out.some((w) => w.script === current && w.path === file.path)) {
+          out.push({ def: isDef, file: file.path.slice(file.path.lastIndexOf("/") + 1), path: file.path, script: current });
         }
       }
     }
