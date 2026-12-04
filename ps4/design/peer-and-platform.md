@@ -894,6 +894,35 @@ deliberately not scripted - a one-command arming script is exactly what the one-
 exists to prevent. `--expect-sha` on the emulator binary is not optional in practice: the fork
 carries uncommitted changes, so a git hash cannot tell two binaries apart.
 
+### 6.5 The Windows route: `tools/ps4_setup/d1-two-clients.ps1`
+
+The netns topology above needs Linux. The lab PC is Windows, so there is a second, weaker route for
+milestone M1 (two signed-in clients, distinct identities, both at orbit). It is **unarmed by default**:
+a dry run prints the plan and changes nothing; launching needs `-Arm` **and** `-ActivationReviewed`, and
+the second switch is the operator's review (section 6), never an agent's. It also refuses while any lab
+process runs, and refuses equal npids or ports (exit 3, A1's negative control).
+
+* **Identity.** One server set, not two: with `D1_MP=1` one `d1-responder` serves each BAP connection its own
+  account, character and profile SOID (`players.rs`, stream O3), keyed on the online id the client sends in
+  BAP 23. Each instance has its own working folder and so its own `user\` (`$PWD\user` wins; there is no
+  `--user-dir`), with `users.json` user 1000 carrying that instance's `shadnet_npid`. The evidence is the
+  responder's `MP: connection #N is '<npid>', <account>, in <fireteam>: character .., profile ..` lines.
+  The negative control (`-NegativeControl`, one npid twice) passes only if the responder logs `could not
+  sign on` for the second.
+* **One executable.** Both instances run the deployed emulator at its own path (the lab's outbound firewall
+  block is keyed to that exact program), from different working folders. The deployed `user\` is read, never
+  written; its `config.json` and `users.json` hashes are compared before and after.
+* **Open on Windows, not decided here.** (1) The guest binds UDP 3074/2001/2002 on `0.0.0.0`; two instances on
+  one host may collide at bind time and the script only scans both logs for bind errors. (2) `Network.p2p_port`
+  is read by the fork at 8d939d95 (`emulator_settings.h:241,726`, `net_kernel.cpp:92`, `net_p2p.cpp`, which falls
+  back when the port is in use); only the older perf checkout (1ac34e44) had `GetP2PConfiguredPort()` returning
+  0 and no reader. Whether the deployed exe is that revision is for the deployed-builds record to say; read the
+  bound port in each log. (3) The contained boot does not forward `--identity-mode per-client` to
+  `shadnet-server`, so its login reply is the fixed npid. The emulator reads `shadnet_npid` from `users.json`
+  (`np_handler.cpp`, `np_manager.cpp:825`, presence checkout); what is unread is whether the fixed reply
+  disturbs the second client. (4) No controller separation: posted keys go to each window by
+  process id. If (1) bites, the netns route of section 6.2 is the fix.
+
 ---
 
 ## 7. Vision: anticheat, comp client, paired recorder
