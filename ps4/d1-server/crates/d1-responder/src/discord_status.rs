@@ -42,14 +42,22 @@ pub fn render(p: &Presence, start: u64, updated_ms: u64) -> String {
     .to_string()
 }
 
-/// Write `text` to `<path>.tmp`, then rename it over `path`.
+/// Write `text` to `<path>.<pid>.tmp` (each process its own temp file: the responder and the host
+/// share the path), then rename it over `path`. A failed rename removes our temp file. A reader
+/// holding the file open (a sharing violation, or access denied on Windows) is an error like any
+/// other: the writer keeps the change and tries again.
 pub fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
     let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
+    tmp.push(format!(".{}.tmp", std::process::id()));
     let tmp = PathBuf::from(tmp);
     std::fs::write(&tmp, text.as_bytes())?;
-    std::fs::rename(&tmp, path)
+    std::fs::rename(&tmp, path).inspect_err(|_| {
+        let _ = std::fs::remove_file(&tmp);
+    })
 }
+
+/// Tries per change (one a second from the timer) before giving up until the next change.
+pub const MAX_ATTEMPTS: u32 = 5;
 
 fn unix_now() -> (u64, u64) {
     let d = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
@@ -66,21 +74,24 @@ pub struct Writer {
     warned: bool,
     /// A background timer is waiting to write a held change.
     timer: bool,
+    /// Failed tries of the change being written.
+    attempts: u32,
 }
 
 impl Writer {
     pub fn new(path: PathBuf) -> Self {
-        Self { path, current: None, start: 0, last_write: None, pending: false, warned: false, timer: false }
+        Self { path, current: None, start: 0, last_write: None, pending: false, warned: false, timer: false, attempts: 0 }
     }
 
     /// Show `p`. Nothing happens when it is what is already shown. A change inside
     /// [`MIN_INTERVAL`] of the last write is held; the return value is how long until it may be
-    /// written, when the caller must arrange a `flush` then (see [`arm`]).
+    /// written, when the caller must arrange a `flush` then (`set_shared` does).
     pub fn set(&mut self, p: Presence, now: Instant) -> Option<Duration> {
         if self.current.as_ref() != Some(&p) {
             self.start = unix_now().0;
             self.current = Some(p);
             self.pending = true;
+            self.attempts = 0;
         }
         self.flush(now)
     }
@@ -97,16 +108,30 @@ impl Writer {
             }
         }
         let Some(p) = &self.current else { return None };
-        self.pending = false;
         self.last_write = Some(now);
         let text = render(p, self.start, unix_now().1);
-        if let Err(e) = write_atomic(&self.path, &text) {
-            if !self.warned {
-                self.warned = true;
-                tracing::warn!("D1_DISCORD_STATUS_FILE {}: {e} (not retried loudly; serving is unaffected)", self.path.display());
+        match write_atomic(&self.path, &text) {
+            Ok(()) => {
+                self.pending = false;
+                self.attempts = 0;
+                None
+            }
+            Err(e) => {
+                if !self.warned {
+                    self.warned = true;
+                    tracing::warn!("D1_DISCORD_STATUS_FILE {}: {e} (retried; serving is unaffected)", self.path.display());
+                }
+                // Keep the change: the next set or flush, or the timer, tries again.
+                self.attempts += 1;
+                if self.attempts >= MAX_ATTEMPTS {
+                    self.pending = false;
+                    self.attempts = 0;
+                    None
+                } else {
+                    Some(MIN_INTERVAL)
+                }
             }
         }
-        None
     }
 }
 
