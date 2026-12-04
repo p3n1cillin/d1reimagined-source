@@ -410,14 +410,18 @@ export class Assist {
     const record = r.world.at?.(key);
     const real = record?.squadAlive;
     const alive = read();
-    // the client's own count when it has one, else what the host answers less the named members
-    const anonymous = real > 0 ? real : Math.max(0, alive - standing.length) || (members.length === 0 ? alive : 0);
+    // The client's own count when it has one (0 included: a real lower count wins), else what the
+    // host answers; either way less the standing named members, whose deaths are their own edge.
+    const known = typeof real === "number" && real >= 0;
+    const anonymous = Math.max(0, (known ? real : alive) - standing.length) || (!known && members.length === 0 ? alive : 0);
+    let wroteTally = false;
     if (anonymous > 0) {
-      if (real !== anonymous) r.reportSquadAlive(item, anonymous);
+      if (!known || real !== anonymous + standing.length) r.reportSquadAlive(item, anonymous);
       read(); // the host sees the report: the placement is no longer pending
       const previous = r.world.at(key).tally;
       const tally = previous?.length > 0 ? previous.map((v, i) => (i === 0 ? Math.max(0, v) + anonymous : v)) : [anonymous];
       r.reportSquadTally(item, tally);
+      wroteTally = true;
     }
     r.reportSquadAlive(item, 0);
     for (const m of standing) this.spendMember(r, marks, m);
@@ -425,10 +429,10 @@ export class Assist {
     marks.set(key, () => {
       marks.delete(key);
       const now = r.world.at?.(key);
-      // a real report since the assist's own stays
-      if (now && now.squadAlive === wrote.alive && now.tally === wrote.tally) {
+      // a real report since the assist's own stays; a tally the assist did not write is never cleared
+      if (now && now.squadAlive === wrote.alive && (!wroteTally || now.tally === wrote.tally)) {
         now.squadAlive = undefined;
-        now.tally = undefined;
+        if (wroteTally) now.tally = undefined;
       }
     });
   }
