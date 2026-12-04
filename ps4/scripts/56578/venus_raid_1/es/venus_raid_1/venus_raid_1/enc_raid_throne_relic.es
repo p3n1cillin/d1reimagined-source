@@ -161,7 +161,7 @@ def one_side(side, wave_a, wave_b, hydra, hydra_member, gate, relic, objective_r
     place_group(wave_b, objective_row)
     sleep_until(group_dead(wave_b))
     place_group(side_present(side), objective_row)
-    sleep_until(hydra_member.is_alive())
+    sleep_until_timeout(hydra_member.is_alive(), 30)  # open value: a boss killed before it is seen standing must not hang the phase
     sleep_until(not hydra_member.is_alive())
     sleep_until(group_dead(side_present(side)))
 
@@ -172,7 +172,7 @@ script sc_gatekeepers():
     place_group(init_wave(), obj_throne_present)
     place_group([sq_present_hydra], obj_throne_present)
     place_group([sq_present_cloud], obj_throne_present)
-    sleep_until(sq_present_hydra__hydra.is_alive())
+    sleep_until_timeout(sq_present_hydra__hydra.is_alive(), 30)  # open value: a boss killed before it is seen standing must not hang the phase
     sleep_until(not sq_present_hydra__hydra.is_alive())
     sleep_until(group_dead(init_wave()) and group_dead(present_init()))
     # Two portals open: the past and the future, a hydra and a relic in each.

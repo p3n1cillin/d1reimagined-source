@@ -89,7 +89,7 @@ script sc_enrage():
 
 # One cycle of the Timestream: out to the past and the future and back.
 script sc_cycles():
-    sleep_until(sq_ultra_minotaur__boss.is_alive())
+    sleep_until_timeout(sq_ultra_minotaur__boss.is_alive(), 30)  # open value: a boss killed before it is seen standing must not hang the phase
     for n in range(0, cycles):
         enc_raid_throne.open_gates()
         enc_raid_throne.raise_pillars()
@@ -111,7 +111,7 @@ script sc_atheon():
     place_group([sq_harpy_cloud], obj_harpy_missiles)
     ultra_minotaur_enrage_timer.reset(enrage_seconds)
     ultra_minotaur_enrage_timer.start()
-    sleep_until(sq_ultra_minotaur__boss.is_alive())
+    sleep_until_timeout(sq_ultra_minotaur__boss.is_alive(), 30)  # open value: a boss killed before it is seen standing must not hang the phase
     sleep_until(not sq_ultra_minotaur__boss.is_alive())
     atheon_dead = true
 

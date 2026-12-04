@@ -81,7 +81,7 @@ script sc_templar():
         place_group([sq_minotaur_adds[i]], obj_hydra_adds)
         venus_raid_ultra_hydra_teleport[i].hide()
         station_round(oracle[i + 1])
-    sleep_until(sq_ultra_hydra__boss.is_alive())
+    sleep_until_timeout(sq_ultra_hydra__boss.is_alive(), 30)  # open value: a boss killed before it is seen standing must not hang the phase
     sleep_until(not sq_ultra_hydra__boss.is_alive())
     templar_dead = true
 
