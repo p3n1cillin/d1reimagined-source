@@ -7,10 +7,12 @@
   - 9 did it on their own scripts.
   - 7 needed the lab assist, which releases player-only waits synthetically.
 - Two missions ran whole, from phase 0 to the rewards screen, with the assist: A Kell Rising and
-  A Stranger's Call.
+  A Stranger's Call. The strike The Shadow Thief also ran whole to its scripted completion, but its
+  rewards screen was not seen in a frame.
 - Nobody fought or walked in any of these runs. They prove the mission logic, not play.
 - Two more endings completed in the scripts without a full rewards screen.
-- Three activities crash the emulator in their last phase.
+- Three activities crash the emulator in their last phase every time. The Devils' Lair crashes
+  after its completion, and The Last Array crashed once.
 - Two are refused by the client before any script runs.
 
 Build 56578. Emulator: the deployed fork build `ef16cbda` (fork `d1`), except for the Devils' Lair
@@ -48,7 +50,7 @@ Cinematics on the way are skipped with the game's own skip.
 | Wolves' Gambit | 223 | story | 4 | me223 |
 | The Garden's Spire | 200 | story | 8 | me200 |
 | The Shadow Thief | 84 | strike | 7 | me84 |
-| The Devils' Lair | 78 | strike | 7 | me78 |
+| The Devils' Lair | 78 | strike | 7 | me78 (completion in the host log; the rewards-screen frame is from me78e) |
 
 On The Garden's Spire, the server logged "no rewards-table row for activity 200: completed with no
 reward". The rewards screen showed the player row with no item rewards.
@@ -66,7 +68,7 @@ reward". The rewards screen showed the player row with no item rewards.
 
 Queen's Ransom (218), A Rising Tide (202) and Mars strike 82 crashed the emulator in their last
 phase, every time they ran (twice each). The Last Array (172) crashed once, then completed on a
-retry. The Devils' Lair ran four times. It crashed every time: three times after CONTINUE, having
+retry with the assist (me172a). The Devils' Lair ran four times. It crashed every time: three times after CONTINUE, having
 completed first (me78, me78c, me78e), and once before its completion (me78d). Every
 crash on the deployed emulator was `Unhandled Exception 0xc0000005` at eboot + 0x5d3c0, on a pthread
 job thread (`job #N/4`).
@@ -84,8 +86,14 @@ and logs each dispatch. On it, The Devils' Lair (run me78c, eboot loaded at 0x50
   (`and rbx, [rdi+rax+8]`) inside a loop that releases entries from a handle pool, during the
   world teardown after CONTINUE.
 
-The faulting data address is not logged yet. The emulator reports the instruction address in
-`si_addr`. A logging change for the data address and registers comes next. Whether the stale pool
+A further logging change (run me78e) records the fault's data address and the registers: a read
+at address 0x8, with the block's data pointer and stride both zero. The entry's handle resolves
+through the game's handle manager to block 695, whose 64-byte descriptor is all zero. The
+code is a per-frame flush of a deferred-command queue (details in Next).
+
+Queen's Ransom, A Rising Tide and strike 82 ran only on the deployed emulator, where only the
+crash reporter's fault at + 0x5d3c0 is seen. That their root fault is the same one is likely but
+not yet seen. Whether the stale pool
 entry is the game's own or an emulator mapping problem is open.
 
 ## Stalled in the last phase (no completion in 6 minutes)
@@ -114,19 +122,19 @@ logs every release as `⚠ ASSIST (lab, synthetic)`. A run that used it is not a
 
 | Activity | Index | Phase | Run | Result |
 |---|---|---|---|---|
-| The Warmind | 170 | 4 | me170a | full rewards screen, CONTINUE (8 assists) |
-| The Black Garden | 204 | 9 | me204a | full rewards screen, CONTINUE (16 assists) |
-| The Dark Beyond | 174 | 8 | me174a | full rewards screen, CONTINUE (9 assists; the Ghost interaction released) |
-| Chamber of Night | 180 | 7 | me180a | full rewards screen, CONTINUE (7 assists) |
-| Fist of Crota | 207 | 1 | me207a | full rewards screen, CONTINUE (7 assists; the knight boss's `is_alive` and health released) |
-| The Dark Within | 168 | 2 | me168a | full rewards screen, CONTINUE (13 assists) |
-| The Last Array | 172 | 3 | me172a | full rewards screen, CONTINUE (10 assists) |
+| The Warmind | 170 | 4 | me170a | full rewards screen, CONTINUE (8 releases) |
+| The Black Garden | 204 | 9 | me204a | full rewards screen, CONTINUE (13 releases) |
+| The Dark Beyond | 174 | 8 | me174a | full rewards screen, CONTINUE (9 releases, the Ghost interaction among them) |
+| Chamber of Night | 180 | 7 | me180a | full rewards screen, CONTINUE (7 releases) |
+| Fist of Crota | 207 | 1 | me207a | full rewards screen, CONTINUE (7 releases, the knight boss's `is_alive` and health among them) |
+| The Dark Within | 168 | 2 | me168a | full rewards screen, CONTINUE (13 releases) |
+| The Last Array | 172 | 3 | me172a | full rewards screen, CONTINUE (5 releases) |
 
 ## Whole missions with the assist
 
 **me214y ran A Kell Rising from phase 0 to its scripted completion.** The phases ran 0, 1, 2, 3, 4,
 then the lifetime reached 7, the rewards were forwarded, and CONTINUE was pressed. The lab Guardian
-never moved or fought. The assist released 23 player-only waits, each logged as synthetic.
+never moved or fought. The assist released 22 player-only waits, each logged as synthetic.
 
 Two of those releases were a new kind. The first try, me214w, stopped in phase 1:
 - The dock phase's only writer of the variable `main` waits on is a startup thread in another
@@ -141,9 +149,14 @@ The evidence is the host log. The driver's F12 frames produced no file in this r
 frame of the rewards screen. A first attempt (me214x) lost the Vulkan device on the present thread
 23 s in, so it says nothing about the scripts.
 
-**A Stranger's Call (mw184)** ran from phase 0 through all six phases, with 13 assists: the
+**A Stranger's Call (mw184)** ran from phase 0 through all six phases, with 7 releases: the
 shattered coast, the sensors, the entrance, the Vex conflux, resisting the Vex, and the engineering
 outro. It reached the full rewards screen (frame checked), and CONTINUE was pressed.
+
+**The Shadow Thief (mw84)**, the strike, ran whole from phase 0 through all eight phases (the launch
+tubes, the moon throne, the bay's eye, the tank, the chase and the boss) to its scripted completion,
+with 35 releases. The frame 15 s after the completion shows a loading screen, so the rewards screen
+is not confirmed.
 
 Whole runs that stopped, without a crash. Each names the wait the assist does not cover yet:
 
