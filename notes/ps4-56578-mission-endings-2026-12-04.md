@@ -87,9 +87,10 @@ and logs each dispatch. On it, The Devils' Lair (run me78c, eboot loaded at 0x50
   world teardown after CONTINUE.
 
 A further logging change (run me78e) records the fault's data address and the registers: a read
-at address 0x8, with the block's data pointer and stride both zero. The entry's handle resolves
-through the game's handle manager to block 695, whose 64-byte descriptor is all zero. The
-code is a per-frame flush of a deferred-command queue (details in Next).
+at address 0x8, with rdi (the block's data pointer) and rax (slot times stride) both 0, and rcx =
+0xadc0. A static reading of the code puts the entry's handle in block 695 of the game's handle
+manager, and has that block's 64-byte descriptor all zero; the descriptor itself has not been read
+at runtime yet. The code is a per-frame flush of a deferred-command queue (details in Next).
 
 Queen's Ransom, A Rising Tide and strike 82 ran only on the deployed emulator, where only the
 crash reporter's fault at + 0x5d3c0 is seen. That their root fault is the same one is likely but
