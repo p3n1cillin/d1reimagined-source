@@ -1611,6 +1611,7 @@ impl ActivityInstance {
                         self.activity_index
                     );
                 }
+                crate::discord_status::announce_activity(self.activity_index);
                 if let Some(w) = self.world_table.get(&self.activity_index).cloned() {
                     tracing::info!(
                         "⭐ world table: activity index {} -> world {:?} (checksum {:#010x}, {} bubble(s))",
