@@ -340,14 +340,14 @@
      "id": "ir-yut",
      "name": "Ir Yut, the Deathsinger",
      "begins_on": {
-      "trigger": "0x94b164df/29/86"
+      "trigger": "0xf8b8a075/29/46"
      },
      "checkpoint": true,
      "darkness": true,
      "boss": "Ir Yut, the Deathsinger",
      "evidence": {
       "kind": "live-capture",
-      "source": "opened at +1552.2 s of the live run (Crotas-End); which segment is which encounter is our reading"
+      "source": "opened at +1571.4 s of the live run (Crotas-End), when the lens-hall phase completes (0xf8b8a075/29/46, pt_raid1_lens_hall_complete in the 56578 rows); which segment is which encounter is our reading. Corrected: this began at 0x94b164df/29/86 (+1552.2 s), but in the 56578 rows 0x94b164df is raid1_lens_bridge (fnv1 of its name), so that trigger is the end of the Bridge, 2.5 s before pt_raid1_lens_bridge_complete. That the council hall is Ir Yut's is inferred from its contents"
      },
      "rewards": [
       {
@@ -383,14 +383,14 @@
      "id": "crota",
      "name": "Crota, Son of Oryx",
      "begins_on": {
-      "trigger": "0x51d22aa9/29/58"
+      "trigger": "0xcbf226c5/29/58"
      },
      "checkpoint": true,
      "darkness": true,
      "boss": "Crota, Son of Oryx",
      "evidence": {
       "kind": "live-capture",
-      "source": "opened at +2125.9 s of the live run (Crotas-End); which segment is which encounter is our reading"
+      "source": "opened at +2137.3 s of the live run (Crotas-End), the first trigger of the lens-finale group (0xcbf226c5/29/58, pt_right_chamber_exit in the 56578 rows); which segment is which encounter is our reading. Corrected: this began at 0x51d22aa9/29/58 (+2125.9 s), but in the 56578 rows 0x51d22aa9 is raid1_lens_council, not the finale. That the finale hall is Crota's is inferred from its contents"
      },
      "rewards": [
       {

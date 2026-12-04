@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\moon_raid_1\moon_raid_1\moon_raid_1_mission3.esp
+#
+# Phase 3, raid1_lens_bridge_phase: the Bridge. The transition effect stands
+# when the phase begins and the exit door shuts behind the party (no way back
+# while the bridge is being fought; our reading of the row name no_exit_door).
+# The encounter runs, and the phase ends at pt_raid1_lens_bridge_complete.
+
+moon_raid_1_objective raid1_lens_bridge_obj
+object o_transition_fx
+object no_exit_door
+trigger_volume tv_raid1_lens_bridge_complete
+player_trigger pt_raid1_lens_bridge_complete bind(tv_raid1_lens_bridge_complete)
+encounter_handle raid1_lens_bridge
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    raid1_lens_bridge_obj.announce()
+    o_transition_fx.create()
+    no_exit_door.create()
+    raid1_lens_bridge.begin()
+    sleep_until(raid1_lens_bridge.cleared())
+    sleep_until(pt_raid1_lens_bridge_complete.is_triggered())
+    raid1_lens_bridge_obj.finish()

@@ -527,3 +527,68 @@ export function aliasContent(bundles, standIn, fnv1) {
   }
   return added;
 }
+
+// ---- Synthesised lifetime binders ------------------------------------------
+//
+// A world's own group (raid_common in the raids) can hold nothing a script
+// needs but the lifetime row and the timer beside it, plus rows no script
+// declares (the players, the scoreboard, the hard-wipe globals). When the
+// content export has such a bundle and no loaded script is the script of its
+// group, the binder is written here from the rows, in memory, never from a
+// stored copy: a class named after the group's hex id whose members are named
+// after the two rows, and whose import binds the lifetime to its timer.
+
+const LIFETIME_ROW = 16;
+const TIMER_ROW = 17;
+// Row types a binder's script never declares: players[n], scoreboard,
+// hard_wipe_globals and new_user_experience.
+const BINDER_ROW_ONLY = new Set([12, 15, 34, 39]);
+
+// The bundles of a content export that need a synthesised lifetime binder:
+// [{bundle, lifetime, timer}] (rows' names), skipping any bundle a script of
+// `scripts` already is.
+export function lifetimeBinderBundles(scripts, bundles) {
+  const found = [];
+  for (const tag of bundles ? parseBundles(bundles) : []) {
+    const group = Number(tag.bundle) >>> 0;
+    const lifetimes = tag.rows.filter((r) => r.typeId === LIFETIME_ROW);
+    const timers = tag.rows.filter((r) => r.typeId === TIMER_ROW);
+    if (lifetimes.length !== 1 || timers.length !== 1) continue;
+    if (!lifetimes[0].name || !timers[0].name) continue;
+    if (!tag.rows.every((r) => r.typeId === LIFETIME_ROW || r.typeId === TIMER_ROW || BINDER_ROW_ONLY.has(r.typeId))) continue;
+    if (scripts.scriptForBundle(group)) continue;
+    found.push({ bundle: group, lifetime: lifetimes[0].name, timer: timers[0].name });
+  }
+  return found;
+}
+
+// The binder's source for one such bundle, emitted from its row names.
+export function lifetimeBinderSource({ bundle, lifetime, timer }) {
+  const hex = bundle.toString(16);
+  return [
+    `@activity_bundle(0x${hex.toUpperCase()})`,
+    `class c_encounter__b${hex} : c_encounter:`,
+    `    lifetime ${lifetime}`,
+    `    timer ${timer}`,
+    "",
+    "    def import():",
+    `        return ${lifetime}.import_only_bind(${timer})`,
+    "",
+  ].join("\n");
+}
+
+// `scripts` with a binder added for each bundle that needs one, and one note
+// per binder ("synthesised a lifetime binder for bundle 0x..."). `scripts`
+// itself when none is needed.
+export function synthesiseLifetimeBinders(scripts, bundles) {
+  const needed = lifetimeBinderBundles(scripts, bundles);
+  if (needed.length === 0) return { notes: [], scripts };
+  const extra = needed.map((n) => ({
+    path: `bs/activities/common/synthesised_b${n.bundle.toString(16)}.bs`,
+    text: lifetimeBinderSource(n),
+  }));
+  return {
+    notes: needed.map((n) => `synthesised a lifetime binder for bundle 0x${n.bundle.toString(16)}`),
+    scripts: new ScriptSet(scripts.api, [...scripts.files, ...extra], { dir: scripts.dir }),
+  };
+}

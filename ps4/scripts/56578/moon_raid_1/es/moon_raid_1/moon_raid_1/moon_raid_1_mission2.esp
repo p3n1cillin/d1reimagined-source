@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\moon_raid_1\moon_raid_1\moon_raid_1_mission2.esp
+#
+# Phase 2, raid1_abyss_maze_phase: the Abyss. The encounter runs; the phase
+# ends at pt_phase_complete, the trigger the phase row keeps for it (the
+# capture reports none for this stretch, so what fires it is open).
+
+moon_raid_1_objective raid1_abyss_maze_obj
+trigger_volume tv_phase_complete
+player_trigger pt_phase_complete bind(tv_phase_complete)
+encounter_handle raid1_abyss_maze
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    raid1_abyss_maze_obj.announce()
+    raid1_abyss_maze.begin()
+    sleep_until(raid1_abyss_maze.cleared())
+    sleep_until(pt_phase_complete.is_triggered())
+    raid1_abyss_maze_obj.finish()

@@ -16,7 +16,7 @@ import { createInterface } from "node:readline";
 import { assistFromEnv } from "./assist.mjs";
 import { loadBullshcript } from "./bullshcript.mjs";
 import { IncidentTable } from "./incidents.mjs";
-import { guessAreaBundles, ScriptSet, scriptsDirFromEnv } from "./scripts.mjs";
+import { guessAreaBundles, ScriptSet, scriptsDirFromEnv, synthesiseLifetimeBinders } from "./scripts.mjs";
 import {
   ActivitySession,
   bundlesPathFor,
@@ -90,10 +90,16 @@ export class Sidecar {
           "the shared binders (bs/activities/common, es/utility_scripts) it may need are not loaded",
       );
     }
-    const scripts = await this.scriptSet(bs, dir, sharedDir);
+    let scripts = await this.scriptSet(bs, dir, sharedDir);
     const incidents = IncidentTable.load(msg.incidents_path);
     const bundlesPath = msg.bundles_path ?? bundlesPathFor(msg.activity, env);
     const bundles = msg.bundles ?? (bundlesPath ? readBundlesFile(bundlesPath) : undefined);
+    // A world group with only a lifetime and its timer gets a binder written from the rows.
+    if (bundles) {
+      const synth = synthesiseLifetimeBinders(scripts, bundles);
+      scripts = synth.scripts;
+      for (const text of synth.notes) this.write({ text, type: "log" });
+    }
     // No script starts it: a start-only stub on the content bundles, when there are some.
     const activity = scripts.activity(msg.activity) ?? (bundles ? scripts.stubActivity(msg.activity) : undefined);
     if (!activity) {

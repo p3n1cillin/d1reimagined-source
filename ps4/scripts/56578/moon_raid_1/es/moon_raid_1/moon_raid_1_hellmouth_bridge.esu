@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\moon_raid_1\moon_raid_1_hellmouth_bridge.esu
+#
+# The bridge of the Hellmouth descent (rows
+# raid1_hellmouth_descent_phase.hellmouth_bridge.*): seven segments and the
+# end piece. The rows are named o_bridge_segment_a to _g and o_bridge_end; the
+# export lists _e after _g, but nothing says the build order differs from the
+# letters, so the letters are the order here. Our name for the class.
+
+object o_bridge_segment_a
+object o_bridge_segment_b
+object o_bridge_segment_c
+object o_bridge_segment_d
+object o_bridge_segment_e
+object o_bridge_segment_f
+object o_bridge_segment_g
+object o_bridge_end
+
+def build():
+    o_bridge_segment_a.create()
+    o_bridge_segment_b.create()
+    o_bridge_segment_c.create()
+    o_bridge_segment_d.create()
+    o_bridge_segment_e.create()
+    o_bridge_segment_f.create()
+    o_bridge_segment_g.create()
+    o_bridge_end.create()

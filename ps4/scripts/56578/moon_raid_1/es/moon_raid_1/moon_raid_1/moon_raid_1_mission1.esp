@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\moon_raid_1\moon_raid_1\moon_raid_1_mission1.esp
+#
+# Phase 1, raid1_hellmouth_descent_phase: the Hellmouth. Once the party is
+# ready the activity goes live. The capture reports the phase's start trigger
+# (pt_raid1_hellmouth_descent) about 37 s after the party is in, the bridge
+# complete trigger (pt_bridge_complete) about 49 s after that, and nothing
+# between: so the phase is the walk in, the bridge, and the walk off it. The
+# bridge's segments stand when the descent trigger fires (our reading of the
+# row names; the capture does not say when they appear). The phase's own
+# bundle has no squads.
+
+moon_raid_1_objective raid1_hellmouth_descent_obj
+object invis_device_controller_sigil
+moon_raid_1_hellmouth_bridge hellmouth_bridge
+trigger_volume tv_raid1_hellmouth_descent
+player_trigger pt_raid1_hellmouth_descent bind(tv_raid1_hellmouth_descent)
+trigger_volume tv_bridge_complete
+player_trigger pt_bridge_complete bind(tv_bridge_complete)
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    raid1_hellmouth_descent_obj.announce()
+    sleep_until(pt_raid1_hellmouth_descent.is_triggered())
+    invis_device_controller_sigil.create()
+    hellmouth_bridge.build()
+    sleep_until(pt_bridge_complete.is_triggered())
+    raid1_hellmouth_descent_obj.finish()
