@@ -21,6 +21,8 @@ code path for that system has still not run.
 **Merged since:** #328 (live patrol, public events and Tower captures) and stream O3 (#330). The lab's
 emulator is the fork's `d1` branch at 73ef311, built locally as 1ac34e4 ([account settings note](../notes/ps4-56578-account-settings-2026-11-12.md)).
 
+Section 21 is the whole-game register: every system and every activity index with a state, its evidence, the next step and the Bungie architecture, mirrored in [`ps4/status/coverage.tsv`](../ps4/status/coverage.tsv).
+
 ## How to read it
 
 | Column | Values |
@@ -378,6 +380,120 @@ one unnamed cinematic (233). They play a video or launch another activity.
 | PC keyboard and mouse | partial | n/a | `?D1_MOUSE_CURSOR`, `?D1_MOUSE_BUTTONS`, `?D1_MOUSE_LOOK` (deployed); `?D1_PC_LAYOUT=1` (fork #8) | #113, fork #8 | baseline native (cursor, buttons, look); the layout unit | No mouse aim assist (as Destiny 2 on PC). Raw look replaces cursor re-centring in #8. |
 | Pad hot-plug and keyboard fallback | partial | n/a | `?D1_PAD_KEEP_KEYBOARD=1` | fork #8 | unit | – |
 | Languages other than English (the added settings labels) | partial | n/a | – | fork #6 | none | – |
+
+## 21. Whole-game register (4 December 2026)
+
+Every system and every activity index, with one of five states. The machine-readable copy is [`ps4/status/coverage.tsv`](../ps4/status/coverage.tsv) (one row per activity index, 0 to 652, and one per system); `tests/test_coverage_register.py` fails when the two disagree. Indices, names and kinds are those the repo already publishes in [`worlds/activities.tsv`](../ps4/fixtures/56578/worlds/activities.tsv). Offline results are not in-game results.
+
+| State | Meaning |
+|---|---|
+| works in game | seen working in a native run |
+| partial | some of it seen in game; the row says which. A run that completes only with the lab assist (synthetic releases, nobody played it) is partial |
+| offline only | built and unit-tested or replayed offline; never run in game |
+| stub | a world or row exists and the start-only stub or a placeholder covers it; the real content is not built |
+| missing | nothing serves it; the row says what it needs |
+
+Each row names `bungie_architecture` (who owned it in live D1), `source` (the repo note that says so; "unknown" where none does) and the crate or module its stub belongs in.
+
+**Corrections from the 4 December audit.** The warning "a stub Activity Host yields a LOADED BUT EMPTY world" printed at `d1-activity-host/src/main.rs:280` is stale: it is logged unconditionally at startup, but Crota's End (ce1) and King's Fall (kf3) ran real scripts with squads placed, so the world is not empty when scripts are on. The King's Fall rows in section 7 above are also stale: King's Fall loaded in game on 4 December. The raid runs reached the raid through an activity remap of an A Guardian Rises launch (`D1_AH_ACTIVITY_REMAP`), not through the Director. Every whole run so far was carried by the lab assist; real kills have been seen only in A Guardian Rises.
+
+**Start-only stub coverage.** The script bridge's activity list (`D1_AH_SCRIPTS_ACTIVITIES`, full-game profile only) holds 473 indices; 249 of them have no restored script and are served by the sidecar's start-only stub (`stubActivity`, used when content bundles exist). 180 indices fall outside the list: the 27 without a world (playlists that launch another activity, credits and cinematics that play a video), and 153 that are not PvE (Tower and social spaces, patrols, Crucible modes, Private Match modes). The stub cannot help the 27: it needs a world. No change is made here. Proposed, not made: none for the list itself; the gap is world binding for the no-world rows and content for the 249 stubs.
+
+### 21.1 Systems
+
+| Id | System | State | Evidence | Next step | Bungie architecture | Source | Module |
+|---|---|---|---|---|---|---|---|
+| sys-signon | Platform sign-on and content manifest | works in game | every lab run (docs/COVERAGE.md section 1) | none | unknown (a Bungie-side service; the GDC note names only a world server for characters and progression) | unknown | ps4/d1-server/crates/d1-responder/src/main.rs |
+| sys-story | Story missions | partial | seven whole with the lab assist 4 Dec (me214y, mw184, mw200, mw170, mw216c, mw193b, mw220b); cinematics 165, 167, 186 play; others offline or stub | replace the assist with played runs; author missing scripts (see activity rows) | Mission activity host (one per fireteam, in Bungie's data centre) | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-activity-host/src/script_bridge.rs, tools/script-host |
+| sys-cine | Cinematics | partial | 165, 167 and 186 play start to finish; others unrun | bind and run the remaining cinematic rows | Mission activity host (one per fireteam, in Bungie's data centre) | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-activity-host/src/script_bridge.rs |
+| sys-strikes | Strikes (incl. Nightfall and Heroic playlists) | partial | two whole with the assist: The Summoning Pits (me83b), The Shadow Thief (mw84b); Devils' Lair ending only; playlists offline only | whole runs of the other strikes; Nightfall modifiers | Mission activity host (one per fireteam, in Bungie's data centre); the Bungie service side: unknown | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-activity-host/src/encounter_framework.rs, activity_driver.rs |
+| sys-raids | Raids (Vault of Glass, Crota's End, King's Fall, Wrath of the Machine) | partial | Crota's End whole (ce1); King's Fall past the permission gate (pg160d1), kf3 loaded; Vault of Glass refused by the gate (vog1); WotM unrun | solve the permission gates; finish the raids | Mission activity host (one per fireteam, in Bungie's data centre) | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-activity-host/src/encounter_framework.rs, checkpoints.rs |
+| sys-raid-hard | Raid Normal and Hard difficulties | stub | the Hard rows (13, 14, 16, 161, 381, 619 to 626) are separate indices; no difficulty-specific content served | read the Hard modifiers from content; wire them in the framework | unknown (a Bungie-side service; the GDC note names only a world server for characters and progression) | unknown | ps4/d1-server/crates/d1-activity-host/src/encounter_framework.rs |
+| sys-aot | Age of Triumph (raid challenges, Triumph rows) | missing | Age of Triumph credits rows (571, 572) name no world; challenges not built | needs evidence of the challenge rules; unknown owner | unknown (a Bungie-side service; the GDC note names only a world server for characters and progression) | unknown | ps4/d1-server/crates/d1-activity-host/src/encounter_framework.rs |
+| sys-patrol | Patrol per destination (Cosmodrome, Moon, Venus, Mars, Dreadnaught, Plaguelands) | offline only | public host and instances unit-tested; Restoration public start seen natively | enter each patrol natively; Taken spawn cycles; chests | Bubble activity host (one per public bubble instance) | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-activity-host/src/public_host.rs, open_world.rs |
+| sys-events | Public events | offline only | tier incident sets from captures; unit tests only | a native event run | Bubble activity host (one per public bubble instance) | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-activity-host/src/public_events.rs |
+| sys-poe | Prison of Elders and Challenge of the Elders | offline only | framework waves with stand-in scoring; the playlists (332 to 334) name no world | wave and boss evidence; resolve the playlists | Mission activity host (one per fireteam, in Bungie's data centre) | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-activity-host/src/encounter_framework.rs |
+| sys-forge | Archon's Forge | stub | no manifest row of its own; no capture (Rise of Iron was never on the 360) | needs evidence from the client; unknown owner | unknown (a Bungie-side service; the GDC note names only a world server for characters and progression) | unknown | ps4/d1-server/crates/d1-activity-host/src/encounter_framework.rs |
+| sys-crucible | Crucible (every mode, match flow, scoreboard) | offline only | MatchDriver whole matches through fake clients; no native match yet | two-client harness native match (#486) | Combat on the console physics host, peer-to-peer; the server owns match state, scoring, scoreboard and rewards | notes/ps4-56578-strikes-raids-crucible-2026-11-05.md:53 | ps4/d1-server/crates/d1-activity-host/src/pvp_driver.rs, pvp_wire.rs |
+| sys-ib | Iron Banner | offline only | grant path unit-tested; Iron Banner Tower has no world | bind the Iron Banner Tower; run natively | Combat on the console physics host, peer-to-peer; the server owns match state, scoring, scoreboard and rewards | notes/ps4-56578-strikes-raids-crucible-2026-11-05.md:53 | ps4/d1-server/crates/d1-activity-host/src/pvp_driver.rs, rewards.rs |
+| sys-trials | Trials of Osiris | offline only | card over nine matches through fake clients; Lighthouse world bound | native run; card persistence | Combat on the console physics host, peer-to-peer; the server owns match state, scoring, scoreboard and rewards | notes/ps4-56578-strikes-raids-crucible-2026-11-05.md:53 | ps4/d1-server/crates/d1-activity-host/src/pvp_driver.rs |
+| sys-private | Private matches | partial | hand rows only (First Light); 24 Private Match modes name no world | bind the map set for each mode | Combat on the console physics host, peer-to-peer; the server owns match state, scoring, scoreboard and rewards | notes/ps4-56578-strikes-raids-crucible-2026-11-05.md:53 | ps4/d1-server/crates/d1-activity-host/src/worlds.rs |
+| sys-oryx | Court of Oryx | missing | no world, script or capture | needs the activity table row, a world and a script; owner unknown | unknown (a Bungie-side service; the GDC note names only a world server for characters and progression) | unknown | ps4/d1-server/crates/d1-activity-host/src/public_events.rs |
+| sys-quests | Quests and bounties | partial | patrol beacons and bounty_complete incidents from captures; quest steps unit-tested | native bounty accept and complete | unknown (a Bungie-side service; the GDC note names only a world server for characters and progression) | unknown | ps4/d1-server/crates/d1-responder/src/bounties.rs |
+| sys-vendors | Vendors and the Tower, Reef and Felwinter Peak social spaces | partial | Tower North populated with vendors open and the Tower walk with all areas live; Reef and Felwinter Peak never served | serve the Reef and Felwinter natively | unknown (a Bungie-side service; the GDC note names only a world server for characters and progression) | unknown | ps4/d1-server/crates/d1-responder/src/vendor.rs |
+| sys-eververse | Eververse | stub | refund policy decoded; Silver purchase has no store | vendor stock and Bright Dust paths; Silver stays absent by design | unknown (a Bungie-side service; the GDC note names only a world server for characters and progression) | unknown | ps4/d1-server/crates/d1-responder/src/vendors |
+| sys-gunsmith | Gunsmith | missing | no row in the coverage matrix as served | read the vendor from content; stock and focus ranks | unknown (a Bungie-side service; the GDC note names only a world server for characters and progression) | unknown | ps4/d1-server/crates/d1-responder/src/vendors |
+| sys-records | Record Books | partial | record rewards unit-tested; no capture of an account with progress | a capture or an eboot read of the readers | unknown (a Bungie-side service; the GDC note names only a world server for characters and progression) | unknown | ps4/d1-server/crates/d1-responder/src/progression.rs |
+| sys-grimoire | Grimoire | partial | cards and score as data; no wire structure decoded | decode the wire structure from the client | unknown (a Bungie-side service; the GDC note names only a world server for characters and progression) | unknown | ps4/d1-server/crates/d1-responder/src/progression.rs |
+| sys-srl | Sparrow Racing League | offline only | PVP_RACING rows have worlds; no racing match run | native race; the SRL Tower (index 4) | Combat on the console physics host, peer-to-peer; the server owns match state, scoring, scoreboard and rewards | notes/ps4-56578-strikes-raids-crucible-2026-11-05.md:53 | ps4/d1-server/crates/d1-activity-host/src/pvp_driver.rs |
+| sys-fotl | Festival of the Lost | stub | the Tower variant (index 5) and Felwinter copies have worlds; no event content served | event vendors and masks from content; owner unknown | unknown (a Bungie-side service; the GDC note names only a world server for characters and progression) | unknown | ps4/d1-server/crates/d1-responder/src/vendors |
+| sys-dawning | The Dawning | stub | credits row (570) names no world; the Tower variant (index 3 harvest/other) unconfirmed | event vendor and rewards from content; unknown | unknown (a Bungie-side service; the GDC note names only a world server for characters and progression) | unknown | ps4/d1-server/crates/d1-responder/src/vendors |
+| sys-factions | Factions and reputation | partial | faction progressions as data; reputation amounts placeholder | real reputation amounts; native grant | World server (holds characters and progression) | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-responder/src/progression.rs |
+| sys-creation | Character creation and progression (Light, levels, subclasses, talent grids) | partial | Titan, Hunter, Warlock created natively; deletion and appearance change unrun; talent grids unit-tested | run deletion; serve 506; native talent grid | World server (holds characters and progression) | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-responder/src/character_create.rs, ps4/d1-server/crates/d1-bap/src/character_lifecycle.rs |
+| sys-gear | Gear (infusion, upgrades, exotics, engrams, Cryptarch) | partial | inventory ops and loot tables unit-tested; starter rifle pickup seen | native infusion and engram decode | unknown (a Bungie-side service; the GDC note names only a world server for characters and progression) | unknown | ps4/d1-server/crates/d1-responder/src/inventory_ops.rs; ps4/d1-server/crates/d1-bap/src/investment_ops.rs, loot.rs |
+| sys-materials | Materials and currencies | partial | currency rows unit-tested; caps placeholder | native spend and cap checks | unknown (a Bungie-side service; the GDC note names only a world server for characters and progression) | unknown | ps4/d1-server/crates/d1-responder/src/inventory_ops.rs |
+| sys-mail | Mail (Postmaster) | partial | vendor rows decoded; the claim path unknown | a capture of a Postmaster claim | unknown (a Bungie-side service; the GDC note names only a world server for characters and progression) | unknown | ps4/d1-server/crates/d1-responder/src/inventory_ops.rs |
+| sys-clans | Clans | missing | no clan service | unknown wire; needs a capture | unknown (a Bungie-side service; the GDC note names only a world server for characters and progression) | unknown | ps4/d1-server/crates/d1-responder/src/social_hooks.rs |
+| sys-fireteams | Fireteams and the party | partial | fireteam code unit-tested; fireteam of N runs N script bridges | native two-client fireteam | unknown (a Bungie-side service; the GDC note names only a world server for characters and progression) | unknown | ps4/d1-server/crates/d1-mp/src/fireteam.rs |
+| sys-matchmaking | Matchmaking | offline only | playlists and queue unit-tested; skill matchmaking (BAP 34/35) fields unknown | native playlist match | unknown (a Bungie-side service; the GDC note names only a world server for characters and progression) | unknown | ps4/d1-server/crates/d1-bap/src/matchmaking.rs, d1-mp/src/matchmaking.rs |
+| sys-orbit | Orbit and the Director | works in game | orbit loads, Set Destination, Director launches (docs/COVERAGE.md section 3); the launch rules' unlock flags still read zero | keep the predictor in step with served flags | unknown (a Bungie-side service; the GDC note names only a world server for characters and progression) | unknown | ps4/d1-server/crates/d1-responder/src/director.rs |
+| sys-settings | Settings | works in game | native Settings display and persistence (docs/COVERAGE.md section 2; notes/ps4-56578-account-settings-2026-11-12.md) | non-English labels | unknown (a Bungie-side service; the GDC note names only a world server for characters and progression) | unknown | ps4/d1-server/crates/d1-responder/src/account_user_data.rs |
+| sys-permissions | Activity launch permissions (the unlock-flag gate) | partial | King's Fall passes with probe-seeded flags (pg160d1 20261204-143217Z); Vault of Glass refused (vog1 20261204-141541Z); 241 and 275 refused (4 Dec probes) | derive the requirement expressions from content and serve their flags | unknown (a Bungie-side service; the GDC note names only a world server for characters and progression) | unknown | ps4/d1-server/crates/d1-responder/src/player_store.rs |
+| sys-rewards | Completion and rewards screen | partial | rewards screen with the player row reached on every whole run; item slots and counters partly placeholder | real counters, item rows | Mission activity host (one per fireteam, in Bungie's data centre); the Bungie service side: unknown | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-activity-host/src/rewards.rs, completion.rs |
+| sys-store | Account and character store | partial | store path matches fixtures in unit; first-serve in game | native store sign-on | World server (holds characters and progression) | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-responder/src/store.rs |
+| act-triggers | Activity systems: trigger volumes | partial | seen with the walker in A Guardian Rises only; assist releases elsewhere (player-path audit of 4 Dec (private; run ids in the 4 Dec op log)) | generate a trigger-volume table per mission; fix the probe trigger-to-box pairing | Client-owned: the clients are the physics host and simulate it | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-activity-host/src/sense.rs, script_bridge.rs |
+| act-interactables | Activity systems: interactables, plates, relics | partial | Restoration Deploy Ghost works (#407); assist elsewhere (player-path audit of 4 Dec (private; run ids in the 4 Dec op log)) | map each to the client use report (template #407) | Client-owned: the clients are the physics host and simulate it | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-activity-host/src/script_bridge.rs |
+| act-squad-deaths | Activity systems: squad and boss deaths | partial | the udt 6 squad-sense path exists and kills were seen in A Guardian Rises only (sense35/97/116); the assist writes reported-dead elsewhere | one real fight in a scripted strike with D1_AH_SENSE_SCHEMAS on | Client-owned: the clients are the physics host and simulate it | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-activity-host/src/sense.rs (sidecar reportSquadAlive) |
+| act-brands | Activity systems: brands, buffs, sigils, glyphs, Oculus and Monoliths | stub | assist only; the client signal is unknown | find the buff-applied incident; decode the Monolith report | Client-owned: the clients are the physics host and simulate it | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-activity-host/src/script_bridge.rs |
+| act-timers | Activity systems: timers and world-object waits | partial | real timers run; timer-or-squad waits stall (mw223b); writer threads mostly fixed offline (#480, #482, #490) | rerun mw223b with the squad kind off; confirm the slice-entry event starts the writers | Mission activity host (one per fireteam, in Bungie's data centre) | notes/d1-gdc2015-activity-hosts.md | tools/script-host, ps4/d1-server/crates/d1-activity-host/src/script_bridge.rs |
+| act-enemy-ai | Activity systems: enemy spawning, AI, damage, shields, ammo, supers, orbs | partial | spawning seen in A Guardian Rises; others placed by scripts, client spawn unseen; the Striker super works there; AI and damage not decoded for the bot | check frames and sensors in kf3 and ce1; bot combat decode | Client-owned: the clients are the physics host and simulate it | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-activity-host/src/sense.rs, entity.rs |
+| act-boss-health | Activity systems: boss health | stub | the assist fakes fractions; udt 6 actor_health exists | confirm actor_health in a real boss fight | Client-owned: the clients are the physics host and simulate it | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-activity-host/src/sense.rs |
+| act-wipe | Activity systems: darkness zones, wipes, death, revive and respawn | offline only | offline only (#442, D1_AH_HARD_WIPE unset in ce1 and kf3); the respawn deadline is a lab stand-in | kill the lab player in a darkness-zone world and watch the death counters | Mission activity host (one per fireteam, in Bungie's data centre) | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-activity-host/src/script_bridge.rs |
+| act-checkpoints | Activity systems: mid-activity checkpoints | stub | framework present; never written in scripted raids (ce1 wrote none); script phases do not drive ActivityRun::EncounterComplete | script phase to EncounterComplete | Mission activity host (one per fireteam, in Bungie's data centre) | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-activity-host/src/checkpoints.rs, encounter_framework.rs |
+| act-lockout | Activity systems: raid weekly lockout | offline only | never run; follows checkpoints | restart a raid after checkpoints work | unknown (a Bungie-side service; the GDC note names only a world server for characters and progression) | unknown | ps4/d1-server/crates/d1-activity-host/src/checkpoints.rs |
+| act-hud | Activity systems: objectives and HUD | partial | A Guardian Rises, Restoration and 14 endings seen in game | per-mission frame checks | Mission activity host (one per fireteam, in Bungie's data centre) | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-activity-host/src/script_bridge.rs |
+| act-loot | Activity systems: end-of-activity loot | partial | the grant path ran in game (ce1); rows incomplete for 176, 196, 200 | fix those rows | Mission activity host (one per fireteam, in Bungie's data centre); the Bungie service side: unknown | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-activity-host/src/rewards.rs |
+| act-chests | Activity systems: raid chests and per-encounter drops | missing | a stand-in chest only | capture a Crota chest (51539) and serve it behind a knob | unknown (a Bungie-side service; the GDC note names only a world server for characters and progression) | unknown | ps4/d1-server/crates/d1-activity-host/src/encounter_framework.rs |
+| act-engrams | Activity systems: engram and material drops | offline only | placeholder chances, fixed seed | source the drop rates from client data | unknown (a Bungie-side service; the GDC note names only a world server for characters and progression) | unknown | ps4/d1-server/crates/d1-bap/src/loot.rs |
+| act-xp | Activity systems: XP, Light and reputation | stub | placeholders (XP 900, Light 385) | XP curves and the Light sum from client data | World server (holds characters and progression) | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-responder/src/progression.rs |
+| act-fireteam | Activity systems: fireteam, join in progress | offline only | fake clients only | a second emulated client (#486 harness) | Mission activity host (one per fireteam, in Bungie's data centre) | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-activity-host/src/fireteam.rs |
+
+System counts: works in game 3, partial 25, offline only 12, stub 9, missing 5. Total 54.
+
+### 21.2 Activities by group
+
+Every index is grouped by kind and state. Per-index evidence, next step and architecture are in the TSV.
+
+| Group | Count | Indices |
+|---|---:|---|
+| arena / offline only | 16 | 27-38, 335-338 |
+| arena / missing | 3 | 332-334 |
+| cinematic / works in game | 3 | 165, 167, 186 |
+| cinematic / offline only | 3 | 195, 206, 234 |
+| cinematic / stub | 3 | 230, 382, 384 |
+| cinematic / missing | 3 | 231, 233, 386 |
+| credits / offline only | 1 | 229 |
+| credits / missing | 7 | 163, 232, 385, 570-572, 652 |
+| crucible / offline only | 35 | 131-159, 374-379 |
+| crucible / missing | 88 | 98-130, 343-373, 400-423 |
+| patrol / offline only | 9 | 9-11, 93-97, 424 |
+| patrol / missing | 1 | 8 |
+| quest / stub | 38 | 213, 222, 225-228, 237, 243-253, 256-258, 261-267, 339, 457-460, 535, 539, 541, 543-544 |
+| raid / partial | 2 | 15, 160 |
+| raid / offline only | 15 | 12-14, 16, 161, 380-381, 619-626 |
+| social / offline only | 20 | 0-7, 39-40, 162, 383, 397-399, 550-554 |
+| story / partial | 20 | 164, 166, 168, 170, 172, 174, 176, 180, 184, 193, 196, 200, 202, 207, 214, 216, 218, 220, 223, 606 |
+| story / offline only | 86 | 169, 171, 173, 175, 177-179, 181-183, 185, 187-192, 194, 197-199, 201, 203-205, 208-212, 215, 217, 219, 221, 224, 235-236, 242, 276, 520-534, 536, 538, 548, 578-593, 595, 599, 607-611, 613-618 |
+| story / stub | 47 | 238-241, 254-255, 259-260, 268-275, 277-279, 387-396, 537, 540, 542, 545-547, 549, 594, 596-598, 600-605, 612 |
+| story / missing | 5 | 573-577 |
+| strike / partial | 4 | 78, 82-84 |
+| strike / offline only | 87 | 17-26, 41-70, 79-81, 85-86, 302-310, 435-436, 445-446, 468-476, 490-498, 506, 514, 634-642 |
+| strike / stub | 118 | 72-77, 87-92, 288-297, 300, 340-341, 426-434, 437-444, 447-456, 462-467, 477-482, 484-489, 499-504, 507-513, 515-519, 555-569, 628-633, 643-651 |
+| strike / missing | 6 | 71, 425, 461, 483, 505, 627 |
+| strike-playlist / offline only | 33 | 280-287, 298-299, 301, 311-331, 342 |
+
+Activity counts: works in game 3, partial 26, offline only 305, stub 206, missing 113. Total 653.
+
 
 ## Summary counts
 
