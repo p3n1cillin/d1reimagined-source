@@ -181,6 +181,10 @@ pub(crate) fn deliver<S: PlayerStore + ?Sized>(
     Ok((item, slot))
 }
 
+/// The most one `give` adds: the profile slot's quantity field (`+0x10`) is a u32 in the served layout,
+/// but the client's own limit is not known, so a stack stays far below it (9,999, under `u16::MAX`).
+pub const GIVE_MAX_QUANTITY: u32 = 9999;
+
 /// `give HASH [QTY]` (the store's control command): any item named by its manifest hash, into the
 /// character's inventory at no cost, by the code a purchase delivers with (collection rules,
 /// [`deliver`]); no vendor, price or refund receipt. The bucket, instancing and stack size are the
@@ -196,8 +200,8 @@ pub fn give<S: PlayerStore + Clone>(s: &mut S, t: &crate::tables::Tables, chr: C
     if store::bucket(row.bucket).is_none() || row.bucket == store::TEMPORARY {
         return refuse(Status::NotAvailable, format!("item {hash:#010x} (content {content}) is kept in bucket {:#x}, which holds nothing", row.bucket));
     }
-    if quantity == 0 {
-        return refuse(Status::NoQuantity, "a quantity of 0");
+    if quantity == 0 || quantity > GIVE_MAX_QUANTITY {
+        return refuse(Status::NoQuantity, format!("a quantity of {quantity} (1 to {GIVE_MAX_QUANTITY})"));
     }
     character(s, chr)?;
     let mut work = s.clone();
@@ -207,11 +211,16 @@ pub fn give<S: PlayerStore + Clone>(s: &mut S, t: &crate::tables::Tables, chr: C
         let note = if quantity > 1 { format!("; ⚠ an instanced item is given once, not {quantity}") } else { String::new() };
         (item, slot, note)
     } else {
-        let max = if row.max_stack == 0 { quantity } else { row.max_stack };
+        // No stack limit in the row: the cap is the limit. Held plus given must fit the u32 field.
+        let max = if row.max_stack == 0 { GIVE_MAX_QUANTITY } else { row.max_stack };
+        let held = store::count(&work, store::owner_of(row.bucket, chr), row.bucket, content);
+        if held + u64::from(quantity) > u64::from(u32::MAX) {
+            return refuse(Status::NoQuantity, format!("{held} held plus {quantity} would overflow the quantity field"));
+        }
         let (mut left, mut first) = (quantity, None);
         while left > 0 {
             let part = left.min(max);
-            let (_, slot) = deliver(&mut work, chr, content, false, row.bucket, part, row.max_stack)?;
+            let (_, slot) = deliver(&mut work, chr, content, false, row.bucket, part, max)?;
             first.get_or_insert(slot);
             left -= part;
         }
@@ -375,6 +384,29 @@ mod tests {
         give(&mut s, t, CHR, hash_of(parts), 3).unwrap();
         assert_eq!(count(&s, Owner::Character(CHR), row.bucket, parts), before + 10);
         assert_eq!(give(&mut s, t, CHR, hash_of(parts), 0).unwrap_err().status, Status::NoQuantity);
+    }
+
+    /// Quantities cannot overflow the u32 field or panic, and the store stays usable afterwards.
+    #[test]
+    fn give_refuses_overflowing_quantities_cleanly() {
+        let t = crate::tables::tables();
+        let parts = crate::content::item_index(crate::rewards::currencies::WEAPON_PARTS).unwrap();
+        let bucket = t.items[&parts].bucket;
+        let mut s = rich();
+        assert_eq!(give(&mut s, t, CHR, hash_of(parts), u32::MAX).unwrap_err().status, Status::NoQuantity);
+        assert_eq!(give(&mut s, t, CHR, hash_of(parts), GIVE_MAX_QUANTITY + 1).unwrap_err().status, Status::NoQuantity);
+        // A stack already at the top of the field: another give is refused, nothing changes.
+        let mut full = crate::store::tests::memory();
+        crate::store::give(&mut full, Owner::Character(CHR), bucket, Item::stack(parts, u32::MAX - 1), 0).unwrap();
+        let held = count(&full, Owner::Character(CHR), bucket, parts);
+        assert_eq!(give(&mut full, t, CHR, hash_of(parts), 5).unwrap_err().status, Status::NoQuantity);
+        assert_eq!(count(&full, Owner::Character(CHR), bucket, parts), held);
+        // store::give itself does not wrap or panic on an overflowing merge: it takes a new slot.
+        crate::store::give(&mut full, Owner::Character(CHR), bucket, Item::stack(parts, 5), 0).unwrap();
+        assert_eq!(count(&full, Owner::Character(CHR), bucket, parts), held + 5);
+        // Later purchases and gives still work.
+        buy(&mut s, &market(), CHR, 6, 23, at(WEDNESDAY), ANY_STOCK).unwrap();
+        give(&mut s, t, CHR, hash_of(parts), GIVE_MAX_QUANTITY).unwrap();
     }
 
     #[test]

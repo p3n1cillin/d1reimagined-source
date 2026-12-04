@@ -994,16 +994,25 @@ fn social_buy(st: &mut State, vendor: u8, sale: u16, stamp: u64) -> anyhow::Resu
     // The refund window of this sale's item (stream O2: per sale, as the manifest's refund
     // policy lists items, not per vendor; `refund_window_for_item`).
     let opts = crate::social_hooks::buy_options(sale_refund_window(st.sales.get(&(vendor, sale))));
+    // All or nothing: the same shape as `give_item`, so a failed element encode or push leaves no
+    // ghost item and no spent SOID. (TODO: the side store `with_wire_store` hands back, bounty and
+    // Armsday counters, is not put back by this.)
+    let before = Snapshot::of(st);
+    let r = social_buy_apply(st, vendor, sale, stamp, opts);
+    if r.is_err() {
+        before.restore(st);
+    }
+    r
+}
+
+fn social_buy_apply(st: &mut State, vendor: u8, sale: u16, stamp: u64, opts: crate::vendors::purchase::BuyOptions) -> anyhow::Result<String> {
     let p = with_wire_store(st, |w, sales| {
         let m = crate::social_hooks::market(sales);
         let chr = w.character.id;
         crate::vendors::purchase::buy(w, &m, chr, vendor, sale, crate::social_hooks::clock(stamp), opts).map_err(|e| e.to_string())
     })?;
     let sidecar = if p.item.instance != 0 {
-        let mut item = st.template.clone();
-        item[0..8].copy_from_slice(&p.item.instance.to_le_bytes());
-        item[0x24..0x26].copy_from_slice(&p.item.content.to_le_bytes());
-        Some((p.item.instance, encode(&st.oracle, "0x80801732", &item, "item")?.0))
+        Some(item_sidecar(&st.template, p.item.instance, p.item.content, |item| Ok(encode(&st.oracle, "0x80801732", item, "item")?.0))?)
     } else {
         None
     };
@@ -1024,24 +1033,71 @@ fn apply_give(st: &mut State, hash: u32, quantity: u32) -> anyhow::Result<(Strin
     Ok((p.what, (p.item.instance != 0).then_some((p.item.instance, p.item.content))))
 }
 
-/// The `give` control command (`player_store`, `D1_STORE=1`): [`apply_give`], then the push a
+/// What an op changes in the purchase state before it is published, to put back when a later step
+/// fails (an item element that does not encode, a push that cannot be written): no ghost item and
+/// no spent SOID.
+struct Snapshot {
+    account: BTreeMap<u16, (u16, u32)>,
+    account_instances: BTreeMap<u16, u64>,
+    profile: Vec<u8>,
+    next_soid: u64,
+    refunds: Vec<RefundRecord>,
+}
+
+impl Snapshot {
+    fn of(st: &State) -> Self {
+        Snapshot { account: st.account.clone(), account_instances: st.account_instances.clone(), profile: st.profile.clone(),
+                   next_soid: st.next_soid, refunds: st.refunds.clone() }
+    }
+
+    fn restore(self, st: &mut State) {
+        st.account = self.account;
+        st.account_instances = self.account_instances;
+        st.profile = self.profile;
+        st.next_soid = self.next_soid;
+        st.refunds = self.refunds;
+    }
+}
+
+/// The item element a new instance is pushed with: the item template with its SOID and content
+/// index, through `enc` (the client's codec). `enc` is injected so a failure can be tested.
+fn item_sidecar(template: &[u8], soid: u64, content: u16, enc: impl FnOnce(&[u8]) -> anyhow::Result<Vec<u8>>) -> anyhow::Result<(u64, Vec<u8>)> {
+    let mut item = template.to_vec();
+    anyhow::ensure!(item.len() >= 0x26, "the item template is {} bytes", item.len());
+    item[0..8].copy_from_slice(&soid.to_le_bytes());
+    item[0x24..0x26].copy_from_slice(&content.to_le_bytes());
+    Ok((soid, enc(&item)?))
+}
+
+/// [`apply_give`] and its element, all or nothing: on any error the state is as it was.
+fn build_give(st: &mut State, hash: u32, quantity: u32, enc: impl FnOnce(&[u8]) -> anyhow::Result<Vec<u8>>) -> anyhow::Result<(String, Option<(u64, Vec<u8>)>)> {
+    let before = Snapshot::of(st);
+    let built = (|| {
+        let (what, instance) = apply_give(st, hash, quantity)?;
+        let sidecar = instance.map(|(soid, content)| item_sidecar(&st.template, soid, content, enc)).transpose()?;
+        Ok((what, sidecar))
+    })();
+    if built.is_err() {
+        before.restore(st);
+    }
+    built
+}
+
+/// The `give` control command (`player_store`, `D1_STORE=1`): [`build_give`], then the push a
 /// purchase queues ([`publish`]: the profile and account push files, and the store's save, whose
-/// history entry is `give HASH`). Needs the purchase state (`D1_VENDOR_SALES`).
+/// history entry is `give HASH`). Needs the purchase state (`D1_VENDOR_SALES`). Nothing is kept in
+/// the state unless the element encoded and the push was written.
 pub fn give_item(hash: u32, quantity: u32) -> anyhow::Result<String> {
     let mut guard = state().lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
     let st = guard.as_mut().ok_or_else(|| anyhow::anyhow!("the purchase state is off (D1_VENDOR_SALES): give delivers the way a purchase does"))?;
     sync_from_store(st)?;
-    let (what, instance) = apply_give(st, hash, quantity)?;
-    let sidecar = match instance {
-        Some((soid, content)) => {
-            let mut item = st.template.clone();
-            item[0..8].copy_from_slice(&soid.to_le_bytes());
-            item[0x24..0x26].copy_from_slice(&content.to_le_bytes());
-            Some((soid, encode(&st.oracle, "0x80801732", &item, "item")?.0))
-        }
-        None => None,
-    };
-    publish(st, sidecar, &format!("give {hash}"), None)?;
+    let oracle = st.oracle.clone();
+    let before = Snapshot::of(st);
+    let (what, sidecar) = build_give(st, hash, quantity, |item| Ok(encode(&oracle, "0x80801732", item, "item")?.0))?;
+    if let Err(e) = publish(st, sidecar, &format!("give {hash}"), None) {
+        before.restore(st);
+        return Err(e);
+    }
     Ok(what)
 }
 
@@ -1100,6 +1156,25 @@ mod tests {
 
     /// `give` on the purchase state: the instance lands in the primary-weapon bucket of the profile
     /// (slots 93-102), the next SOID moves on, and the sidecar names the instance to publish.
+    /// An element that does not encode leaves the state exactly as it was: no ghost item, no spent SOID.
+    #[test]
+    fn a_give_whose_element_does_not_encode_changes_nothing() {
+        let mut s = st(7);
+        let hash = crate::content::item_hash(3598).unwrap();
+        let (profile, soid, account, instances, refunds) = (s.profile.clone(), s.next_soid, s.account.clone(), s.account_instances.clone(), s.refunds.clone());
+        let e = build_give(&mut s, hash, 1, |_| anyhow::bail!("codec refused")).unwrap_err();
+        assert!(e.to_string().contains("codec refused"));
+        assert_eq!((&s.profile, s.next_soid, &s.account, &s.account_instances, &s.refunds), (&profile, soid, &account, &instances, &refunds));
+        // A later give still works, and gets the SOID the failed one did not spend.
+        let (_, sidecar) = build_give(&mut s, hash, 1, |i| Ok(i.to_vec())).unwrap();
+        assert_eq!(sidecar.unwrap().0, 0x601);
+        // A refused give (overflow-sized, unknown hash) changes nothing either.
+        let after = s.profile.clone();
+        assert!(build_give(&mut s, 0xDEAD_BEEF, 1, |i| Ok(i.to_vec())).is_err());
+        assert!(build_give(&mut s, hash, u32::MAX, |i| Ok(i.to_vec())).is_err());
+        assert_eq!((s.profile, s.next_soid), (after, 0x602));
+    }
+
     #[test]
     fn a_give_fills_the_profile_and_mints_an_instance() {
         let mut s = st(0);

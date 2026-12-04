@@ -2461,6 +2461,8 @@ pub fn parse_command(line: &str) -> anyhow::Result<Command> {
             let hash = f[1].strip_prefix("0x").map_or_else(|| f[1].parse::<u32>().ok(), |h| u32::from_str_radix(h, 16).ok())
                 .ok_or_else(|| anyhow::anyhow!("{line:?}: {:?} is not a 32-bit item hash", f[1]))?;
             let quantity = if f.len() == 3 { num(2)? } else { 1 };
+            let cap = crate::vendors::purchase::GIVE_MAX_QUANTITY;
+            anyhow::ensure!((1..=cap).contains(&quantity), "{line:?}: QTY is 1 to {cap}");
             Command::Give(hash, quantity)
         }
         Some("unlock") => {
@@ -3565,6 +3567,10 @@ mod tests {
         assert!(parse_command("give 0xzz").is_err());
         assert!(parse_command("give 1 2 3").is_err());
         assert!(parse_command("give 1 many").is_err());
+        assert!(parse_command("give 0x1cba8a98 4294967295").is_err(), "QTY is capped at parse");
+        assert!(parse_command("give 0x1cba8a98 0").is_err());
+        assert_eq!(parse_command("give 5 9999").unwrap(), Command::Give(5, 9999));
+        assert!(parse_command("give 5 10000").is_err());
     }
 
     /// Stream O: `ps4/profiles/full-game.env`'s `[server]` knobs (#320) through the responder's
