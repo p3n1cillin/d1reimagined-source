@@ -75,6 +75,15 @@ script main():
     sleep_until(pt_m.is_triggered() and assist_mixed.cap_dead)
     sq_after.place()
 `,
+  // the same wait, but the held-back writer never sets the variable
+  assist_mixed_nowrite: `player_trigger pt_m
+encounter_handle assist_mixed_nowrite
+squad sq_after
+${common}
+script main():
+    sleep_until(pt_m.is_triggered() and assist_mixed_nowrite.cap_dead)
+    sq_after.place()
+`,
 };
 
 // text added to a bundle's own .es
@@ -97,6 +106,7 @@ script sc_cap():
 };
 
 BUNDLE_EXTRA.assist_mixed = BUNDLE_EXTRA.assist_chain;
+BUNDLE_EXTRA.assist_mixed_nowrite = BUNDLE_EXTRA.assist_chain.replace("    cap_dead = true", "    if sq_s.alive_count() > 99:\n        cap_dead = true");
 
 const FILES = [
   ...SYNTHETIC_FILES,
@@ -278,11 +288,11 @@ describe("assist: a writer started by a held-back script of its file", { skip },
 });
 
 describe("assist: a wait mixing an assistable read with a held-back writer's variable", { skip }, () => {
-  async function mixed(kinds, active = true) {
+  async function mixed(kinds, active = true, name = "assist_mixed") {
     const { assist } = assistFromEnv({ D1_AH_SCRIPTS_ASSIST: "5", D1_AH_SCRIPTS_ASSIST_KINDS: kinds });
-    const s = await started("assist_mixed", assist);
+    const s = await started(name, assist);
     if (active) s.handle({ bundles: [0x1badcafe], type: "active_bundles" });
-    s.own = s.scripts.files.find((f) => f.path.endsWith("assist_mixed/assist_mixed.es")).activityBundle >>> 0;
+    s.own = s.scripts.files.find((f) => f.path.endsWith(`${name}/${name}.es`)).activityBundle >>> 0;
     return s;
   }
   it("activates the writer's bundle, keeps the trigger override, and releases", async () => {
@@ -296,6 +306,16 @@ describe("assist: a wait mixing an assistable read with a held-back writer's var
     assert.equal(lines.length, 2, JSON.stringify(logs(out).map((m) => m.text).slice(-8)));
     assert.match(lines[1].text, /\[trigger=true\/0\]/);
     assert.ok(placed(out).length > 0, "the wait ended");
+  });
+  it("activates the writer's bundle but holds, logging not released once, when the writer never sets the variable", async () => {
+    const s = await mixed("trigger,squad", true, "assist_mixed_nowrite");
+    const out = run(s, 80);
+    assert.ok(s.activeBundles.has(s.own), "the writer's bundle was activated");
+    assert.equal(placed(out).length, 0, "the wait must not be released");
+    assert.equal(assistLines(out).filter((m) => /\[trigger=true/.test(m.text)).length, 0);
+    const held = logs(out).filter((m) => /not released/.test(m.text));
+    assert.equal(held.length, 1, JSON.stringify(logs(out).map((m) => m.text).slice(-8)));
+    assert.match(held[0].text, /cap_dead/);
   });
   it("an unrelated bundle is not activated", async () => {
     const s = await mixed("trigger");
