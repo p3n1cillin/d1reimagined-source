@@ -1803,6 +1803,9 @@ struct Run {
     /// When the client first answered a full list with a udt 6: with the gate, the start cushion
     /// counts from here (run fg2f).
     sensed_at: Option<Instant>,
+    /// The full list went out again once on the client's first slice-set report while it had
+    /// answered none ([`ScriptBridge::resend_on_slice_report`]).
+    resent_on_report: bool,
     /// How many times the unanswered first full list went out again.
     list_retries: u32,
     /// `D1_AH_SCRIPTS_READY_ON_SENSE`: each player's player-row tracker and when its first sense came.
@@ -2443,10 +2446,27 @@ impl ScriptBridge {
                             self.relist_phase_slice(region);
                         }
                     }
+                    // Only a report that names a slice set (0x3FF = none yet) spends the one re-send.
+                    if region != 0x3FF {
+                        self.resend_on_slice_report(region);
+                    }
                 }
             }
             _ => {}
         }
+    }
+
+    /// The client reports a slice set (udt 21) having answered no full list (no udt 6): a list that
+    /// went out before it entered its slice set was lost to it, so the full list goes out once more.
+    /// Independent of `D1_AH_SCRIPTS_LIST_RETRY`.
+    fn resend_on_slice_report(&mut self, region: u32) {
+        let Some(run) = self.run.as_mut() else { return };
+        if run.last_full_at.is_none() || run.sensed_at.is_some() || run.resent_on_report {
+            return;
+        }
+        run.resent_on_report = true;
+        tracing::info!("script bridge: the client reports slice set {region} before answering the full list; it goes out again");
+        self.rows.request_full();
     }
 
     /// `D1_AH_SCRIPTS_PUBLIC_START_LIST`: the client is in the activity's public START slice set:
@@ -2682,6 +2702,7 @@ impl ScriptBridge {
             full_at: None,
             last_full_at: None,
             sensed_at: None,
+            resent_on_report: false,
             list_retries: 0,
             row_trackers: HashMap::new(),
             row_first_at: HashMap::new(),
@@ -5459,6 +5480,8 @@ mod tests {
         let (mut t, mut wire) = (Instant::now(), Vec::new());
         b.on_client_message(&join(7), 165, HOST, t);
         run_for(&mut b, &mut t, 0.25, &mut wire);
+        // The client took its join list (udt 6); an unanswered one is the slice-report re-send's case.
+        b.client_sensed(t);
         let fulls = |s: &Shared| s.frames.iter().filter(|p| p.full).count();
         let (n0, last_len) = {
             let s = shared.lock().unwrap();
@@ -5504,6 +5527,8 @@ mod tests {
             let (mut t, mut wire) = (Instant::now(), Vec::new());
             b.on_client_message(&join(7), 165, HOST, t);
             run_for(&mut b, &mut t, 0.25, &mut wire);
+            // The client took its join list (udt 6); an unanswered one is the slice-report re-send's case.
+            b.client_sensed(t);
             let fulls = |s: &Shared| s.frames.iter().filter(|p| p.full).count();
             let n0 = fulls(&shared.lock().unwrap());
             for _ in 0..2 {
@@ -6054,6 +6079,46 @@ mod tests {
         assert!(!started(&shared));
         run_for(&mut b, &mut t, 35.0, &mut Vec::new());
         assert!(started(&shared), "the cushion after the last re-send");
+    }
+
+    /// The client's first udt 21 report with no udt 6 yet: the full list goes out once more, even
+    /// with the timed re-send off; not when answered, and only once.
+    #[test]
+    fn the_first_slice_report_resends_an_unanswered_full_list_once() {
+        let fulls = |s: &Arc<Mutex<Shared>>| s.lock().unwrap().frames.iter().filter(|p| p.full).count();
+        let setup = || {
+            let shared = Arc::new(Mutex::new(Shared::default()));
+            let mut b = bridge_delayed(&shared, false, false, profile_reveal(true), Duration::from_secs(60));
+            b.set_served_start(Some(25));
+            (shared, b)
+        };
+        // Unanswered: one more full list on the report, none on the next.
+        let (shared, mut b) = setup();
+        assert!(b.config.list_retry.is_none());
+        let mut t = Instant::now();
+        let mut wire = Vec::new();
+        b.on_client_message(&join(2), 165, HOST, t);
+        run_for(&mut b, &mut t, 0.25, &mut wire);
+        assert_eq!(fulls(&shared), 1);
+        b.on_client_message(&slice_unnamed(0x3FF), 165, HOST, t);
+        run_for(&mut b, &mut t, 0.25, &mut wire);
+        assert_eq!(fulls(&shared), 1, "a report of no slice set (0x3FF) does not spend the re-send");
+        b.on_client_message(&slice_unnamed(25), 165, HOST, t);
+        run_for(&mut b, &mut t, 0.25, &mut wire);
+        assert_eq!(fulls(&shared), 2, "the report before any udt 6: the full list again");
+        b.on_client_message(&slice_unnamed(25), 165, HOST, t);
+        run_for(&mut b, &mut t, 0.25, &mut wire);
+        assert_eq!(fulls(&shared), 2, "only once");
+        // Answered first: the report asks for nothing.
+        let (shared, mut b) = setup();
+        let mut t = Instant::now();
+        b.on_client_message(&join(2), 165, HOST, t);
+        run_for(&mut b, &mut t, 0.25, &mut wire);
+        assert_eq!(fulls(&shared), 1);
+        b.client_sensed(t);
+        b.on_client_message(&slice_unnamed(25), 165, HOST, t);
+        run_for(&mut b, &mut t, 0.25, &mut wire);
+        assert_eq!(fulls(&shared), 1, "answered: no re-send");
     }
 
     #[test]
