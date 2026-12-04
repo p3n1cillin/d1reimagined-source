@@ -90,14 +90,7 @@ pub fn buy<S: PlayerStore + Clone>(s: &mut S, m: &Market, chr: CharacterId, vend
         armsday::check(&work, m, chr, vendor, sale, &title, clock)?;
     }
     let row = m.t.items.get(&sold.item).copied();
-    let owner = store::owner_of(sold.bucket, chr);
-    let is_bounty = sold.bucket == store::BOUNTIES || row.map(|r| r.item_type == 4).unwrap_or(false);
-    if (is_bounty || sold.bucket == store::QUESTS) && store::count(&work, owner, sold.bucket, sold.item) > 0 {
-        return refuse(Status::UniquenessViolation, format!("{} is already held", sold.item));
-    }
-    if sold.instanced && HOLD_ONE.contains(&sold.bucket) && held_anywhere(&work, chr, sold.item) {
-        return refuse(Status::AlreadyOwned, format!("{} can only be held one at a time", sold.item));
-    }
+    check_collection(&work, chr, sold.bucket, sold.item, sold.instanced, row.map(|r| r.item_type))?;
     for &(ci, q, b) in &sold.costs {
         if q == 0 {
             continue;
@@ -130,14 +123,8 @@ pub fn buy<S: PlayerStore + Clone>(s: &mut S, m: &Market, chr: CharacterId, vend
         return Ok(Purchase { item: Item::stack(sold.item, 1), bucket: sold.bucket, slot: 0, receipt: None,
                              what: format!("vendor {vendor} sale {sale}: handed in {:?}; rewards {granted}", sold.costs) });
     }
-    let item = if sold.instanced {
-        Item::instanced(sold.item, work.mint_soid(), 0)
-    } else {
-        Item::stack(sold.item, 1)
-    };
     let max = row.map(|r| r.max_stack).unwrap_or(0);
-    let slot = store::give(&mut work, owner, sold.bucket, item.clone(), max)
-        .map_err(|e| Refusal { status: Status::NoInventorySpace, why: e })?;
+    let (item, slot) = deliver(&mut work, chr, sold.item, sold.instanced, sold.bucket, 1, max)?;
     let receipt = match rule {
         Some(r) if r.refund_policy != 0 => {
             let window = opts.refund_window.unwrap_or(u64::from(r.refund_limit) * 60);
@@ -159,6 +146,81 @@ pub fn buy<S: PlayerStore + Clone>(s: &mut S, m: &Market, chr: CharacterId, vend
         what: format!("vendor {vendor} sale {sale}: item {} -> bucket {:#x} slot {slot}; costs {:?}{}", sold.item, sold.bucket, sold.costs,
                       if receipt.is_some() { "; refundable" } else { "" }),
         item, bucket: sold.bucket, slot, receipt,
+    })
+}
+
+/// The one-at-a-time rules a new item meets, shared by a purchase and `give`: a bounty or quest
+/// already held (UniquenessViolation), a cosmetic already owned (AlreadyOwned).
+pub(crate) fn check_collection<S: PlayerStore + ?Sized>(
+    s: &S, chr: CharacterId, bucket: u8, content: u16, instanced: bool, item_type: Option<u8>,
+) -> Result<(), Refusal> {
+    let owner = store::owner_of(bucket, chr);
+    let is_bounty = bucket == store::BOUNTIES || item_type == Some(4);
+    if (is_bounty || bucket == store::QUESTS) && store::count(s, owner, bucket, content) > 0 {
+        return refuse(Status::UniquenessViolation, format!("{content} is already held"));
+    }
+    if instanced && HOLD_ONE.contains(&bucket) && held_anywhere(s, chr, content) {
+        return refuse(Status::AlreadyOwned, format!("{content} can only be held one at a time"));
+    }
+    Ok(())
+}
+
+/// Put the sold item into its bucket: a new instance (minted) or a stack of `quantity`. Returns the
+/// item and its slot; NoInventorySpace when the bucket has no room. Shared by a purchase and `give`.
+pub(crate) fn deliver<S: PlayerStore + ?Sized>(
+    work: &mut S, chr: CharacterId, content: u16, instanced: bool, bucket: u8, quantity: u32, max_stack: u32,
+) -> Result<(Item, usize), Refusal> {
+    let owner = store::owner_of(bucket, chr);
+    let item = if instanced {
+        Item::instanced(content, work.mint_soid(), 0)
+    } else {
+        Item::stack(content, quantity)
+    };
+    let slot = store::give(work, owner, bucket, item.clone(), max_stack)
+        .map_err(|e| Refusal { status: Status::NoInventorySpace, why: e })?;
+    Ok((item, slot))
+}
+
+/// `give HASH [QTY]` (the store's control command): any item named by its manifest hash, into the
+/// character's inventory at no cost, by the code a purchase delivers with (collection rules,
+/// [`deliver`]); no vendor, price or refund receipt. The bucket, instancing and stack size are the
+/// item's own row (`data/social/items.tsv`, the client item table and the manifest); a hash the
+/// client data does not know is refused. A stack larger than the item's stack size fills further slots.
+pub fn give<S: PlayerStore + Clone>(s: &mut S, t: &crate::tables::Tables, chr: CharacterId, hash: u32, quantity: u32) -> Result<Purchase, Refusal> {
+    let Some(content) = crate::content::item_index(hash) else {
+        return refuse(Status::NotAvailable, format!("item {hash:#010x} is not in the client's item table"));
+    };
+    let Some(row) = t.items.get(&content).copied() else {
+        return refuse(Status::NotAvailable, format!("item {hash:#010x} (content {content}) has no item row"));
+    };
+    if store::bucket(row.bucket).is_none() || row.bucket == store::TEMPORARY {
+        return refuse(Status::NotAvailable, format!("item {hash:#010x} (content {content}) is kept in bucket {:#x}, which holds nothing", row.bucket));
+    }
+    if quantity == 0 {
+        return refuse(Status::NoQuantity, "a quantity of 0");
+    }
+    character(s, chr)?;
+    let mut work = s.clone();
+    check_collection(&work, chr, row.bucket, content, row.instanced(), Some(row.item_type))?;
+    let (item, slot, note) = if row.instanced() {
+        let (item, slot) = deliver(&mut work, chr, content, true, row.bucket, 1, row.max_stack)?;
+        let note = if quantity > 1 { format!("; ⚠ an instanced item is given once, not {quantity}") } else { String::new() };
+        (item, slot, note)
+    } else {
+        let max = if row.max_stack == 0 { quantity } else { row.max_stack };
+        let (mut left, mut first) = (quantity, None);
+        while left > 0 {
+            let part = left.min(max);
+            let (_, slot) = deliver(&mut work, chr, content, false, row.bucket, part, row.max_stack)?;
+            first.get_or_insert(slot);
+            left -= part;
+        }
+        (Item::stack(content, quantity), first.unwrap_or(0), String::new())
+    };
+    *s = work;
+    Ok(Purchase {
+        what: format!("gave item {hash:#010x} (content {content}) -> bucket {:#x} slot {slot}{note}", row.bucket),
+        item, bucket: row.bucket, slot, receipt: None,
     })
 }
 
@@ -273,5 +335,67 @@ mod tests {
         let p = buy(&mut s, &m, CHR, 7, sale, at(WEDNESDAY), BuyOptions::default()).unwrap();
         assert_eq!(p.bucket, crate::store::BOUNTIES);
         assert_eq!(buy(&mut s, &m, CHR, 7, sale, at(WEDNESDAY), BuyOptions::default()).unwrap_err().status, Status::UniquenessViolation);
+    }
+
+    fn hash_of(content: u16) -> u32 {
+        crate::content::item_hash(content).unwrap()
+    }
+
+    /// `give`: an instanced weapon (the Khvostov, content 3598, a primary) gets a minted instance in
+    /// its own bucket, at no cost and with no receipt.
+    #[test]
+    fn give_puts_an_instanced_weapon_in_its_bucket_for_free() {
+        let mut s = rich();
+        let before = count(&s, Owner::Account, 0x1f, 869);
+        let p = give(&mut s, crate::tables::tables(), CHR, hash_of(3598), 1).unwrap();
+        assert_eq!((p.item.content, p.bucket), (3598, 0x02));
+        assert_ne!(p.item.instance, 0);
+        assert!(p.receipt.is_none());
+        assert_eq!(count(&s, Owner::Character(CHR), 0x02, 3598), 1);
+        assert_eq!(count(&s, Owner::Account, 0x1f, 869), before, "no cost");
+        assert!(s.receipts(CHR).is_empty());
+        let again = give(&mut s, crate::tables::tables(), CHR, hash_of(3598), 5).unwrap();
+        assert_ne!(again.item.instance, p.item.instance, "each give mints its own instance");
+        assert!(again.what.contains("given once, not 5"), "{}", again.what);
+        assert_eq!(count(&s, Owner::Character(CHR), 0x02, 3598), 2, "QTY above 1 is ignored for an instanced item");
+    }
+
+    /// A stackable takes QTY, merging into the stack it already has.
+    #[test]
+    fn give_adds_a_quantity_of_a_stackable() {
+        let t = crate::tables::tables();
+        let parts = crate::content::item_index(crate::rewards::currencies::WEAPON_PARTS).unwrap();
+        let row = t.items[&parts];
+        assert!(!row.instanced(), "weapon parts stack");
+        let mut s = rich();
+        let before = count(&s, Owner::Character(CHR), row.bucket, parts);
+        let p = give(&mut s, t, CHR, hash_of(parts), 7).unwrap();
+        assert_eq!((p.item.instance, p.bucket), (0, row.bucket));
+        assert_eq!(count(&s, Owner::Character(CHR), row.bucket, parts), before + 7);
+        give(&mut s, t, CHR, hash_of(parts), 3).unwrap();
+        assert_eq!(count(&s, Owner::Character(CHR), row.bucket, parts), before + 10);
+        assert_eq!(give(&mut s, t, CHR, hash_of(parts), 0).unwrap_err().status, Status::NoQuantity);
+    }
+
+    #[test]
+    fn give_refuses_an_unknown_hash_a_full_bucket_and_an_owned_emblem() {
+        let t = crate::tables::tables();
+        let mut s = rich();
+        let e = give(&mut s, t, CHR, 0xDEAD_BEEF, 1).unwrap_err();
+        assert_eq!(e.status, Status::NotAvailable);
+        assert!(e.why.contains("0xdeadbeef") && e.why.contains("item table"), "{}", e.why);
+        // The primary-weapon bucket holds 10.
+        for _ in 0..10 {
+            give(&mut s, t, CHR, hash_of(3598), 1).unwrap();
+        }
+        let full = s.clone();
+        assert_eq!(give(&mut s, t, CHR, hash_of(3598), 1).unwrap_err().status, Status::NoInventorySpace);
+        assert_eq!(count(&s, Owner::Character(CHR), 0x02, 3598), count(&full, Owner::Character(CHR), 0x02, 3598), "a refusal changes nothing");
+        // Eva's Command emblem (content 840): once only, the purchase path's AlreadyOwned.
+        assert_eq!((t.items[&840].bucket, t.items[&840].instanced()), (0x19, true));
+        give(&mut s, t, CHR, hash_of(840), 1).unwrap();
+        let e = give(&mut s, t, CHR, hash_of(840), 1).unwrap_err();
+        assert_eq!(e.status, Status::AlreadyOwned);
+        assert_eq!(count(&s, Owner::Character(CHR), 0x19, 840), 1);
     }
 }
