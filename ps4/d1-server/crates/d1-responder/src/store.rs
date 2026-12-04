@@ -271,9 +271,11 @@ pub fn give<S: PlayerStore + ?Sized>(s: &mut S, owner: Owner, bucket: u8, item: 
     if item.instance == 0 {
         for (i, slot) in slots.iter().enumerate() {
             if let Some(it) = slot {
-                if it.content == item.content && it.instance == 0 && (max_stack == 0 || it.quantity + item.quantity <= max_stack) {
+                if it.content == item.content && it.instance == 0 && (max_stack == 0 || it.quantity.checked_add(item.quantity).is_some_and(|q| q <= max_stack)) {
+                    // An overflowing sum is not merged (it would wrap, or panic in a debug build).
+                    let Some(sum) = it.quantity.checked_add(item.quantity) else { continue };
                     let mut m = it.clone();
-                    m.quantity += item.quantity;
+                    m.quantity = sum;
                     s.set_slot(owner, bucket, i, Some(m)).map_err(|e| e.to_string())?;
                     return Ok(i);
                 }
