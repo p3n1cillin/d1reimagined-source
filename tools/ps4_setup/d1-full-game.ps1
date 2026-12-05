@@ -397,7 +397,7 @@ if ($registry) {
     if ($null -eq $entry) { Problem "the build registry has no build '$buildId'" }
     else {
         # Tester mode: the tester's own dump (D1_GAME) and the manifest file (D1_MANIFEST), checked against the same pins.
-        $eboot = if ($Tester) { Join-Path (Get-D1Path Game) 'eboot.bin' } else { Join-Path $loc.WORKSPACE $entry.launch }
+        $eboot = if ($Tester) { Join-Path (Get-D1EbootDir (Get-D1Path Game)) 'eboot.bin' } else { Join-Path $loc.WORKSPACE $entry.launch }
         $ok = Test-Path -LiteralPath $eboot -PathType Leaf
         $pin = if ($ok) { $i = Get-Item -LiteralPath $eboot; $i.Length -eq $entry.launch_bytes -and (Get-FileHash -LiteralPath $eboot).Hash.ToLowerInvariant() -eq $entry.launch_sha256 } else { $false }
         $sfo = Join-Path (Split-Path $eboot) 'sce_sys/param.sfo'

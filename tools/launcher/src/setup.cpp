@@ -6,6 +6,8 @@
 
 #include <algorithm>
 #include <cctype>
+#include <fstream>
+#include <iterator>
 #include <system_error>
 
 #include "d1l/json.h"
@@ -54,6 +56,86 @@ const KnownTitle* knownTitle(const std::string& name) {
         if (equalsNoCase(name, t.id)) return &t;
     }
     return nullptr;
+}
+
+// A text value of sce_sys/param.sfo ("" when the file or key is missing or malformed): the public SFO layout, as in
+// tools/ps4_setup/D1Sfo.ps1 (header 20 bytes: "\0PSF", version, key table, data table, count; entries of 16 bytes
+// { key offset u16, format u16, length u32, max length u32, data offset u32 }). Only text formats 0x0004 and 0x0204.
+std::string sfoText(const fs::path& dir, std::string_view key) {
+    std::ifstream in(dir / "sce_sys" / "param.sfo", std::ios::binary);
+    if (!in) return {};
+    const std::string b((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const auto u16 = [&](size_t o) { return o + 2 <= b.size() ? static_cast<unsigned>(static_cast<unsigned char>(b[o]) | static_cast<unsigned char>(b[o + 1]) << 8) : 0u; };
+    const auto u32 = [&](size_t o) { return o + 4 <= b.size() ? static_cast<size_t>(u16(o)) | static_cast<size_t>(u16(o + 2)) << 16 : size_t{0}; };
+    if (b.size() < 20 || b.compare(0, 4, std::string("\0PSF", 4)) != 0) return {};
+    const size_t keyStart = u32(8), dataStart = u32(12), count = u32(16);
+    if (count > 512 || 20 + 16 * count > b.size()) return {};
+    for (size_t i = 0; i < count; ++i) {
+        const size_t e = 20 + 16 * i;
+        const size_t k0 = keyStart + u16(e);
+        const unsigned fmt = u16(e + 2);
+        if (k0 >= b.size()) return {};
+        const size_t k1 = b.find('\0', k0);
+        if (k1 == std::string::npos || b.compare(k0, k1 - k0, key) != 0 || k1 - k0 != key.size()) continue;
+        if (fmt != 0x0004 && fmt != 0x0204) return {};
+        const size_t d0 = dataStart + u32(e + 12), len = u32(e + 4);
+        if (d0 + len > b.size()) return {};
+        std::string v = b.substr(d0, len);
+        while (!v.empty() && v.back() == '\0') v.pop_back();
+        return v;
+    }
+    return {};
+}
+
+// The folder the emulator overlays an update from: <base folder name>-UPDATE or -patch (fork src/core/file_sys/fs.cpp).
+bool isUpdateNameFor(const std::string& updateName, const std::string& baseName) {
+    return equalsNoCase(updateName, baseName + "-UPDATE") || equalsNoCase(updateName, baseName + "-patch");
+}
+
+bool isDumpDir(const fs::path& dir) {
+    std::error_code ec;
+    return fs::is_regular_file(dir / "eboot.bin", ec) && fs::is_regular_file(dir / "sce_sys" / "param.sfo", ec);
+}
+
+// The dump folders next to `dir` (same parent, not `dir` itself).
+std::vector<fs::path> siblingDumps(const fs::path& dir) {
+    std::vector<fs::path> out;
+    std::error_code ec;
+    for (fs::directory_iterator it(dir.parent_path(), ec), end; !ec && it != end; it.increment(ec)) {
+        std::error_code e2;
+        if (it->is_directory(e2) && it->path().filename() != dir.filename() && isDumpDir(it->path())) out.push_back(it->path());
+    }
+    return out;
+}
+
+// The base for an update folder (category gp): a sibling named for it, else the one sibling of the same TITLE_ID and category gd.
+bool findBaseOf(const fs::path& update, fs::path& base) {
+    const std::string un = forward(update.filename());
+    const std::string title = sfoText(update, "TITLE_ID");
+    std::vector<fs::path> same;
+    for (const fs::path& s : siblingDumps(update)) {
+        if (sfoText(s, "CATEGORY") == "gp") continue;
+        if (isUpdateNameFor(un, forward(s.filename()))) { base = s; return true; }
+        if (!title.empty() && sfoText(s, "TITLE_ID") == title && sfoText(s, "CATEGORY") == "gd") same.push_back(s);
+    }
+    if (same.size() != 1) return false;
+    base = same.front();
+    return true;
+}
+
+// The update for a base folder: a sibling named for it, else the one sibling of the same TITLE_ID and category gp.
+bool findUpdateOf(const fs::path& base, fs::path& update) {
+    const std::string bn = forward(base.filename());
+    const std::string title = sfoText(base, "TITLE_ID");
+    std::vector<fs::path> same;
+    for (const fs::path& s : siblingDumps(base)) {
+        if (sfoText(s, "CATEGORY") != "gp") continue;
+        if (isUpdateNameFor(forward(s.filename()), bn)) { update = s; return true; }
+        if (!title.empty() && sfoText(s, "TITLE_ID") == title) same.push_back(s);
+    }
+    if (same.size() != 1) return false;
+    update = same.front();
+    return true;
 }
 
 }  // namespace
@@ -162,6 +244,20 @@ DumpPick pickDumpFolder(const fs::path& chosen) {
         if (hits.empty()) break;
         dump = hits.front();
     }
+    // A parent holding exactly one base (category gd) and one update (gp) of one known title, whatever the folders are called.
+    fs::path pairUpdate;
+    if (!fs::exists(dump / "eboot.bin", ec)) {
+        std::vector<fs::path> gd, gp;
+        for (fs::directory_iterator it(dump, ec), end; !ec && it != end; it.increment(ec)) {
+            std::error_code e2;
+            if (!it->is_directory(e2) || !isDumpDir(it->path()) || !knownTitle(sfoText(it->path(), "TITLE_ID"))) continue;
+            (sfoText(it->path(), "CATEGORY") == "gp" ? gp : gd).push_back(it->path());
+        }
+        if (gd.size() == 1 && gp.size() == 1 && sfoText(gd[0], "TITLE_ID") == sfoText(gp[0], "TITLE_ID")) {
+            dump = gd[0];
+            pairUpdate = gp[0];
+        }
+    }
     if (!fs::exists(dump / "eboot.bin", ec) && !knownTitle(forward(dump.filename()))) {
         r.error = "No Destiny title folder (such as CUSA00219) was found there. Pick the title folder (the one holding eboot.bin) or the folder that contains it.";
         return r;
@@ -171,8 +267,27 @@ DumpPick pickDumpFolder(const fs::path& chosen) {
         r.error = "The " + forward(dump.filename()) + " folder is incomplete: " + missing + " was not found in " + forward(dump) + ".";
         return r;
     }
+    // The update folder itself: the emulator is pointed at its base, which overlays the update.
+    if (pairUpdate.empty() && sfoText(dump, "CATEGORY") == "gp") {
+        fs::path base;
+        if (!findBaseOf(dump, base)) {
+            r.error = "The " + forward(dump.filename()) + " folder is a game update (category gp) and its base folder was not found next to it. Keep the base and the update dump folders side by side and pick the base.";
+            return r;
+        }
+        pairUpdate = dump;
+        dump = base;
+    } else if (pairUpdate.empty() && sfoText(dump, "CATEGORY") == "gd") {
+        findUpdateOf(dump, pairUpdate);  // the base with its update beside it
+    }
     r.ok = true;
     r.folder = forward(dump);
+    if (!pairUpdate.empty()) {
+        r.update = forward(pairUpdate);
+        const std::string bn = forward(dump.filename()), un = forward(pairUpdate.filename());
+        if (!isUpdateNameFor(un, bn)) {
+            r.note = "The update folder '" + un + "' is not named for the emulator to overlay it. Rename it to '" + bn + "-UPDATE' (next to '" + bn + "'); nothing was renamed for you.";
+        }
+    }
     return r;
 }
 

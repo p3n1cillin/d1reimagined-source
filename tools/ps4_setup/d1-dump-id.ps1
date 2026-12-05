@@ -69,6 +69,24 @@ function Read-Sfo([byte[]]$B) {
         $r
     } catch { $null }
 }
+$labelPattern = '(?<![A-Za-z0-9])\d{5}\.\d\d\.\d\d\.\d\d\.\d{4}\.[A-Za-z0-9_]{1,16}(?![A-Za-z0-9_])'
+function Get-BuildLabels([string]$Text) { @([regex]::Matches($Text, $labelPattern) | ForEach-Object { $_.Value } | Sort-Object -Unique) }
+# The build of another dump folder's eboot.bin (the other half of a base + update pair): its first label, whether it is the registry's build.
+function Get-FolderBuild([string]$Dir, $Pin) {
+    $b = [ordered]@{ label = $null; same = $false; known = $false }
+    try {
+        $bytes = [IO.File]::ReadAllBytes((Join-Path $Dir 'eboot.bin'))
+        $e = $null
+        if ($bytes.Length -ge 0x40 -and [BitConverter]::ToUInt32($bytes, 0) -eq 0x1D3D154F) { $e = Convert-D1SelfToElf $bytes }
+        elseif ($bytes.Length -ge 0x40 -and [BitConverter]::ToUInt32($bytes, 0) -eq 0x464C457F) { $e = $bytes }
+        if ($e) {
+            $labels = @(Get-BuildLabels ([Text.Encoding]::Latin1.GetString($e)))
+            $b.known = $true; $b.label = $labels | Select-Object -First 1
+            $b.same = [bool]($Pin -and (Get-Sha $e) -eq $Pin.eboot_sha256)
+        }
+    } catch { }
+    $b
+}
 # A printable, short form of a text field from the dump: control characters removed, at most 64 characters.
 function Get-Clean($v) {
     if ($null -eq $v) { return $null }
@@ -139,7 +157,7 @@ if ($refused) { $out.elf_note = $refused }
 $allLabels = @()
 if ($elf) {
     $text = [Text.Encoding]::Latin1.GetString($elf)
-    $allLabels = @([regex]::Matches($text, '(?<![A-Za-z0-9])\d{5}\.\d\d\.\d\d\.\d\d\.\d{4}\.[A-Za-z0-9_]{1,16}(?![A-Za-z0-9_])') | ForEach-Object { $_.Value } | Sort-Object -Unique)
+    $allLabels = @(Get-BuildLabels $text)
     $out.elf = [ordered]@{ bytes = $elf.Length; sha256 = (Get-Sha $elf); pt_load = @(); build_labels = @($allLabels | Select-Object -First 8) }
     try {
         $phoff = [long][BitConverter]::ToUInt64($elf, 0x20); $phes = [BitConverter]::ToUInt16($elf, 0x36); $phn = [BitConverter]::ToUInt16($elf, 0x38)
@@ -171,6 +189,27 @@ try {
 } catch { $cmp.text = 'cannot compare: no readable build registry' }
 $out.comparison = $cmp
 
+# -- a base + update pair ---------------------------------------------------------------------------------------
+# When this folder is one half of a split dump (base category gd + update category gp, Resolve-D1Dump finds the other half).
+$pair = Resolve-D1Dump $root
+if ($pair.Kind -eq 'split') {
+    $pin2 = try { $reg.builds.($reg.default) } catch { $null }
+    $bb = Get-FolderBuild $pair.Base $pin2
+    $ub = Get-FolderBuild $pair.Update $pin2
+    $bl = if ($bb.label) { $bb.label } elseif ($bb.known) { '(no label)' } else { '(unreadable)' }
+    $ul = if ($ub.label) { $ub.label } elseif ($ub.known) { '(no label)' } else { '(unreadable)' }
+    $verdict = if (-not $pin2) { 'cannot compare: no readable build registry' }
+        elseif ($ub.same) { 'the update is the supported build' }
+        elseif ($ub.known) { 'the update is not the supported build' }
+        else { 'cannot compare: the update''s eboot.bin is encrypted, compressed or unreadable' }
+    $out.pair = [ordered]@{
+        base_build = $bl; update_build = $ul; update_is_supported_build = [bool]$ub.same
+        named_for_the_emulator = [bool]$pair.Conventional
+        text = "base build $bl + update build ${ul}: $verdict"
+    }
+    if (-not $pair.Conventional) { $out.pair.fix = $pair.Fix }
+}
+
 # -- packages ---------------------------------------------------------------------------------------------------
 $pk = Join-Path $root 'packages'
 if (Test-Path -LiteralPath $pk -PathType Container) {
@@ -198,6 +237,10 @@ if ($out.elf) {
     if ($out.elf.note) { $L.Add($out.elf.note) }
     foreach ($s in $out.elf.pt_load) { $L.Add("PT_LOAD:    offset $($s.offset) vaddr $($s.vaddr) filesz $($s.filesz) memsz $($s.memsz)") }
     $L.Add("build label: $(if ($out.elf.build_labels.Count) { $out.elf.build_labels -join ', ' } else { '(none found)' })")
+}
+if ($out.pair) {
+    $L.Add("pair:       $($out.pair.text)")
+    if ($out.pair.fix) { $L.Add("pair fix:   $($out.pair.fix)") }
 }
 $L.Add("result:     $($cmp.text)$(if ($cmp.supported_label) { " (supported: $($cmp.supported_label))" })")
 if ($out.packages) { $L.Add("packages:   $($out.packages.files) files, $($out.packages.total_bytes) bytes") } else { $L.Add('packages:   no packages folder') }

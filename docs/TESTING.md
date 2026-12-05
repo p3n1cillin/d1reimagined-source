@@ -24,6 +24,11 @@ before you start.
   is the one confirmed; Europe, CUSA00568, is accepted if its executable matches, not yet confirmed with a dump; see
   [REGIONS.md](REGIONS.md)). Other builds do not work, and the Setup window tells you if yours is one. The emulator side
   of other regions is not done yet (see REGIONS.md).
+- A dump that came in **two folders**, a base and an update (patch), is supported: keep the two folders side by side.
+  Setup reads the update's `eboot.bin` and `param.sfo` (its `APP_VER` is the update level, 01.33), the base's `packages\`,
+  and points the emulator at the base, which overlays the update when the update folder is named `<base folder name>-UPDATE` or
+  `<base folder name>-patch`. You can pick the base, the update, or the folder holding both. If the two folders are named
+  otherwise, setup still passes and tells you the exact rename (it never renames anything for you).
 - Plenty of free disk space: the dump, plus the prepared game data the Setup window writes.
 - Administrator rights, once, for the network setup.
 
@@ -174,7 +179,7 @@ fixed or removable drive (network and CD drives are never touched). It skips Win
 `$Recycle.Bin`, System Volume Information and AppData, and stops after about 20 seconds. It only reads folder names, each
 `param.sfo` and, when the title and update match, the size and SHA-256 of `eboot.bin`; nothing is written, copied or sent.
 
-Each dump found is listed with its title id, update and region, and whether it is the supported build. Dumps whose executable is not the supported build,
+A base folder and its update folder are listed as one dump (the base). Each dump found is listed with its title id, update and region, and whether it is the supported build. Dumps whose executable is not the supported build,
 or of another update, are listed with the reason ([docs/REGIONS.md](REGIONS.md) says how to find out if yours could work).
 
 ## Reporting a problem
