@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// The project's own scripts for four story missions without a restored one, The Dark Within
+// The project's own scripts for four story missions the repo held no script for (the restored sets were not read), The Dark Within
 // (ps4/scripts/56578/act_cosmo_m1_dome_a), The Warmind (act_cosmo_m2_dome_c), The Last Array (act_cosmo_m4_dome_c) and The Dark
 // Beyond (act_moon_m1_launchtubes): each compiles on its own, its bundle names are the ones the content's group ids are the
 // FNV-1 of, and, against the private content export, it runs offline from phase 0 to activity_complete with the lab assist
