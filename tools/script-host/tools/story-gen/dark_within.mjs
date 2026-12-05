@@ -1,0 +1,130 @@
+// SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+// SPDX-License-Identifier: GPL-2.0-or-later
+import { READY, build } from "../strike-gen/build.mjs";
+import { INTERACT_CLASS } from "./common.mjs";
+
+export const W = "act_cosmo_m1_dome_a";
+const P0 = "cosmo_m1_phase00_dome_a";
+const P1 = "cosmo_m1_phase01_dome_a";
+const PE = "cosmo_m1_phase_end";
+const HIVE = "enc_dome_a_m1";
+// No name was found for the two road bundles: each is a file named for its group id (ours).
+const TANK = "bundle_51f665ba";
+const ROAD = "bundle_6071a5f0";
+
+export const spec = {
+  world: W,
+  phaseBundle: W,
+  start: ["delta_s", P0],
+  pad: 28,
+  extraClasses: [[`${W}_interact`, INTERACT_CLASS(W, "Used by the basement placement (obj_placement_m1_o1b).")]],
+  encountersComment: `The encounters are the mission's own bundles. One has a name (the FNV-1 of the file name is the bundle's group id; the name was recovered by hashing candidates against the export's group ids, see the README); the two road bundles have none and are files named for their group id. The sequence bundle (0x8bd80dbe) is not written.`,
+  rootComment: `The Dark Within (world ${W}; activity 168 and the activities that name the same world). The root starts nothing of its own: it declares the three phase rows of its bundle (named ${W}: the FNV-1 of that name is the bundle's group id) in the order they are played, and each phase is the mission file beside it. Authored for this project from the rows of the content export; the start slice, the objective order and the slice sequence come from one run of the live capture (Xbox 360, build 51539) of this same world (provenance label capture); the place of the last phase (${PE}) is inferred; the flow inside a phase is read from row names and is ours or inferred wherever it says so. It is not Bungie's script (see the README beside the scripts). The bundle lists the phases in no order. The mission's dialogue and music sequences, its cinematics and checkpoints are not written.`,
+  regionsComment: `The regions are the slice sets' own (FNV-1 of the names equals the region hashes: delta_n is slice set 48, delta_s 56, dome_a 64). One run of the live capture (Xbox 360, build 51539; label capture) shows the party start in slice 56 (the activity table's start; its private start, 8, is never seen in that run) and move 56, 48, 64. The first phase plays in the start slice, the later ones in dome_a (64), the slice their names carry; the first objective is announced in 56 and again on entering 64. The capture is of one run: it gives the order and the slices, not timings, and no timing is taken from it.`,
+  sliceNote: "# slices: one run of the live capture (Xbox 360, build 51539); test targets, not constants",
+  phases: [
+    {
+      name: P0,
+      region: "delta_s",
+      short: "the dome, the basement (the start)",
+      comment: `the start, so once the party is ready the activity goes live here. Three objectives in the order one run of the live capture shows them: obj_m1_o1a (a volume with its own trigger, active in the start slice 56 and announced again on entering 64; that its trigger is done when the party is in the volume is inferred from the row names), obj_m1_o1b (no trigger of its own; the basement's placement, an object with an interactable, and the basement squads belong to it, ours: the capture shows the squads of the Hive bundle served once slice 64 is entered, not which objective they belong to) and obj_m1_o1c (a volume with its own trigger). The tank and road bundles are served by the capture from the start until slice 64 is entered; the script places their squads as the first objective starts (ours; whether they must die is not observed). The phase's monitor pm_dome_a is declared. Trigger firing is never on the wire: what completes obj_m1_o1b is ours (the placement's use).`,
+      objectives: ["obj_m1_o1a", "obj_m1_o1b", "obj_m1_o1c"],
+      monitors: ["pm_dome_a"],
+      decls: [["location", "dome_a"]],
+      encs: [TANK, ROAD, HIVE],
+      body: `${READY}
+obj_m1_o1a.announce()
+${TANK}.place_tank()
+${ROAD}.place_road()
+sleep_until(obj_m1_o1a.reached())
+obj_m1_o1a.finish()
+obj_m1_o1b.announce()
+${HIVE}.begin_basement()
+sleep_until(${HIVE}.placement_used())
+obj_m1_o1b.finish()
+obj_m1_o1c.announce()
+sleep_until(obj_m1_o1c.reached())
+obj_m1_o1c.finish()`,
+    },
+    {
+      name: P1,
+      region: "dome_a",
+      short: "the upper dome",
+      comment: `the upper dome. One objective, obj_m1_o2 (no trigger of its own; the phase's volume tv_obj_m1_o2 and its action point ap_o2_fallback are not written): the upper Hive squads of the encounter bundle, in the order one run of the live capture serves them, and the objective is done once they are dead (ours: nothing observed says what completes it).`,
+      objectives: ["obj_m1_o2"],
+      encs: [HIVE],
+      body: `obj_m1_o2.announce()
+${HIVE}.begin_upper()
+sleep_until(${HIVE}.upper_cleared())
+obj_m1_o2.finish()`,
+    },
+    {
+      name: PE,
+      region: "dome_a",
+      short: "the end (inferred last)",
+      outro: true,
+      comment: `the end of the mission. Inferred: the phase row has no objective and no other row; it is placed after the upper dome. The phase waits a short time and completes the activity. The lifetime then ends the game after the results (30 follows the #506 scripts' usage, unverified; the restored scripts were not read for this folder).`,
+      objectives: [],
+      body: `sleep(3)  # open value: ours
+set_activity_complete()`,
+    },
+  ],
+  encounters: [
+    {
+      bundle: HIVE,
+      header: `The dome's Hive: the bundle ${HIVE} (slice set 64), served by one run of the live capture once slice 64 is entered. Written, in the order that run serves them: the basement's placement (obj_placement_m1_o1b, an object with an interactable), the basement thrall and troopers (sq_hive_basement_thrall01, sq_hive_basement_troopers01), the basement door (o_door01), the four scare squads (sq_hive_scare02a to d), the second troopers (sq_hive_basement_troopers02), the upper front, back and wizard squads (sq_hive_upper_front02, front03, back01, wizard01, then front01) and the rush squads (sq_hive_upper_rush01, then rush02 with back02). Which objective each belongs to is ours; the group order is capture. Not written: the first scare squad (sq_hive_scare01) and the tier-2 squads (sq_t2_*), which that run does not serve, the spawn triggers and monitors (pt_*, pm_*), the wave announce sequence and action point, the squad groups, the firing areas and what places any of them (trigger firing is never on the wire).`,
+      extraDecls: [`${W}_interact obj_placement_m1_o1b`],
+      body(e) {
+        e.bools.push("basement_done = false", "upper_done = false");
+        e.obj("o_door01");
+        return `def begin_basement():
+    obj_placement_m1_o1b.arm()
+    sc_basement.wake()
+
+def placement_used():
+    return obj_placement_m1_o1b.used()
+
+script sc_basement():
+    ${e.P("sq_hive_basement_thrall01", "sq_hive_basement_troopers01")}
+    o_door01.create()
+    sleep_until(${e.D("sq_hive_basement_thrall01", "sq_hive_basement_troopers01")})
+    ${e.F(/^sq_hive_scare02[a-d]$/)}
+    ${e.F("sq_hive_basement_troopers02")}
+    basement_done = true
+
+def begin_upper():
+    sc_upper.wake()
+
+script sc_upper():
+    ${e.F("sq_hive_upper_front02", "sq_hive_upper_front03", "sq_hive_upper_back01", "sq_hive_upper_wizard01")}
+    ${e.F("sq_hive_upper_front01")}
+    ${e.F("sq_hive_upper_rush01")}
+    ${e.F("sq_hive_upper_rush02", "sq_hive_upper_back02")}
+    upper_done = true
+
+def upper_cleared():
+    return upper_done`;
+      },
+    },
+    {
+      bundle: TANK,
+      id: 0x51f665ba,
+      header: `The road's tank: in the bundle 0x51f665ba (no name found for it), served by one run of the live capture from the start until slice 64 is entered. Written: the tank (sq_tank) and the dropship tank (sq_dropship_tank). Not written: the ambient squad prefabs (amb_smpl_*, each a squad, an objective, a monitor and a volume), the skiff passenger, the placed object and its filter. Authored from the row names.`,
+      body(e) {
+        return `def place_tank():
+    ${e.P("sq_tank", "sq_dropship_tank")}`;
+      },
+    },
+    {
+      bundle: ROAD,
+      id: 0x6071a5f0,
+      header: `The road's Fallen and Hive: in the bundle 0x6071a5f0 (no name found for it), served by one run of the live capture from the start until slice 64 is entered. Written: the Fallen and Hive road squads (sq_fallen_road01, sq_hive_road01), the Hive sea surface squads (sq_hive_sea_surface01 to 03) and the first three sea cave squads (sq_hive_sea_cave01 to 03). Not written: the fourth cave squad and the exploratory squad, which that run does not serve, the small cave ambient, the shore door device and the monitors. Authored from the row names.`,
+      body(e) {
+        return `def place_road():
+    ${e.P("sq_fallen_road01", "sq_hive_road01", /^sq_hive_sea_surface0[1-3]$/, /^sq_hive_sea_cave0[1-3]$/)}`;
+      },
+    },
+  ],
+};
+
+if (process.argv[1]?.endsWith("dark_within.mjs")) console.log(JSON.stringify(build(spec)));

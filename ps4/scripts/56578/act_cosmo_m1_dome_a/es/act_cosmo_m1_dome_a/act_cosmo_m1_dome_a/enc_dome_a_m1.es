@@ -1,0 +1,105 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_cosmo_m1_dome_a\act_cosmo_m1_dome_a\enc_dome_a_m1.es
+#
+# The dome's Hive: the bundle enc_dome_a_m1 (slice set 64), served by one run of the live capture
+# once slice 64 is entered. Written, in the order that run serves them: the basement's placement
+# (obj_placement_m1_o1b, an object with an interactable), the basement thrall and troopers
+# (sq_hive_basement_thrall01, sq_hive_basement_troopers01), the basement door (o_door01), the four
+# scare squads (sq_hive_scare02a to d), the second troopers (sq_hive_basement_troopers02), the
+# upper front, back and wizard squads (sq_hive_upper_front02, front03, back01, wizard01, then
+# front01) and the rush squads (sq_hive_upper_rush01, then rush02 with back02). Which objective
+# each belongs to is ours; the group order is capture. Not written: the first scare squad
+# (sq_hive_scare01) and the tier-2 squads (sq_t2_*), which that run does not serve, the spawn
+# triggers and monitors (pt_*, pm_*), the wave announce sequence and action point, the squad
+# groups, the firing areas and what places any of them (trigger firing is never on the wire).
+
+@activity_bundle("enc_dome_a_m1")
+bool basement_done = false
+bool upper_done = false
+object o_door01
+squad sq_hive_basement_thrall01
+squad sq_hive_basement_troopers01
+squad sq_hive_scare02a
+squad sq_hive_scare02b
+squad sq_hive_scare02c
+squad sq_hive_scare02d
+squad sq_hive_basement_troopers02
+squad sq_hive_upper_front02
+squad sq_hive_upper_front03
+squad sq_hive_upper_back01
+squad sq_hive_upper_wizard01
+squad sq_hive_upper_front01
+squad sq_hive_upper_rush01
+squad sq_hive_upper_rush02
+squad sq_hive_upper_back02
+act_cosmo_m1_dome_a_interact obj_placement_m1_o1b
+
+def place_group(squads):
+    for sq in squads:
+        sq.place()
+
+def place_arrays(groups):
+    for group in groups:
+        for sq in group:
+            sq.place()
+
+def place_squads(squads, groups):
+    place_group(squads)
+    place_arrays(groups)
+
+def group_dead(squads):
+    for sq in squads:
+        if sq.alive_count() > 0:
+            return false
+    return true
+
+def arrays_dead(groups):
+    for group in groups:
+        for sq in group:
+            if sq.alive_count() > 0:
+                return false
+    return true
+
+def squads_dead(squads, groups):
+    return group_dead(squads) and arrays_dead(groups)
+
+# Place a group (single squads and arrays of squads) and wait for it to be dead.
+def fight(squads, groups):
+    place_squads(squads, groups)
+    sleep_until(squads_dead(squads, groups))
+
+# A boss killed before it is seen standing must not hang the phase: wait
+# briefly for it to stand, then for it to fall.
+def wait_fall(boss):
+    sleep_until_timeout(boss.is_alive(), 30)  # open value: ours
+    sleep_until(not boss.is_alive())
+
+def begin_basement():
+    obj_placement_m1_o1b.arm()
+    sc_basement.wake()
+
+def placement_used():
+    return obj_placement_m1_o1b.used()
+
+script sc_basement():
+    place_squads([sq_hive_basement_thrall01, sq_hive_basement_troopers01], [])
+    o_door01.create()
+    sleep_until(squads_dead([sq_hive_basement_thrall01, sq_hive_basement_troopers01], []))
+    fight([sq_hive_scare02a, sq_hive_scare02b, sq_hive_scare02c, sq_hive_scare02d], [])
+    fight([sq_hive_basement_troopers02], [])
+    basement_done = true
+
+def begin_upper():
+    sc_upper.wake()
+
+script sc_upper():
+    fight([sq_hive_upper_front02, sq_hive_upper_front03, sq_hive_upper_back01, sq_hive_upper_wizard01], [])
+    fight([sq_hive_upper_front01], [])
+    fight([sq_hive_upper_rush01], [])
+    fight([sq_hive_upper_rush02, sq_hive_upper_back02], [])
+    upper_done = true
+
+def upper_cleared():
+    return upper_done

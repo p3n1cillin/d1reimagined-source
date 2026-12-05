@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_cosmo_m2_dome_c\act_cosmo_m2_dome_c\act_cosmo_m2_dome_c_mission2.esp
+#
+# Phase 2, cosmo_m2_phase01_dry_sea: the dry sea. Two objectives in the order one run of the live
+# capture shows them: obj_m2_o2a (a volume with its own trigger, active in 48 and then 88) and
+# obj_m2_o2b (no trigger of its own, active in 48 and then 88). The two antenna cages of the dry
+# sea bundle (o_m02_antenna1_cage, o_m02_antenna2_cage) are created as obj_m2_o2b starts (ours);
+# what completes it is not observed: the 10 s wait is an open value, a placeholder of ours. The
+# phase's monitor pm_dry_sea is declared; its volume tv_obj_m2_o2b and its placement objects
+# (obj_m2_o2b._objects) are not written.
+
+act_cosmo_m2_dome_c_goto obj_m2_o2a
+act_cosmo_m2_dome_c_objective obj_m2_o2b
+location dry_sea
+encounter_handle bundle_96268dc5
+player_monitor pm_dry_sea
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    obj_m2_o2a.announce()
+    sleep_until(obj_m2_o2a.reached())
+    obj_m2_o2a.finish()
+    obj_m2_o2b.announce()
+    bundle_96268dc5.place_cages()
+    sleep(10)  # open value: ours, nothing observed says what completes obj_m2_o2b
+    obj_m2_o2b.finish()

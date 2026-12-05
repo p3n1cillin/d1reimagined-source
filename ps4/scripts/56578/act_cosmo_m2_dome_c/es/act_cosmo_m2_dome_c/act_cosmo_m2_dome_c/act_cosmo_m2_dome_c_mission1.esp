@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_cosmo_m2_dome_c\act_cosmo_m2_dome_c\act_cosmo_m2_dome_c_mission1.esp
+#
+# Phase 1, cosmo_m2_phase00_delta_n: the start, so once the party is ready the activity goes live
+# here. One objective, obj_m2_o1 (no trigger of its own), active from the start slice 56 and done
+# once the party is in the phase's monitor volume pm_delta_n (inferred from the row name: one run
+# of the live capture shows the monitor served on entering 48; the monitor's reading is never on
+# the wire). The tank and road bundles are served by the capture from the start until slice 72 is
+# entered; the script places their squads as the objective starts (ours; whether they must die is
+# not observed).
+
+act_cosmo_m2_dome_c_objective obj_m2_o1
+location delta_n
+encounter_handle bundle_51f665ba
+encounter_handle bundle_6071a5f0
+player_monitor pm_delta_n
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    obj_m2_o1.announce()
+    bundle_51f665ba.place_tank()
+    bundle_6071a5f0.place_road()
+    sleep_until(pm_delta_n.test_any_inside())
+    obj_m2_o1.finish()

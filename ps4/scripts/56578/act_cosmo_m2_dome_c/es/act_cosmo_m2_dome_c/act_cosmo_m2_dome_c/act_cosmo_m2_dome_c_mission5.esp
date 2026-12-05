@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_cosmo_m2_dome_c\act_cosmo_m2_dome_c\act_cosmo_m2_dome_c_mission5.esp
+#
+# Phase 5, cosmo_m2_phase04_dome_c: the last objective, obj_m2_o4b (no trigger of its own; the
+# phase's volume tv_obj_m2_04b is not written): the encounter's second placement
+# (obj_placement_m2_o4b, an object with an interactable) is armed and the objective is done once
+# it has been used (ours). The mission then ends, by our choice (nothing observed says how it
+# ends): the lifetime ends the game after the results (30 follows the #506 scripts' usage,
+# unverified; the restored scripts were not read for this folder).
+
+act_cosmo_m2_dome_c_objective obj_m2_o4b
+encounter_handle enc_dome_c_m2
+
+script init(): pass
+
+script complete():
+    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)  # the #506 scripts' usage (e.g. cosmo_portal_2), unverified; the restored scripts were not read
+
+script main():
+    obj_m2_o4b.announce()
+    enc_dome_c_m2.arm_o4b()
+    sleep_until(enc_dome_c_m2.o4b_used())
+    obj_m2_o4b.finish()
+    sleep(3)  # open value: ours
+    set_activity_complete()
