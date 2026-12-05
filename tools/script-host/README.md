@@ -88,6 +88,7 @@ node) is not assisted.
 | `src/bullshcript.mjs` | finds and loads the BullShcript checkout |
 | `tools/coverage.mjs` | the coverage report |
 | `tools/strike-gen/` | the generator behind `ps4/scripts/56578/strike_{tracker,oath,starfish,turtle_dlc03}` (below) |
+| `tools/strike-gen/ttk-a/gen.mjs` | regenerates the script folders of `strike_pandora`, `strike_reliquary`, `strike_overlord` and `strike_kingpin` from the content export (`D1_BUNDLES_DIR` or `--bundles`) |
 | `test/` | Node tests on synthetic scripts we wrote (`test/synthetic.mjs`) |
 
 ## Strike script generator

@@ -7,11 +7,11 @@
 # 0xd420fc29 (slice set 40, region crypt; its name was not found, so the file name is ours).
 # Three stages of Fallen fodder (minigunners, exploders, snipers), the two servitors of the
 # intro, and the boss fight: the Fallen variable squads, then the anchor squad with its ultra
-# (the row is named test_squad_anchor in the content; that it is the boss is our reading, it has
-# the only ultra of the bundle). The Taken variable squads (names with taken) are not placed.
-# Authored from the row names; the order of the squads is ours. Not written: the shank spawn
-# machines, the covers, shank doors, capacitors and arcs, the slide and freeze hop-ons, the boss
-# arena monitor, the blight prefab and the Taken mines.
+# (the row is named test_squad_anchor in the content; that it is the boss is our reading and
+# stays open: it has the only ultra of the bundle). The Taken variable squads (names with taken)
+# are not placed. Authored from the row names; the order of the squads is ours. Not written: the
+# shank spawn machines, the covers, shank doors, capacitors and arcs, the slide and freeze
+# hop-ons, the boss arena monitor, the blight prefab and the Taken mines.
 
 @activity_bundle(0xD420FC29)
 bool fodder_done = false

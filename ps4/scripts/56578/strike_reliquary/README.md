@@ -95,7 +95,7 @@ Whether the war satellite (`warsat_hiveshore_phase`) comes before or after the p
 
 Regions: the first phase plays in the start slice (`ball`, slice set 8, as the activity table says), each
 later phase in the slice set of the place it works in. No slice change of a run is known, so this is
-**ours**.
+**ours**, and whether the first phase should play in the start slice is open.
 
 Replay (script seconds, from the test): `warsat_hiveshore_phase` begins at 45 s,
 `goto_hiveshore_phase_reliquary` 111, `access_minda_phase` 178, `fodder_crypt_phase` 372, `kill_crypt_phase`
@@ -109,12 +109,13 @@ with the row's type; no member is "not a row".
   `*_goto_area.esu`). Open value, placeholder of ours.
 - 30 s: how long a boss's `is_alive()` is waited on before its death is. Ours.
 - 3 s: the pause before the last phase completes the activity. Ours.
-- `end_game(30)`: follows the restored scripts' usage, unverified.
+- `end_game(30)`: follows the restored scripts' usage, unverified (the label of the #506 scripts, e.g.
+  `cosmo_portal_2`, which this folder follows; the restored scripts were not read for this folder).
 - Test budgets (assist 20 s, 7200 s limit) are ours.
 - The squads of each wave and their order, which squads belong to which objective of `access_minda_phase`,
   and which of the three variants of the war satellite's waves the strike plays (the unprefixed ones are
   placed, not the `taken` or `fallen` ones): ours (the rows say none of it).
-- That `test_squad_anchor` (with the bundle's only ultra) is the crypt's boss: inferred from its actor.
+- That `test_squad_anchor` (with the bundle's only ultra) is the crypt's boss: inferred from its actor, and open.
 - No hard wipe is armed (`@hard_wipe()` appears nowhere): retail's flags for this strike are unknown.
 
 ## Not written (open items)

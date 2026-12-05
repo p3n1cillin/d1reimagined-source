@@ -29,7 +29,7 @@
 # The regions are the slice sets' own (FNV-1 of the names equals the region hashes).
 # launchtubes is slice set 24 (the activity table's start), wisdom 104, wormway 112 and reactor
 # 72. The first phase plays in the start slice, each later one in the slice set of the place it
-# works in.
+# works in. Open: whether the first phase should play in the start slice, as here, is not known.
 @activity("strike_kingpin")
 @start_slice("launchtubes", "goto_lowercitadel_phase")
 @phase("goto_lowercitadel_phase", "launchtubes")

@@ -28,7 +28,7 @@
 # The regions are the slice sets' own (FNV-1 of the names equals the region hashes).
 # ball is slice set 8 (the activity table's start), hive_shore 120, mind_a 128 and crypt 40. The
 # first phase plays in the start slice, each later one in the slice set of the place it works
-# in.
+# in. Open: whether the first phase should play in the start slice, as here, is not known.
 @activity("strike_reliquary")
 @start_slice("ball", "goto_drysea_phase")
 @phase("goto_drysea_phase", "ball")

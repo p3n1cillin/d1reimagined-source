@@ -94,7 +94,7 @@ Whether `tower_defeat_taken` comes before or after `tower_open_cell` is the weak
 
 Regions: the first phase plays in the start slice (`block`, slice set 0, as the activity table says), each
 later phase in the slice set of the place it goes to or works in. No slice change of a run is known, so
-this is **ours**.
+this is **ours**, and whether the first phase should play in the start slice is open.
 
 Replay (script seconds, from the test): `pandora_tower_goto_phase` begins at 211 s,
 `pandora_tower_defeat_taken_phase` 234, `pandora_tower_open_cell_phase` 358, `pandora_cell_goto_phase` 444,
@@ -110,7 +110,8 @@ is "not a row".
 - 30 s: how long a boss's `is_alive()` is waited on before its death is. Ours (the cell's boss has no actor
   row and is waited on as a squad).
 - 3 s: the pause before the last phase completes the activity. Ours.
-- `end_game(30)`: follows the restored scripts' usage, unverified.
+- `end_game(30)`: follows the restored scripts' usage, unverified (the label of the #506 scripts, e.g.
+  `cosmo_portal_2`, which this folder follows; the restored scripts were not read for this folder).
 - Test budgets (assist 20 s, 7200 s limit) are ours.
 - The squads of each round and their order, which squad answers which volume, and which of the Hive and
   `_taken` variants the strike plays (the Hive ones are placed): ours (the rows say none of it).

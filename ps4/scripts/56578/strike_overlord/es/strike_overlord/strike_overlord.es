@@ -28,6 +28,7 @@
 # The regions are the slice sets' own (FNV-1 of the names equals the region hashes).
 # block is slice set 0 (the activity table's start), hold 96, deck 88 and crux 80. The first
 # phase plays in the start slice, each later one in the slice set of the place it works in.
+# Open: whether the first phase should play in the start slice, as here, is not known.
 @activity("strike_overlord")
 @start_slice("block", "overlord_hold_goto_phase")
 @phase("overlord_hold_goto_phase", "block")
