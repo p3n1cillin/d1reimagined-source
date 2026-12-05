@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_venus_m05_vault\act_venus_m05_vault\act_venus_m05_vault_mission3.esp
+#
+# Phase 3, phase_goto_vault: the vault. One objective, the vault core, with an interaction on the
+# core (an object with an interactable; that the objective is done by using it is inferred from
+# the rows, the capture shows the objective active in the vault slice). The objective's phase-side
+# object (row type 61) is not written.
+
+act_venus_m05_vault_objective pf_po_vault_core
+act_venus_m05_vault_interact pf_ia_vault_core
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_po_vault_core.announce()
+    pf_ia_vault_core.arm()
+    sleep_until(pf_ia_vault_core.used())
+    pf_po_vault_core.finish()

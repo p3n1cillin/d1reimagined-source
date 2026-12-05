@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_venus_m05_vault\act_venus_m05_vault\act_venus_m05_vault_mission2.esp
+#
+# Phase 2, phase_archive_objective01: the Archive's interior. Two objectives in the capture's
+# order: kill the Fallen (the downstairs squads, the upper sniper and the vault's anchors, in the
+# encounter's bundle) and open the door (the open-door interaction, an object with an interactable
+# bound to it). The vault door object (o_vault_door) changes in the capture when the door is
+# opened: what it does is not written. The phase's two action points are not written.
+
+act_venus_m05_vault_objective pf_po_kill_fallen
+act_venus_m05_vault_objective pf_po_open_door
+act_venus_m05_vault_interact pf_ia_open_door
+encounter_handle enc_archive_m05
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_po_kill_fallen.announce()
+    enc_archive_m05.begin_fight()
+    sleep_until(enc_archive_m05.cleared())
+    pf_po_kill_fallen.finish()
+    pf_po_open_door.announce()
+    pf_ia_open_door.arm()
+    sleep_until(pf_ia_open_door.used())
+    pf_po_open_door.finish()

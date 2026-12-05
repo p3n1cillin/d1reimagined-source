@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_moon_m6_reactor\act_moon_m6_reactor_specops.esu
+#
+# The reactor's own prefab as the bundle keeps it (rows sp_specops_reactor.o_reactor_core,
+# .o_reactor_core_destruction and .o_reactor_machine, with a hop-on and an object filter that keep
+# the core invulnerable). The script places the core and the machine; destroying the core, the
+# destruction effect and the invulnerability are not written. Our name for the class.
+
+object o_reactor_core
+object o_reactor_machine
+
+def arm():
+    o_reactor_core.create()
+    o_reactor_machine.create()

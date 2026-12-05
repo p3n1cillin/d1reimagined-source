@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_moon_m6_reactor\act_moon_m6_reactor\act_moon_m6_reactor_mission6.esp
+#
+# Phase 6, phase_reactor_final: the end of the mission. One objective, destroy (no trigger rows):
+# the reactor's core and machine are placed (the encounter's sp_specops_reactor prefab) and the
+# objective is done after a wait. What destroys the core is not observed and not in the rows: the
+# 10 s wait is an open value, a placeholder of ours. The mission then ends: the lifetime ends the
+# game after the results (30 follows the #506 scripts' usage, unverified; the restored scripts
+# were not read for this folder).
+
+act_moon_m6_reactor_objective sp_objective_destroy
+encounter_handle enc_reactor_m6
+
+script init(): pass
+
+script complete():
+    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)  # the #506 scripts' usage (e.g. cosmo_portal_2), unverified; the restored scripts were not read
+
+script main():
+    sp_objective_destroy.announce()
+    enc_reactor_m6.arm_reactor()
+    sleep(10)  # open value: ours, nothing observed says what destroys the core
+    sp_objective_destroy.finish()
+    sleep(3)
+    set_activity_complete()

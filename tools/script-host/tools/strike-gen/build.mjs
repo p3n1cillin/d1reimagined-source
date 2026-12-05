@@ -79,6 +79,7 @@ export function build(spec) {
   });
 
   for (const [cls, text] of classes) write(path.join(root, `${cls}.esu`), text);
+  for (const [cls, text] of spec.extraClasses ?? []) write(path.join(root, `${cls}.esu`), text);
   if (spec.carry) write(path.join(root, `${spec.world}_carry.esu`), CARRY_CLASS(spec.world, spec.carry));
 
   // root
@@ -90,7 +91,7 @@ ${comment(spec.rootComment)}
 #
 ${spec.phases.map((p, i) => `#   ${spec.world}_mission${i + 1}.esp  ${p.name.padEnd(spec.pad ?? 28)} ${p.short}`).join("\n")}
 #
-${comment(`The encounters are the strike's own bundles, each in the file named for its bundle (the FNV-1 of the file name is the bundle's group id; the export's bundle names were recovered that way).`)}
+${comment(spec.encountersComment ?? `The encounters are the strike's own bundles, each in the file named for its bundle (the FNV-1 of the file name is the bundle's group id; the export's bundle names were recovered that way).`)}
 
 @activity_bundle("${spec.phaseBundle}")
 ${comment(spec.regionsComment)}

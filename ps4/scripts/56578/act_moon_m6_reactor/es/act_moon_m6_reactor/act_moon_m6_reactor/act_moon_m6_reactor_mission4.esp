@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_moon_m6_reactor\act_moon_m6_reactor\act_moon_m6_reactor_mission4.esp
+#
+# Phase 4, phase_reactor: the reactor. Three objectives in the capture's order: goto (a volume
+# with its own trigger, active in slice 72), kill (no trigger rows) and the button (no trigger
+# rows; the button is the encounter's sp_placement_button, an object with an interactable bound to
+# it). The entry, foyer and storage squads are the kill (ours). The nav points and the button's
+# phase-side object (row type 61) are not written.
+
+act_moon_m6_reactor_goto sp_objective_goto
+act_moon_m6_reactor_objective sp_objective_kill
+act_moon_m6_reactor_objective sp_objective_button
+encounter_handle enc_reactor_m6
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sp_objective_goto.announce()
+    sleep_until(sp_objective_goto.reached())
+    sp_objective_goto.finish()
+    sp_objective_kill.announce()
+    enc_reactor_m6.begin_kill()
+    sleep_until(enc_reactor_m6.kill_cleared())
+    sp_objective_kill.finish()
+    sp_objective_button.announce()
+    enc_reactor_m6.arm_button()
+    sleep_until(enc_reactor_m6.button_used())
+    sp_objective_button.finish()
