@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_mars_m07_lowergarden\act_mars_m07_lowergarden\act_mars_m07_lowergarden_mission4.esp
+#
+# Phase 4, phase_uppergarden: the catacombs' pit and the upper garden. Two objectives in the order
+# one run of the live capture shows them: the pit (a volume with its own trigger; served in slices
+# 32 and then 200) and the kill (served in 200). The phase's start trigger (pt_start, volume
+# tv_start) is waited on first (ours, read from the name). The catacombs squads of
+# enc_catacombs_m07 (served in that run on the entry to 32, in that order: the hall, the pit, the
+# foyer) are placed as the pit starts, behind pt_hall, pt_pit and pt_foyer (read from the names,
+# ours); the upper garden squads of enc_uppergarden_m07 (served in 200, in that order) are placed
+# as the kill starts, behind pt_gulch, pt_pit, pt_stair and pt_bottom (ours), and the kill is done
+# once they are dead (ours).
+
+act_mars_m07_lowergarden_goto sp_objective_pit
+act_mars_m07_lowergarden_objective sp_objective_kill
+encounter_handle enc_catacombs_m07
+encounter_handle enc_uppergarden_m07
+trigger_volume tv_start
+player_trigger pt_start bind(tv_start)
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(pt_start.is_triggered())
+    sp_objective_pit.announce()
+    enc_catacombs_m07.begin_catacombs()
+    sleep_until(sp_objective_pit.reached())
+    sp_objective_pit.finish()
+    sp_objective_kill.announce()
+    enc_uppergarden_m07.begin_upper()
+    sleep_until(enc_uppergarden_m07.upper_cleared())
+    sp_objective_kill.finish()

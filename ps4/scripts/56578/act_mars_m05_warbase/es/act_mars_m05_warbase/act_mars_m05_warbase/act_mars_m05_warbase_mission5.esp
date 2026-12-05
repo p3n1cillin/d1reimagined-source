@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_mars_m05_warbase\act_mars_m05_warbase\act_mars_m05_warbase_mission5.esp
+#
+# Phase 5, phase_6_gatehouse: the gatehouse, slice 72. Three objectives in the order one run of
+# the live capture shows them: the wall (a volume with its own trigger), the ambush and the door
+# button (its placement, pf_placement_button_door, is an object with its filter in this phase).
+# The three waves and the mini-boss of enc_gatehouse_m05 (served in that run on the entry to 72,
+# in that order) are placed as the ambush starts, each once the one before is dead (ours), and the
+# ambush is done once they are dead; the button's placement is placed as it starts and the
+# objective is done once a player has used it (ours). What using it does in the world is not
+# written.
+
+act_mars_m05_warbase_goto pf_trigger_wall
+act_mars_m05_warbase_objective pf_gen_obj_ambush
+act_mars_m05_warbase_objective pf_objective_button_door
+act_mars_m05_warbase_interact pf_placement_button_door
+encounter_handle enc_gatehouse_m05
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_trigger_wall.announce()
+    sleep_until(pf_trigger_wall.reached())
+    pf_trigger_wall.finish()
+    pf_gen_obj_ambush.announce()
+    enc_gatehouse_m05.begin_waves()
+    sleep_until(enc_gatehouse_m05.waves_cleared())
+    pf_gen_obj_ambush.finish()
+    pf_objective_button_door.announce()
+    pf_placement_button_door.arm()
+    sleep_until(pf_placement_button_door.used())
+    pf_objective_button_door.finish()

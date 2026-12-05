@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_mars_m07_lowergarden\act_mars_m07_lowergarden\act_mars_m07_lowergarden_mission9.esp
+#
+# Phase 9, phase_lowergarden_climax: the third final kill. One objective, kill: listed and never
+# active in one run of the live capture, so its place is inferred (ours). It is done once the
+# third heart minotaur (sq_bg_mino_c of enc_lowergarden_m07) placed here is dead (ours).
+
+act_mars_m07_lowergarden_objective sp_objective_kill
+encounter_handle enc_lowergarden_m07
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sp_objective_kill.announce()
+    enc_lowergarden_m07.place_mino_c()
+    sleep_until(enc_lowergarden_m07.mino_c_dead())
+    sp_objective_kill.finish()

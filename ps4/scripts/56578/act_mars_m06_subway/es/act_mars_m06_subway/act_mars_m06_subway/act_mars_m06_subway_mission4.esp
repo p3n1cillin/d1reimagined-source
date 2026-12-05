@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_mars_m06_subway\act_mars_m06_subway\act_mars_m06_subway_mission4.esp
+#
+# Phase 4, phase_m06_lobby_s: the lobby's south side. One objective (a volume with its own
+# trigger). In one run of the live capture this objective and the north one (the next phase) are
+# active at once in slice 96; here they run one after the other, south first (ours). The south
+# squads of enc_lobby_m06 (served on the entry to 96, in the order that run shows) are placed as
+# it starts, behind the south triggers (read from the names, ours).
+
+act_mars_m06_subway_goto pf_objective_lobby_s_trigger
+encounter_handle enc_lobby_m06
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_objective_lobby_s_trigger.announce()
+    enc_lobby_m06.begin_south()
+    sleep_until(pf_objective_lobby_s_trigger.reached())
+    pf_objective_lobby_s_trigger.finish()

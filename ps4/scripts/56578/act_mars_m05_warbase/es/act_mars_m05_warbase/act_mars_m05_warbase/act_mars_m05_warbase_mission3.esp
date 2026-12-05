@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_mars_m05_warbase\act_mars_m05_warbase\act_mars_m05_warbase_mission3.esp
+#
+# Phase 3, phase_4_mesa: the mesa. One objective, the button (no trigger, and no placement row of
+# its own in the phase): one run of the live capture shows it served in slice 112. What completes
+# it is not observed: the 10 s wait is an open value, a placeholder of ours.
+
+act_mars_m05_warbase_objective pf_objective_button
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_objective_button.announce()
+    sleep(10)  # open value: ours, nothing observed says what the button needs
+    pf_objective_button.finish()

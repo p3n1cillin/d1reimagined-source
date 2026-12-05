@@ -1,0 +1,41 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_mars_m01_valley\act_mars_m01_valley\act_mars_m01_valley_mission2.esp
+#
+# Phase 2, phase_plains_intro: the plains. Two objectives in the order one run of the live capture
+# shows them, both served in slice 144: the vent and the control (neither has a trigger of its
+# own; each has a placement, sp_placement_vent and sp_placement_control, an object with its filter
+# in the plains bundle). The phase's triggers (pt_dunes, pt_control, pt_control_near, each with
+# its volume) are read from the names (ours): the party reaching the dunes is what starts the
+# plains' squads, and the party near the control is what places the control's object; pt_control
+# is declared and not waited on. Each placement is placed as its objective starts and the
+# objective is done once a player has used it (ours). What using them does in the world is not
+# written.
+
+act_mars_m01_valley_objective sp_objective_vent
+act_mars_m01_valley_objective sp_objective_control
+encounter_handle enc_plains_m01
+trigger_volume tv_dunes
+player_trigger pt_dunes bind(tv_dunes)
+trigger_volume tv_control
+player_trigger pt_control bind(tv_control)
+trigger_volume tv_control_near
+player_trigger pt_control_near bind(tv_control_near)
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sp_objective_vent.announce()
+    sleep_until(pt_dunes.is_triggered())
+    enc_plains_m01.begin_plains()
+    enc_plains_m01.arm_vent()
+    sleep_until(enc_plains_m01.vent_used())
+    sp_objective_vent.finish()
+    sp_objective_control.announce()
+    sleep_until(pt_control_near.is_triggered())
+    enc_plains_m01.arm_control()
+    sleep_until(enc_plains_m01.control_used())
+    sp_objective_control.finish()
