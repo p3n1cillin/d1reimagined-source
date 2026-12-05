@@ -8,11 +8,11 @@
 # act_venus_m06_ketch: the FNV-1 of that name is the bundle's group id) in the order they are
 # played, and each phase is the mission file beside it. Authored for this project from the rows of
 # the content export; the start slice, the objective order and the slice sequence come from the
-# live capture (Xbox 360, build 51539) of this same world (provenance label capture; two captures,
-# identical order); the place of the last phase (phase_ketch_outro) is inferred; the flow inside a
-# phase is read from row names and is ours or inferred wherever it says so. It is not Bungie's
-# script (see the README beside the scripts). The bundle lists the phases in no order. The
-# mission's dialogue and music sequences, its cinematics and checkpoints are not written.
+# live capture (Xbox 360, build 51539) of this same world (provenance label capture; another run
+# agrees); the place of the last phase (phase_ketch_outro) is inferred; the flow inside a phase is
+# read from row names and is ours or inferred wherever it says so. It is not Bungie's script (see
+# the README beside the scripts). The bundle lists the phases in no order. The mission's dialogue
+# and music sequences, its cinematics and checkpoints are not written.
 #
 #   act_venus_m06_ketch_mission1.esp  phase_thieves_den_hunt_kell  go to the den, kill Kell
 #   act_venus_m06_ketch_mission2.esp  phase_ketch_infiltrate       go to the dock, infiltrate the ketch
@@ -33,8 +33,9 @@
 # transit slice), 184, 48, 88. A phase's region here is the slice its own name or its last
 # objective carries, the first phase the start slice: the first goto is active in 24 and done
 # after the party enters 184, the dock goto is active in 184 and done on entering 48. The capture
-# is of one run (twice, the same order): it gives the order and the slices, not timings, and no
+# is of one run (another run agrees): it gives the order and the slices, not timings, and no
 # timing is taken from it.
+# slices: one run of the live capture (Xbox 360, build 51539); test targets, not constants
 @activity("act_venus_m06_ketch")
 @start_slice(0x8E80D8BE, "phase_thieves_den_hunt_kell")
 @phase("phase_thieves_den_hunt_kell", 0x8E80D8BE)

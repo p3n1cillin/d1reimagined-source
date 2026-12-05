@@ -71,7 +71,7 @@ Regions: a phase's `@phase` region is the slice its name carries, `accelerator` 
 
 ## Replay
 
-Against the content export, with the lab assist (20 s) releasing the player-only waits: `phase_m4_hellmouth_goto` begins at 0 s, `phase_m4_hellmouth` 23, `phase_m4_uppercitadel_goto` 58, `phase_m4_uppercitadel` 80, `phase_m4_uppercitadel_darkness` 140, `phase_m4_uppercitadel_close` 289, `activity_complete` at about 292 s with 12 assists. Most of it is assist waits where a player would be the real wait.
+Offline replay against the content export (synthetic, the lab assist's 20 s release; script seconds): `phase_m4_hellmouth_goto` begins at 0 s, `phase_m4_hellmouth` 23, `phase_m4_uppercitadel_goto` 58, `phase_m4_uppercitadel` 80, `phase_m4_uppercitadel_darkness` 140, `phase_m4_uppercitadel_close` 289, `activity_complete` at about 292 s with 12 assists. Most of it is assist waits where a player would be the real wait.
 The test also checks that every declared member (74 of them) is a row of its bundle with the row type of its native type, and that the objectives are announced in the capture's order.
 
 ## Values that are not content rows

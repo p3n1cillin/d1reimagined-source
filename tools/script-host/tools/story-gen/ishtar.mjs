@@ -16,6 +16,7 @@ export const spec = {
   encountersComment: `The encounter is the mission's own bundle, in the file named for its bundle (the FNV-1 of the file name is the bundle's group id; the name was recovered by hashing candidates against the export's group ids, see the README).`,
   rootComment: `Ishtar Collective (world ${W}; activity 187 and the activities that name the same world). The root starts nothing of its own: it declares the five phase rows of its bundle (named ${W}: the FNV-1 of that name is the bundle's group id) in the order they are played, and each phase is the mission file beside it. Authored for this project from the rows of the content export; the start slice, the objective order and the slice sequence come from the live capture (Xbox 360, build 51539) of this same world (provenance label capture); the place of the last phase (phase_southern_tides_outro) is inferred; the flow inside a phase is read from row names and is ours or inferred wherever it says so. It is not Bungie's script (see the README beside the scripts). The bundle lists the phases in no order. The mission's dialogue and music sequences, its cinematics and checkpoints are not written.`,
   regionsComment: `The regions are the slice sets' own (FNV-1 of the names equals the region hashes: headlands is slice set 80, southern_tides 168; the public slice set 24 the mission starts in has no name found, so the script writes its region hash). The live capture (Xbox 360, build 51539; label capture) shows the party start in slice 24 (agreeing with the activity table) and move 24, 160, 80, 224, 168 (160 and 224 are transit slices). The first objective is active in slice 24 and done when the party enters the headlands; a phase's region here is the slice its own name carries, the first phase the start slice (the goto to the tides plays in 80 and 224 and is done on entering 168). The capture is of one run: it gives the order and the slices, not timings, and no timing is taken from it.`,
+  sliceNote: "# slices: one run of the live capture (Xbox 360, build 51539); test targets, not constants",
   phases: [
     {
       name: "phase00",
@@ -90,7 +91,7 @@ pf_po_return.finish()`,
       outro: true,
       comment: `the end of the mission. The phase row carries no objective and the capture never shows what it does; its place (last) is inferred from its name. The lifetime ends the game after the results (30 follows the #506 scripts' usage, unverified; the restored scripts were not read for this folder).`,
       objectives: [],
-      body: `sleep(3)
+      body: `sleep(3)  # open value: ours
 set_activity_complete()`,
     },
   ],

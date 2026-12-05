@@ -34,6 +34,7 @@
 # carries, the first phase the start slice (the goto to the tides plays in 80 and 224 and is done
 # on entering 168). The capture is of one run: it gives the order and the slices, not timings, and
 # no timing is taken from it.
+# slices: one run of the live capture (Xbox 360, build 51539); test targets, not constants
 @activity("act_venus_m02_southern_tides")
 @start_slice(0x8E80D8BE, "phase00")
 @phase("phase00", 0x8E80D8BE)
