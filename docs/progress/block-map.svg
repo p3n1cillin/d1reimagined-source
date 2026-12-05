@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="770" viewBox="0 0 880 770" role="img" aria-label="Block map: one square per activity, by kind and state" font-family='system-ui, -apple-system, "Segoe UI", sans-serif'>
 <title>Block map: one square per activity, by kind and state</title>
-<desc>One square per activity row (653), grouped by kind, ordered by activity index. States: works in game 3, partial 36, offline only 288, stub 213, missing 113.</desc>
+<desc>One square per activity row (653), grouped by kind, ordered by activity index. States: works in game 3, partial 43, offline only 405, stub 202, missing 0.</desc>
 <style>
 :root{--surface:#fcfcfb;--ink:#0b0b0b;--ink2:#52514e;--muted:#898781;--base:#c3c2b7;--grid:#e1e0d9;--stroke:#c3c2b7;--s0:#104281;--t0:#ffffff;--s1:#256abf;--t1:#ffffff;--s2:#5598e7;--t2:#0b0b0b;--s3:#86b6ef;--t3:#0b0b0b;--s4:#e1e0d9;--t4:#0b0b0b}
 @media (prefers-color-scheme: dark){:root{--surface:#1a1a19;--ink:#f0efec;--ink2:#c3c2b7;--muted:#898781;--base:#383835;--grid:#2c2c2a;--stroke:#383835;--s0:#cde2fb;--t0:#0b0b0b;--s1:#86b6ef;--t1:#0b0b0b;--s2:#3987e5;--t2:#0b0b0b;--s3:#1c5cab;--t3:#ffffff;--s4:#2c2c2a;--t4:#ffffff}}
@@ -25,7 +25,7 @@
 <text x="488" y="64" class="ink2" font-size="12">stub</text>
 <rect class="f4" x="620" y="54" width="12" height="12" rx="2"/>
 <text x="638" y="64" class="ink2" font-size="12">missing</text>
-<text x="20" y="106" class="ink" font-size="12" font-weight="bold">Story missions (158): 23 partial, 76 offline only, 54 stub, 5 missing</text>
+<text x="20" y="106" class="ink" font-size="12" font-weight="bold">Story missions (158): 27 partial, 78 offline only, 53 stub</text>
 <rect class="f1" x="20" y="116" width="12" height="12" rx="2" data-state="partial" data-id="164"><title>164 A Guardian Rises: partial</title></rect>
 <rect class="f1" x="34" y="116" width="12" height="12" rx="2" data-state="partial" data-id="166"><title>166 Restoration: partial</title></rect>
 <rect class="f1" x="48" y="116" width="12" height="12" rx="2" data-state="partial" data-id="168"><title>168 The Dark Within: partial</title></rect>
@@ -42,21 +42,21 @@
 <rect class="f2" x="202" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="179"><title>179 The Sword of Crota: offline only</title></rect>
 <rect class="f1" x="216" y="116" width="12" height="12" rx="2" data-state="partial" data-id="180"><title>180 Chamber of Night: partial</title></rect>
 <rect class="f2" x="230" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="181"><title>181 Chamber of Night: offline only</title></rect>
-<rect class="f3" x="244" y="116" width="12" height="12" rx="2" data-state="stub" data-id="182"><title>182 Shrine of Oryx: stub</title></rect>
+<rect class="f2" x="244" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="182"><title>182 Shrine of Oryx: offline only</title></rect>
 <rect class="f2" x="258" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="183"><title>183 Shrine of Oryx: offline only</title></rect>
 <rect class="f1" x="272" y="116" width="12" height="12" rx="2" data-state="partial" data-id="184"><title>184 A Stranger's Call: partial</title></rect>
 <rect class="f2" x="286" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="185"><title>185 A Stranger's Call: offline only</title></rect>
-<rect class="f3" x="300" y="116" width="12" height="12" rx="2" data-state="stub" data-id="187"><title>187 Ishtar Collective: stub</title></rect>
+<rect class="f1" x="300" y="116" width="12" height="12" rx="2" data-state="partial" data-id="187"><title>187 Ishtar Collective: partial</title></rect>
 <rect class="f2" x="314" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="188"><title>188 Ishtar Collective: offline only</title></rect>
-<rect class="f3" x="328" y="116" width="12" height="12" rx="2" data-state="stub" data-id="189"><title>189 The Archive: stub</title></rect>
+<rect class="f2" x="328" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="189"><title>189 The Archive: offline only</title></rect>
 <rect class="f2" x="342" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="190"><title>190 The Archive: offline only</title></rect>
-<rect class="f3" x="356" y="116" width="12" height="12" rx="2" data-state="stub" data-id="191"><title>191 Scourge of Winter: stub</title></rect>
+<rect class="f1" x="356" y="116" width="12" height="12" rx="2" data-state="partial" data-id="191"><title>191 Scourge of Winter: partial</title></rect>
 <rect class="f2" x="370" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="192"><title>192 Scourge of Winter: offline only</title></rect>
 <rect class="f1" x="384" y="116" width="12" height="12" rx="2" data-state="partial" data-id="193"><title>193 Eye of a Gate Lord: partial</title></rect>
 <rect class="f2" x="398" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="194"><title>194 Eye of a Gate Lord: offline only</title></rect>
 <rect class="f1" x="412" y="116" width="12" height="12" rx="2" data-state="partial" data-id="196"><title>196 Exclusion Zone: partial</title></rect>
 <rect class="f2" x="426" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="197"><title>197 Exclusion Zone: offline only</title></rect>
-<rect class="f3" x="440" y="116" width="12" height="12" rx="2" data-state="stub" data-id="198"><title>198 The Buried City: stub</title></rect>
+<rect class="f1" x="440" y="116" width="12" height="12" rx="2" data-state="partial" data-id="198"><title>198 The Buried City: partial</title></rect>
 <rect class="f2" x="454" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="199"><title>199 The Buried City: offline only</title></rect>
 <rect class="f1" x="468" y="116" width="12" height="12" rx="2" data-state="partial" data-id="200"><title>200 The Garden's Spire: partial</title></rect>
 <rect class="f2" x="482" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="201"><title>201 The Garden's Spire: offline only</title></rect>
@@ -66,7 +66,7 @@
 <rect class="f2" x="538" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="205"><title>205 The Black Garden: offline only</title></rect>
 <rect class="f1" x="552" y="116" width="12" height="12" rx="2" data-state="partial" data-id="207"><title>207 Fist of Crota: partial</title></rect>
 <rect class="f2" x="566" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="208"><title>208 Fist of Crota: offline only</title></rect>
-<rect class="f3" x="580" y="116" width="12" height="12" rx="2" data-state="stub" data-id="209"><title>209 Siege of the Warmind: stub</title></rect>
+<rect class="f1" x="580" y="116" width="12" height="12" rx="2" data-state="partial" data-id="209"><title>209 Siege of the Warmind: partial</title></rect>
 <rect class="f2" x="594" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="210"><title>210 Siege of the Warmind: offline only</title></rect>
 <rect class="f3" x="608" y="116" width="12" height="12" rx="2" data-state="stub" data-id="211"><title>211 The Wakening: stub</title></rect>
 <rect class="f2" x="622" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="212"><title>212 The Wakening: offline only</title></rect>
@@ -138,11 +138,11 @@
 <rect class="f3" x="706" y="130" width="12" height="12" rx="2" data-state="stub" data-id="547"><title>547 Regicide: stub</title></rect>
 <rect class="f2" x="720" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="548"><title>548 The Dreadnaught: offline only</title></rect>
 <rect class="f3" x="734" y="130" width="12" height="12" rx="2" data-state="stub" data-id="549"><title>549 The Promethean Code: stub</title></rect>
-<rect class="f4" x="748" y="130" width="12" height="12" rx="2" data-state="missing" data-id="573"><title>573 Earth and Moon: missing</title></rect>
-<rect class="f4" x="762" y="130" width="12" height="12" rx="2" data-state="missing" data-id="574"><title>574 Mars and Venus: missing</title></rect>
-<rect class="f4" x="776" y="130" width="12" height="12" rx="2" data-state="missing" data-id="575"><title>575 Dark Champions: missing</title></rect>
-<rect class="f4" x="790" y="130" width="12" height="12" rx="2" data-state="missing" data-id="576"><title>576 The Taken War: missing</title></rect>
-<rect class="f4" x="804" y="130" width="12" height="12" rx="2" data-state="missing" data-id="577"><title>577 The Iron Lords: missing</title></rect>
+<rect class="f3" x="748" y="130" width="12" height="12" rx="2" data-state="stub" data-id="573"><title>573 Earth and Moon: stub</title></rect>
+<rect class="f3" x="762" y="130" width="12" height="12" rx="2" data-state="stub" data-id="574"><title>574 Mars and Venus: stub</title></rect>
+<rect class="f3" x="776" y="130" width="12" height="12" rx="2" data-state="stub" data-id="575"><title>575 Dark Champions: stub</title></rect>
+<rect class="f3" x="790" y="130" width="12" height="12" rx="2" data-state="stub" data-id="576"><title>576 The Taken War: stub</title></rect>
+<rect class="f3" x="804" y="130" width="12" height="12" rx="2" data-state="stub" data-id="577"><title>577 The Iron Lords: stub</title></rect>
 <rect class="f2" x="818" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="578"><title>578 The Last Array: offline only</title></rect>
 <rect class="f2" x="832" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="579"><title>579 The Sword of Crota: offline only</title></rect>
 <rect class="f2" x="846" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="580"><title>580 Chamber of Night: offline only</title></rect>
@@ -184,7 +184,7 @@
 <rect class="f2" x="510" y="144" width="12" height="12" rx="2" data-state="offline only" data-id="616"><title>616 A Stranger's Call: offline only</title></rect>
 <rect class="f2" x="524" y="144" width="12" height="12" rx="2" data-state="offline only" data-id="617"><title>617 Ishtar Collective: offline only</title></rect>
 <rect class="f2" x="538" y="144" width="12" height="12" rx="2" data-state="offline only" data-id="618"><title>618 Exclusion Zone: offline only</title></rect>
-<text x="20" y="186" class="ink" font-size="12" font-weight="bold">Strikes (215): 9 partial, 82 offline only, 118 stub, 6 missing</text>
+<text x="20" y="186" class="ink" font-size="12" font-weight="bold">Strikes (215): 12 partial, 197 offline only, 6 stub</text>
 <rect class="f2" x="20" y="196" width="12" height="12" rx="2" data-state="offline only" data-id="17"><title>17 Weekly Nightfall Strike: offline only</title></rect>
 <rect class="f2" x="34" y="196" width="12" height="12" rx="2" data-state="offline only" data-id="18"><title>18 Weekly Nightfall Strike: offline only</title></rect>
 <rect class="f2" x="48" y="196" width="12" height="12" rx="2" data-state="offline only" data-id="19"><title>19 Weekly Nightfall Strike: offline only</title></rect>
@@ -225,13 +225,13 @@
 <rect class="f2" x="538" y="196" width="12" height="12" rx="2" data-state="offline only" data-id="68"><title>68 Weekly Heroic Strike: offline only</title></rect>
 <rect class="f2" x="552" y="196" width="12" height="12" rx="2" data-state="offline only" data-id="69"><title>69 Weekly Heroic Strike: offline only</title></rect>
 <rect class="f2" x="566" y="196" width="12" height="12" rx="2" data-state="offline only" data-id="70"><title>70 Weekly Heroic Strike: offline only</title></rect>
-<rect class="f4" x="580" y="196" width="12" height="12" rx="2" data-state="missing" data-id="71"><title>71 Vanguard Nightfall: missing</title></rect>
-<rect class="f3" x="594" y="196" width="12" height="12" rx="2" data-state="stub" data-id="72"><title>72 Fallen S.A.B.E.R.: stub</title></rect>
-<rect class="f3" x="608" y="196" width="12" height="12" rx="2" data-state="stub" data-id="73"><title>73 The Sunless Cell: stub</title></rect>
-<rect class="f3" x="622" y="196" width="12" height="12" rx="2" data-state="stub" data-id="74"><title>74 Shield Brothers: stub</title></rect>
-<rect class="f3" x="636" y="196" width="12" height="12" rx="2" data-state="stub" data-id="75"><title>75 Dust Palace: stub</title></rect>
-<rect class="f3" x="650" y="196" width="12" height="12" rx="2" data-state="stub" data-id="76"><title>76 Cerberus Vae III: stub</title></rect>
-<rect class="f3" x="664" y="196" width="12" height="12" rx="2" data-state="stub" data-id="77"><title>77 The Undying Mind: stub</title></rect>
+<rect class="f3" x="580" y="196" width="12" height="12" rx="2" data-state="stub" data-id="71"><title>71 Vanguard Nightfall: stub</title></rect>
+<rect class="f2" x="594" y="196" width="12" height="12" rx="2" data-state="offline only" data-id="72"><title>72 Fallen S.A.B.E.R.: offline only</title></rect>
+<rect class="f2" x="608" y="196" width="12" height="12" rx="2" data-state="offline only" data-id="73"><title>73 The Sunless Cell: offline only</title></rect>
+<rect class="f2" x="622" y="196" width="12" height="12" rx="2" data-state="offline only" data-id="74"><title>74 Shield Brothers: offline only</title></rect>
+<rect class="f2" x="636" y="196" width="12" height="12" rx="2" data-state="offline only" data-id="75"><title>75 Dust Palace: offline only</title></rect>
+<rect class="f2" x="650" y="196" width="12" height="12" rx="2" data-state="offline only" data-id="76"><title>76 Cerberus Vae III: offline only</title></rect>
+<rect class="f2" x="664" y="196" width="12" height="12" rx="2" data-state="offline only" data-id="77"><title>77 The Undying Mind: offline only</title></rect>
 <rect class="f1" x="678" y="196" width="12" height="12" rx="2" data-state="partial" data-id="78"><title>78 The Devils' Lair: partial</title></rect>
 <rect class="f1" x="692" y="196" width="12" height="12" rx="2" data-state="partial" data-id="79"><title>79 The Will of Crota: partial</title></rect>
 <rect class="f1" x="706" y="196" width="12" height="12" rx="2" data-state="partial" data-id="80"><title>80 Dust Palace: partial</title></rect>
@@ -241,23 +241,23 @@
 <rect class="f1" x="762" y="196" width="12" height="12" rx="2" data-state="partial" data-id="84"><title>84 The Shadow Thief: partial</title></rect>
 <rect class="f1" x="776" y="196" width="12" height="12" rx="2" data-state="partial" data-id="85"><title>85 The Nexus: partial</title></rect>
 <rect class="f1" x="790" y="196" width="12" height="12" rx="2" data-state="partial" data-id="86"><title>86 Winter's Run: partial</title></rect>
-<rect class="f3" x="804" y="196" width="12" height="12" rx="2" data-state="stub" data-id="87"><title>87 Blighted Chalice: stub</title></rect>
-<rect class="f3" x="818" y="196" width="12" height="12" rx="2" data-state="stub" data-id="88"><title>88 Winter's Run: stub</title></rect>
-<rect class="f3" x="832" y="196" width="12" height="12" rx="2" data-state="stub" data-id="89"><title>89 Echo Chamber: stub</title></rect>
-<rect class="f3" x="846" y="196" width="12" height="12" rx="2" data-state="stub" data-id="90"><title>90 The Wretched Eye: stub</title></rect>
-<rect class="f3" x="20" y="210" width="12" height="12" rx="2" data-state="stub" data-id="91"><title>91 Sepiks Perfected: stub</title></rect>
-<rect class="f3" x="34" y="210" width="12" height="12" rx="2" data-state="stub" data-id="92"><title>92 The Abomination Heist: stub</title></rect>
-<rect class="f3" x="48" y="210" width="12" height="12" rx="2" data-state="stub" data-id="288"><title>288 Fallen S.A.B.E.R.: stub</title></rect>
-<rect class="f3" x="62" y="210" width="12" height="12" rx="2" data-state="stub" data-id="289"><title>289 Fallen S.A.B.E.R.: stub</title></rect>
-<rect class="f3" x="76" y="210" width="12" height="12" rx="2" data-state="stub" data-id="290"><title>290 Fallen S.A.B.E.R.: stub</title></rect>
-<rect class="f3" x="90" y="210" width="12" height="12" rx="2" data-state="stub" data-id="291"><title>291 The Sunless Cell: stub</title></rect>
-<rect class="f3" x="104" y="210" width="12" height="12" rx="2" data-state="stub" data-id="292"><title>292 The Sunless Cell: stub</title></rect>
-<rect class="f3" x="118" y="210" width="12" height="12" rx="2" data-state="stub" data-id="293"><title>293 The Sunless Cell: stub</title></rect>
-<rect class="f3" x="132" y="210" width="12" height="12" rx="2" data-state="stub" data-id="294"><title>294 Shield Brothers: stub</title></rect>
-<rect class="f3" x="146" y="210" width="12" height="12" rx="2" data-state="stub" data-id="295"><title>295 Shield Brothers: stub</title></rect>
-<rect class="f3" x="160" y="210" width="12" height="12" rx="2" data-state="stub" data-id="296"><title>296 Shield Brothers: stub</title></rect>
-<rect class="f3" x="174" y="210" width="12" height="12" rx="2" data-state="stub" data-id="297"><title>297 Echo Chamber: stub</title></rect>
-<rect class="f3" x="188" y="210" width="12" height="12" rx="2" data-state="stub" data-id="300"><title>300 The Undying Mind: stub</title></rect>
+<rect class="f2" x="804" y="196" width="12" height="12" rx="2" data-state="offline only" data-id="87"><title>87 Blighted Chalice: offline only</title></rect>
+<rect class="f2" x="818" y="196" width="12" height="12" rx="2" data-state="offline only" data-id="88"><title>88 Winter's Run: offline only</title></rect>
+<rect class="f2" x="832" y="196" width="12" height="12" rx="2" data-state="offline only" data-id="89"><title>89 Echo Chamber: offline only</title></rect>
+<rect class="f1" x="846" y="196" width="12" height="12" rx="2" data-state="partial" data-id="90"><title>90 The Wretched Eye: partial</title></rect>
+<rect class="f1" x="20" y="210" width="12" height="12" rx="2" data-state="partial" data-id="91"><title>91 Sepiks Perfected: partial</title></rect>
+<rect class="f1" x="34" y="210" width="12" height="12" rx="2" data-state="partial" data-id="92"><title>92 The Abomination Heist: partial</title></rect>
+<rect class="f2" x="48" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="288"><title>288 Fallen S.A.B.E.R.: offline only</title></rect>
+<rect class="f2" x="62" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="289"><title>289 Fallen S.A.B.E.R.: offline only</title></rect>
+<rect class="f2" x="76" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="290"><title>290 Fallen S.A.B.E.R.: offline only</title></rect>
+<rect class="f2" x="90" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="291"><title>291 The Sunless Cell: offline only</title></rect>
+<rect class="f2" x="104" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="292"><title>292 The Sunless Cell: offline only</title></rect>
+<rect class="f2" x="118" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="293"><title>293 The Sunless Cell: offline only</title></rect>
+<rect class="f2" x="132" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="294"><title>294 Shield Brothers: offline only</title></rect>
+<rect class="f2" x="146" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="295"><title>295 Shield Brothers: offline only</title></rect>
+<rect class="f2" x="160" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="296"><title>296 Shield Brothers: offline only</title></rect>
+<rect class="f2" x="174" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="297"><title>297 Echo Chamber: offline only</title></rect>
+<rect class="f2" x="188" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="300"><title>300 The Undying Mind: offline only</title></rect>
 <rect class="f2" x="202" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="302"><title>302 The Devils' Lair: offline only</title></rect>
 <rect class="f2" x="216" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="303"><title>303 The Will of Crota: offline only</title></rect>
 <rect class="f2" x="230" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="304"><title>304 Dust Palace: offline only</title></rect>
@@ -267,47 +267,47 @@
 <rect class="f2" x="286" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="308"><title>308 The Shadow Thief: offline only</title></rect>
 <rect class="f2" x="300" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="309"><title>309 The Nexus: offline only</title></rect>
 <rect class="f2" x="314" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="310"><title>310 Winter's Run: offline only</title></rect>
-<rect class="f3" x="328" y="210" width="12" height="12" rx="2" data-state="stub" data-id="340"><title>340 Blighted Chalice: stub</title></rect>
-<rect class="f3" x="342" y="210" width="12" height="12" rx="2" data-state="stub" data-id="341"><title>341 Blighted Chalice: stub</title></rect>
-<rect class="f4" x="356" y="210" width="12" height="12" rx="2" data-state="missing" data-id="425"><title>425 SIVA Crisis: missing</title></rect>
-<rect class="f3" x="370" y="210" width="12" height="12" rx="2" data-state="stub" data-id="426"><title>426 The Wretched Eye: stub</title></rect>
-<rect class="f3" x="384" y="210" width="12" height="12" rx="2" data-state="stub" data-id="427"><title>427 The Wretched Eye: stub</title></rect>
-<rect class="f3" x="398" y="210" width="12" height="12" rx="2" data-state="stub" data-id="428"><title>428 The Wretched Eye: stub</title></rect>
-<rect class="f3" x="412" y="210" width="12" height="12" rx="2" data-state="stub" data-id="429"><title>429 Sepiks Perfected: stub</title></rect>
-<rect class="f3" x="426" y="210" width="12" height="12" rx="2" data-state="stub" data-id="430"><title>430 Sepiks Perfected: stub</title></rect>
-<rect class="f3" x="440" y="210" width="12" height="12" rx="2" data-state="stub" data-id="431"><title>431 Sepiks Perfected: stub</title></rect>
-<rect class="f3" x="454" y="210" width="12" height="12" rx="2" data-state="stub" data-id="432"><title>432 The Abomination Heist: stub</title></rect>
-<rect class="f3" x="468" y="210" width="12" height="12" rx="2" data-state="stub" data-id="433"><title>433 The Abomination Heist: stub</title></rect>
-<rect class="f3" x="482" y="210" width="12" height="12" rx="2" data-state="stub" data-id="434"><title>434 The Abomination Heist: stub</title></rect>
+<rect class="f2" x="328" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="340"><title>340 Blighted Chalice: offline only</title></rect>
+<rect class="f2" x="342" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="341"><title>341 Blighted Chalice: offline only</title></rect>
+<rect class="f3" x="356" y="210" width="12" height="12" rx="2" data-state="stub" data-id="425"><title>425 SIVA Crisis: stub</title></rect>
+<rect class="f2" x="370" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="426"><title>426 The Wretched Eye: offline only</title></rect>
+<rect class="f2" x="384" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="427"><title>427 The Wretched Eye: offline only</title></rect>
+<rect class="f2" x="398" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="428"><title>428 The Wretched Eye: offline only</title></rect>
+<rect class="f2" x="412" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="429"><title>429 Sepiks Perfected: offline only</title></rect>
+<rect class="f2" x="426" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="430"><title>430 Sepiks Perfected: offline only</title></rect>
+<rect class="f2" x="440" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="431"><title>431 Sepiks Perfected: offline only</title></rect>
+<rect class="f2" x="454" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="432"><title>432 The Abomination Heist: offline only</title></rect>
+<rect class="f2" x="468" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="433"><title>433 The Abomination Heist: offline only</title></rect>
+<rect class="f2" x="482" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="434"><title>434 The Abomination Heist: offline only</title></rect>
 <rect class="f2" x="496" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="435"><title>435 The Will of Crota: offline only</title></rect>
 <rect class="f2" x="510" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="436"><title>436 The Will of Crota: offline only</title></rect>
-<rect class="f3" x="524" y="210" width="12" height="12" rx="2" data-state="stub" data-id="437"><title>437 Fallen S.A.B.E.R.: stub</title></rect>
-<rect class="f3" x="538" y="210" width="12" height="12" rx="2" data-state="stub" data-id="438"><title>438 Fallen S.A.B.E.R.: stub</title></rect>
-<rect class="f3" x="552" y="210" width="12" height="12" rx="2" data-state="stub" data-id="439"><title>439 The Sunless Cell: stub</title></rect>
-<rect class="f3" x="566" y="210" width="12" height="12" rx="2" data-state="stub" data-id="440"><title>440 The Sunless Cell: stub</title></rect>
-<rect class="f3" x="580" y="210" width="12" height="12" rx="2" data-state="stub" data-id="441"><title>441 Shield Brothers: stub</title></rect>
-<rect class="f3" x="594" y="210" width="12" height="12" rx="2" data-state="stub" data-id="442"><title>442 Shield Brothers: stub</title></rect>
-<rect class="f3" x="608" y="210" width="12" height="12" rx="2" data-state="stub" data-id="443"><title>443 Echo Chamber: stub</title></rect>
-<rect class="f3" x="622" y="210" width="12" height="12" rx="2" data-state="stub" data-id="444"><title>444 Echo Chamber: stub</title></rect>
+<rect class="f2" x="524" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="437"><title>437 Fallen S.A.B.E.R.: offline only</title></rect>
+<rect class="f2" x="538" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="438"><title>438 Fallen S.A.B.E.R.: offline only</title></rect>
+<rect class="f2" x="552" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="439"><title>439 The Sunless Cell: offline only</title></rect>
+<rect class="f2" x="566" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="440"><title>440 The Sunless Cell: offline only</title></rect>
+<rect class="f2" x="580" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="441"><title>441 Shield Brothers: offline only</title></rect>
+<rect class="f2" x="594" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="442"><title>442 Shield Brothers: offline only</title></rect>
+<rect class="f2" x="608" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="443"><title>443 Echo Chamber: offline only</title></rect>
+<rect class="f2" x="622" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="444"><title>444 Echo Chamber: offline only</title></rect>
 <rect class="f2" x="636" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="445"><title>445 The Shadow Thief: offline only</title></rect>
 <rect class="f2" x="650" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="446"><title>446 The Shadow Thief: offline only</title></rect>
-<rect class="f3" x="664" y="210" width="12" height="12" rx="2" data-state="stub" data-id="447"><title>447 Dust Palace: stub</title></rect>
-<rect class="f3" x="678" y="210" width="12" height="12" rx="2" data-state="stub" data-id="448"><title>448 Dust Palace: stub</title></rect>
-<rect class="f3" x="692" y="210" width="12" height="12" rx="2" data-state="stub" data-id="449"><title>449 Cerberus Vae III: stub</title></rect>
-<rect class="f3" x="706" y="210" width="12" height="12" rx="2" data-state="stub" data-id="450"><title>450 Cerberus Vae III: stub</title></rect>
-<rect class="f3" x="720" y="210" width="12" height="12" rx="2" data-state="stub" data-id="451"><title>451 The Undying Mind: stub</title></rect>
-<rect class="f3" x="734" y="210" width="12" height="12" rx="2" data-state="stub" data-id="452"><title>452 The Undying Mind: stub</title></rect>
-<rect class="f3" x="748" y="210" width="12" height="12" rx="2" data-state="stub" data-id="453"><title>453 Blighted Chalice: stub</title></rect>
-<rect class="f3" x="762" y="210" width="12" height="12" rx="2" data-state="stub" data-id="454"><title>454 Blighted Chalice: stub</title></rect>
-<rect class="f3" x="776" y="210" width="12" height="12" rx="2" data-state="stub" data-id="455"><title>455 Winter's Run: stub</title></rect>
-<rect class="f3" x="790" y="210" width="12" height="12" rx="2" data-state="stub" data-id="456"><title>456 Winter's Run: stub</title></rect>
-<rect class="f4" x="804" y="210" width="12" height="12" rx="2" data-state="missing" data-id="461"><title>461 Vanguard Nightfall: missing</title></rect>
-<rect class="f3" x="818" y="210" width="12" height="12" rx="2" data-state="stub" data-id="462"><title>462 Fallen S.A.B.E.R.: stub</title></rect>
-<rect class="f3" x="832" y="210" width="12" height="12" rx="2" data-state="stub" data-id="463"><title>463 The Sunless Cell: stub</title></rect>
-<rect class="f3" x="846" y="210" width="12" height="12" rx="2" data-state="stub" data-id="464"><title>464 Shield Brothers: stub</title></rect>
-<rect class="f3" x="20" y="224" width="12" height="12" rx="2" data-state="stub" data-id="465"><title>465 Dust Palace: stub</title></rect>
-<rect class="f3" x="34" y="224" width="12" height="12" rx="2" data-state="stub" data-id="466"><title>466 Cerberus Vae III: stub</title></rect>
-<rect class="f3" x="48" y="224" width="12" height="12" rx="2" data-state="stub" data-id="467"><title>467 The Undying Mind: stub</title></rect>
+<rect class="f2" x="664" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="447"><title>447 Dust Palace: offline only</title></rect>
+<rect class="f2" x="678" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="448"><title>448 Dust Palace: offline only</title></rect>
+<rect class="f2" x="692" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="449"><title>449 Cerberus Vae III: offline only</title></rect>
+<rect class="f2" x="706" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="450"><title>450 Cerberus Vae III: offline only</title></rect>
+<rect class="f2" x="720" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="451"><title>451 The Undying Mind: offline only</title></rect>
+<rect class="f2" x="734" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="452"><title>452 The Undying Mind: offline only</title></rect>
+<rect class="f2" x="748" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="453"><title>453 Blighted Chalice: offline only</title></rect>
+<rect class="f2" x="762" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="454"><title>454 Blighted Chalice: offline only</title></rect>
+<rect class="f2" x="776" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="455"><title>455 Winter's Run: offline only</title></rect>
+<rect class="f2" x="790" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="456"><title>456 Winter's Run: offline only</title></rect>
+<rect class="f3" x="804" y="210" width="12" height="12" rx="2" data-state="stub" data-id="461"><title>461 Vanguard Nightfall: stub</title></rect>
+<rect class="f2" x="818" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="462"><title>462 Fallen S.A.B.E.R.: offline only</title></rect>
+<rect class="f2" x="832" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="463"><title>463 The Sunless Cell: offline only</title></rect>
+<rect class="f2" x="846" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="464"><title>464 Shield Brothers: offline only</title></rect>
+<rect class="f2" x="20" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="465"><title>465 Dust Palace: offline only</title></rect>
+<rect class="f2" x="34" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="466"><title>466 Cerberus Vae III: offline only</title></rect>
+<rect class="f2" x="48" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="467"><title>467 The Undying Mind: offline only</title></rect>
 <rect class="f2" x="62" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="468"><title>468 The Devils' Lair: offline only</title></rect>
 <rect class="f2" x="76" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="469"><title>469 The Will of Crota: offline only</title></rect>
 <rect class="f2" x="90" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="470"><title>470 Dust Palace: offline only</title></rect>
@@ -317,19 +317,19 @@
 <rect class="f2" x="146" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="474"><title>474 The Shadow Thief: offline only</title></rect>
 <rect class="f2" x="160" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="475"><title>475 The Nexus: offline only</title></rect>
 <rect class="f2" x="174" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="476"><title>476 Winter's Run: offline only</title></rect>
-<rect class="f3" x="188" y="224" width="12" height="12" rx="2" data-state="stub" data-id="477"><title>477 Blighted Chalice: stub</title></rect>
-<rect class="f3" x="202" y="224" width="12" height="12" rx="2" data-state="stub" data-id="478"><title>478 Winter's Run: stub</title></rect>
-<rect class="f3" x="216" y="224" width="12" height="12" rx="2" data-state="stub" data-id="479"><title>479 Echo Chamber: stub</title></rect>
-<rect class="f3" x="230" y="224" width="12" height="12" rx="2" data-state="stub" data-id="480"><title>480 The Wretched Eye: stub</title></rect>
-<rect class="f3" x="244" y="224" width="12" height="12" rx="2" data-state="stub" data-id="481"><title>481 Sepiks Perfected: stub</title></rect>
-<rect class="f3" x="258" y="224" width="12" height="12" rx="2" data-state="stub" data-id="482"><title>482 The Abomination Heist: stub</title></rect>
-<rect class="f4" x="272" y="224" width="12" height="12" rx="2" data-state="missing" data-id="483"><title>483 Vanguard Nightfall: missing</title></rect>
-<rect class="f3" x="286" y="224" width="12" height="12" rx="2" data-state="stub" data-id="484"><title>484 Fallen S.A.B.E.R.: stub</title></rect>
-<rect class="f3" x="300" y="224" width="12" height="12" rx="2" data-state="stub" data-id="485"><title>485 The Sunless Cell: stub</title></rect>
-<rect class="f3" x="314" y="224" width="12" height="12" rx="2" data-state="stub" data-id="486"><title>486 Shield Brothers: stub</title></rect>
-<rect class="f3" x="328" y="224" width="12" height="12" rx="2" data-state="stub" data-id="487"><title>487 Dust Palace: stub</title></rect>
-<rect class="f3" x="342" y="224" width="12" height="12" rx="2" data-state="stub" data-id="488"><title>488 Cerberus Vae III: stub</title></rect>
-<rect class="f3" x="356" y="224" width="12" height="12" rx="2" data-state="stub" data-id="489"><title>489 The Undying Mind: stub</title></rect>
+<rect class="f2" x="188" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="477"><title>477 Blighted Chalice: offline only</title></rect>
+<rect class="f2" x="202" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="478"><title>478 Winter's Run: offline only</title></rect>
+<rect class="f2" x="216" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="479"><title>479 Echo Chamber: offline only</title></rect>
+<rect class="f2" x="230" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="480"><title>480 The Wretched Eye: offline only</title></rect>
+<rect class="f2" x="244" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="481"><title>481 Sepiks Perfected: offline only</title></rect>
+<rect class="f2" x="258" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="482"><title>482 The Abomination Heist: offline only</title></rect>
+<rect class="f3" x="272" y="224" width="12" height="12" rx="2" data-state="stub" data-id="483"><title>483 Vanguard Nightfall: stub</title></rect>
+<rect class="f2" x="286" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="484"><title>484 Fallen S.A.B.E.R.: offline only</title></rect>
+<rect class="f2" x="300" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="485"><title>485 The Sunless Cell: offline only</title></rect>
+<rect class="f2" x="314" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="486"><title>486 Shield Brothers: offline only</title></rect>
+<rect class="f2" x="328" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="487"><title>487 Dust Palace: offline only</title></rect>
+<rect class="f2" x="342" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="488"><title>488 Cerberus Vae III: offline only</title></rect>
+<rect class="f2" x="356" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="489"><title>489 The Undying Mind: offline only</title></rect>
 <rect class="f2" x="370" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="490"><title>490 The Devils' Lair: offline only</title></rect>
 <rect class="f2" x="384" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="491"><title>491 The Will of Crota: offline only</title></rect>
 <rect class="f2" x="398" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="492"><title>492 Dust Palace: offline only</title></rect>
@@ -339,49 +339,49 @@
 <rect class="f2" x="454" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="496"><title>496 The Shadow Thief: offline only</title></rect>
 <rect class="f2" x="468" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="497"><title>497 The Nexus: offline only</title></rect>
 <rect class="f2" x="482" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="498"><title>498 Winter's Run: offline only</title></rect>
-<rect class="f3" x="496" y="224" width="12" height="12" rx="2" data-state="stub" data-id="499"><title>499 Blighted Chalice: stub</title></rect>
-<rect class="f3" x="510" y="224" width="12" height="12" rx="2" data-state="stub" data-id="500"><title>500 Winter's Run: stub</title></rect>
-<rect class="f3" x="524" y="224" width="12" height="12" rx="2" data-state="stub" data-id="501"><title>501 Echo Chamber: stub</title></rect>
-<rect class="f3" x="538" y="224" width="12" height="12" rx="2" data-state="stub" data-id="502"><title>502 The Wretched Eye: stub</title></rect>
-<rect class="f3" x="552" y="224" width="12" height="12" rx="2" data-state="stub" data-id="503"><title>503 Sepiks Perfected: stub</title></rect>
-<rect class="f3" x="566" y="224" width="12" height="12" rx="2" data-state="stub" data-id="504"><title>504 The Abomination Heist: stub</title></rect>
-<rect class="f4" x="580" y="224" width="12" height="12" rx="2" data-state="missing" data-id="505"><title>505 SIVA Crisis Heroic: missing</title></rect>
+<rect class="f2" x="496" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="499"><title>499 Blighted Chalice: offline only</title></rect>
+<rect class="f2" x="510" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="500"><title>500 Winter's Run: offline only</title></rect>
+<rect class="f2" x="524" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="501"><title>501 Echo Chamber: offline only</title></rect>
+<rect class="f2" x="538" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="502"><title>502 The Wretched Eye: offline only</title></rect>
+<rect class="f2" x="552" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="503"><title>503 Sepiks Perfected: offline only</title></rect>
+<rect class="f2" x="566" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="504"><title>504 The Abomination Heist: offline only</title></rect>
+<rect class="f3" x="580" y="224" width="12" height="12" rx="2" data-state="stub" data-id="505"><title>505 SIVA Crisis Heroic: stub</title></rect>
 <rect class="f2" x="594" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="506"><title>506 The Will of Crota: offline only</title></rect>
-<rect class="f3" x="608" y="224" width="12" height="12" rx="2" data-state="stub" data-id="507"><title>507 Fallen S.A.B.E.R.: stub</title></rect>
-<rect class="f3" x="622" y="224" width="12" height="12" rx="2" data-state="stub" data-id="508"><title>508 The Sunless Cell: stub</title></rect>
-<rect class="f3" x="636" y="224" width="12" height="12" rx="2" data-state="stub" data-id="509"><title>509 Shield Brothers: stub</title></rect>
-<rect class="f3" x="650" y="224" width="12" height="12" rx="2" data-state="stub" data-id="510"><title>510 Echo Chamber: stub</title></rect>
-<rect class="f3" x="664" y="224" width="12" height="12" rx="2" data-state="stub" data-id="511"><title>511 Dust Palace: stub</title></rect>
-<rect class="f3" x="678" y="224" width="12" height="12" rx="2" data-state="stub" data-id="512"><title>512 Cerberus Vae III: stub</title></rect>
-<rect class="f3" x="692" y="224" width="12" height="12" rx="2" data-state="stub" data-id="513"><title>513 The Undying Mind: stub</title></rect>
+<rect class="f2" x="608" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="507"><title>507 Fallen S.A.B.E.R.: offline only</title></rect>
+<rect class="f2" x="622" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="508"><title>508 The Sunless Cell: offline only</title></rect>
+<rect class="f2" x="636" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="509"><title>509 Shield Brothers: offline only</title></rect>
+<rect class="f2" x="650" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="510"><title>510 Echo Chamber: offline only</title></rect>
+<rect class="f2" x="664" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="511"><title>511 Dust Palace: offline only</title></rect>
+<rect class="f2" x="678" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="512"><title>512 Cerberus Vae III: offline only</title></rect>
+<rect class="f2" x="692" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="513"><title>513 The Undying Mind: offline only</title></rect>
 <rect class="f2" x="706" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="514"><title>514 The Shadow Thief: offline only</title></rect>
-<rect class="f3" x="720" y="224" width="12" height="12" rx="2" data-state="stub" data-id="515"><title>515 Blighted Chalice: stub</title></rect>
-<rect class="f3" x="734" y="224" width="12" height="12" rx="2" data-state="stub" data-id="516"><title>516 Winter's Run: stub</title></rect>
-<rect class="f3" x="748" y="224" width="12" height="12" rx="2" data-state="stub" data-id="517"><title>517 The Wretched Eye: stub</title></rect>
-<rect class="f3" x="762" y="224" width="12" height="12" rx="2" data-state="stub" data-id="518"><title>518 Sepiks Perfected: stub</title></rect>
-<rect class="f3" x="776" y="224" width="12" height="12" rx="2" data-state="stub" data-id="519"><title>519 The Abomination Heist: stub</title></rect>
-<rect class="f3" x="790" y="224" width="12" height="12" rx="2" data-state="stub" data-id="555"><title>555 The Shadow Thief: stub</title></rect>
-<rect class="f3" x="804" y="224" width="12" height="12" rx="2" data-state="stub" data-id="556"><title>556 The Shadow Thief: stub</title></rect>
-<rect class="f3" x="818" y="224" width="12" height="12" rx="2" data-state="stub" data-id="557"><title>557 The Shadow Thief: stub</title></rect>
-<rect class="f3" x="832" y="224" width="12" height="12" rx="2" data-state="stub" data-id="558"><title>558 The Nexus: stub</title></rect>
-<rect class="f3" x="846" y="224" width="12" height="12" rx="2" data-state="stub" data-id="559"><title>559 The Nexus: stub</title></rect>
-<rect class="f3" x="20" y="238" width="12" height="12" rx="2" data-state="stub" data-id="560"><title>560 The Nexus: stub</title></rect>
-<rect class="f3" x="34" y="238" width="12" height="12" rx="2" data-state="stub" data-id="561"><title>561 The Will of Crota: stub</title></rect>
-<rect class="f3" x="48" y="238" width="12" height="12" rx="2" data-state="stub" data-id="562"><title>562 The Will of Crota: stub</title></rect>
-<rect class="f3" x="62" y="238" width="12" height="12" rx="2" data-state="stub" data-id="563"><title>563 The Will of Crota: stub</title></rect>
-<rect class="f3" x="76" y="238" width="12" height="12" rx="2" data-state="stub" data-id="564"><title>564 The Shadow Thief: stub</title></rect>
-<rect class="f3" x="90" y="238" width="12" height="12" rx="2" data-state="stub" data-id="565"><title>565 The Nexus: stub</title></rect>
-<rect class="f3" x="104" y="238" width="12" height="12" rx="2" data-state="stub" data-id="566"><title>566 The Will of Crota: stub</title></rect>
-<rect class="f3" x="118" y="238" width="12" height="12" rx="2" data-state="stub" data-id="567"><title>567 The Shadow Thief: stub</title></rect>
-<rect class="f3" x="132" y="238" width="12" height="12" rx="2" data-state="stub" data-id="568"><title>568 The Nexus: stub</title></rect>
-<rect class="f3" x="146" y="238" width="12" height="12" rx="2" data-state="stub" data-id="569"><title>569 The Will of Crota: stub</title></rect>
-<rect class="f4" x="160" y="238" width="12" height="12" rx="2" data-state="missing" data-id="627"><title>627 Vanguard Nightfall: missing</title></rect>
-<rect class="f3" x="174" y="238" width="12" height="12" rx="2" data-state="stub" data-id="628"><title>628 Fallen S.A.B.E.R.: stub</title></rect>
-<rect class="f3" x="188" y="238" width="12" height="12" rx="2" data-state="stub" data-id="629"><title>629 The Sunless Cell: stub</title></rect>
-<rect class="f3" x="202" y="238" width="12" height="12" rx="2" data-state="stub" data-id="630"><title>630 Shield Brothers: stub</title></rect>
-<rect class="f3" x="216" y="238" width="12" height="12" rx="2" data-state="stub" data-id="631"><title>631 Dust Palace: stub</title></rect>
-<rect class="f3" x="230" y="238" width="12" height="12" rx="2" data-state="stub" data-id="632"><title>632 Cerberus Vae III: stub</title></rect>
-<rect class="f3" x="244" y="238" width="12" height="12" rx="2" data-state="stub" data-id="633"><title>633 The Undying Mind: stub</title></rect>
+<rect class="f2" x="720" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="515"><title>515 Blighted Chalice: offline only</title></rect>
+<rect class="f2" x="734" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="516"><title>516 Winter's Run: offline only</title></rect>
+<rect class="f2" x="748" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="517"><title>517 The Wretched Eye: offline only</title></rect>
+<rect class="f2" x="762" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="518"><title>518 Sepiks Perfected: offline only</title></rect>
+<rect class="f2" x="776" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="519"><title>519 The Abomination Heist: offline only</title></rect>
+<rect class="f2" x="790" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="555"><title>555 The Shadow Thief: offline only</title></rect>
+<rect class="f2" x="804" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="556"><title>556 The Shadow Thief: offline only</title></rect>
+<rect class="f2" x="818" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="557"><title>557 The Shadow Thief: offline only</title></rect>
+<rect class="f2" x="832" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="558"><title>558 The Nexus: offline only</title></rect>
+<rect class="f2" x="846" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="559"><title>559 The Nexus: offline only</title></rect>
+<rect class="f2" x="20" y="238" width="12" height="12" rx="2" data-state="offline only" data-id="560"><title>560 The Nexus: offline only</title></rect>
+<rect class="f2" x="34" y="238" width="12" height="12" rx="2" data-state="offline only" data-id="561"><title>561 The Will of Crota: offline only</title></rect>
+<rect class="f2" x="48" y="238" width="12" height="12" rx="2" data-state="offline only" data-id="562"><title>562 The Will of Crota: offline only</title></rect>
+<rect class="f2" x="62" y="238" width="12" height="12" rx="2" data-state="offline only" data-id="563"><title>563 The Will of Crota: offline only</title></rect>
+<rect class="f2" x="76" y="238" width="12" height="12" rx="2" data-state="offline only" data-id="564"><title>564 The Shadow Thief: offline only</title></rect>
+<rect class="f2" x="90" y="238" width="12" height="12" rx="2" data-state="offline only" data-id="565"><title>565 The Nexus: offline only</title></rect>
+<rect class="f2" x="104" y="238" width="12" height="12" rx="2" data-state="offline only" data-id="566"><title>566 The Will of Crota: offline only</title></rect>
+<rect class="f2" x="118" y="238" width="12" height="12" rx="2" data-state="offline only" data-id="567"><title>567 The Shadow Thief: offline only</title></rect>
+<rect class="f2" x="132" y="238" width="12" height="12" rx="2" data-state="offline only" data-id="568"><title>568 The Nexus: offline only</title></rect>
+<rect class="f2" x="146" y="238" width="12" height="12" rx="2" data-state="offline only" data-id="569"><title>569 The Will of Crota: offline only</title></rect>
+<rect class="f3" x="160" y="238" width="12" height="12" rx="2" data-state="stub" data-id="627"><title>627 Vanguard Nightfall: stub</title></rect>
+<rect class="f2" x="174" y="238" width="12" height="12" rx="2" data-state="offline only" data-id="628"><title>628 Fallen S.A.B.E.R.: offline only</title></rect>
+<rect class="f2" x="188" y="238" width="12" height="12" rx="2" data-state="offline only" data-id="629"><title>629 The Sunless Cell: offline only</title></rect>
+<rect class="f2" x="202" y="238" width="12" height="12" rx="2" data-state="offline only" data-id="630"><title>630 Shield Brothers: offline only</title></rect>
+<rect class="f2" x="216" y="238" width="12" height="12" rx="2" data-state="offline only" data-id="631"><title>631 Dust Palace: offline only</title></rect>
+<rect class="f2" x="230" y="238" width="12" height="12" rx="2" data-state="offline only" data-id="632"><title>632 Cerberus Vae III: offline only</title></rect>
+<rect class="f2" x="244" y="238" width="12" height="12" rx="2" data-state="offline only" data-id="633"><title>633 The Undying Mind: offline only</title></rect>
 <rect class="f2" x="258" y="238" width="12" height="12" rx="2" data-state="offline only" data-id="634"><title>634 The Devils' Lair: offline only</title></rect>
 <rect class="f2" x="272" y="238" width="12" height="12" rx="2" data-state="offline only" data-id="635"><title>635 The Will of Crota: offline only</title></rect>
 <rect class="f2" x="286" y="238" width="12" height="12" rx="2" data-state="offline only" data-id="636"><title>636 Dust Palace: offline only</title></rect>
@@ -391,15 +391,15 @@
 <rect class="f2" x="342" y="238" width="12" height="12" rx="2" data-state="offline only" data-id="640"><title>640 The Shadow Thief: offline only</title></rect>
 <rect class="f2" x="356" y="238" width="12" height="12" rx="2" data-state="offline only" data-id="641"><title>641 The Nexus: offline only</title></rect>
 <rect class="f2" x="370" y="238" width="12" height="12" rx="2" data-state="offline only" data-id="642"><title>642 Winter's Run: offline only</title></rect>
-<rect class="f3" x="384" y="238" width="12" height="12" rx="2" data-state="stub" data-id="643"><title>643 Blighted Chalice: stub</title></rect>
-<rect class="f3" x="398" y="238" width="12" height="12" rx="2" data-state="stub" data-id="644"><title>644 Winter's Run: stub</title></rect>
-<rect class="f3" x="412" y="238" width="12" height="12" rx="2" data-state="stub" data-id="645"><title>645 Echo Chamber: stub</title></rect>
-<rect class="f3" x="426" y="238" width="12" height="12" rx="2" data-state="stub" data-id="646"><title>646 The Wretched Eye: stub</title></rect>
-<rect class="f3" x="440" y="238" width="12" height="12" rx="2" data-state="stub" data-id="647"><title>647 Sepiks Perfected: stub</title></rect>
-<rect class="f3" x="454" y="238" width="12" height="12" rx="2" data-state="stub" data-id="648"><title>648 The Abomination Heist: stub</title></rect>
-<rect class="f3" x="468" y="238" width="12" height="12" rx="2" data-state="stub" data-id="649"><title>649 The Shadow Thief: stub</title></rect>
-<rect class="f3" x="482" y="238" width="12" height="12" rx="2" data-state="stub" data-id="650"><title>650 The Nexus: stub</title></rect>
-<rect class="f3" x="496" y="238" width="12" height="12" rx="2" data-state="stub" data-id="651"><title>651 The Will of Crota: stub</title></rect>
+<rect class="f2" x="384" y="238" width="12" height="12" rx="2" data-state="offline only" data-id="643"><title>643 Blighted Chalice: offline only</title></rect>
+<rect class="f2" x="398" y="238" width="12" height="12" rx="2" data-state="offline only" data-id="644"><title>644 Winter's Run: offline only</title></rect>
+<rect class="f2" x="412" y="238" width="12" height="12" rx="2" data-state="offline only" data-id="645"><title>645 Echo Chamber: offline only</title></rect>
+<rect class="f2" x="426" y="238" width="12" height="12" rx="2" data-state="offline only" data-id="646"><title>646 The Wretched Eye: offline only</title></rect>
+<rect class="f2" x="440" y="238" width="12" height="12" rx="2" data-state="offline only" data-id="647"><title>647 Sepiks Perfected: offline only</title></rect>
+<rect class="f2" x="454" y="238" width="12" height="12" rx="2" data-state="offline only" data-id="648"><title>648 The Abomination Heist: offline only</title></rect>
+<rect class="f2" x="468" y="238" width="12" height="12" rx="2" data-state="offline only" data-id="649"><title>649 The Shadow Thief: offline only</title></rect>
+<rect class="f2" x="482" y="238" width="12" height="12" rx="2" data-state="offline only" data-id="650"><title>650 The Nexus: offline only</title></rect>
+<rect class="f2" x="496" y="238" width="12" height="12" rx="2" data-state="offline only" data-id="651"><title>651 The Will of Crota: offline only</title></rect>
 <text x="20" y="280" class="ink" font-size="12" font-weight="bold">Raids (17): 4 partial, 13 offline only</text>
 <rect class="f1" x="20" y="290" width="12" height="12" rx="2" data-state="partial" data-id="12"><title>12 Vault of Glass: partial</title></rect>
 <rect class="f2" x="34" y="290" width="12" height="12" rx="2" data-state="offline only" data-id="13"><title>13 Vault of Glass: offline only</title></rect>
@@ -418,40 +418,40 @@
 <rect class="f2" x="216" y="290" width="12" height="12" rx="2" data-state="offline only" data-id="624"><title>624 Crota's End: offline only</title></rect>
 <rect class="f2" x="230" y="290" width="12" height="12" rx="2" data-state="offline only" data-id="625"><title>625 King's Fall: offline only</title></rect>
 <rect class="f2" x="244" y="290" width="12" height="12" rx="2" data-state="offline only" data-id="626"><title>626 Wrath of the Machine: offline only</title></rect>
-<text x="20" y="332" class="ink" font-size="12" font-weight="bold">Crucible (123): 35 offline only, 88 missing</text>
-<rect class="f4" x="20" y="342" width="12" height="12" rx="2" data-state="missing" data-id="98"><title>98 Clash: missing</title></rect>
-<rect class="f4" x="34" y="342" width="12" height="12" rx="2" data-state="missing" data-id="99"><title>99 Salvage: missing</title></rect>
-<rect class="f4" x="48" y="342" width="12" height="12" rx="2" data-state="missing" data-id="100"><title>100 Skirmish: missing</title></rect>
-<rect class="f4" x="62" y="342" width="12" height="12" rx="2" data-state="missing" data-id="101"><title>101 Rumble: missing</title></rect>
-<rect class="f4" x="76" y="342" width="12" height="12" rx="2" data-state="missing" data-id="102"><title>102 Control: missing</title></rect>
-<rect class="f4" x="90" y="342" width="12" height="12" rx="2" data-state="missing" data-id="103"><title>103 Rift: missing</title></rect>
-<rect class="f4" x="104" y="342" width="12" height="12" rx="2" data-state="missing" data-id="104"><title>104 Trials of Osiris: missing</title></rect>
-<rect class="f4" x="118" y="342" width="12" height="12" rx="2" data-state="missing" data-id="105"><title>105 Iron Banner Control: missing</title></rect>
-<rect class="f4" x="132" y="342" width="12" height="12" rx="2" data-state="missing" data-id="106"><title>106 Iron Banner Clash: missing</title></rect>
-<rect class="f4" x="146" y="342" width="12" height="12" rx="2" data-state="missing" data-id="107"><title>107 Iron Banner Rift: missing</title></rect>
-<rect class="f4" x="160" y="342" width="12" height="12" rx="2" data-state="missing" data-id="108"><title>108 Inferno Clash: missing</title></rect>
-<rect class="f4" x="174" y="342" width="12" height="12" rx="2" data-state="missing" data-id="109"><title>109 Inferno Control: missing</title></rect>
-<rect class="f4" x="188" y="342" width="12" height="12" rx="2" data-state="missing" data-id="110"><title>110 Mayhem Clash: missing</title></rect>
-<rect class="f4" x="202" y="342" width="12" height="12" rx="2" data-state="missing" data-id="111"><title>111 Zone Control: missing</title></rect>
-<rect class="f4" x="216" y="342" width="12" height="12" rx="2" data-state="missing" data-id="112"><title>112 Elimination: missing</title></rect>
-<rect class="f4" x="230" y="342" width="12" height="12" rx="2" data-state="missing" data-id="113"><title>113 Arsenal: missing</title></rect>
-<rect class="f4" x="244" y="342" width="12" height="12" rx="2" data-state="missing" data-id="114"><title>114 Doubles: missing</title></rect>
-<rect class="f4" x="258" y="342" width="12" height="12" rx="2" data-state="missing" data-id="115"><title>115 Crimson Doubles: missing</title></rect>
-<rect class="f4" x="272" y="342" width="12" height="12" rx="2" data-state="missing" data-id="116"><title>116 Inferno Rumble: missing</title></rect>
-<rect class="f4" x="286" y="342" width="12" height="12" rx="2" data-state="missing" data-id="117"><title>117 Inferno Skirmish: missing</title></rect>
-<rect class="f4" x="300" y="342" width="12" height="12" rx="2" data-state="missing" data-id="118"><title>118 Inferno Salvage: missing</title></rect>
-<rect class="f4" x="314" y="342" width="12" height="12" rx="2" data-state="missing" data-id="119"><title>119 Inferno Doubles: missing</title></rect>
-<rect class="f4" x="328" y="342" width="12" height="12" rx="2" data-state="missing" data-id="120"><title>120 Mayhem Rumble: missing</title></rect>
-<rect class="f4" x="342" y="342" width="12" height="12" rx="2" data-state="missing" data-id="121"><title>121 Inferno 3v3: missing</title></rect>
-<rect class="f4" x="356" y="342" width="12" height="12" rx="2" data-state="missing" data-id="122"><title>122 Inferno 6v6: missing</title></rect>
-<rect class="f4" x="370" y="342" width="12" height="12" rx="2" data-state="missing" data-id="123"><title>123 Freelance 3v3: missing</title></rect>
-<rect class="f4" x="384" y="342" width="12" height="12" rx="2" data-state="missing" data-id="124"><title>124 Freelance 6v6: missing</title></rect>
-<rect class="f4" x="398" y="342" width="12" height="12" rx="2" data-state="missing" data-id="125"><title>125 Classic 6v6: missing</title></rect>
-<rect class="f4" x="412" y="342" width="12" height="12" rx="2" data-state="missing" data-id="126"><title>126 Classic 3v3: missing</title></rect>
-<rect class="f4" x="426" y="342" width="12" height="12" rx="2" data-state="missing" data-id="127"><title>127 Classic Free-For-All: missing</title></rect>
-<rect class="f4" x="440" y="342" width="12" height="12" rx="2" data-state="missing" data-id="128"><title>128 Sparrow Racing: missing</title></rect>
-<rect class="f4" x="454" y="342" width="12" height="12" rx="2" data-state="missing" data-id="129"><title>129 Classified: missing</title></rect>
-<rect class="f4" x="468" y="342" width="12" height="12" rx="2" data-state="missing" data-id="130"><title>130 (unnamed): missing</title></rect>
+<text x="20" y="332" class="ink" font-size="12" font-weight="bold">Crucible (123): 35 offline only, 88 stub</text>
+<rect class="f3" x="20" y="342" width="12" height="12" rx="2" data-state="stub" data-id="98"><title>98 Clash: stub</title></rect>
+<rect class="f3" x="34" y="342" width="12" height="12" rx="2" data-state="stub" data-id="99"><title>99 Salvage: stub</title></rect>
+<rect class="f3" x="48" y="342" width="12" height="12" rx="2" data-state="stub" data-id="100"><title>100 Skirmish: stub</title></rect>
+<rect class="f3" x="62" y="342" width="12" height="12" rx="2" data-state="stub" data-id="101"><title>101 Rumble: stub</title></rect>
+<rect class="f3" x="76" y="342" width="12" height="12" rx="2" data-state="stub" data-id="102"><title>102 Control: stub</title></rect>
+<rect class="f3" x="90" y="342" width="12" height="12" rx="2" data-state="stub" data-id="103"><title>103 Rift: stub</title></rect>
+<rect class="f3" x="104" y="342" width="12" height="12" rx="2" data-state="stub" data-id="104"><title>104 Trials of Osiris: stub</title></rect>
+<rect class="f3" x="118" y="342" width="12" height="12" rx="2" data-state="stub" data-id="105"><title>105 Iron Banner Control: stub</title></rect>
+<rect class="f3" x="132" y="342" width="12" height="12" rx="2" data-state="stub" data-id="106"><title>106 Iron Banner Clash: stub</title></rect>
+<rect class="f3" x="146" y="342" width="12" height="12" rx="2" data-state="stub" data-id="107"><title>107 Iron Banner Rift: stub</title></rect>
+<rect class="f3" x="160" y="342" width="12" height="12" rx="2" data-state="stub" data-id="108"><title>108 Inferno Clash: stub</title></rect>
+<rect class="f3" x="174" y="342" width="12" height="12" rx="2" data-state="stub" data-id="109"><title>109 Inferno Control: stub</title></rect>
+<rect class="f3" x="188" y="342" width="12" height="12" rx="2" data-state="stub" data-id="110"><title>110 Mayhem Clash: stub</title></rect>
+<rect class="f3" x="202" y="342" width="12" height="12" rx="2" data-state="stub" data-id="111"><title>111 Zone Control: stub</title></rect>
+<rect class="f3" x="216" y="342" width="12" height="12" rx="2" data-state="stub" data-id="112"><title>112 Elimination: stub</title></rect>
+<rect class="f3" x="230" y="342" width="12" height="12" rx="2" data-state="stub" data-id="113"><title>113 Arsenal: stub</title></rect>
+<rect class="f3" x="244" y="342" width="12" height="12" rx="2" data-state="stub" data-id="114"><title>114 Doubles: stub</title></rect>
+<rect class="f3" x="258" y="342" width="12" height="12" rx="2" data-state="stub" data-id="115"><title>115 Crimson Doubles: stub</title></rect>
+<rect class="f3" x="272" y="342" width="12" height="12" rx="2" data-state="stub" data-id="116"><title>116 Inferno Rumble: stub</title></rect>
+<rect class="f3" x="286" y="342" width="12" height="12" rx="2" data-state="stub" data-id="117"><title>117 Inferno Skirmish: stub</title></rect>
+<rect class="f3" x="300" y="342" width="12" height="12" rx="2" data-state="stub" data-id="118"><title>118 Inferno Salvage: stub</title></rect>
+<rect class="f3" x="314" y="342" width="12" height="12" rx="2" data-state="stub" data-id="119"><title>119 Inferno Doubles: stub</title></rect>
+<rect class="f3" x="328" y="342" width="12" height="12" rx="2" data-state="stub" data-id="120"><title>120 Mayhem Rumble: stub</title></rect>
+<rect class="f3" x="342" y="342" width="12" height="12" rx="2" data-state="stub" data-id="121"><title>121 Inferno 3v3: stub</title></rect>
+<rect class="f3" x="356" y="342" width="12" height="12" rx="2" data-state="stub" data-id="122"><title>122 Inferno 6v6: stub</title></rect>
+<rect class="f3" x="370" y="342" width="12" height="12" rx="2" data-state="stub" data-id="123"><title>123 Freelance 3v3: stub</title></rect>
+<rect class="f3" x="384" y="342" width="12" height="12" rx="2" data-state="stub" data-id="124"><title>124 Freelance 6v6: stub</title></rect>
+<rect class="f3" x="398" y="342" width="12" height="12" rx="2" data-state="stub" data-id="125"><title>125 Classic 6v6: stub</title></rect>
+<rect class="f3" x="412" y="342" width="12" height="12" rx="2" data-state="stub" data-id="126"><title>126 Classic 3v3: stub</title></rect>
+<rect class="f3" x="426" y="342" width="12" height="12" rx="2" data-state="stub" data-id="127"><title>127 Classic Free-For-All: stub</title></rect>
+<rect class="f3" x="440" y="342" width="12" height="12" rx="2" data-state="stub" data-id="128"><title>128 Sparrow Racing: stub</title></rect>
+<rect class="f3" x="454" y="342" width="12" height="12" rx="2" data-state="stub" data-id="129"><title>129 Classified: stub</title></rect>
+<rect class="f3" x="468" y="342" width="12" height="12" rx="2" data-state="stub" data-id="130"><title>130 (unnamed): stub</title></rect>
 <rect class="f2" x="482" y="342" width="12" height="12" rx="2" data-state="offline only" data-id="131"><title>131 The Anomaly: offline only</title></rect>
 <rect class="f2" x="496" y="342" width="12" height="12" rx="2" data-state="offline only" data-id="132"><title>132 Firebase Delphi: offline only</title></rect>
 <rect class="f2" x="510" y="342" width="12" height="12" rx="2" data-state="offline only" data-id="133"><title>133 Twilight Gap: offline only</title></rect>
@@ -481,69 +481,69 @@
 <rect class="f2" x="846" y="342" width="12" height="12" rx="2" data-state="offline only" data-id="157"><title>157 Cathedral of Dusk: offline only</title></rect>
 <rect class="f2" x="20" y="356" width="12" height="12" rx="2" data-state="offline only" data-id="158"><title>158 Campus Martius: offline only</title></rect>
 <rect class="f2" x="34" y="356" width="12" height="12" rx="2" data-state="offline only" data-id="159"><title>159 Infinite Descent: offline only</title></rect>
-<rect class="f4" x="48" y="356" width="12" height="12" rx="2" data-state="missing" data-id="343"><title>343 Clash: missing</title></rect>
-<rect class="f4" x="62" y="356" width="12" height="12" rx="2" data-state="missing" data-id="344"><title>344 Control: missing</title></rect>
-<rect class="f4" x="76" y="356" width="12" height="12" rx="2" data-state="missing" data-id="345"><title>345 Supremacy: missing</title></rect>
-<rect class="f4" x="90" y="356" width="12" height="12" rx="2" data-state="missing" data-id="346"><title>346 Skirmish: missing</title></rect>
-<rect class="f4" x="104" y="356" width="12" height="12" rx="2" data-state="missing" data-id="347"><title>347 Rumble: missing</title></rect>
-<rect class="f4" x="118" y="356" width="12" height="12" rx="2" data-state="missing" data-id="348"><title>348 Rift: missing</title></rect>
-<rect class="f4" x="132" y="356" width="12" height="12" rx="2" data-state="missing" data-id="349"><title>349 Elimination: missing</title></rect>
-<rect class="f4" x="146" y="356" width="12" height="12" rx="2" data-state="missing" data-id="350"><title>350 Trials of Osiris: missing</title></rect>
-<rect class="f4" x="160" y="356" width="12" height="12" rx="2" data-state="missing" data-id="351"><title>351 Iron Banner Control: missing</title></rect>
-<rect class="f4" x="174" y="356" width="12" height="12" rx="2" data-state="missing" data-id="352"><title>352 Iron Banner Clash: missing</title></rect>
-<rect class="f4" x="188" y="356" width="12" height="12" rx="2" data-state="missing" data-id="353"><title>353 Iron Banner Mayhem Clash: missing</title></rect>
-<rect class="f4" x="202" y="356" width="12" height="12" rx="2" data-state="missing" data-id="354"><title>354 Iron Banner Supremacy: missing</title></rect>
-<rect class="f4" x="216" y="356" width="12" height="12" rx="2" data-state="missing" data-id="355"><title>355 Iron Banner Rift: missing</title></rect>
-<rect class="f4" x="230" y="356" width="12" height="12" rx="2" data-state="missing" data-id="356"><title>356 Salvage: missing</title></rect>
-<rect class="f4" x="244" y="356" width="12" height="12" rx="2" data-state="missing" data-id="357"><title>357 Mayhem Clash: missing</title></rect>
-<rect class="f4" x="258" y="356" width="12" height="12" rx="2" data-state="missing" data-id="358"><title>358 Zone Control: missing</title></rect>
-<rect class="f4" x="272" y="356" width="12" height="12" rx="2" data-state="missing" data-id="359"><title>359 Doubles: missing</title></rect>
-<rect class="f4" x="286" y="356" width="12" height="12" rx="2" data-state="missing" data-id="360"><title>360 Inferno Rumble: missing</title></rect>
-<rect class="f4" x="300" y="356" width="12" height="12" rx="2" data-state="missing" data-id="361"><title>361 Mayhem Rumble: missing</title></rect>
-<rect class="f4" x="314" y="356" width="12" height="12" rx="2" data-state="missing" data-id="362"><title>362 Inferno 3v3: missing</title></rect>
-<rect class="f4" x="328" y="356" width="12" height="12" rx="2" data-state="missing" data-id="363"><title>363 Inferno 6v6: missing</title></rect>
-<rect class="f4" x="342" y="356" width="12" height="12" rx="2" data-state="missing" data-id="364"><title>364 Freelance 3v3: missing</title></rect>
-<rect class="f4" x="356" y="356" width="12" height="12" rx="2" data-state="missing" data-id="365"><title>365 Freelance 6v6: missing</title></rect>
-<rect class="f4" x="370" y="356" width="12" height="12" rx="2" data-state="missing" data-id="366"><title>366 Combined Arms: missing</title></rect>
-<rect class="f4" x="384" y="356" width="12" height="12" rx="2" data-state="missing" data-id="367"><title>367 Mayhem Supremacy: missing</title></rect>
-<rect class="f4" x="398" y="356" width="12" height="12" rx="2" data-state="missing" data-id="368"><title>368 Inferno Supremacy: missing</title></rect>
-<rect class="f4" x="412" y="356" width="12" height="12" rx="2" data-state="missing" data-id="369"><title>369 Rumble Supremacy: missing</title></rect>
-<rect class="f4" x="426" y="356" width="12" height="12" rx="2" data-state="missing" data-id="370"><title>370 Sparrow Racing: missing</title></rect>
-<rect class="f4" x="440" y="356" width="12" height="12" rx="2" data-state="missing" data-id="371"><title>371 Classic 6v6: missing</title></rect>
-<rect class="f4" x="454" y="356" width="12" height="12" rx="2" data-state="missing" data-id="372"><title>372 Classic 3v3: missing</title></rect>
-<rect class="f4" x="468" y="356" width="12" height="12" rx="2" data-state="missing" data-id="373"><title>373 Classic Free-For-All: missing</title></rect>
+<rect class="f3" x="48" y="356" width="12" height="12" rx="2" data-state="stub" data-id="343"><title>343 Clash: stub</title></rect>
+<rect class="f3" x="62" y="356" width="12" height="12" rx="2" data-state="stub" data-id="344"><title>344 Control: stub</title></rect>
+<rect class="f3" x="76" y="356" width="12" height="12" rx="2" data-state="stub" data-id="345"><title>345 Supremacy: stub</title></rect>
+<rect class="f3" x="90" y="356" width="12" height="12" rx="2" data-state="stub" data-id="346"><title>346 Skirmish: stub</title></rect>
+<rect class="f3" x="104" y="356" width="12" height="12" rx="2" data-state="stub" data-id="347"><title>347 Rumble: stub</title></rect>
+<rect class="f3" x="118" y="356" width="12" height="12" rx="2" data-state="stub" data-id="348"><title>348 Rift: stub</title></rect>
+<rect class="f3" x="132" y="356" width="12" height="12" rx="2" data-state="stub" data-id="349"><title>349 Elimination: stub</title></rect>
+<rect class="f3" x="146" y="356" width="12" height="12" rx="2" data-state="stub" data-id="350"><title>350 Trials of Osiris: stub</title></rect>
+<rect class="f3" x="160" y="356" width="12" height="12" rx="2" data-state="stub" data-id="351"><title>351 Iron Banner Control: stub</title></rect>
+<rect class="f3" x="174" y="356" width="12" height="12" rx="2" data-state="stub" data-id="352"><title>352 Iron Banner Clash: stub</title></rect>
+<rect class="f3" x="188" y="356" width="12" height="12" rx="2" data-state="stub" data-id="353"><title>353 Iron Banner Mayhem Clash: stub</title></rect>
+<rect class="f3" x="202" y="356" width="12" height="12" rx="2" data-state="stub" data-id="354"><title>354 Iron Banner Supremacy: stub</title></rect>
+<rect class="f3" x="216" y="356" width="12" height="12" rx="2" data-state="stub" data-id="355"><title>355 Iron Banner Rift: stub</title></rect>
+<rect class="f3" x="230" y="356" width="12" height="12" rx="2" data-state="stub" data-id="356"><title>356 Salvage: stub</title></rect>
+<rect class="f3" x="244" y="356" width="12" height="12" rx="2" data-state="stub" data-id="357"><title>357 Mayhem Clash: stub</title></rect>
+<rect class="f3" x="258" y="356" width="12" height="12" rx="2" data-state="stub" data-id="358"><title>358 Zone Control: stub</title></rect>
+<rect class="f3" x="272" y="356" width="12" height="12" rx="2" data-state="stub" data-id="359"><title>359 Doubles: stub</title></rect>
+<rect class="f3" x="286" y="356" width="12" height="12" rx="2" data-state="stub" data-id="360"><title>360 Inferno Rumble: stub</title></rect>
+<rect class="f3" x="300" y="356" width="12" height="12" rx="2" data-state="stub" data-id="361"><title>361 Mayhem Rumble: stub</title></rect>
+<rect class="f3" x="314" y="356" width="12" height="12" rx="2" data-state="stub" data-id="362"><title>362 Inferno 3v3: stub</title></rect>
+<rect class="f3" x="328" y="356" width="12" height="12" rx="2" data-state="stub" data-id="363"><title>363 Inferno 6v6: stub</title></rect>
+<rect class="f3" x="342" y="356" width="12" height="12" rx="2" data-state="stub" data-id="364"><title>364 Freelance 3v3: stub</title></rect>
+<rect class="f3" x="356" y="356" width="12" height="12" rx="2" data-state="stub" data-id="365"><title>365 Freelance 6v6: stub</title></rect>
+<rect class="f3" x="370" y="356" width="12" height="12" rx="2" data-state="stub" data-id="366"><title>366 Combined Arms: stub</title></rect>
+<rect class="f3" x="384" y="356" width="12" height="12" rx="2" data-state="stub" data-id="367"><title>367 Mayhem Supremacy: stub</title></rect>
+<rect class="f3" x="398" y="356" width="12" height="12" rx="2" data-state="stub" data-id="368"><title>368 Inferno Supremacy: stub</title></rect>
+<rect class="f3" x="412" y="356" width="12" height="12" rx="2" data-state="stub" data-id="369"><title>369 Rumble Supremacy: stub</title></rect>
+<rect class="f3" x="426" y="356" width="12" height="12" rx="2" data-state="stub" data-id="370"><title>370 Sparrow Racing: stub</title></rect>
+<rect class="f3" x="440" y="356" width="12" height="12" rx="2" data-state="stub" data-id="371"><title>371 Classic 6v6: stub</title></rect>
+<rect class="f3" x="454" y="356" width="12" height="12" rx="2" data-state="stub" data-id="372"><title>372 Classic 3v3: stub</title></rect>
+<rect class="f3" x="468" y="356" width="12" height="12" rx="2" data-state="stub" data-id="373"><title>373 Classic Free-For-All: stub</title></rect>
 <rect class="f2" x="482" y="356" width="12" height="12" rx="2" data-state="offline only" data-id="374"><title>374 Icarus: offline only</title></rect>
 <rect class="f2" x="496" y="356" width="12" height="12" rx="2" data-state="offline only" data-id="375"><title>375 Skyline: offline only</title></rect>
 <rect class="f2" x="510" y="356" width="12" height="12" rx="2" data-state="offline only" data-id="376"><title>376 Last Exit: offline only</title></rect>
 <rect class="f2" x="524" y="356" width="12" height="12" rx="2" data-state="offline only" data-id="377"><title>377 Floating Gardens: offline only</title></rect>
 <rect class="f2" x="538" y="356" width="12" height="12" rx="2" data-state="offline only" data-id="378"><title>378 Haakon Precipice: offline only</title></rect>
 <rect class="f2" x="552" y="356" width="12" height="12" rx="2" data-state="offline only" data-id="379"><title>379 Shining Sands: offline only</title></rect>
-<rect class="f4" x="566" y="356" width="12" height="12" rx="2" data-state="missing" data-id="400"><title>400 Clash: missing</title></rect>
-<rect class="f4" x="580" y="356" width="12" height="12" rx="2" data-state="missing" data-id="401"><title>401 Control: missing</title></rect>
-<rect class="f4" x="594" y="356" width="12" height="12" rx="2" data-state="missing" data-id="402"><title>402 Supremacy: missing</title></rect>
-<rect class="f4" x="608" y="356" width="12" height="12" rx="2" data-state="missing" data-id="403"><title>403 Mayhem Supremacy: missing</title></rect>
-<rect class="f4" x="622" y="356" width="12" height="12" rx="2" data-state="missing" data-id="404"><title>404 Inferno Supremacy: missing</title></rect>
-<rect class="f4" x="636" y="356" width="12" height="12" rx="2" data-state="missing" data-id="405"><title>405 Rumble Supremacy: missing</title></rect>
-<rect class="f4" x="650" y="356" width="12" height="12" rx="2" data-state="missing" data-id="406"><title>406 Rumble: missing</title></rect>
-<rect class="f4" x="664" y="356" width="12" height="12" rx="2" data-state="missing" data-id="407"><title>407 Salvage: missing</title></rect>
-<rect class="f4" x="678" y="356" width="12" height="12" rx="2" data-state="missing" data-id="408"><title>408 Rift: missing</title></rect>
-<rect class="f4" x="692" y="356" width="12" height="12" rx="2" data-state="missing" data-id="409"><title>409 Inferno Rift: missing</title></rect>
-<rect class="f4" x="706" y="356" width="12" height="12" rx="2" data-state="missing" data-id="410"><title>410 Skirmish: missing</title></rect>
-<rect class="f4" x="720" y="356" width="12" height="12" rx="2" data-state="missing" data-id="411"><title>411 Inferno Clash: missing</title></rect>
-<rect class="f4" x="734" y="356" width="12" height="12" rx="2" data-state="missing" data-id="412"><title>412 Inferno Control: missing</title></rect>
-<rect class="f4" x="748" y="356" width="12" height="12" rx="2" data-state="missing" data-id="413"><title>413 Mayhem Clash: missing</title></rect>
-<rect class="f4" x="762" y="356" width="12" height="12" rx="2" data-state="missing" data-id="414"><title>414 Zone Control: missing</title></rect>
-<rect class="f4" x="776" y="356" width="12" height="12" rx="2" data-state="missing" data-id="415"><title>415 Inferno Zone Control: missing</title></rect>
-<rect class="f4" x="790" y="356" width="12" height="12" rx="2" data-state="missing" data-id="416"><title>416 Elimination: missing</title></rect>
-<rect class="f4" x="804" y="356" width="12" height="12" rx="2" data-state="missing" data-id="417"><title>417 Inferno Rumble: missing</title></rect>
-<rect class="f4" x="818" y="356" width="12" height="12" rx="2" data-state="missing" data-id="418"><title>418 Inferno Skirmish: missing</title></rect>
-<rect class="f4" x="832" y="356" width="12" height="12" rx="2" data-state="missing" data-id="419"><title>419 Inferno Salvage: missing</title></rect>
-<rect class="f4" x="846" y="356" width="12" height="12" rx="2" data-state="missing" data-id="420"><title>420 Inferno Doubles: missing</title></rect>
-<rect class="f4" x="20" y="370" width="12" height="12" rx="2" data-state="missing" data-id="421"><title>421 Mayhem Rumble: missing</title></rect>
-<rect class="f4" x="34" y="370" width="12" height="12" rx="2" data-state="missing" data-id="422"><title>422 Sparrow Racing: missing</title></rect>
-<rect class="f4" x="48" y="370" width="12" height="12" rx="2" data-state="missing" data-id="423"><title>423 Inferno Elimination: missing</title></rect>
-<text x="20" y="412" class="ink" font-size="12" font-weight="bold">Patrols (10): 9 offline only, 1 missing</text>
-<rect class="f4" x="20" y="422" width="12" height="12" rx="2" data-state="missing" data-id="8"><title>8 Patrol Cosmodrome: missing</title></rect>
+<rect class="f3" x="566" y="356" width="12" height="12" rx="2" data-state="stub" data-id="400"><title>400 Clash: stub</title></rect>
+<rect class="f3" x="580" y="356" width="12" height="12" rx="2" data-state="stub" data-id="401"><title>401 Control: stub</title></rect>
+<rect class="f3" x="594" y="356" width="12" height="12" rx="2" data-state="stub" data-id="402"><title>402 Supremacy: stub</title></rect>
+<rect class="f3" x="608" y="356" width="12" height="12" rx="2" data-state="stub" data-id="403"><title>403 Mayhem Supremacy: stub</title></rect>
+<rect class="f3" x="622" y="356" width="12" height="12" rx="2" data-state="stub" data-id="404"><title>404 Inferno Supremacy: stub</title></rect>
+<rect class="f3" x="636" y="356" width="12" height="12" rx="2" data-state="stub" data-id="405"><title>405 Rumble Supremacy: stub</title></rect>
+<rect class="f3" x="650" y="356" width="12" height="12" rx="2" data-state="stub" data-id="406"><title>406 Rumble: stub</title></rect>
+<rect class="f3" x="664" y="356" width="12" height="12" rx="2" data-state="stub" data-id="407"><title>407 Salvage: stub</title></rect>
+<rect class="f3" x="678" y="356" width="12" height="12" rx="2" data-state="stub" data-id="408"><title>408 Rift: stub</title></rect>
+<rect class="f3" x="692" y="356" width="12" height="12" rx="2" data-state="stub" data-id="409"><title>409 Inferno Rift: stub</title></rect>
+<rect class="f3" x="706" y="356" width="12" height="12" rx="2" data-state="stub" data-id="410"><title>410 Skirmish: stub</title></rect>
+<rect class="f3" x="720" y="356" width="12" height="12" rx="2" data-state="stub" data-id="411"><title>411 Inferno Clash: stub</title></rect>
+<rect class="f3" x="734" y="356" width="12" height="12" rx="2" data-state="stub" data-id="412"><title>412 Inferno Control: stub</title></rect>
+<rect class="f3" x="748" y="356" width="12" height="12" rx="2" data-state="stub" data-id="413"><title>413 Mayhem Clash: stub</title></rect>
+<rect class="f3" x="762" y="356" width="12" height="12" rx="2" data-state="stub" data-id="414"><title>414 Zone Control: stub</title></rect>
+<rect class="f3" x="776" y="356" width="12" height="12" rx="2" data-state="stub" data-id="415"><title>415 Inferno Zone Control: stub</title></rect>
+<rect class="f3" x="790" y="356" width="12" height="12" rx="2" data-state="stub" data-id="416"><title>416 Elimination: stub</title></rect>
+<rect class="f3" x="804" y="356" width="12" height="12" rx="2" data-state="stub" data-id="417"><title>417 Inferno Rumble: stub</title></rect>
+<rect class="f3" x="818" y="356" width="12" height="12" rx="2" data-state="stub" data-id="418"><title>418 Inferno Skirmish: stub</title></rect>
+<rect class="f3" x="832" y="356" width="12" height="12" rx="2" data-state="stub" data-id="419"><title>419 Inferno Salvage: stub</title></rect>
+<rect class="f3" x="846" y="356" width="12" height="12" rx="2" data-state="stub" data-id="420"><title>420 Inferno Doubles: stub</title></rect>
+<rect class="f3" x="20" y="370" width="12" height="12" rx="2" data-state="stub" data-id="421"><title>421 Mayhem Rumble: stub</title></rect>
+<rect class="f3" x="34" y="370" width="12" height="12" rx="2" data-state="stub" data-id="422"><title>422 Sparrow Racing: stub</title></rect>
+<rect class="f3" x="48" y="370" width="12" height="12" rx="2" data-state="stub" data-id="423"><title>423 Inferno Elimination: stub</title></rect>
+<text x="20" y="412" class="ink" font-size="12" font-weight="bold">Patrols (10): 9 offline only, 1 stub</text>
+<rect class="f3" x="20" y="422" width="12" height="12" rx="2" data-state="stub" data-id="8"><title>8 Patrol Cosmodrome: stub</title></rect>
 <rect class="f2" x="34" y="422" width="12" height="12" rx="2" data-state="offline only" data-id="9"><title>9 Patrol the Moon: offline only</title></rect>
 <rect class="f2" x="48" y="422" width="12" height="12" rx="2" data-state="offline only" data-id="10"><title>10 Patrol Venus: offline only</title></rect>
 <rect class="f2" x="62" y="422" width="12" height="12" rx="2" data-state="offline only" data-id="11"><title>11 Patrol Mars: offline only</title></rect>
@@ -574,19 +574,19 @@
 <rect class="f2" x="258" y="474" width="12" height="12" rx="2" data-state="offline only" data-id="552"><title>552 Iron Temple: offline only</title></rect>
 <rect class="f2" x="272" y="474" width="12" height="12" rx="2" data-state="offline only" data-id="553"><title>553 Vestian Outpost: offline only</title></rect>
 <rect class="f2" x="286" y="474" width="12" height="12" rx="2" data-state="offline only" data-id="554"><title>554 The Lighthouse: offline only</title></rect>
-<text x="20" y="516" class="ink" font-size="12" font-weight="bold">Cinematics (12): 3 works in game, 3 offline only, 3 stub, 3 missing</text>
+<text x="20" y="516" class="ink" font-size="12" font-weight="bold">Cinematics (12): 3 works in game, 3 offline only, 6 stub</text>
 <rect class="f0" x="20" y="526" width="12" height="12" rx="2" data-state="works in game" data-id="165"><title>165 A Guardian Rises: works in game</title></rect>
 <rect class="f0" x="34" y="526" width="12" height="12" rx="2" data-state="works in game" data-id="167"><title>167 The Speaker: works in game</title></rect>
 <rect class="f0" x="48" y="526" width="12" height="12" rx="2" data-state="works in game" data-id="186"><title>186 The Awoken: works in game</title></rect>
 <rect class="f2" x="62" y="526" width="12" height="12" rx="2" data-state="offline only" data-id="195"><title>195 A Key Awaits: offline only</title></rect>
 <rect class="f2" x="76" y="526" width="12" height="12" rx="2" data-state="offline only" data-id="206"><title>206 A Hero's Return: offline only</title></rect>
 <rect class="f3" x="90" y="526" width="12" height="12" rx="2" data-state="stub" data-id="230"><title>230 Lost to Light: stub</title></rect>
-<rect class="f4" x="104" y="526" width="12" height="12" rx="2" data-state="missing" data-id="231"><title>231 Oryx Triumphant: missing</title></rect>
-<rect class="f4" x="118" y="526" width="12" height="12" rx="2" data-state="missing" data-id="233"><title>233 (unnamed): missing</title></rect>
+<rect class="f3" x="104" y="526" width="12" height="12" rx="2" data-state="stub" data-id="231"><title>231 Oryx Triumphant: stub</title></rect>
+<rect class="f3" x="118" y="526" width="12" height="12" rx="2" data-state="stub" data-id="233"><title>233 (unnamed): stub</title></rect>
 <rect class="f2" x="132" y="526" width="12" height="12" rx="2" data-state="offline only" data-id="234"><title>234 The Coming War: offline only</title></rect>
 <rect class="f3" x="146" y="526" width="12" height="12" rx="2" data-state="stub" data-id="382"><title>382 (unnamed): stub</title></rect>
 <rect class="f3" x="160" y="526" width="12" height="12" rx="2" data-state="stub" data-id="384"><title>384 (unnamed): stub</title></rect>
-<rect class="f4" x="174" y="526" width="12" height="12" rx="2" data-state="missing" data-id="386"><title>386 King of the Mountain: missing</title></rect>
+<rect class="f3" x="174" y="526" width="12" height="12" rx="2" data-state="stub" data-id="386"><title>386 King of the Mountain: stub</title></rect>
 <text x="20" y="568" class="ink" font-size="12" font-weight="bold">Quests (38): 38 stub</text>
 <rect class="f3" x="20" y="578" width="12" height="12" rx="2" data-state="stub" data-id="213"><title>213 Ritual of Sacrifice: stub</title></rect>
 <rect class="f3" x="34" y="578" width="12" height="12" rx="2" data-state="stub" data-id="222"><title>222 The Archon-Slayer: stub</title></rect>
@@ -660,7 +660,7 @@
 <rect class="f2" x="440" y="630" width="12" height="12" rx="2" data-state="offline only" data-id="330"><title>330 Blighted Chalice: offline only</title></rect>
 <rect class="f2" x="454" y="630" width="12" height="12" rx="2" data-state="offline only" data-id="331"><title>331 Winter's Run: offline only</title></rect>
 <rect class="f2" x="468" y="630" width="12" height="12" rx="2" data-state="offline only" data-id="342"><title>342 Winter's Run: offline only</title></rect>
-<text x="20" y="672" class="ink" font-size="12" font-weight="bold">Arenas (19): 16 offline only, 3 missing</text>
+<text x="20" y="672" class="ink" font-size="12" font-weight="bold">Arenas (19): 16 offline only, 3 stub</text>
 <rect class="f2" x="20" y="682" width="12" height="12" rx="2" data-state="offline only" data-id="27"><title>27 Prison of Elders: offline only</title></rect>
 <rect class="f2" x="34" y="682" width="12" height="12" rx="2" data-state="offline only" data-id="28"><title>28 The Forever Eater: offline only</title></rect>
 <rect class="f2" x="48" y="682" width="12" height="12" rx="2" data-state="offline only" data-id="29"><title>29 The Forever Eater: offline only</title></rect>
@@ -673,20 +673,20 @@
 <rect class="f2" x="146" y="682" width="12" height="12" rx="2" data-state="offline only" data-id="36"><title>36 Urrox's Grudge: offline only</title></rect>
 <rect class="f2" x="160" y="682" width="12" height="12" rx="2" data-state="offline only" data-id="37"><title>37 Urrox's Grudge: offline only</title></rect>
 <rect class="f2" x="174" y="682" width="12" height="12" rx="2" data-state="offline only" data-id="38"><title>38 Skolas's Revenge: offline only</title></rect>
-<rect class="f4" x="188" y="682" width="12" height="12" rx="2" data-state="missing" data-id="332"><title>332 Prison of Elders: missing</title></rect>
-<rect class="f4" x="202" y="682" width="12" height="12" rx="2" data-state="missing" data-id="333"><title>333 Challenge of the Elders: missing</title></rect>
-<rect class="f4" x="216" y="682" width="12" height="12" rx="2" data-state="missing" data-id="334"><title>334 Challenge of the Elders: missing</title></rect>
+<rect class="f3" x="188" y="682" width="12" height="12" rx="2" data-state="stub" data-id="332"><title>332 Prison of Elders: stub</title></rect>
+<rect class="f3" x="202" y="682" width="12" height="12" rx="2" data-state="stub" data-id="333"><title>333 Challenge of the Elders: stub</title></rect>
+<rect class="f3" x="216" y="682" width="12" height="12" rx="2" data-state="stub" data-id="334"><title>334 Challenge of the Elders: stub</title></rect>
 <rect class="f2" x="230" y="682" width="12" height="12" rx="2" data-state="offline only" data-id="335"><title>335 Prison of Elders: offline only</title></rect>
 <rect class="f2" x="244" y="682" width="12" height="12" rx="2" data-state="offline only" data-id="336"><title>336 Prison of Elders: Taken: offline only</title></rect>
 <rect class="f2" x="258" y="682" width="12" height="12" rx="2" data-state="offline only" data-id="337"><title>337 Challenge of the Elders: offline only</title></rect>
 <rect class="f2" x="272" y="682" width="12" height="12" rx="2" data-state="offline only" data-id="338"><title>338 Challenge of the Elders: offline only</title></rect>
-<text x="20" y="724" class="ink" font-size="12" font-weight="bold">Credits (8): 1 offline only, 7 missing</text>
-<rect class="f4" x="20" y="734" width="12" height="12" rx="2" data-state="missing" data-id="163"><title>163 Destiny Credits: missing</title></rect>
+<text x="20" y="724" class="ink" font-size="12" font-weight="bold">Credits (8): 1 offline only, 7 stub</text>
+<rect class="f3" x="20" y="734" width="12" height="12" rx="2" data-state="stub" data-id="163"><title>163 Destiny Credits: stub</title></rect>
 <rect class="f2" x="34" y="734" width="12" height="12" rx="2" data-state="offline only" data-id="229"><title>229 Hangar Stakes: offline only</title></rect>
-<rect class="f4" x="48" y="734" width="12" height="12" rx="2" data-state="missing" data-id="232"><title>232 The Taken King: Prelude: missing</title></rect>
-<rect class="f4" x="62" y="734" width="12" height="12" rx="2" data-state="missing" data-id="385"><title>385 Rise of Iron: Prelude: missing</title></rect>
-<rect class="f4" x="76" y="734" width="12" height="12" rx="2" data-state="missing" data-id="570"><title>570 The Dawning: missing</title></rect>
-<rect class="f4" x="90" y="734" width="12" height="12" rx="2" data-state="missing" data-id="571"><title>571 Age of Triumph: missing</title></rect>
-<rect class="f4" x="104" y="734" width="12" height="12" rx="2" data-state="missing" data-id="572"><title>572 Age of Triumph: missing</title></rect>
-<rect class="f4" x="118" y="734" width="12" height="12" rx="2" data-state="missing" data-id="652"><title>652 Destiny 2 Pre-Order: missing</title></rect>
+<rect class="f3" x="48" y="734" width="12" height="12" rx="2" data-state="stub" data-id="232"><title>232 The Taken King: Prelude: stub</title></rect>
+<rect class="f3" x="62" y="734" width="12" height="12" rx="2" data-state="stub" data-id="385"><title>385 Rise of Iron: Prelude: stub</title></rect>
+<rect class="f3" x="76" y="734" width="12" height="12" rx="2" data-state="stub" data-id="570"><title>570 The Dawning: stub</title></rect>
+<rect class="f3" x="90" y="734" width="12" height="12" rx="2" data-state="stub" data-id="571"><title>571 Age of Triumph: stub</title></rect>
+<rect class="f3" x="104" y="734" width="12" height="12" rx="2" data-state="stub" data-id="572"><title>572 Age of Triumph: stub</title></rect>
+<rect class="f3" x="118" y="734" width="12" height="12" rx="2" data-state="stub" data-id="652"><title>652 Destiny 2 Pre-Order: stub</title></rect>
 </svg>
