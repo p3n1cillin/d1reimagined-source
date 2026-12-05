@@ -83,7 +83,7 @@ The test also checks that every declared member (73 of them) is a row of its bun
 
 - 15 s: how long an objective's incoming and completion lines may hold it (`*_objective*.esu`, `*_goto*.esu`). Open value, placeholder of ours.
 - 30 s: how long a boss's `is_alive()` is waited on before its death is (so a boss killed before it is seen standing does not hang a phase). Ours.
-- 10 s (twice): what completes the vault opening and the scan of the remains. Nothing in the rows or the capture says. Open value, placeholder of ours.
+- 10 s (twice): what completes the vault opening and the scan of the remains. Nothing in the rows or the live capture says. Open value, placeholder of ours.
 - 3 s: the wait before the activity completes. Open value, ours.
 - That the bridge's waves and the pit's waves are sequential, which phase holds each wave, and that the boss squad is what the kill objective counts are ours.
 

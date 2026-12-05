@@ -174,7 +174,7 @@ const ENEMY = {
   regionNote: "Regions: a phase's region is the slice its first objective is served in in that run.",
   replay: "`use_hold_computer_phase` begins at 46 s, `goto_wall_phase` 70, `activate_rupture_phase` 93, `contain_rupture_phase` 175, `kill_gatekeeper_phase` 246, `activity_complete` at about 272 s with 11 assists (the first phase begins at 0 s)",
   members: 119,
-  openValues: "- 10 s: what completes the scan of the other statues. Nothing in the rows or the capture says. Open value, placeholder of ours.\n- 3 s: the wait before the activity completes. Open value, ours.\n- Which squads each objective counts, which trigger ends which objective (read from the row names) and that the echo is the gatekeeper are ours.\n",
+  openValues: "- 10 s: what completes the scan of the other statues. Nothing in the rows or the live capture says. Open value, placeholder of ours.\n- 3 s: the wait before the activity completes. Open value, ours.\n- Which squads each objective counts, which trigger ends which objective (read from the row names) and that the echo is the gatekeeper are ours.\n",
   openList: "Open: what weakens the Cabal; what using the computer is; the three never-active objectives of the activate-rupture phase; the wall trigger and the Rocksteady's death trigger (no volume row); the open-breech-door trigger and the phase's other rows with no phase prefix; the conditions of every trigger.",
   notWritten: [
     "The dialogue and music sequences (`0x9368148a`) and the objectives' own incoming and completion lines beyond waiting on them.",
@@ -212,7 +212,7 @@ const HOUSE = {
     ["1", "`phase_hive_shore`", "`hive_shore` (120, the start)", "o1a (goto), o1b", "`bundle_99f4fbfa`", "ready; the entrance thrall, the trigger; the cave squads, done once dead (ours)"],
     ["2", "`phase_refinery`", "`refinery` (152)", "o2b", "`bundle_61b048de`", "the refinery squads, done once dead (ours)"],
     ["3", "`phase_command`", "`refinery` (152, then 32)", "o3b (goto)", "`bundle_66c01eb9`", "the rooms, done once dead (ours); then the trigger"],
-    ["4", "`phase_command_boss`", "`command` (32)", "kill generic", "`bundle_66c01eb9`", "the adds and bosses in the capture's order, done once the three bosses are dead (ours)"],
+    ["4", "`phase_command_boss`", "`command` (32)", "kill generic", "`bundle_66c01eb9`", "the adds and bosses in the order one run of the live capture shows, done once the three bosses are dead (ours)"],
     ["5", "`phase_command_end`", "`command` (32)", "none (inferred)", "none", "a 3 s wait (open value, ours), then `set_activity_complete()` and the lifetime's `end_game(30)`"],
   ],
   regionNote: "Regions: a phase's region is the slice its first objective is served in in that run.",
@@ -268,7 +268,7 @@ const PARADOX = {
   regionNote: "Regions: a phase's region is the slice the phase is entered in in that run.",
   replay: "`goto_bridge_phase` begins at 36 s, `bridge_phase` 56, `goto_pit_phase` 205, `pit_chase_phase` 226, `pit_boss_phase` 369, `pit_scan_phase` 391, `buffer_phase` 403, `activity_complete` at about 406 s with 18 assists (the first phase begins at 0 s)",
   members: 73,
-  openValues: "- 10 s (twice): what completes the vault opening and the scan of the remains. Nothing in the rows or the capture says. Open value, placeholder of ours.\n- 3 s: the wait before the activity completes. Open value, ours.\n- That the bridge's waves and the pit's waves are sequential, which phase holds each wave, and that the boss squad is what the kill objective counts are ours.\n",
+  openValues: "- 10 s (twice): what completes the vault opening and the scan of the remains. Nothing in the rows or the live capture says. Open value, placeholder of ours.\n- 3 s: the wait before the activity completes. Open value, ours.\n- That the bridge's waves and the pit's waves are sequential, which phase holds each wave, and that the boss squad is what the kill objective counts are ours.\n",
   openList: "Open: what opens the vault; the secret path (the secret objective, the secret chest objective, the two throne phases, slice 144); the pit floor trigger (no phase prefix); the conditions of every trigger; the cinematics; the buffer phase.",
   notWritten: [
     "The dialogue and music sequences, the memory objects and sequences, the objectives' own incoming and completion lines beyond waiting on them.",

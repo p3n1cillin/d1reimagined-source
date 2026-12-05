@@ -141,7 +141,7 @@ pf_obj_enter_rupture.finish()`,
       region: "wall",
       short: "defeat the gatekeeper, the end",
       outro: true,
-      comment: `the end. One objective, pf_obj_defeat_gatekeeper (no trigger of its own), active in slice 152. The wall's last squads in the order one run of the live capture shows them change (the echo, the two portal anchors, the boss fodder, the Taken thrall and the punish squad under the portal) are placed as it starts (ours; that the echo is the gatekeeper is inferred from the row names), and it is done once the echo is dead. The phase waits a short time and completes the activity (the capture shows the mission completing after it). The lifetime then ends the game after the results (30 follows the #506 scripts' usage, unverified; the restored scripts were not read for this folder).`,
+      comment: `the end. One objective, pf_obj_defeat_gatekeeper (no trigger of its own), active in slice 152. The wall's last squads in the order one run of the live capture shows them change (the echo, the two portal anchors, the boss fodder, the Taken thrall and the punish squad under the portal) are placed as it starts (ours; that the echo is the gatekeeper is inferred from the row names), and it is done once the echo is dead. The phase waits a short time and completes the activity (one run of the live capture (Xbox 360, build 51539) shows the mission completing after it). The lifetime then ends the game after the results (30 follows the #506 scripts' usage, unverified; the restored scripts were not read for this folder).`,
       objectives: ["pf_obj_defeat_gatekeeper"],
       encs: [WALL],
       body: `pf_obj_defeat_gatekeeper.announce()

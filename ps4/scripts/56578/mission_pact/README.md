@@ -63,7 +63,7 @@ Order is `capture` except the last phase, which is inferred (above). The objecti
 | 1 | `phase_hive_shore` | `hive_shore` (120, the start) | o1a (goto), o1b | `bundle_99f4fbfa` | ready; the entrance thrall, the trigger; the cave squads, done once dead (ours) |
 | 2 | `phase_refinery` | `refinery` (152) | o2b | `bundle_61b048de` | the refinery squads, done once dead (ours) |
 | 3 | `phase_command` | `refinery` (152, then 32) | o3b (goto) | `bundle_66c01eb9` | the rooms, done once dead (ours); then the trigger |
-| 4 | `phase_command_boss` | `command` (32) | kill generic | `bundle_66c01eb9` | the adds and bosses in the capture's order, done once the three bosses are dead (ours) |
+| 4 | `phase_command_boss` | `command` (32) | kill generic | `bundle_66c01eb9` | the adds and bosses in the order one run of the live capture shows, done once the three bosses are dead (ours) |
 | 5 | `phase_command_end` | `command` (32) | none (inferred) | none | a 3 s wait (open value, ours), then `set_activity_complete()` and the lifetime's `end_game(30)` |
 
 Regions: a phase's region is the slice its first objective is served in in that run.

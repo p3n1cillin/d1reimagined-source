@@ -8,9 +8,9 @@
 # shows them change (the echo, the two portal anchors, the boss fodder, the Taken thrall and the
 # punish squad under the portal) are placed as it starts (ours; that the echo is the gatekeeper is
 # inferred from the row names), and it is done once the echo is dead. The phase waits a short time
-# and completes the activity (the capture shows the mission completing after it). The lifetime
-# then ends the game after the results (30 follows the #506 scripts' usage, unverified; the
-# restored scripts were not read for this folder).
+# and completes the activity (one run of the live capture (Xbox 360, build 51539) shows the
+# mission completing after it). The lifetime then ends the game after the results (30 follows the
+# #506 scripts' usage, unverified; the restored scripts were not read for this folder).
 
 mission_omen_objective pf_obj_defeat_gatekeeper
 encounter_handle bundle_14d44d70
