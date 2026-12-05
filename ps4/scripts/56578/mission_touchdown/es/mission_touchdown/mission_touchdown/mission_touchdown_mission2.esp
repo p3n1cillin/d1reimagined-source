@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_touchdown\mission_touchdown\mission_touchdown_mission2.esp
+#
+# Phase 2, phase_touchdown_infiltrate_shroud: the way into the shroud. The cave squads
+# (cave1_h1_squad, cave2_h1_squad of bundle 0x9405a5b0, served from the start until slice 72
+# loads, capture) and the courtyard's door sentries and first summoner (bundle 0x9e35e180, served
+# from the start until slice 8 loads, capture) are placed as the phase starts (ours). Four
+# objective announcements in the order one run of the live capture shows: goto_core, find_path,
+# goto_core again, then goto_core_fallback. What switches between them is not observed. Ours:
+# find_path follows at once and is done at its own trigger; goto_core is announced again; and
+# goto_core_fallback follows after a wait (one run of the live capture shows each fallback
+# objective after its main one; what brings it is not observed, the phase's
+# objective_fallback_trigger or a timer; the 60 s hold is an open value: ours) and is done at its
+# own trigger. The phase's other trigger sets (platforms, caves, exploring, the ghost prompt) and
+# nav points are not written.
+
+mission_touchdown_goto goto_core
+mission_touchdown_goto find_path
+mission_touchdown_goto goto_core_fallback
+trigger_volume fallback_volume
+player_trigger objective_fallback_trigger bind(fallback_volume)
+encounter_handle bundle_9405a5b0
+encounter_handle bundle_9e35e180
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    goto_core.announce()
+    bundle_9405a5b0.place_caves()
+    bundle_9e35e180.place_courtyard()
+    find_path.announce()
+    sleep_until(find_path.reached())
+    find_path.finish()
+    goto_core.announce()
+    sleep_until_timeout(objective_fallback_trigger.is_triggered(), 60)  # open value: ours
+    goto_core.finish()
+    goto_core_fallback.announce()
+    sleep_until(goto_core_fallback.reached())
+    goto_core_fallback.finish()
