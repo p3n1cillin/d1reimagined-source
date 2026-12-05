@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es${world}${world}_cutscene.esu
+#
+# A cutscene as the bundle keeps it (row <group>._cinematic). Plays for the party and is done once
+# every player has watched or skipped it. Our name for the class.
+
+cinematic _cinematic
+
+def play():
+    _cinematic.start()
+
+def done():
+    return _cinematic.is_done()

@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_moon_m5_strength\act_moon_m5_strength\act_moon_m5_strength_mission7.esp
+#
+# Phase 7, phase_4_strength: the ritual. Two objectives that one run of the live capture shows
+# overlapping: kill (announced first) and the jammer (it appears while the kill is still
+# counting); here the jammer is announced after the first wave is dead and both are done once the
+# ritual's squads are dead (ours: how the two end is not observed). The phase's own trigger
+# (pt_obj_4) is declared and waited on before the fight (ours: what it is for is not observed).
+# The ritual bundle bundle_d53aaa20 (no name found) is placed in the order one run of the live
+# capture shows it change: the rush gate, the dark ritual squad, the anomaly, the intro and
+# selection gates, the waves, the swords gate (the Void hop-on and the anomaly's wizard-cast
+# hop-on are not written). The later squads of enc_strength_m5 (the Strength thralls, then the
+# annex troopers, the cave floor, the tower and the bridge) are placed after the first wave
+# (ours). The damage action point and the climax trigger group are not written.
+
+act_moon_m5_strength_objective pf_objective_kill
+act_moon_m5_strength_objective pf_gen_obj_jammer
+encounter_handle enc_strength_m5
+encounter_handle bundle_d53aaa20
+trigger_volume tv_obj_4
+player_trigger pt_obj_4 bind(tv_obj_4)
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_objective_kill.announce()
+    sleep_until(pt_obj_4.is_triggered())
+    bundle_d53aaa20.begin_ritual()
+    sleep_until(bundle_d53aaa20.first_wave_cleared())
+    pf_gen_obj_jammer.announce()
+    enc_strength_m5.begin_later()
+    sleep_until(bundle_d53aaa20.ritual_cleared() and enc_strength_m5.later_cleared())
+    pf_gen_obj_jammer.finish()
+    pf_objective_kill.finish()

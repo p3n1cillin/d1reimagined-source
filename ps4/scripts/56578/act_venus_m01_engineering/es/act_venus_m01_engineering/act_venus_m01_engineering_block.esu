@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es${world}${world}_block.esu
+#
+# An object and its object filter as the bundle keeps them (rows <name>._object and
+# <name>._object_filter). Used by the Vex block of the entrance. The script places the object;
+# what the filter does is not written. Our name for the class.
+
+object _object
+object_filter _object_filter
+
+def arm():
+    _object.create()

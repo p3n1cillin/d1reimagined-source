@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_venus_m01_engineering\act_venus_m01_engineering\act_venus_m01_engineering_mission5.esp
+#
+# Phase 5, phase_entrance_resist_vex: the defence of the entrance. One objective (it has no
+# trigger of its own): one run of the live capture shows it turn on as kill the Vex winds down,
+# the two overlapping and ending together; here it starts when the previous phase ends and is done
+# once the defensive waves are dead, the centre and the right ledge, the left ledge and the
+# anchors, in the order that run shows them activate (ours). The phase's volume and action point
+# are not written.
+
+act_venus_m01_engineering_objective pf_resist_vex
+encounter_handle enc_entrance_m01
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_resist_vex.announce()
+    enc_entrance_m01.begin_defence()
+    sleep_until(enc_entrance_m01.defence_cleared())
+    pf_resist_vex.finish()
