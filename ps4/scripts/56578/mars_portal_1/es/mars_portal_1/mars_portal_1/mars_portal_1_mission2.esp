@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Phase 2, phase01: the first atrium fight and the first door. A voice line
+# plays (seq_rasputin_voice), the first kill objective is the office and the first
+# gate's Cabal and mini-boss (the encounter's first group), then the first door
+# is hacked: an objective with a door the party uses.
+
+mars_portal_1_objective pf_killsquads_atrium1
+mars_portal_1_objective pf_io_door1
+encounter_handle enc_atrium_portal1
+
+script init(): pass
+
+script complete(): pass
+
+sequence seq_rasputin_voice
+script main():
+    seq_rasputin_voice.start()
+    pf_killsquads_atrium1.announce()
+    enc_atrium_portal1.begin_first()
+    sleep_until(enc_atrium_portal1.first_cleared())
+    pf_killsquads_atrium1.finish()
+    pf_io_door1.announce()
+    enc_atrium_portal1.arm_door1()
+    sleep_until(enc_atrium_portal1.door1_used())
+    enc_atrium_portal1.open_door1()
+    pf_io_door1.finish()

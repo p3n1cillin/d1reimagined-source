@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Phase 2, phase_dock_goto: through the den to the dock. The party fights through
+# the Thieves' Den (the encounter enc_thieves_den_portal2, slice set 184 in the capture,
+# 141 s) and the objective ends where it reaches the dock (pt_dock_obj, bound to the
+# phase's location row dock; 326 s in the capture, 0.7 s after the slice change to
+# the dock). That the den belongs to this phase and not the one before is our
+# reading: the capture has the den's trigger 22 s after the first phase's.
+
+venus_portal_2_objective pf_goto_dock
+location dock
+player_trigger pt_dock_obj bind(dock)
+encounter_handle enc_thieves_den_portal2
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_goto_dock.announce()
+    enc_thieves_den_portal2.begin_den()
+    sleep_until(enc_thieves_den_portal2.den_cleared())
+    sleep_until(pt_dock_obj.is_triggered())
+    pf_goto_dock.finish()

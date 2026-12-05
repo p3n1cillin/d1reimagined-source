@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Phase 4, phase03: the second atrium fight and the second door. The dialogue
+# volume (pt_mars_portal1_dialogue07, 228 s in the capture) is the party arriving;
+# the second kill objective is the lower and upper atrium and the second gate's
+# Cabal and mini-boss, then the second door.
+
+mars_portal_1_objective pf_killsquads_atrium2
+mars_portal_1_objective pf_io_door2
+encounter_handle enc_atrium_portal1
+
+script init(): pass
+
+script complete(): pass
+
+trigger_volume tv_mars_portal1_dialogue07
+player_trigger pt_mars_portal1_dialogue07 bind(tv_mars_portal1_dialogue07)
+script main():
+    sleep_until(pt_mars_portal1_dialogue07.is_triggered())
+    pf_killsquads_atrium2.announce()
+    enc_atrium_portal1.begin_second()
+    sleep_until(enc_atrium_portal1.second_cleared())
+    pf_killsquads_atrium2.finish()
+    pf_io_door2.announce()
+    enc_atrium_portal1.arm_door2()
+    sleep_until(enc_atrium_portal1.door2_used())
+    enc_atrium_portal1.open_door2()
+    pf_io_door2.finish()

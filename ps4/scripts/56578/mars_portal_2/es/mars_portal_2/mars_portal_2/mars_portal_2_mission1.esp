@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Phase 1, phase00_mesa_garage: the Mesa garage. Once the party is ready the
+# activity goes live. The objective is the party's way through the gatehouse
+# cave (the encounter enc_gatehouse_portal2, slice set 72 in the capture); the
+# phase has no volume of its own, so it ends when the cave is clear. That the cave
+# belongs to this phase and not to the next is our reading: the capture shows only
+# dialogue triggers between the slice change to the cave and the next phase's arrival
+# volume. The objective's object (its encounter-binding row _object) is not used.
+
+mars_portal_2_objective pf_obj_mesa_garage
+encounter_handle enc_gatehouse_portal2
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    pf_obj_mesa_garage.announce()
+    enc_gatehouse_portal2.begin_cave()
+    sleep_until(enc_gatehouse_portal2.cave_cleared())
+    enc_gatehouse_portal2.open_door()
+    pf_obj_mesa_garage.finish()
