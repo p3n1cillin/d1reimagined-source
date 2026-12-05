@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_moon_m4_uppercitadel\act_moon_m4_uppercitadel\act_moon_m4_uppercitadel_mission2.esp
+#
+# Phase 2, phase_m4_hellmouth: the Hellmouth. Two objectives in the capture's order: goto the
+# henge (a volume with its own trigger) and kill. What the kill is made of is not in the capture
+# (the only group the capture serves in this mission, enc_uppercitadel_m4, is the Upper
+# Citadel's), so the kill is a wait of ours: 10 s, an open value, a placeholder.
+
+act_moon_m4_uppercitadel_goto pf_objective_hellmouth_henge_goto
+act_moon_m4_uppercitadel_objective pf_objective_hellmouth_henge_kill
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_objective_hellmouth_henge_goto.announce()
+    sleep_until(pf_objective_hellmouth_henge_goto.reached())
+    pf_objective_hellmouth_henge_goto.finish()
+    pf_objective_hellmouth_henge_kill.announce()
+    sleep(10)  # open value: ours, nothing observed says what the kill is
+    pf_objective_hellmouth_henge_kill.finish()

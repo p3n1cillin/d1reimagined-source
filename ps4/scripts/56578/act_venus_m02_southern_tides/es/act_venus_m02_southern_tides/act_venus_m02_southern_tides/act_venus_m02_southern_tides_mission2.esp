@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_venus_m02_southern_tides\act_venus_m02_southern_tides\act_venus_m02_southern_tides_mission2.esp
+#
+# Phase 2, phase_goto_tides: the walk to Southern Tides. One objective whose trigger has no volume
+# row and is bound to the phase's location row (southern_tides): active in slice 80 (and the
+# transit slice 224 after it) and done when the party enters slice 168.
+
+act_venus_m02_southern_tides_goto_area southern_tides_objective
+location southern_tides
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    southern_tides_objective.bind_area(southern_tides)
+
+script main():
+    southern_tides_objective.announce()
+    sleep_until(southern_tides_objective.reached())
+    southern_tides_objective.finish()

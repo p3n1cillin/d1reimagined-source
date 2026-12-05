@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_moon_m4_uppercitadel\act_moon_m4_uppercitadel\act_moon_m4_uppercitadel_mission4.esp
+#
+# Phase 4, phase_m4_uppercitadel: the Upper Citadel. Three objectives in the capture's order:
+# trigger (a volume with its own trigger), clear (the overlook's squads, ours) and the relic (the
+# sword prefab is placed; the capture shows its rows change with this objective). What completes
+# the relic objective is not observed: the 10 s wait is an open value, a placeholder of ours.
+
+act_moon_m4_uppercitadel_goto pf_objective_uppercitadel_trigger
+act_moon_m4_uppercitadel_objective pf_objective_uppercitadel_clear
+act_moon_m4_uppercitadel_objective pf_objective_uppercitadel_relic
+encounter_handle enc_uppercitadel_m4
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_objective_uppercitadel_trigger.announce()
+    sleep_until(pf_objective_uppercitadel_trigger.reached())
+    pf_objective_uppercitadel_trigger.finish()
+    pf_objective_uppercitadel_clear.announce()
+    enc_uppercitadel_m4.begin_overlook()
+    sleep_until(enc_uppercitadel_m4.overlook_cleared())
+    pf_objective_uppercitadel_clear.finish()
+    pf_objective_uppercitadel_relic.announce()
+    enc_uppercitadel_m4.arm_relic()
+    sleep(10)  # open value: ours, nothing observed says what completes the relic objective
+    pf_objective_uppercitadel_relic.finish()

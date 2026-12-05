@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_mars_m03_penthouse\act_mars_m03_penthouse\act_mars_m03_penthouse_mission2.esp
+#
+# Phase 2, phase_m03_downtown: downtown. Two objectives in the capture's order: trigger (a volume
+# with its own trigger) and interact (the objective's phase-side object, row type 61, is not
+# written and no interactable row is in the phase). What completes the interact objective is not
+# observed: the 10 s wait is an open value, a placeholder of ours. The overlook trigger, volume
+# and monitor (pt_downtown_overlook) are not written.
+
+act_mars_m03_penthouse_goto pf_objective_downtown_trigger
+act_mars_m03_penthouse_objective pf_objective_downtown_interact
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_objective_downtown_trigger.announce()
+    sleep_until(pf_objective_downtown_trigger.reached())
+    pf_objective_downtown_trigger.finish()
+    pf_objective_downtown_interact.announce()
+    sleep(10)  # open value: ours, nothing observed says what completes the interact objective
+    pf_objective_downtown_interact.finish()

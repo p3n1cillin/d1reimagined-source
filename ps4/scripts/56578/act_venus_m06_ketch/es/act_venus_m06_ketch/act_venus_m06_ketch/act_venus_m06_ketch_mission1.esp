@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_venus_m06_ketch\act_venus_m06_ketch\act_venus_m06_ketch_mission1.esp
+#
+# Phase 1, phase_thieves_den_hunt_kell: the thieves' den; the first phase, so once the party is
+# ready the activity goes live here. Two objectives in the capture's order: goto the den (active
+# in slice 24, done after the party enters 184; the phase has no trigger row for it, so the script
+# takes the party's presence at the encounter's bottom volume as the arrival, ours) and kill Kell
+# (the den's squads, ours; which squad is Kell is not in the rows, the major vandals' filter
+# of_major_vandal is not written). The phase's kill volume and action point are not written.
+
+act_venus_m06_ketch_objective pf_goto_thieves_den
+act_venus_m06_ketch_objective pf_kill_kell
+encounter_handle enc_thieves_den_m06
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    pf_goto_thieves_den.announce()
+    sleep_until(enc_thieves_den_m06.arrived())
+    pf_goto_thieves_den.finish()
+    pf_kill_kell.announce()
+    enc_thieves_den_m06.begin_fight()
+    sleep_until(enc_thieves_den_m06.cleared())
+    pf_kill_kell.finish()
