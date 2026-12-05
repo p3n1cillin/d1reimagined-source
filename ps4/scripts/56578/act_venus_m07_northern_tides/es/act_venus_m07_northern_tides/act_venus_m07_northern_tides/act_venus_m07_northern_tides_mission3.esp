@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_venus_m07_northern_tides\act_venus_m07_northern_tides\act_venus_m07_northern_tides_mission3.esp
+#
+# Phase 3, phase_northern_tides_ascend_steps: the steps up to the boss. One objective (it has no
+# trigger of its own): active in slice 168 and done after the party enters 104. The phase's own
+# trigger (pt_top_stairs, volume tv_top_stairs) is what the script waits on (ours, read from the
+# names). The first transition squad of enc_north_tides_m07 is placed as the objective starts (one
+# run of the live capture shows it then); the hill squads (the middle hill and the top hill, each
+# with its cloud, in the order that run shows) are placed behind the stairs triggers (ours: which
+# trigger starts which is read from the names).
+
+act_venus_m07_northern_tides_objective pf_ascend_steps
+encounter_handle enc_north_tides_m07
+trigger_volume tv_top_stairs
+player_trigger pt_top_stairs bind(tv_top_stairs)
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_ascend_steps.announce()
+    enc_north_tides_m07.begin_ascent()
+    sleep_until(pt_top_stairs.is_triggered())
+    pf_ascend_steps.finish()

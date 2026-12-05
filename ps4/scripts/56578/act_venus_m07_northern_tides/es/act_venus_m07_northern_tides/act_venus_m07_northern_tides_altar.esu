@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es${W}${W}_altar.esu
+#
+# The boss pillar's altar as the phase keeps it (row pf_boss_pillar.o_altar; the pillar's AI
+# objective, volume, firing area and monitor are not written): the altar object, which one run of
+# the live capture shows change with the summon objective. The script places it. Our name for the
+# class.
+
+object o_altar
+
+def arm():
+    o_altar.create()

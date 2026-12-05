@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_moon_m5_strength\act_moon_m5_strength\act_moon_m5_strength_mission8.esp
+#
+# Phase 8, phase_strength_complete: the end. One objective, the button (the objective has no
+# trigger): the button's placement object (pf_placement_button_a, an object with its filter; one
+# run of the live capture shows its row change after the objective starts) is placed as it starts
+# (ours) and the objective is done once a player has used it. The phase waits a short time and
+# completes the activity. The lifetime then ends the game after the results (30 follows the #506
+# scripts' usage, unverified; the restored scripts were not read for this folder).
+
+act_moon_m5_strength_objective pf_objective_button_a
+act_moon_m5_strength_interact pf_placement_button_a
+
+script init(): pass
+
+script complete():
+    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)  # the #506 scripts' usage (e.g. cosmo_portal_2), unverified; the restored scripts were not read
+
+script main():
+    pf_objective_button_a.announce()
+    pf_placement_button_a.arm()
+    sleep_until(pf_placement_button_a.used())
+    pf_objective_button_a.finish()
+    sleep(3)  # open value: ours
+    set_activity_complete()

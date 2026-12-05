@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_venus_m07_northern_tides\act_venus_m07_northern_tides_warpgate.esu
+#
+# The mega warpgate prefab as the bundle keeps it (rows vex_mega_warpgate.warpgate_large_animated,
+# and the gate's squad vex_mega_warpgate.sq_vex_warpgate_large): the animated gate object, which
+# one run of the live capture shows change just before the mission completes. The script places
+# the object; the animation, the gate's squad and its member are not written. Our name for the
+# class.
+
+object warpgate_large_animated
+
+def arm():
+    warpgate_large_animated.create()

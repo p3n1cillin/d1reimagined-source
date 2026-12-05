@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_venus_m07_northern_tides\act_venus_m07_northern_tides\act_venus_m07_northern_tides_mission1.esp
+#
+# Phase 1, phase_complex_scan_node: the start, so once the party is ready the activity goes live
+# here. One objective, the scan of a Vex node (it has no trigger of its own and an encounter
+# binding row of its own, not written): one run of the live capture shows it served in slices 24,
+# 72 and 32. What completes it is not observed: the 10 s wait is an open value, a placeholder of
+# ours. The phase's monitor (pm_northern_tides) is declared; what it does is not written.
+
+act_venus_m07_northern_tides_objective pf_vex_node01
+location northern_tides
+player_monitor pm_northern_tides
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    pf_vex_node01.announce()
+    sleep(10)  # open value: ours, nothing observed says what the scan needs
+    pf_vex_node01.finish()
