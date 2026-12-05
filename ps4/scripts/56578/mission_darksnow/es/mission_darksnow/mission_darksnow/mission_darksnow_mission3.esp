@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_darksnow\mission_darksnow\mission_darksnow_mission3.esp
+#
+# Phase 3, enter_base_phase: the way into the base. One objective,
+# investigate_base_trigger_volume_objective (a volume with its own trigger; one run of the live
+# capture shows it active in slice 24 and then in slice 8): that it is done when the party is in
+# the volume is inferred from the row names. The base's bundle (bundle_0e747941) is served on the
+# entry to slice 8, with its squads in the order that run shows them change; the first group (the
+# visage squad and the first two psion squads) is placed as the objective starts (ours: which
+# objective a squad belongs to is not observed).
+
+mission_darksnow_goto investigate_base_trigger_volume_objective
+encounter_handle bundle_0e747941
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    investigate_base_trigger_volume_objective.announce()
+    bundle_0e747941.place_entry()
+    sleep_until(investigate_base_trigger_volume_objective.reached())
+    investigate_base_trigger_volume_objective.finish()

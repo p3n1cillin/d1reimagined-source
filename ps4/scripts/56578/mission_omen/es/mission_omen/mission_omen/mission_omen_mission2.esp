@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_omen\mission_omen\mission_omen_mission2.esp
+#
+# Phase 2, use_hold_computer_phase: the computer in the hold. One objective, _pf_obj_use_computer
+# (no trigger of its own), active in the start slice and then in slice 96. The hold's bundle
+# (bundle_1c988963) is served on the entry to slice 96: its squads, in the order that run shows
+# them change (the front room, the mid room and the final room's lure psions and terminal squads),
+# are placed as the objective starts (ours) and it is done once they are dead (ours: what counts
+# as using the computer is not observed). The terminal object and its ghost link, the room
+# triggers and the wall door device are not written.
+
+mission_omen_objective _pf_obj_use_computer
+location wall
+encounter_handle bundle_1c988963
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    _pf_obj_use_computer.announce()
+    bundle_1c988963.begin_fight()
+    sleep_until(bundle_1c988963.fight_cleared())
+    _pf_obj_use_computer.finish()

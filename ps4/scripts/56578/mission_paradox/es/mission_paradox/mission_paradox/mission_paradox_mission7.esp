@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_paradox\mission_paradox\mission_paradox_mission7.esp
+#
+# Phase 7, pit_scan_phase: the remains. One objective, scan_remains_objective (its row carries no
+# phase prefix, so placing it here is ours; no trigger of its own), active in slice 136. The
+# phase's place is inferred from its name. Nothing observed says what completes the objective (the
+# scan is a ghost link the phase holds, not written): its wait is an open value of ours.
+
+mission_paradox_objective scan_remains_objective
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    scan_remains_objective.announce()
+    sleep(10)  # open value: ours, nothing observed says what completes the scan
+    scan_remains_objective.finish()

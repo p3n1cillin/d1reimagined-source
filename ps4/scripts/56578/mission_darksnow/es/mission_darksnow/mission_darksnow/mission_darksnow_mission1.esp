@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_darksnow\mission_darksnow\mission_darksnow_mission1.esp
+#
+# Phase 1, intro_cine_stronghold_phase: the start, so once the party is ready the activity goes
+# live here. The phase row holds only the cinematic bookend_154_cop_cinematic and no objective;
+# one run of the live capture shows one cinematic in slice 25 before the first objective, and
+# which cinematic it is is not observed, so that this one is the opening is inferred from the
+# phase's name and its place in the type-60 order. It plays for the party and the phase ends when
+# it is done (a player watching or skipping it). What it shows is not written; playback is never
+# on the wire.
+
+mission_darksnow_cutscene bookend_154_cop_cinematic
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    bookend_154_cop_cinematic.play()
+    sleep_until(bookend_154_cop_cinematic.done())

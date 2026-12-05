@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_darksnow\mission_darksnow\mission_darksnow_mission5.esp
+#
+# Phase 5, goto_airfield_phase: the way to the airfield. One objective,
+# goto_airfield_trigger_volume_objective (a volume with its own trigger; one run of the live
+# capture shows it active in slice 8 and then in slice 0): that it is done when the party is in
+# the volume is inferred from the row names. The hall squads that run shows change last in the
+# base bundle (hall_phalanx_squad01 to 03, hall_anchor_squad01 and 02,
+# hall_anchor_phalanx_squad01) are placed as the objective starts (ours). The phase's
+# return-to-orbit override is not written.
+
+mission_darksnow_goto goto_airfield_trigger_volume_objective
+encounter_handle bundle_0e747941
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    goto_airfield_trigger_volume_objective.announce()
+    bundle_0e747941.place_hall()
+    sleep_until(goto_airfield_trigger_volume_objective.reached())
+    goto_airfield_trigger_volume_objective.finish()

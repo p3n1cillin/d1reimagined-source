@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_darksnow\mission_darksnow\mission_darksnow_mission4.esp
+#
+# Phase 4, taken_reveal_base_phase: the Taken reveal. One run of the live capture shows the reveal
+# trigger (reveal_trigger, with its volume reveal_volume) crossed just before the objective
+# kill_taken_objective starts, so the objective starts once the trigger has fired (trigger firing
+# is never on the wire: inferred from that order). The knight squad, the last two psion squads and
+# the hall squads that run shows change next (taken_knight_squad, init_psion_squad03 and 04,
+# door_phalanx_squad, hall_cabal_squad, hall_psion_squad, cabal_playfight_squad) are placed as the
+# objective starts (ours), and it is done once the knight squad is dead (ours: what counts is not
+# observed). The phase's other objective, trip_mine_objective, never activates in that run and is
+# not scripted (open); its mine object, nav point and the reveal's music are not written.
+
+mission_darksnow_objective kill_taken_objective
+trigger_volume reveal_volume
+player_trigger reveal_trigger bind(reveal_volume)
+encounter_handle bundle_0e747941
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(reveal_trigger.is_triggered())
+    kill_taken_objective.announce()
+    bundle_0e747941.place_reveal()
+    sleep_until(bundle_0e747941.knight_dead())
+    kill_taken_objective.finish()

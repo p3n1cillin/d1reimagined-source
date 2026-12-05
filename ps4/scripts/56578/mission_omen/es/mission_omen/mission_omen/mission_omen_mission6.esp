@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_omen\mission_omen\mission_omen_mission6.esp
+#
+# Phase 6, kill_gatekeeper_phase: the end. One objective, pf_obj_defeat_gatekeeper (no trigger of
+# its own), active in slice 152. The wall's last squads in the order one run of the live capture
+# shows them change (the echo, the two portal anchors, the boss fodder, the Taken thrall and the
+# punish squad under the portal) are placed as it starts (ours; that the echo is the gatekeeper is
+# inferred from the row names), and it is done once the echo is dead. The phase waits a short time
+# and completes the activity (the capture shows the mission completing after it). The lifetime
+# then ends the game after the results (30 follows the #506 scripts' usage, unverified; the
+# restored scripts were not read for this folder).
+
+mission_omen_objective pf_obj_defeat_gatekeeper
+encounter_handle bundle_14d44d70
+
+script init(): pass
+
+script complete():
+    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)  # the #506 scripts' usage (e.g. cosmo_portal_2), unverified; the restored scripts were not read
+
+script main():
+    pf_obj_defeat_gatekeeper.announce()
+    bundle_14d44d70.place_boss()
+    sleep_until(bundle_14d44d70.echo_dead())
+    pf_obj_defeat_gatekeeper.finish()
+    sleep(3)  # open value: ours
+    set_activity_complete()

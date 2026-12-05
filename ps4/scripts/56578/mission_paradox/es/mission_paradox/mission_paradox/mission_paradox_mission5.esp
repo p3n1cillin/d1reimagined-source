@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_paradox\mission_paradox\mission_paradox_mission5.esp
+#
+# Phase 5, pit_chase_phase: the waves in the pit (the phase's place and role are inferred from its
+# name and from the wave-4 chase trigger of the pit's bundle; it holds no objective). The pit's
+# bundle (bundle_f9440ab9, served on the entry to slice 136) is placed in the order one run of the
+# live capture shows its squads change: the sniper and the boss squad with the first wave's
+# forward and rear squads, the second wave's assault and sniper squads and rear squads, the third
+# wave's forward and rear squads, each wave once the one before is dead (ours); the boss squad is
+# not waited on (the next phase does). The fourth wave (the hobgoblin and minotaur squads) is
+# placed once the chase trigger (wave_4_chase_trigger, with its volume wave_4_chase_volume;
+# inferred from the name) has fired, and the phase ends when it is dead (ours).
+
+encounter_handle bundle_f9440ab9
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    bundle_f9440ab9.begin_waves()
+    sleep_until(bundle_f9440ab9.waves_cleared())

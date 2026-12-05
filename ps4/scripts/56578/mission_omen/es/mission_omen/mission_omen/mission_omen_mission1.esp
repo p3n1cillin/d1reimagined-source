@@ -1,0 +1,44 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_omen\mission_omen\mission_omen_mission1.esp
+#
+# Phase 1, goto_hold_phase: the start, so once the party is ready the activity goes live here. Two
+# objectives in the order one run of the live capture shows them, both active in the start slice:
+# _pf_obj_weaken_cabal and _pf_obj_enter_ship (neither has a trigger of its own). The ship's
+# bundle (bundle_66bd8c9f, served on the entry to slice 8) holds the fight: the first two groups
+# of its squads in the order that run shows them change (the initial Cabal and Hive squads, the
+# Hive thralls, the drop troops; then the dropship and the Hive reinforcements) are placed as the
+# first objective starts and it is done once they are dead (ours: what weakens the Cabal is not
+# observed); the miniboss and the two advance fodder squads, the last that run shows, are placed
+# as the second starts, and it is done once the phase's start-next-phase trigger has fired
+# (inferred from the row name; trigger firing is never on the wire). The approach trigger
+# (pt_approach_cabal_ship_sequence) is declared; the ship's approach dialogue is not written. The
+# phase's hold location and monitor (hold, pm_hold) are declared; the doors and the stern door
+# object are not written.
+
+mission_omen_objective _pf_obj_weaken_cabal
+mission_omen_objective _pf_obj_enter_ship
+location hold
+trigger_volume _tr_approach_cabal_ship_sequence
+player_trigger pt_approach_cabal_ship_sequence bind(_tr_approach_cabal_ship_sequence)
+trigger_volume _tr_start_next_phase
+player_trigger pt_start_next_phase_trigger bind(_tr_start_next_phase)
+encounter_handle bundle_66bd8c9f
+player_monitor pm_hold
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    _pf_obj_weaken_cabal.announce()
+    bundle_66bd8c9f.begin_fight()
+    sleep_until(bundle_66bd8c9f.fight_cleared())
+    _pf_obj_weaken_cabal.finish()
+    _pf_obj_enter_ship.announce()
+    bundle_66bd8c9f.place_advance()
+    sleep_until(pt_start_next_phase_trigger.is_triggered())
+    _pf_obj_enter_ship.finish()
