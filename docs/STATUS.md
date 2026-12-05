@@ -1,4 +1,4 @@
-# Contributor checkpoint — 12 November 2026
+# Contributor checkpoint — 5 December 2026
 
 New here? Start with [GETTING-STARTED.md](GETTING-STARTED.md); [ARCHITECTURE.md](ARCHITECTURE.md) and
 [GLOSSARY.md](GLOSSARY.md) explain the pieces and the terms, and [the notes index](../notes/README.md) finds
