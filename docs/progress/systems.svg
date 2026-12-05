@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="868" viewBox="0 0 880 868" role="img" aria-label="Systems: game systems and activity systems by state" font-family='system-ui, -apple-system, "Segoe UI", sans-serif'>
 <title>Systems: game systems and activity systems by state</title>
-<desc>54 system tiles coloured by state: works in game 3, partial 25, offline only 12, stub 9, missing 5.</desc>
+<desc>54 system tiles coloured by state: works in game 3, partial 25, offline only 13, stub 13, missing 0.</desc>
 <style>
 :root{--surface:#fcfcfb;--ink:#0b0b0b;--ink2:#52514e;--muted:#898781;--base:#c3c2b7;--grid:#e1e0d9;--stroke:#c3c2b7;--s0:#104281;--t0:#ffffff;--s1:#256abf;--t1:#ffffff;--s2:#5598e7;--t2:#0b0b0b;--s3:#86b6ef;--t3:#0b0b0b;--s4:#e1e0d9;--t4:#0b0b0b}
 @media (prefers-color-scheme: dark){:root{--surface:#1a1a19;--ink:#f0efec;--ink2:#c3c2b7;--muted:#898781;--base:#383835;--grid:#2c2c2a;--stroke:#383835;--s0:#cde2fb;--t0:#0b0b0b;--s1:#86b6ef;--t1:#0b0b0b;--s2:#3987e5;--t2:#0b0b0b;--s3:#1c5cab;--t3:#ffffff;--s4:#2c2c2a;--t4:#ffffff}}
@@ -32,7 +32,7 @@
 <g><rect class="f1" x="10" y="154" width="280" height="28" rx="4"/><text x="18" y="172" class="t1" font-size="13">Strikes (incl. Nightfall and Heroic p…</text><title>sys-strikes Strikes (incl. Nightfall and Heroic playlists): partial</title></g>
 <g><rect class="f1" x="300" y="154" width="280" height="28" rx="4"/><text x="308" y="172" class="t1" font-size="13">Raids (Vault of Glass, Crota's End, K…</text><title>sys-raids Raids (Vault of Glass, Crota's End, King's Fall, Wrath of the Machine): partial</title></g>
 <g><rect class="f3" x="590" y="154" width="280" height="28" rx="4"/><text x="598" y="172" class="t3" font-size="13">Raid Normal and Hard difficulties</text><title>sys-raid-hard Raid Normal and Hard difficulties: stub</title></g>
-<g><rect class="f4" x="10" y="190" width="280" height="28" rx="4"/><text x="18" y="208" class="t4" font-size="13">Age of Triumph (raid challenges, Triu…</text><title>sys-aot Age of Triumph (raid challenges, Triumph rows): missing</title></g>
+<g><rect class="f3" x="10" y="190" width="280" height="28" rx="4"/><text x="18" y="208" class="t3" font-size="13">Age of Triumph (raid challenges, Triu…</text><title>sys-aot Age of Triumph (raid challenges, Triumph rows): stub</title></g>
 <g><rect class="f2" x="300" y="190" width="280" height="28" rx="4"/><text x="308" y="208" class="t2" font-size="13">Patrol per destination (Cosmodrome, M…</text><title>sys-patrol Patrol per destination (Cosmodrome, Moon, Venus, Mars, Dreadnaught, Plaguelands): offline only</title></g>
 <g><rect class="f2" x="590" y="190" width="280" height="28" rx="4"/><text x="598" y="208" class="t2" font-size="13">Public events</text><title>sys-events Public events: offline only</title></g>
 <g><rect class="f2" x="10" y="226" width="280" height="28" rx="4"/><text x="18" y="244" class="t2" font-size="13">Prison of Elders and Challenge of the…</text><title>sys-poe Prison of Elders and Challenge of the Elders: offline only</title></g>
@@ -41,11 +41,11 @@
 <g><rect class="f2" x="10" y="262" width="280" height="28" rx="4"/><text x="18" y="280" class="t2" font-size="13">Iron Banner</text><title>sys-ib Iron Banner: offline only</title></g>
 <g><rect class="f2" x="300" y="262" width="280" height="28" rx="4"/><text x="308" y="280" class="t2" font-size="13">Trials of Osiris</text><title>sys-trials Trials of Osiris: offline only</title></g>
 <g><rect class="f1" x="590" y="262" width="280" height="28" rx="4"/><text x="598" y="280" class="t1" font-size="13">Private matches</text><title>sys-private Private matches: partial</title></g>
-<g><rect class="f4" x="10" y="298" width="280" height="28" rx="4"/><text x="18" y="316" class="t4" font-size="13">Court of Oryx</text><title>sys-oryx Court of Oryx: missing</title></g>
+<g><rect class="f3" x="10" y="298" width="280" height="28" rx="4"/><text x="18" y="316" class="t3" font-size="13">Court of Oryx</text><title>sys-oryx Court of Oryx: stub</title></g>
 <g><rect class="f1" x="300" y="298" width="280" height="28" rx="4"/><text x="308" y="316" class="t1" font-size="13">Quests and bounties</text><title>sys-quests Quests and bounties: partial</title></g>
 <g><rect class="f1" x="590" y="298" width="280" height="28" rx="4"/><text x="598" y="316" class="t1" font-size="13">Vendors and the Tower, Reef and Felwi…</text><title>sys-vendors Vendors and the Tower, Reef and Felwinter Peak social spaces: partial</title></g>
 <g><rect class="f3" x="10" y="334" width="280" height="28" rx="4"/><text x="18" y="352" class="t3" font-size="13">Eververse</text><title>sys-eververse Eververse: stub</title></g>
-<g><rect class="f4" x="300" y="334" width="280" height="28" rx="4"/><text x="308" y="352" class="t4" font-size="13">Gunsmith</text><title>sys-gunsmith Gunsmith: missing</title></g>
+<g><rect class="f2" x="300" y="334" width="280" height="28" rx="4"/><text x="308" y="352" class="t2" font-size="13">Gunsmith</text><title>sys-gunsmith Gunsmith: offline only</title></g>
 <g><rect class="f1" x="590" y="334" width="280" height="28" rx="4"/><text x="598" y="352" class="t1" font-size="13">Record Books</text><title>sys-records Record Books: partial</title></g>
 <g><rect class="f1" x="10" y="370" width="280" height="28" rx="4"/><text x="18" y="388" class="t1" font-size="13">Grimoire</text><title>sys-grimoire Grimoire: partial</title></g>
 <g><rect class="f2" x="300" y="370" width="280" height="28" rx="4"/><text x="308" y="388" class="t2" font-size="13">Sparrow Racing League</text><title>sys-srl Sparrow Racing League: offline only</title></g>
@@ -56,7 +56,7 @@
 <g><rect class="f1" x="10" y="442" width="280" height="28" rx="4"/><text x="18" y="460" class="t1" font-size="13">Gear (infusion, upgrades, exotics, en…</text><title>sys-gear Gear (infusion, upgrades, exotics, engrams, Cryptarch): partial</title></g>
 <g><rect class="f1" x="300" y="442" width="280" height="28" rx="4"/><text x="308" y="460" class="t1" font-size="13">Materials and currencies</text><title>sys-materials Materials and currencies: partial</title></g>
 <g><rect class="f1" x="590" y="442" width="280" height="28" rx="4"/><text x="598" y="460" class="t1" font-size="13">Mail (Postmaster)</text><title>sys-mail Mail (Postmaster): partial</title></g>
-<g><rect class="f4" x="10" y="478" width="280" height="28" rx="4"/><text x="18" y="496" class="t4" font-size="13">Clans</text><title>sys-clans Clans: missing</title></g>
+<g><rect class="f3" x="10" y="478" width="280" height="28" rx="4"/><text x="18" y="496" class="t3" font-size="13">Clans</text><title>sys-clans Clans: stub</title></g>
 <g><rect class="f1" x="300" y="478" width="280" height="28" rx="4"/><text x="308" y="496" class="t1" font-size="13">Fireteams and the party</text><title>sys-fireteams Fireteams and the party: partial</title></g>
 <g><rect class="f2" x="590" y="478" width="280" height="28" rx="4"/><text x="598" y="496" class="t2" font-size="13">Matchmaking</text><title>sys-matchmaking Matchmaking: offline only</title></g>
 <g><rect class="f0" x="10" y="514" width="280" height="28" rx="4"/><text x="18" y="532" class="t0" font-size="13">Orbit and the Director</text><title>sys-orbit Orbit and the Director: works in game</title></g>
@@ -77,7 +77,7 @@
 <g><rect class="f2" x="10" y="738" width="280" height="28" rx="4"/><text x="18" y="756" class="t2" font-size="13">raid weekly lockout</text><title>act-lockout Activity systems: raid weekly lockout: offline only</title></g>
 <g><rect class="f1" x="300" y="738" width="280" height="28" rx="4"/><text x="308" y="756" class="t1" font-size="13">objectives and HUD</text><title>act-hud Activity systems: objectives and HUD: partial</title></g>
 <g><rect class="f1" x="590" y="738" width="280" height="28" rx="4"/><text x="598" y="756" class="t1" font-size="13">end-of-activity loot</text><title>act-loot Activity systems: end-of-activity loot: partial</title></g>
-<g><rect class="f4" x="10" y="774" width="280" height="28" rx="4"/><text x="18" y="792" class="t4" font-size="13">raid chests and per-encounter drops</text><title>act-chests Activity systems: raid chests and per-encounter drops: missing</title></g>
+<g><rect class="f3" x="10" y="774" width="280" height="28" rx="4"/><text x="18" y="792" class="t3" font-size="13">raid chests and per-encounter drops</text><title>act-chests Activity systems: raid chests and per-encounter drops: stub</title></g>
 <g><rect class="f2" x="300" y="774" width="280" height="28" rx="4"/><text x="308" y="792" class="t2" font-size="13">engram and material drops</text><title>act-engrams Activity systems: engram and material drops: offline only</title></g>
 <g><rect class="f3" x="590" y="774" width="280" height="28" rx="4"/><text x="598" y="792" class="t3" font-size="13">XP, Light and reputation</text><title>act-xp Activity systems: XP, Light and reputation: stub</title></g>
 <g><rect class="f2" x="10" y="810" width="280" height="28" rx="4"/><text x="18" y="828" class="t2" font-size="13">fireteam, join in progress</text><title>act-fireteam Activity systems: fireteam, join in progress: offline only</title></g>
