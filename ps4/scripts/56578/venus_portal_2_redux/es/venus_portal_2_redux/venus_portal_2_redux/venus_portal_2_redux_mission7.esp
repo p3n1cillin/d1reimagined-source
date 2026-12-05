@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Phase 7, phase_technogod_boss: summon and kill the Archon. The first objective sends the
+# party to the soul coffin (pt_summon_boss, in the encounter's bundle); the second is the Archon himself (his squad's ultra captain member), his
+# servitors, shanks, vandals and captains. The phase's respawn trigger group
+# (tg_boss_fight_respawn) is armed for the fight and disarmed after it; what it
+# respawns is our reading of its name.
+
+venus_portal_2_redux_objective pf_summon_boss
+venus_portal_2_redux_objective pf_kill_archon
+venus_portal_2_redux_objective pf_summon_taken_boss
+venus_portal_2_redux_objective pf_kill_taken_boss
+trigger_group tg_boss_fight_respawn
+encounter_handle enc_technogod_portal2_redux
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_summon_boss.announce()
+    enc_technogod_portal2_redux.raise_coffin()
+    sleep_until(enc_technogod_portal2_redux.at_coffin())
+    pf_summon_boss.finish()
+    pf_kill_archon.announce()
+    tg_boss_fight_respawn.activate()
+    enc_technogod_portal2_redux.begin_boss()
+    sleep_until(enc_technogod_portal2_redux.boss_dead())
+    tg_boss_fight_respawn.deactivate()
+    pf_kill_archon.finish()
+    pf_summon_taken_boss.announce()
+    sleep_until(enc_technogod_portal2_redux.at_coffin())
+    pf_summon_taken_boss.finish()
+    pf_kill_taken_boss.announce()
+    enc_technogod_portal2_redux.begin_taken_boss()
+    sleep_until(enc_technogod_portal2_redux.taken_boss_dead())
+    pf_kill_taken_boss.finish()

@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Phase 7, phase06_postgame_wrapup: the end of the strike. The phase's objective (the bundle
+# keeps no completion line for it) is announced and completed, the strike is
+# complete and the lifetime ends the game after the results (30 is the #506 scripts' label,
+# e.g. cosmo_portal_2, unverified).
+
+mars_portal_2_com01_objective_short pf_obj_tank_rto
+
+script init(): pass
+
+script complete():
+    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)  # convention of the #506 scripts (cosmo_portal_2), unverified
+
+script main():
+    pf_obj_tank_rto.announce()
+    pf_obj_tank_rto.finish()
+    set_activity_complete()

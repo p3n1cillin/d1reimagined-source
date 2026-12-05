@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Phase 4, phase_dock_defend: open the door, defend the Ghost. The first objective is the
+# door terminal of the dock (used by a player, then the phase's door o_fallen_door
+# opens); the second is the Ghost's defence against the dock's three waves, a
+# second-tier wave and the cloud squads. Which of the waves answer which part is
+# ours.
+
+venus_portal_2_redux_objective pf_open_door
+venus_portal_2_redux_objective pf_defend_ghost
+object o_fallen_door
+encounter_handle enc_fallen_dock_portal2_redux
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_open_door.announce()
+    enc_fallen_dock_portal2_redux.arm_terminal()
+    sleep_until(enc_fallen_dock_portal2_redux.terminal_used())
+    o_fallen_door.set_device_position(1)
+    pf_open_door.finish()
+    pf_defend_ghost.announce()
+    enc_fallen_dock_portal2_redux.begin_defend()
+    sleep_until(enc_fallen_dock_portal2_redux.defend_cleared())
+    pf_defend_ghost.finish()

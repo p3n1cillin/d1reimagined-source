@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\venus_portal_2_redux\venus_portal_2_redux_door.esu
+#
+# The door terminal of the dock (rows pf_door_terminal._object and ._object_filter in
+# the encounter's bundle; the phase bundle has the open-door objective). The
+# terminal is an object with an interactable bound to it and is used once a
+# player has used it. Our name for the class.
+
+object _object
+object_filter _object_filter
+interactable _use
+
+def user_import():
+    _use.import_only_bind(_object)
+
+def arm():
+    _object.create()
+    _use.enable_all_players()
+
+def used():
+    return _use.is_active()

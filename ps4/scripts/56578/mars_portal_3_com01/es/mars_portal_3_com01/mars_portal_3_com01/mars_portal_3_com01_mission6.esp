@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Phase 6, phase_end: the phase has no rows beyond its own. It completes the activity
+# and the lifetime ends the game. The 30 s of end_game is the #506 scripts' label (e.g. cosmo_portal_2),
+# unverified.
+
+script init(): pass
+
+script complete():
+    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)  # convention of the #506 scripts (cosmo_portal_2), unverified
+
+script main():
+    set_activity_complete()

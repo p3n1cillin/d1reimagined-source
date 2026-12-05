@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Phase 6, phase_technogod_objective02: kill the Fallen. One kill objective: the Technogod's
+# first Fallen, the Vex, the ledges, the shock squads and the skiffs (the encounter
+# enc_technogod_portal2_redux). The phase's volume (tv_kill_fallen) has no trigger or
+# monitor row and is not used.
+
+venus_portal_2_redux_objective pf_kill_fallen
+venus_portal_2_redux_objective pf_kill_taken
+encounter_handle enc_technogod_portal2_redux
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_kill_fallen.announce()
+    enc_technogod_portal2_redux.begin_fallen()
+    sleep_until(enc_technogod_portal2_redux.fallen_cleared())
+    pf_kill_fallen.finish()
+    pf_kill_taken.announce()
+    enc_technogod_portal2_redux.begin_taken()
+    sleep_until(enc_technogod_portal2_redux.taken_cleared())
+    pf_kill_taken.finish()
