@@ -69,7 +69,7 @@ Order is `capture` for the middle three phases, inferred for the first and the l
 
 Regions: a phase's region is the slice its first objective is served in in that run.
 
-## Offline replay against the content export (synthetic, the lab assist's 20 s release; script seconds)
+## Offline replay against the content export (synthetic, the the offline replay's assist release (20 s, ours, a test value); script seconds)
 
 `assassinate_hold_phase` begins at 1 s, `infiltrate_deck_phase` 109, `defend_deck_phase` 132, `phase_toaster_outro` 360, `activity_complete` at about 364 s with 17 assists (the first phase begins at 0 s). Most of it is assist waits where a player would be the real wait. This is a unit test on the content export, not a play.
 The test also checks that every declared member (55 of them) is a row of its bundle with the row type of its native type, that the phases begin once each in the order above, that the start region holds the start slice, that every squad and object the encounter scripts declare is placed (its rows change in the replay), and that the objectives are announced in the order one run of the live capture shows.

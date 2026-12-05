@@ -6,12 +6,12 @@
 # The block: the bundle 0xb3cdc348 (slice set 0; no name found for it). Written: the squads one
 # run of the live capture shows change after the party enters slice 0, in that order (the
 # summoners, the mezzanine squads, the shadows, the first sentries, the hounds 3 to 6, the third
-# and the fifth and sixth sentries, the Kraken, the twenty swarm squads one after another, then
-# the Kraken's adds), and the bubbling tar object. The split into the three groups the phases
-# place is ours. Not written: the first two hounds, the seventh and eighth, the fourth sentry, the
-# carry prefab and its filter, the stun and immune hop-ons and filters, the monitors, the
-# triggers, the sentry alert tasks, the objectives and the ultra ogre performance: one run of the
-# live capture does not show them change, or the language has no verb for them.
+# and the fifth and sixth sentries, the Kraken, the swarm squads one after another, then the
+# Kraken's adds), and the bubbling tar object. The split into the three groups the phases place is
+# ours. Not written: the first two hounds, the seventh and eighth, the fourth sentry, the carry
+# prefab and its filter, the stun and immune hop-ons and filters, the monitors, the triggers, the
+# sentry alert tasks, the objectives and the ultra ogre performance: one run of the live capture
+# does not show them change, or the language has no verb for them.
 
 @activity_bundle(0xb3cdc348)
 bool recon_done = false

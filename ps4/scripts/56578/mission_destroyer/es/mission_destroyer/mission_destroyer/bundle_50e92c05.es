@@ -3,9 +3,9 @@
 #
 # es\mission_destroyer\mission_destroyer\bundle_50e92c05.es
 #
-# The objects: the bundle 0x50e92c05 (slice set 0; no name found for it). Written: its twenty
-# objects (fifteen dynamic and five explosive), which one run of the live capture shows served on
-# the entry to slice 0. It holds nothing else.
+# The objects: the bundle 0x50e92c05 (slice set 0; no name found for it). Written: the 20 object
+# rows the export holds (15 dynamic and 5 explosive), which one run of the live capture shows
+# served on the entry to slice 0. It holds nothing else.
 
 @activity_bundle(0x50e92c05)
 static_array<object, 15> dynamic_objects

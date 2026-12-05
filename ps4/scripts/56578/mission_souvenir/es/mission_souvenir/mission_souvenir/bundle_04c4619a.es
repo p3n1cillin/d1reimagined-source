@@ -123,7 +123,7 @@ def arm_bomb():
 def begin_bomb():
     sc_bomb.wake()
 
-# The Taken squads in the six steps one run of the live capture shows them change; the placement and the wait between steps are ours, the order is capture.
+# The Taken squads in the steps one run of the live capture shows them change; the placement and the wait between steps are ours, the order is capture.
 script sc_bomb():
     place_squads([taken_right_sniper_squad, taken_left_sniper_squad, taken_bottom_squad, taken_right_thrall_squad, taken_left_thrall_squad], [])
     sleep_until(squads_dead([taken_right_sniper_squad, taken_left_sniper_squad, taken_bottom_squad, taken_right_thrall_squad, taken_left_thrall_squad], []))
