@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_lobster\strike_lobster\strike_lobster_mission1.esp
+#
+# Phase 1, dig_site_phase: the dig site. Once the party is ready the activity goes live. Three
+# objectives in the order their names give: go to the dig site (done at its volume; the first
+# strike squads fight on the way), carry (the dig site's carry prefab, pf_vex_carry_digsite: the
+# party uses its interact object once) and the pad (the pad's counter squads fight and are to be
+# dead). The suicide, hydra and music volumes of the encounter release the waves. The pad's altar,
+# volume and monitor, the pad's action point and the door device are not written.
+
+strike_lobster_goto trigger_volume_dig_site
+strike_lobster_objective carry_objective
+strike_lobster_objective pad_objective
+encounter_handle enc_dig_site_lobster
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    trigger_volume_dig_site.announce()
+    enc_dig_site_lobster.begin_approach()
+    sleep_until(trigger_volume_dig_site.reached())
+    trigger_volume_dig_site.finish()
+    carry_objective.announce()
+    enc_dig_site_lobster.arm_carry()
+    sleep_until(enc_dig_site_lobster.carry_used())
+    carry_objective.finish()
+    pad_objective.announce()
+    enc_dig_site_lobster.begin_pad()
+    sleep_until(enc_dig_site_lobster.pad_cleared())
+    pad_objective.finish()
+    sleep_until(enc_dig_site_lobster.approach_cleared())

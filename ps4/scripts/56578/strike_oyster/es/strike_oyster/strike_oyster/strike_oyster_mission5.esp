@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_oyster\strike_oyster\strike_oyster_mission5.esp
+#
+# Phase 5, phase_moonbay_tank: the tank. One player objective (kill the tank,
+# kill_tank_generic_objective) with no volume: the tank (squad sq_tank, pilot member
+# sq_tank__pilot) and the tank's drop fall to the party. The doors and the bay volume of the phase
+# and the tank's invulnerability and damage hop-ons are not written.
+
+strike_oyster_objective kill_tank_generic_objective
+encounter_handle bundle_f35bc347
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    kill_tank_generic_objective.announce()
+    bundle_f35bc347.begin_tank()
+    sleep_until(bundle_f35bc347.tank_cleared())
+    kill_tank_generic_objective.finish()

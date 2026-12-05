@@ -17,10 +17,10 @@ export function build(spec) {
 
   // encounters first (their decls are registered while their text is built)
   for (const e of spec.encounters) {
-    const enc = new Enc(world, e.bundle);
+    const enc = new Enc(world, e.id ?? e.bundle);
     const body = e.body(enc);
     const header = `${HDR.trim()}\n#\n# es\\${spec.world}\\${spec.world}\\${e.bundle}.es\n#\n${comment(e.header)}\n`;
-    const text = `${header}\n@activity_bundle("${e.bundle}")\n${enc.emitDecls(e.extraDecls ?? [])}\n\n${HELPERS}\n\n${body.trim()}\n`;
+    const text = `${header}\n@activity_bundle(${e.id === undefined ? `"${e.bundle}"` : `0x${(e.id >>> 0).toString(16).padStart(8, "0")}`})\n${enc.emitDecls(e.extraDecls ?? [])}\n\n${HELPERS}\n\n${body.trim()}\n`;
     write(path.join(sub, `${e.bundle}.es`), text);
     stats.rows[e.bundle] = enc.rows.rows.length;
     stats.decls ??= {};

@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_oyster\strike_oyster\strike_oyster_mission4.esp
+#
+# Phase 4, phase_moonbay_pretank: the moon bay before the tank. One goto objective (the bay, done
+# at its volume; the bay's entrance and exit doors and the depot door are objects of the phase and
+# are not written). The Fallen of the hall, the overlook's snipers and the bay's own squads fight
+# at the hall, overlook and bay volumes of the encounter. The phase row holds no location row; its
+# region is the moon bay's (inferred).
+
+strike_oyster_goto bay_trigger_volume_objective
+encounter_handle bundle_f35bc347
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    bay_trigger_volume_objective.announce()
+    bundle_f35bc347.begin_bay()
+    sleep_until(bay_trigger_volume_objective.reached())
+    bay_trigger_volume_objective.finish()
+    sleep_until(bundle_f35bc347.bay_cleared())

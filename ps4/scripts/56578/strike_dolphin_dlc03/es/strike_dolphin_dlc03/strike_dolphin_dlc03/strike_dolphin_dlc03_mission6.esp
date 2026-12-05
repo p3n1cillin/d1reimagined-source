@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_dolphin_dlc03\strike_dolphin_dlc03\strike_dolphin_dlc03_mission6.esp
+#
+# Phase 6, phase04: dome C, the end of its fights. The first objective is the last Fallen squad,
+# with the Hive and Fallen trash that comes at the two trash volumes (pt_hivetrash01,
+# pt_hivetrash02) and the Hive of the basement (ours: the rows hold the basement's Hive, base and
+# ogre squads and no phase for them); the second sends the party on to the Hive dome
+# (pt_strike2_phase04). The dialogue prefab (pf_md_020_30) is not used; the dialogue volume
+# pt_dialog_30 releases the first objective. Whether this phase plays in dome C or already in the
+# Hive dome is not in the rows.
+
+strike_dolphin_dlc03_objective obj_r1_s2_strike2_phase04_m1
+strike_dolphin_dlc03_objective obj_r1_s2_strike2_phase04_m2
+encounter_handle enc_dolphin_dome_c_dlc03
+trigger_volume tv_dialog_30
+player_trigger pt_dialog_30 bind(tv_dialog_30)
+trigger_volume tv_strike2_phase04
+player_trigger pt_strike2_phase04 bind(tv_strike2_phase04)
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(pt_dialog_30.is_triggered())
+    obj_r1_s2_strike2_phase04_m1.announce()
+    enc_dolphin_dome_c_dlc03.begin_end()
+    sleep_until(enc_dolphin_dome_c_dlc03.end_cleared())
+    obj_r1_s2_strike2_phase04_m1.finish()
+    obj_r1_s2_strike2_phase04_m2.announce()
+    sleep_until(pt_strike2_phase04.is_triggered())
+    obj_r1_s2_strike2_phase04_m2.finish()

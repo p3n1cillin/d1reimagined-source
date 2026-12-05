@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_lobster\strike_lobster\strike_lobster_mission2.esp
+#
+# Phase 2, engineering_trans_phase: the way into engineering. One objective without a volume
+# (obj_generic_engineering), done when a player is in the phase's bubble monitor
+# (pm_bubble_dig_site). The phase's location row is the dig site, so it plays in the dig site's
+# slice. Its action point (ap_dig_site) is not written.
+
+strike_lobster_objective obj_generic_engineering
+player_monitor pm_bubble_dig_site
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    obj_generic_engineering.announce()
+    sleep_until(pm_bubble_dig_site.test_any_inside())
+    obj_generic_engineering.finish()

@@ -6,7 +6,7 @@ const HEAD = `<!-- SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 `;
 
-function readme(w) {
+export function readme(w) {
   const t = `${HEAD}# ${w.world}: the project's own ${w.title} script (build 56578)
 
 BullShcript source for the strike ${w.title} (world \`${w.world}\`; activity ${w.activity} and the weekly, nightfall and playlist strike activities that name the same world). It is **ours**: written for this
@@ -91,14 +91,14 @@ ${w.notWritten.map((n) => `- ${n}`).join("\n")}
 ## Run it
 
 \`\`\`sh
-node --test test/strikes_ttk_b.test.mjs     # in tools/script-host; the replay needs D1_BUNDLES_DIR
+node --test test/${w.test ?? "strikes_ttk_b.test.mjs"}     # in tools/script-host; the replay needs D1_BUNDLES_DIR
 \`\`\`
 
 \`D1_BUNDLES_DIR\` is the content export folder holding \`${w.world}.json\`. The test compiles the folder (no
 errors), checks that every declared member is a row of its bundle with the row's type (${w.members} members), then
 replays from phase 0 with an assist of 20 s and expects the ${w.phases.length} phases once each, in order,
 \`activity_complete\` and \`ended\`, no failed thread, no "is not a row" log line (0 in this replay) and every assist logged (${w.assists} in this replay). The same test file runs the other
-three strikes of the batch (${w.siblings}).
+${w.others ?? "three strikes of the batch"} (${w.siblings}).
 
 In the lab, the sidecar knob \`D1_SCRIPTS_DIR_FOR=${w.world}=<this folder>\` (one world per run, set in the profile's \`[sidecar]\` section; the lab's extra-settings list is itself split on \`;\`, so pass one entry) and
 \`D1_AH_SCRIPTS_ASSIST=15\` run the strike's own scripts for activity ${w.activity}, the same way King's Fall and the Vault of
