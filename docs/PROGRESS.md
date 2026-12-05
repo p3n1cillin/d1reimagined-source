@@ -14,8 +14,8 @@ The tables under each image carry the same numbers as the image.
 | --- | --- | --- | --- | --- |
 | works in game | 3 | 0.5 | 3 | 5.6 |
 | partial | 43 | 6.6 | 25 | 46.3 |
-| offline only | 403 | 61.7 | 13 | 24.1 |
-| stub | 204 | 31.2 | 13 | 24.1 |
+| offline only | 405 | 62 | 13 | 24.1 |
+| stub | 202 | 30.9 | 13 | 24.1 |
 | missing | 0 | 0 | 0 | 0 |
 | total | 653 | 100 | 54 | 100 |
 
@@ -25,7 +25,7 @@ The tables under each image carry the same numbers as the image.
 
 | Kind | Activities | works in game | partial | offline only | stub | missing |
 | --- | --- | --- | --- | --- | --- | --- |
-| Story missions (`story`) | 158 | 0 (0%) | 27 (17.1%) | 76 (48.1%) | 55 (34.8%) | 0 (0%) |
+| Story missions (`story`) | 158 | 0 (0%) | 27 (17.1%) | 78 (49.4%) | 53 (33.5%) | 0 (0%) |
 | Strikes (`strike`) | 215 | 0 (0%) | 12 (5.6%) | 197 (91.6%) | 6 (2.8%) | 0 (0%) |
 | Raids (`raid`) | 17 | 0 (0%) | 4 (23.5%) | 13 (76.5%) | 0 (0%) | 0 (0%) |
 | Crucible (`crucible`) | 123 | 0 (0%) | 0 (0%) | 35 (28.5%) | 88 (71.5%) | 0 (0%) |
@@ -61,7 +61,7 @@ One row per date, taken from ps4/status/progress-history.tsv. `A` columns count 
 | Date | Source | A works in game | A partial | A offline only | A stub | A missing | S works in game | S partial | S offline only | S stub | S missing |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-04 | #493 | 3 | 26 | 305 | 206 | 113 | 3 | 25 | 12 | 9 | 5 |
-| 2026-12-05 | this PR | 3 | 43 | 403 | 204 | 0 | 3 | 25 | 13 | 13 | 0 |
+| 2026-12-05 | this PR | 3 | 43 | 405 | 202 | 0 | 3 | 25 | 13 | 13 | 0 |
 
 ## What the states mean
 

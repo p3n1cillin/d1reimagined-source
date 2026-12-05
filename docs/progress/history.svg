@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="350" viewBox="0 0 880 350" role="img" aria-label="Activities by state over time" font-family='system-ui, -apple-system, "Segoe UI", sans-serif'>
 <title>Activities by state over time</title>
-<desc>Activity counts by state at each history row. 2026-12-04 (#493): works in game 3, partial 26, offline only 305, stub 206, missing 113. 2026-12-05 (this PR): works in game 3, partial 43, offline only 403, stub 204, missing 0.</desc>
+<desc>Activity counts by state at each history row. 2026-12-04 (#493): works in game 3, partial 26, offline only 305, stub 206, missing 113. 2026-12-05 (this PR): works in game 3, partial 43, offline only 405, stub 202, missing 0.</desc>
 <style>
 :root{--surface:#fcfcfb;--ink:#0b0b0b;--ink2:#52514e;--muted:#898781;--base:#c3c2b7;--grid:#e1e0d9;--stroke:#c3c2b7;--s0:#104281;--t0:#ffffff;--s1:#256abf;--t1:#ffffff;--s2:#5598e7;--t2:#0b0b0b;--s3:#86b6ef;--t3:#0b0b0b;--s4:#e1e0d9;--t4:#0b0b0b}
 @media (prefers-color-scheme: dark){:root{--surface:#1a1a19;--ink:#f0efec;--ink2:#c3c2b7;--muted:#898781;--base:#383835;--grid:#2c2c2a;--stroke:#383835;--s0:#cde2fb;--t0:#0b0b0b;--s1:#86b6ef;--t1:#0b0b0b;--s2:#3987e5;--t2:#0b0b0b;--s3:#1c5cab;--t3:#ffffff;--s4:#2c2c2a;--t4:#ffffff}}
@@ -28,9 +28,9 @@
 <polyline fill="none" stroke="var(--surface)" stroke-width="2" points="70,269.1 580,269.1"/>
 <path class="f1" d="M70,261.1 L580,255.9 L580,269.1 L70,269.1 Z"><title>partial: 2026-12-04 26; 2026-12-05 43</title></path>
 <polyline fill="none" stroke="var(--surface)" stroke-width="2" points="70,261.1 580,255.9"/>
-<path class="f2" d="M70,167.7 L580,132.5 L580,255.9 L70,261.1 Z"><title>offline only: 2026-12-04 305; 2026-12-05 403</title></path>
-<polyline fill="none" stroke="var(--surface)" stroke-width="2" points="70,167.7 580,132.5"/>
-<path class="f3" d="M70,104.6 L580,70 L580,132.5 L70,167.7 Z"><title>stub: 2026-12-04 206; 2026-12-05 204</title></path>
+<path class="f2" d="M70,167.7 L580,131.9 L580,255.9 L70,261.1 Z"><title>offline only: 2026-12-04 305; 2026-12-05 405</title></path>
+<polyline fill="none" stroke="var(--surface)" stroke-width="2" points="70,167.7 580,131.9"/>
+<path class="f3" d="M70,104.6 L580,70 L580,131.9 L70,167.7 Z"><title>stub: 2026-12-04 206; 2026-12-05 202</title></path>
 <polyline fill="none" stroke="var(--surface)" stroke-width="2" points="70,104.6 580,70"/>
 <path class="f4" d="M70,70 L580,70 L580,70 L70,104.6 Z"><title>missing: 2026-12-04 113; 2026-12-05 0</title></path>
 <polyline fill="none" stroke="var(--surface)" stroke-width="2" points="70,70 580,70"/>
