@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="868" viewBox="0 0 880 868" role="img" aria-label="Systems: game systems and activity systems by state" font-family='system-ui, -apple-system, "Segoe UI", sans-serif'>
+<title>Systems: game systems and activity systems by state</title>
+<desc>54 system tiles coloured by state: works in game 3, partial 25, offline only 12, stub 9, missing 5.</desc>
+<style>
+:root{--surface:#fcfcfb;--ink:#0b0b0b;--ink2:#52514e;--muted:#898781;--base:#c3c2b7;--grid:#e1e0d9;--stroke:#c3c2b7;--s0:#104281;--t0:#ffffff;--s1:#256abf;--t1:#ffffff;--s2:#5598e7;--t2:#0b0b0b;--s3:#86b6ef;--t3:#0b0b0b;--s4:#e1e0d9;--t4:#0b0b0b}
+@media (prefers-color-scheme: dark){:root{--surface:#1a1a19;--ink:#f0efec;--ink2:#c3c2b7;--muted:#898781;--base:#383835;--grid:#2c2c2a;--stroke:#383835;--s0:#cde2fb;--t0:#0b0b0b;--s1:#86b6ef;--t1:#0b0b0b;--s2:#3987e5;--t2:#0b0b0b;--s3:#1c5cab;--t3:#ffffff;--s4:#2c2c2a;--t4:#ffffff}}
+.ink{fill:var(--ink)}.ink2{fill:var(--ink2)}.mut{fill:var(--muted)}.bg{fill:var(--surface)}
+.grid{stroke:var(--grid);stroke-width:1;fill:none}.axis{stroke:var(--base);stroke-width:1;fill:none}
+.f0{fill:var(--s0)}.t0{fill:var(--t0)}
+.f1{fill:var(--s1)}.t1{fill:var(--t1)}
+.f2{fill:var(--s2)}.t2{fill:var(--t2)}
+.f3{fill:var(--s3)}.t3{fill:var(--t3)}
+.f4{fill:var(--s4)}.t4{fill:var(--t4)}
+.f4{stroke:var(--stroke);stroke-width:1}
+</style>
+<rect class="bg" width="880" height="868"/>
+<text x="20" y="36" class="ink" font-size="18" font-weight="bold">Systems by state</text>
+<rect class="f0" x="20" y="54" width="12" height="12" rx="2"/>
+<text x="38" y="64" class="ink2" font-size="12">works in game</text>
+<rect class="f1" x="170" y="54" width="12" height="12" rx="2"/>
+<text x="188" y="64" class="ink2" font-size="12">partial</text>
+<rect class="f2" x="320" y="54" width="12" height="12" rx="2"/>
+<text x="338" y="64" class="ink2" font-size="12">offline only</text>
+<rect class="f3" x="470" y="54" width="12" height="12" rx="2"/>
+<text x="488" y="64" class="ink2" font-size="12">stub</text>
+<rect class="f4" x="620" y="54" width="12" height="12" rx="2"/>
+<text x="638" y="64" class="ink2" font-size="12">missing</text>
+<text x="20" y="106" class="ink" font-size="13" font-weight="bold">Game systems (38)</text>
+<g><rect class="f0" x="10" y="118" width="280" height="28" rx="4"/><text x="18" y="136" class="t0" font-size="13">Platform sign-on and content manifest</text><title>sys-signon Platform sign-on and content manifest: works in game</title></g>
+<g><rect class="f1" x="300" y="118" width="280" height="28" rx="4"/><text x="308" y="136" class="t1" font-size="13">Story missions</text><title>sys-story Story missions: partial</title></g>
+<g><rect class="f1" x="590" y="118" width="280" height="28" rx="4"/><text x="598" y="136" class="t1" font-size="13">Cinematics</text><title>sys-cine Cinematics: partial</title></g>
+<g><rect class="f1" x="10" y="154" width="280" height="28" rx="4"/><text x="18" y="172" class="t1" font-size="13">Strikes (incl. Nightfall and Heroic p…</text><title>sys-strikes Strikes (incl. Nightfall and Heroic playlists): partial</title></g>
+<g><rect class="f1" x="300" y="154" width="280" height="28" rx="4"/><text x="308" y="172" class="t1" font-size="13">Raids (Vault of Glass, Crota's End, K…</text><title>sys-raids Raids (Vault of Glass, Crota's End, King's Fall, Wrath of the Machine): partial</title></g>
+<g><rect class="f3" x="590" y="154" width="280" height="28" rx="4"/><text x="598" y="172" class="t3" font-size="13">Raid Normal and Hard difficulties</text><title>sys-raid-hard Raid Normal and Hard difficulties: stub</title></g>
+<g><rect class="f4" x="10" y="190" width="280" height="28" rx="4"/><text x="18" y="208" class="t4" font-size="13">Age of Triumph (raid challenges, Triu…</text><title>sys-aot Age of Triumph (raid challenges, Triumph rows): missing</title></g>
+<g><rect class="f2" x="300" y="190" width="280" height="28" rx="4"/><text x="308" y="208" class="t2" font-size="13">Patrol per destination (Cosmodrome, M…</text><title>sys-patrol Patrol per destination (Cosmodrome, Moon, Venus, Mars, Dreadnaught, Plaguelands): offline only</title></g>
+<g><rect class="f2" x="590" y="190" width="280" height="28" rx="4"/><text x="598" y="208" class="t2" font-size="13">Public events</text><title>sys-events Public events: offline only</title></g>
+<g><rect class="f2" x="10" y="226" width="280" height="28" rx="4"/><text x="18" y="244" class="t2" font-size="13">Prison of Elders and Challenge of the…</text><title>sys-poe Prison of Elders and Challenge of the Elders: offline only</title></g>
+<g><rect class="f3" x="300" y="226" width="280" height="28" rx="4"/><text x="308" y="244" class="t3" font-size="13">Archon's Forge</text><title>sys-forge Archon's Forge: stub</title></g>
+<g><rect class="f2" x="590" y="226" width="280" height="28" rx="4"/><text x="598" y="244" class="t2" font-size="13">Crucible (every mode, match flow, sco…</text><title>sys-crucible Crucible (every mode, match flow, scoreboard): offline only</title></g>
+<g><rect class="f2" x="10" y="262" width="280" height="28" rx="4"/><text x="18" y="280" class="t2" font-size="13">Iron Banner</text><title>sys-ib Iron Banner: offline only</title></g>
+<g><rect class="f2" x="300" y="262" width="280" height="28" rx="4"/><text x="308" y="280" class="t2" font-size="13">Trials of Osiris</text><title>sys-trials Trials of Osiris: offline only</title></g>
+<g><rect class="f1" x="590" y="262" width="280" height="28" rx="4"/><text x="598" y="280" class="t1" font-size="13">Private matches</text><title>sys-private Private matches: partial</title></g>
+<g><rect class="f4" x="10" y="298" width="280" height="28" rx="4"/><text x="18" y="316" class="t4" font-size="13">Court of Oryx</text><title>sys-oryx Court of Oryx: missing</title></g>
+<g><rect class="f1" x="300" y="298" width="280" height="28" rx="4"/><text x="308" y="316" class="t1" font-size="13">Quests and bounties</text><title>sys-quests Quests and bounties: partial</title></g>
+<g><rect class="f1" x="590" y="298" width="280" height="28" rx="4"/><text x="598" y="316" class="t1" font-size="13">Vendors and the Tower, Reef and Felwi…</text><title>sys-vendors Vendors and the Tower, Reef and Felwinter Peak social spaces: partial</title></g>
+<g><rect class="f3" x="10" y="334" width="280" height="28" rx="4"/><text x="18" y="352" class="t3" font-size="13">Eververse</text><title>sys-eververse Eververse: stub</title></g>
+<g><rect class="f4" x="300" y="334" width="280" height="28" rx="4"/><text x="308" y="352" class="t4" font-size="13">Gunsmith</text><title>sys-gunsmith Gunsmith: missing</title></g>
+<g><rect class="f1" x="590" y="334" width="280" height="28" rx="4"/><text x="598" y="352" class="t1" font-size="13">Record Books</text><title>sys-records Record Books: partial</title></g>
+<g><rect class="f1" x="10" y="370" width="280" height="28" rx="4"/><text x="18" y="388" class="t1" font-size="13">Grimoire</text><title>sys-grimoire Grimoire: partial</title></g>
+<g><rect class="f2" x="300" y="370" width="280" height="28" rx="4"/><text x="308" y="388" class="t2" font-size="13">Sparrow Racing League</text><title>sys-srl Sparrow Racing League: offline only</title></g>
+<g><rect class="f3" x="590" y="370" width="280" height="28" rx="4"/><text x="598" y="388" class="t3" font-size="13">Festival of the Lost</text><title>sys-fotl Festival of the Lost: stub</title></g>
+<g><rect class="f3" x="10" y="406" width="280" height="28" rx="4"/><text x="18" y="424" class="t3" font-size="13">The Dawning</text><title>sys-dawning The Dawning: stub</title></g>
+<g><rect class="f1" x="300" y="406" width="280" height="28" rx="4"/><text x="308" y="424" class="t1" font-size="13">Factions and reputation</text><title>sys-factions Factions and reputation: partial</title></g>
+<g><rect class="f1" x="590" y="406" width="280" height="28" rx="4"/><text x="598" y="424" class="t1" font-size="13">Character creation and progression (L…</text><title>sys-creation Character creation and progression (Light, levels, subclasses, talent grids): partial</title></g>
+<g><rect class="f1" x="10" y="442" width="280" height="28" rx="4"/><text x="18" y="460" class="t1" font-size="13">Gear (infusion, upgrades, exotics, en…</text><title>sys-gear Gear (infusion, upgrades, exotics, engrams, Cryptarch): partial</title></g>
+<g><rect class="f1" x="300" y="442" width="280" height="28" rx="4"/><text x="308" y="460" class="t1" font-size="13">Materials and currencies</text><title>sys-materials Materials and currencies: partial</title></g>
+<g><rect class="f1" x="590" y="442" width="280" height="28" rx="4"/><text x="598" y="460" class="t1" font-size="13">Mail (Postmaster)</text><title>sys-mail Mail (Postmaster): partial</title></g>
+<g><rect class="f4" x="10" y="478" width="280" height="28" rx="4"/><text x="18" y="496" class="t4" font-size="13">Clans</text><title>sys-clans Clans: missing</title></g>
+<g><rect class="f1" x="300" y="478" width="280" height="28" rx="4"/><text x="308" y="496" class="t1" font-size="13">Fireteams and the party</text><title>sys-fireteams Fireteams and the party: partial</title></g>
+<g><rect class="f2" x="590" y="478" width="280" height="28" rx="4"/><text x="598" y="496" class="t2" font-size="13">Matchmaking</text><title>sys-matchmaking Matchmaking: offline only</title></g>
+<g><rect class="f0" x="10" y="514" width="280" height="28" rx="4"/><text x="18" y="532" class="t0" font-size="13">Orbit and the Director</text><title>sys-orbit Orbit and the Director: works in game</title></g>
+<g><rect class="f0" x="300" y="514" width="280" height="28" rx="4"/><text x="308" y="532" class="t0" font-size="13">Settings</text><title>sys-settings Settings: works in game</title></g>
+<g><rect class="f1" x="590" y="514" width="280" height="28" rx="4"/><text x="598" y="532" class="t1" font-size="13">Activity launch permissions (the unlo…</text><title>sys-permissions Activity launch permissions (the unlock-flag gate): partial</title></g>
+<g><rect class="f1" x="10" y="550" width="280" height="28" rx="4"/><text x="18" y="568" class="t1" font-size="13">Completion and rewards screen</text><title>sys-rewards Completion and rewards screen: partial</title></g>
+<g><rect class="f1" x="300" y="550" width="280" height="28" rx="4"/><text x="308" y="568" class="t1" font-size="13">Account and character store</text><title>sys-store Account and character store: partial</title></g>
+<text x="20" y="618" class="ink" font-size="13" font-weight="bold">Activity systems (16)</text>
+<g><rect class="f1" x="10" y="630" width="280" height="28" rx="4"/><text x="18" y="648" class="t1" font-size="13">trigger volumes</text><title>act-triggers Activity systems: trigger volumes: partial</title></g>
+<g><rect class="f1" x="300" y="630" width="280" height="28" rx="4"/><text x="308" y="648" class="t1" font-size="13">interactables, plates, relics</text><title>act-interactables Activity systems: interactables, plates, relics: partial</title></g>
+<g><rect class="f1" x="590" y="630" width="280" height="28" rx="4"/><text x="598" y="648" class="t1" font-size="13">squad and boss deaths</text><title>act-squad-deaths Activity systems: squad and boss deaths: partial</title></g>
+<g><rect class="f3" x="10" y="666" width="280" height="28" rx="4"/><text x="18" y="684" class="t3" font-size="13">brands, buffs, sigils, glyphs, Oculus…</text><title>act-brands Activity systems: brands, buffs, sigils, glyphs, Oculus and Monoliths: stub</title></g>
+<g><rect class="f1" x="300" y="666" width="280" height="28" rx="4"/><text x="308" y="684" class="t1" font-size="13">timers and world-object waits</text><title>act-timers Activity systems: timers and world-object waits: partial</title></g>
+<g><rect class="f1" x="590" y="666" width="280" height="28" rx="4"/><text x="598" y="684" class="t1" font-size="13">enemy spawning, AI, damage, shields,…</text><title>act-enemy-ai Activity systems: enemy spawning, AI, damage, shields, ammo, supers, orbs: partial</title></g>
+<g><rect class="f3" x="10" y="702" width="280" height="28" rx="4"/><text x="18" y="720" class="t3" font-size="13">boss health</text><title>act-boss-health Activity systems: boss health: stub</title></g>
+<g><rect class="f2" x="300" y="702" width="280" height="28" rx="4"/><text x="308" y="720" class="t2" font-size="13">darkness zones, wipes, death, revive…</text><title>act-wipe Activity systems: darkness zones, wipes, death, revive and respawn: offline only</title></g>
+<g><rect class="f3" x="590" y="702" width="280" height="28" rx="4"/><text x="598" y="720" class="t3" font-size="13">mid-activity checkpoints</text><title>act-checkpoints Activity systems: mid-activity checkpoints: stub</title></g>
+<g><rect class="f2" x="10" y="738" width="280" height="28" rx="4"/><text x="18" y="756" class="t2" font-size="13">raid weekly lockout</text><title>act-lockout Activity systems: raid weekly lockout: offline only</title></g>
+<g><rect class="f1" x="300" y="738" width="280" height="28" rx="4"/><text x="308" y="756" class="t1" font-size="13">objectives and HUD</text><title>act-hud Activity systems: objectives and HUD: partial</title></g>
+<g><rect class="f1" x="590" y="738" width="280" height="28" rx="4"/><text x="598" y="756" class="t1" font-size="13">end-of-activity loot</text><title>act-loot Activity systems: end-of-activity loot: partial</title></g>
+<g><rect class="f4" x="10" y="774" width="280" height="28" rx="4"/><text x="18" y="792" class="t4" font-size="13">raid chests and per-encounter drops</text><title>act-chests Activity systems: raid chests and per-encounter drops: missing</title></g>
+<g><rect class="f2" x="300" y="774" width="280" height="28" rx="4"/><text x="308" y="792" class="t2" font-size="13">engram and material drops</text><title>act-engrams Activity systems: engram and material drops: offline only</title></g>
+<g><rect class="f3" x="590" y="774" width="280" height="28" rx="4"/><text x="598" y="792" class="t3" font-size="13">XP, Light and reputation</text><title>act-xp Activity systems: XP, Light and reputation: stub</title></g>
+<g><rect class="f2" x="10" y="810" width="280" height="28" rx="4"/><text x="18" y="828" class="t2" font-size="13">fireteam, join in progress</text><title>act-fireteam Activity systems: fireteam, join in progress: offline only</title></g>
+</svg>
