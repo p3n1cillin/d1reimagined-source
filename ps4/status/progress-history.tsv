@@ -1,0 +1,8 @@
+# Whole-game progress history: one row per date, the register's state counts at that point.
+# a_* count scope=activity rows and s_* count scope=system rows of ps4/status/coverage.tsv, by state:
+# works (works in game), partial, offline (offline only), stub, missing.
+# Seeded from the register's git history (committer date, UTC); one row per date, the later commit wins.
+# After editing the register run: python tools/progress/d1-progress.py --record --source '#PR'
+date	source	a_works	a_partial	a_offline	a_stub	a_missing	s_works	s_partial	s_offline	s_stub	s_missing
+2026-12-04	#493	3	26	305	206	113	3	25	12	9	5
+2026-12-05	#507	3	32	292	213	113	3	25	12	9	5

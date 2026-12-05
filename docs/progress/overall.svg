@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="880" height="332" viewBox="0 0 880 332" role="img" aria-label="Progress to 100%: every Destiny 1 activity working in game" font-family='system-ui, -apple-system, "Segoe UI", sans-serif'>
+<title>Progress to 100%: every Destiny 1 activity working in game</title>
+<desc>Activities (653): works in game 3, partial 32, offline only 292, stub 213, missing 113. Systems (54): works in game 3, partial 25, offline only 12, stub 9, missing 5.</desc>
+<style>
+:root{--surface:#fcfcfb;--ink:#0b0b0b;--ink2:#52514e;--muted:#898781;--base:#c3c2b7;--grid:#e1e0d9;--stroke:#c3c2b7;--s0:#104281;--t0:#ffffff;--s1:#256abf;--t1:#ffffff;--s2:#5598e7;--t2:#0b0b0b;--s3:#86b6ef;--t3:#0b0b0b;--s4:#e1e0d9;--t4:#0b0b0b}
+@media (prefers-color-scheme: dark){:root{--surface:#1a1a19;--ink:#f0efec;--ink2:#c3c2b7;--muted:#898781;--base:#383835;--grid:#2c2c2a;--stroke:#383835;--s0:#cde2fb;--t0:#0b0b0b;--s1:#86b6ef;--t1:#0b0b0b;--s2:#3987e5;--t2:#0b0b0b;--s3:#1c5cab;--t3:#ffffff;--s4:#2c2c2a;--t4:#ffffff}}
+.ink{fill:var(--ink)}.ink2{fill:var(--ink2)}.mut{fill:var(--muted)}.bg{fill:var(--surface)}
+.grid{stroke:var(--grid);stroke-width:1;fill:none}.axis{stroke:var(--base);stroke-width:1;fill:none}
+.f0{fill:var(--s0)}.t0{fill:var(--t0)}
+.f1{fill:var(--s1)}.t1{fill:var(--t1)}
+.f2{fill:var(--s2)}.t2{fill:var(--t2)}
+.f3{fill:var(--s3)}.t3{fill:var(--t3)}
+.f4{fill:var(--s4)}.t4{fill:var(--t4)}
+.f4{stroke:var(--stroke);stroke-width:1}
+</style>
+<rect class="bg" width="880" height="332"/>
+<text x="20" y="36" class="ink" font-size="18" font-weight="bold">Progress to 100%: every Destiny 1 activity working in game</text>
+<text x="20" y="76" class="ink" font-size="13" font-weight="bold">Activities (653)</text>
+<path class="f0" d="M21.9,86 H23.8 V118 H21.9 A1.9,1.9 0 0 1 20,116.1 V87.9 A1.9,1.9 0 0 1 21.9,86 Z"><title>works in game: 3 of 653 activities (0.5%)</title></path>
+<path class="f1" d="M25.8,86 H66.6 V118 H25.8 V86 Z"><title>partial: 32 of 653 activities (4.9%)</title></path>
+<text x="46.2" y="106" class="t1" font-size="12" text-anchor="middle" pointer-events="none">32</text>
+<path class="f2" d="M68.6,86 H440.6 V118 H68.6 V86 Z"><title>offline only: 292 of 653 activities (44.7%)</title></path>
+<text x="254.6" y="106" class="t2" font-size="12" text-anchor="middle" pointer-events="none">292</text>
+<path class="f3" d="M442.6,86 H714 V118 H442.6 V86 Z"><title>stub: 213 of 653 activities (32.6%)</title></path>
+<text x="578.3" y="106" class="t3" font-size="12" text-anchor="middle" pointer-events="none">213</text>
+<path class="f4" d="M716,86 H856 A4,4 0 0 1 860,90 V114 A4,4 0 0 1 856,118 H716 V86 Z"><title>missing: 113 of 653 activities (17.3%)</title></path>
+<text x="788" y="106" class="t4" font-size="12" text-anchor="middle" pointer-events="none">113</text>
+<text x="20" y="148" class="ink" font-size="13" font-weight="bold">Systems (54)</text>
+<path class="f0" d="M24,158 H66.2 V190 H24 A4,4 0 0 1 20,186 V162 A4,4 0 0 1 24,158 Z"><title>works in game: 3 of 54 systems (5.6%)</title></path>
+<text x="43.1" y="178" class="t0" font-size="12" text-anchor="middle" pointer-events="none">3</text>
+<path class="f1" d="M68.2,158 H453.4 V190 H68.2 V158 Z"><title>partial: 25 of 54 systems (46.3%)</title></path>
+<text x="260.8" y="178" class="t1" font-size="12" text-anchor="middle" pointer-events="none">25</text>
+<path class="f2" d="M455.4,158 H640.3 V190 H455.4 V158 Z"><title>offline only: 12 of 54 systems (22.2%)</title></path>
+<text x="547.9" y="178" class="t2" font-size="12" text-anchor="middle" pointer-events="none">12</text>
+<path class="f3" d="M642.3,158 H781 V190 H642.3 V158 Z"><title>stub: 9 of 54 systems (16.7%)</title></path>
+<text x="711.6" y="178" class="t3" font-size="12" text-anchor="middle" pointer-events="none">9</text>
+<path class="f4" d="M783,158 H856 A4,4 0 0 1 860,162 V186 A4,4 0 0 1 856,190 H783 V158 Z"><title>missing: 5 of 54 systems (9.3%)</title></path>
+<text x="821.5" y="178" class="t4" font-size="12" text-anchor="middle" pointer-events="none">5</text>
+<rect class="f0" x="20" y="222" width="12" height="12" rx="2"/>
+<text x="38" y="232" class="ink2" font-size="12">works in game 3 (0.5%)</text>
+<rect class="f1" x="192" y="222" width="12" height="12" rx="2"/>
+<text x="210" y="232" class="ink2" font-size="12">partial 32 (4.9%)</text>
+<rect class="f2" x="364" y="222" width="12" height="12" rx="2"/>
+<text x="382" y="232" class="ink2" font-size="12">offline only 292 (44.7%)</text>
+<rect class="f3" x="536" y="222" width="12" height="12" rx="2"/>
+<text x="554" y="232" class="ink2" font-size="12">stub 213 (32.6%)</text>
+<rect class="f4" x="708" y="222" width="12" height="12" rx="2"/>
+<text x="726" y="232" class="ink2" font-size="12">missing 113 (17.3%)</text>
+<text x="20" y="268" class="ink" font-size="13">3 of 653 activities work in game; 35 work in game or partly.</text>
+<text x="20" y="290" class="ink2" font-size="13">3 of 54 systems work in game; 28 work in game or partly.</text>
+<text x="20" y="312" class="mut" font-size="11">Legend percentages are of activities. Source: ps4/status/coverage.tsv.</text>
+</svg>
