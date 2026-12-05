@@ -61,7 +61,7 @@ One row per date, taken from ps4/status/progress-history.tsv. `A` columns count 
 | Date | Source | A works in game | A partial | A offline only | A stub | A missing | S works in game | S partial | S offline only | S stub | S missing |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-04 | #493 | 3 | 26 | 305 | 206 | 113 | 3 | 25 | 12 | 9 | 5 |
-| 2026-12-05 | this PR | 3 | 43 | 405 | 202 | 0 | 3 | 25 | 13 | 13 | 0 |
+| 2026-12-05 | #518 | 3 | 43 | 405 | 202 | 0 | 3 | 25 | 13 | 13 | 0 |
 
 ## What the states mean
 
