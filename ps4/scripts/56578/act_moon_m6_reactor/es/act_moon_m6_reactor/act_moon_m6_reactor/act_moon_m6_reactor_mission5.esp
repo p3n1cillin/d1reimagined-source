@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_moon_m6_reactor\act_moon_m6_reactor\act_moon_m6_reactor_mission5.esp
+#
+# Phase 5, phase_reactor_darkness: the chamber. One objective, the boss (no trigger rows): the
+# chamber's troopers and the knight ultra (squad sq_boss, member __knight_ultra) with the three
+# minion groups. The capture shows the knight's intro performance (per_knight_ultra_intro) turn on
+# at the start of the boss and the invincible hop-on (ho_invincible_boss) shortly after: neither
+# is written (their verbs are not known here). The phase's chamber volume (tv_chamber) and nav
+# point are not written.
+
+act_moon_m6_reactor_objective sp_objective_boss
+encounter_handle enc_reactor_m6
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sp_objective_boss.announce()
+    enc_reactor_m6.begin_boss()
+    sleep_until(enc_reactor_m6.boss_cleared())
+    sp_objective_boss.finish()

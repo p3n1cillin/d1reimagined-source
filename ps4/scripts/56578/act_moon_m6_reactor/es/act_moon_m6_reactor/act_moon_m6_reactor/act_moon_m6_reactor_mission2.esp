@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_moon_m6_reactor\act_moon_m6_reactor\act_moon_m6_reactor_mission2.esp
+#
+# Phase 2, phase_uppercitadel: the Upper Citadel. Two objectives in the capture's order: goto (a
+# volume with its own trigger, active in slice 16 and done after the party enters slice 96) and
+# kill. The party's presence is read by the phase's monitor pm_uppercitadel and the skiff trigger
+# (declared; the skiff's own dialogue is not written). The hall, ledge, temple and dropship squads
+# of the encounter are ours to order; when the kill is done is not observed.
+
+act_moon_m6_reactor_goto sp_objective_goto
+act_moon_m6_reactor_objective sp_objective_kill
+location uppercitadel
+encounter_handle enc_uppercitadel_m6
+trigger_volume tv_skiff
+player_trigger pt_skiff bind(tv_skiff)
+player_monitor pm_uppercitadel
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sp_objective_goto.announce()
+    sleep_until(sp_objective_goto.reached())
+    sp_objective_goto.finish()
+    sp_objective_kill.announce()
+    enc_uppercitadel_m6.begin_fight()
+    sleep_until(enc_uppercitadel_m6.cleared())
+    sp_objective_kill.finish()

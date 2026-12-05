@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_venus_m05_vault\act_venus_m05_vault\act_venus_m05_vault_mission5.esp
+#
+# Phase 5, phase_vault_outro: the end of the mission. The phase row carries no objective; its
+# place (last) is inferred from that and from the outro music sequence of the audio bundle
+# (seq_act_venus_m5_outro_music, not written). What it does beyond ending the mission is not
+# observed. The lifetime ends the game after the results (30 follows the #506 scripts' usage,
+# unverified; the restored scripts were not read for this folder).
+
+
+
+script init(): pass
+
+script complete():
+    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)  # the #506 scripts' usage (e.g. cosmo_portal_2), unverified; the restored scripts were not read
+
+script main():
+    sleep(3)
+    set_activity_complete()
