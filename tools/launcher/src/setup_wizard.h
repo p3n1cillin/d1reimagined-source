@@ -31,6 +31,7 @@ struct Summary {
     Problem problem = Problem::None;
     int passed = 0, total = 0;
     std::vector<std::string> failed;  // plain labels of the failed checks
+    std::string dumpTitleId;          // the dump's known title id (CUSA00219, CUSA00568) when the param_sfo check passed, else ""
     d1l::NextStep next = d1l::NextStep::Unknown;  // the one next step (Play when everything passed); Unknown without results
 };
 Summary summary();

@@ -1,8 +1,10 @@
 # Other regions
 
-D1 Reimagined supports one build today: **US CUSA00219, update 01.33, build `56578.17.04.12.1251.evil`**.
-We want every region. Whether yours works depends on one question: is your region's executable the same
-build? One script answers it, and its output is safe to paste.
+D1 Reimagined supports one build today: **update 01.33, build `56578.17.04.12.1251.evil`**, confirmed with the US
+release (CUSA00219). We want every region. A region works when its executable is that build, and tester setup checks
+exactly that (the executable's size and SHA-256), not the title id. The title ids it knows are listed below; an id it
+does not know is refused. One script tells you whether your region's executable is the same build, and its output is
+safe to paste.
 
 ## Known so far
 
@@ -10,8 +12,11 @@ build? One script answers it, and its output is safe to paste.
 |---|---|---|
 | US | CUSA00219 | supported (update 01.33, build 56578); [PlayStation Store](https://store.playstation.com/en-us/product/UP0002-CUSA00219_00-DESTINYVANGUARD0) |
 | Asia, English | CUSA00219 | the Asia English edition ("Destiny: The Collection (English Ver.)") is listed under the same title id: [PlayStation Store](https://store.playstation.com/en-hk/product/UP0002-CUSA00219_00-ASIAOLLECTION001); not yet compared |
-| Europe | CUSA00568 | [PlayStation Store](https://store.playstation.com/en-om/product/EP0002-CUSA00568_00-DSTCOLLECTION001) (content id EP0002-CUSA00568); not yet compared |
-| Japan | unknown | not yet compared |
+| Europe | CUSA00568 | [PlayStation Store](https://store.playstation.com/en-om/product/EP0002-CUSA00568_00-DSTCOLLECTION001) (content id EP0002-CUSA00568); accepted if its executable matches the supported build (not yet confirmed with a dump) |
+| Japan | unknown | not yet compared; its title id is not known, so setup refuses it until the id is added to the one table (`tools/ps4_setup/D1Sfo.ps1`, and the launcher's copy in `tools/launcher/src/setup.cpp`) |
+
+The emulator is a separate step: the emulator fork gates on the game's serial, so a region other than the US one also
+needs the emulator updated before it can start, even when setup accepts the dump.
 
 ## What to run
 
@@ -43,5 +48,13 @@ compared; the report says so, and you can still send it.
 
 Open a [region report](https://github.com/p3n1cillin/d1reimagined-source/issues/new?template=region-report.yml)
 and paste the output, or paste it in the Discord help forum. Your PS4's firmware version is not needed.
-If the verdict is "same build as the supported US build", your region should already work with the tester
-release ([docs/TESTING.md](TESTING.md)). Otherwise the report tells us what differs.
+If the verdict is "same build as the supported US build", setup accepts your dump (its executable is the
+supported build); the emulator also has to accept your region's serial (see above). Otherwise the report tells us what
+differs. The report also names the region of a known title id.
+
+## TODO
+
+- Emulator fork: gate on the game's executable or accept the Europe serial (CUSA00568) as well as CUSA00219, so a
+  region setup accepts also starts. Until then Europe does not start even with a matching executable.
+- `tools/ps4_setup/d1-full-game.ps1` (the start-time readiness check) could name a known region on a pin failure the way
+  `d1-tester-setup.ps1` now does (`Get-D1RegionNote`).

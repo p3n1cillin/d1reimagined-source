@@ -18,10 +18,12 @@ before you start.
   winget install --id Microsoft.PowerShell
   ```
 
-- A decrypted dump of Destiny (PS4, CUSA00219) at **build 56578** (package 01.33). The dump folder holds
-  `eboot.bin`, `sce_sys\` and `packages\`. Only the US release, CUSA00219 at update 01.33, is supported; the
-  EU/German release (CUSA00568) and other regions or updates are not supported yet. Other builds do not work. The Setup window checks your
-  `eboot.bin` against the pinned build and tells you if it is the wrong one.
+- A decrypted dump of Destiny (PS4) at **build 56578** (package 01.33). The dump folder holds
+  `eboot.bin`, `sce_sys\` and `packages\`. A region works when its executable is the supported build, and the Setup
+  window checks exactly that: your `eboot.bin` against the pinned build, whatever the title id (CUSA00219 for the US release
+  is the one confirmed; Europe, CUSA00568, is accepted if its executable matches, not yet confirmed with a dump; see
+  [REGIONS.md](REGIONS.md)). Other builds do not work, and the Setup window tells you if yours is one. The emulator side
+  of other regions is not done yet (see REGIONS.md).
 - Plenty of free disk space: the dump, plus the prepared game data the Setup window writes.
 - Administrator rights, once, for the network setup.
 
@@ -172,8 +174,8 @@ fixed or removable drive (network and CD drives are never touched). It skips Win
 `$Recycle.Bin`, System Volume Information and AppData, and stops after about 20 seconds. It only reads folder names, each
 `param.sfo` and, when the title and update match, the size and SHA-256 of `eboot.bin`; nothing is written, copied or sent.
 
-Each dump found is listed with its title id, update and region, and whether it is the supported build. Dumps of other regions
-or updates are listed with the reason ([docs/REGIONS.md](REGIONS.md) says how to find out if yours could work).
+Each dump found is listed with its title id, update and region, and whether it is the supported build. Dumps whose executable is not the supported build,
+or of another update, are listed with the reason ([docs/REGIONS.md](REGIONS.md) says how to find out if yours could work).
 
 ## Reporting a problem
 

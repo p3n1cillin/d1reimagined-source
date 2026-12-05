@@ -130,7 +130,7 @@ try {
         $exeLines
         ''
         $Licence
-        'Bring your own game: this release contains no game files, keys or captures. You need your own legally obtained dump of CUSA00219 build 56578. See docs/TESTING.md.'
+        'Bring your own game: this release contains no game files, keys or captures. You need your own legally obtained dump of Destiny for PS4 at build 56578 (CUSA00219 is the confirmed region; setup accepts any known region whose executable is that build). See docs/TESTING.md.'
         'Not affiliated with Bungie.'
     ) -join "`n"
     $utf8 = New-Object System.Text.UTF8Encoding($false)

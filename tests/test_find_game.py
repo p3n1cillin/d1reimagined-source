@@ -64,8 +64,13 @@ class FindGame(unittest.TestCase):
         self.assertFalse(out['timed_out'])
         self.assertEqual(len(out['searched']), 1)
 
-    def test_other_regions_and_updates_are_listed_with_a_reason(self):
+    def test_a_known_region_with_the_supported_executable_is_supported(self):
         make_dump(self.tree / 'eu', sfo=make_sfo(title_id='CUSA00568'))
+        c = self.find(self.tree)['candidates'][0]
+        self.assertEqual((c['title_id'], c['region'], c['supported'], c['reason']), ('CUSA00568', 'Europe/Germany', True, ''))
+
+    def test_other_regions_and_updates_are_listed_with_a_reason(self):
+        make_dump(self.tree / 'eu', eboot=b'another executable', sfo=make_sfo(title_id='CUSA00568'))
         make_dump(self.tree / 'old', sfo=make_sfo(version='01.29'))
         make_dump(self.tree / 'us')
         out = self.find(self.tree)
@@ -119,7 +124,7 @@ class FindGame(unittest.TestCase):
 
     def test_hashing_past_the_budget_gives_an_unverified_candidate(self):
         make_dump(self.tree / 'us')
-        make_dump(self.tree / 'eu', sfo=make_sfo(title_id='CUSA00568'))
+        make_dump(self.tree / 'eu', sfo=make_sfo(title_id='CUSA99999'))
         out = self.find(self.tree, extra=['-VerifyBudgetSeconds', '0'])
         by = {Path(c['path']).name: c for c in out['candidates']}
         self.assertIsNone(by['us']['supported'])
