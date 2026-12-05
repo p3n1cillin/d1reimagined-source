@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_cosmo_m2_dome_c\act_cosmo_m2_dome_c\act_cosmo_m2_dome_c_mission4.esp
+#
+# Phase 4, cosmo_m2_phase03_dome_c: the first waves. One objective, obj_m2_o4a (no trigger of its
+# own; the phase's volume tv_obj_m2_04a and action point ap_m2_o4a are not written): the three
+# Fallen waves of the encounter, in the order one run of the live capture serves them (the first
+# wave with this objective), and the objective is done once they are dead (ours: nothing observed
+# says what completes it). The phase's location row (dome_c) is declared.
+
+act_cosmo_m2_dome_c_objective obj_m2_o4a
+location dome_c
+encounter_handle enc_dome_c_m2
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    obj_m2_o4a.announce()
+    enc_dome_c_m2.begin_waves()
+    sleep_until(enc_dome_c_m2.waves_cleared())
+    obj_m2_o4a.finish()

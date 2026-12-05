@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_cosmo_m4_dome_c\act_cosmo_m4_dome_c\act_cosmo_m4_dome_c_mission1.esp
+#
+# Phase 1, cosmo_m4_phase00_array: the start, so once the party is ready the activity goes live
+# here. Two objectives in the order one run of the live capture shows them: obj_m4_o1a (a trigger
+# with no volume row, bound to the phase's location row, array; active in the start slice 48; that
+# it is done when the party enters the area is inferred from the row names) and obj_m4_o1b (no
+# trigger of its own; the objective's loot row, type 35, and its squad row, type 61, are not
+# written). The dome's upper level (the bundle enc_dome_a_m4, served once slice 64 is entered)
+# belongs to obj_m4_o1b (ours): its Hive and Fallen squads are placed and the objective is done
+# once they are dead (nothing observed says what completes it). The phase's monitor pm_array is
+# declared.
+
+act_cosmo_m4_dome_c_goto_area obj_m4_o1a
+act_cosmo_m4_dome_c_objective obj_m4_o1b
+location array
+encounter_handle enc_dome_a_m4
+player_monitor pm_array
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    obj_m4_o1a.bind_area(array)
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    obj_m4_o1a.announce()
+    sleep_until(obj_m4_o1a.reached())
+    obj_m4_o1a.finish()
+    obj_m4_o1b.announce()
+    enc_dome_a_m4.begin_upper()
+    sleep_until(enc_dome_a_m4.upper_cleared())
+    obj_m4_o1b.finish()

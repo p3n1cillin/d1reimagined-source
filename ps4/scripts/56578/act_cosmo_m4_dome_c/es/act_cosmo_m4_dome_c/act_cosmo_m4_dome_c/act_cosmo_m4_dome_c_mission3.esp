@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_cosmo_m4_dome_c\act_cosmo_m4_dome_c\act_cosmo_m4_dome_c_mission3.esp
+#
+# Phase 3, cosmo_m4_phase02_dome_c: the terminal and the Hive assault. One objective, obj_m4_o3a
+# (no trigger of its own): the satellite event objects and the terminal device
+# (o_hei_satellite_event_a01, o_hei_satellite_event_a02, o_terminal_invis_device) are created as
+# it starts, and the Hive assault squads of the encounter come in the three groups one run of the
+# live capture serves them; the objective is done once the third group is dead (ours: nothing
+# observed says what completes it). The second objective of the phase, obj_m4_o3b, is never seen
+# in that run and is not scripted (open). The phase's monitor pm_assault_start and volume
+# tv_assault_start are not used by the script (what they gate is not observed); the monitor is
+# declared.
+
+act_cosmo_m4_dome_c_objective obj_m4_o3a
+encounter_handle enc_dome_c_m4
+player_monitor pm_assault_start
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    obj_m4_o3a.announce()
+    enc_dome_c_m4.begin_assault()
+    sleep_until(enc_dome_c_m4.assault_cleared())
+    obj_m4_o3a.finish()

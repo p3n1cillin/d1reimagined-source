@@ -1,0 +1,45 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_cosmo_m1_dome_a\act_cosmo_m1_dome_a\act_cosmo_m1_dome_a_mission1.esp
+#
+# Phase 1, cosmo_m1_phase00_dome_a: the start, so once the party is ready the activity goes live
+# here. Three objectives in the order one run of the live capture shows them: obj_m1_o1a (a volume
+# with its own trigger, active in the start slice 56 and announced again on entering 64; that its
+# trigger is done when the party is in the volume is inferred from the row names), obj_m1_o1b (no
+# trigger of its own; the basement's placement, an object with an interactable, and the basement
+# squads belong to it, ours: the capture shows the squads of the Hive bundle served once slice 64
+# is entered, not which objective they belong to) and obj_m1_o1c (a volume with its own trigger).
+# The tank and road bundles are served by the capture from the start until slice 64 is entered;
+# the script places their squads as the first objective starts (ours; whether they must die is not
+# observed). The phase's monitor pm_dome_a is declared. Trigger firing is never on the wire: what
+# completes obj_m1_o1b is ours (the placement's use).
+
+act_cosmo_m1_dome_a_goto obj_m1_o1a
+act_cosmo_m1_dome_a_objective obj_m1_o1b
+act_cosmo_m1_dome_a_goto obj_m1_o1c
+location dome_a
+encounter_handle bundle_51f665ba
+encounter_handle bundle_6071a5f0
+encounter_handle enc_dome_a_m1
+player_monitor pm_dome_a
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    obj_m1_o1a.announce()
+    bundle_51f665ba.place_tank()
+    bundle_6071a5f0.place_road()
+    sleep_until(obj_m1_o1a.reached())
+    obj_m1_o1a.finish()
+    obj_m1_o1b.announce()
+    enc_dome_a_m1.begin_basement()
+    sleep_until(enc_dome_a_m1.placement_used())
+    obj_m1_o1b.finish()
+    obj_m1_o1c.announce()
+    sleep_until(obj_m1_o1c.reached())
+    obj_m1_o1c.finish()

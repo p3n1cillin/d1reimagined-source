@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_cosmo_m2_dome_c\act_cosmo_m2_dome_c\act_cosmo_m2_dome_c_mission3.esp
+#
+# Phase 3, cosmo_m2_phase02_dome_c: the dome, the first objective, obj_m2_o3 (no trigger of its
+# own; its phase-side object is not written). The encounter's first placement
+# (obj_placement_m2_o3a, an object with an interactable) is armed, the pipe room and guard squads
+# are placed in the order one run of the live capture serves them, and the objective is done once
+# the placement has been used (ours: what completes it is not observed).
+
+act_cosmo_m2_dome_c_objective obj_m2_o3
+encounter_handle enc_dome_c_m2
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    obj_m2_o3.announce()
+    enc_dome_c_m2.begin_pipe_room()
+    sleep_until(enc_dome_c_m2.o3a_used())
+    obj_m2_o3.finish()
