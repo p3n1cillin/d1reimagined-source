@@ -401,9 +401,9 @@ Each row names `bungie_architecture` (who owned it in live D1), `source` (the re
 
 **Stub correction (5 December).** Twelve activities (79, 80, 81, 86, 178, 182, 187, 189, 191, 198, 209, 211) have only a 9-line start-only stub in the restored 56578 script set, so an earlier register line saying "a script exists" for them was wrong. Their first in-game runs on 5 December (wh79 to wh211, `phase never started`) started no phase, which is what a stub does, not a crash (209 crashed before any phase). Four of them (79, 80, 81, 86) have project-authored scripts since #506 (offline replay only; in-game runs pending). The other eight are now `stub`. A third-party restoration of Bungie's July 2014 live scripts, used locally only and not in this repo, has real scripts for seven of the twelve: five (178, 187, 191, 198, 209) replay offline against the 56578 content from phase 0 to activity_complete; 79 and 211 are different mission revisions; 80, 81, 86, 182 and 189 have no Bungie script in either build. Offline only.
 
-PLACEHOLDER (Opus fills): in-game results of the four authored strikes (79, 80, 81, 86; runs st79, st80, st81, st86): not yet recorded.
+The four authored strikes (79, 80, 81, 86) have not yet run in game.
 
-PLACEHOLDER (Opus fills): in-game results of the locally loaded restored scripts for 187, 191, 198, 178 and 209 (queue60): not yet recorded.
+The locally loaded restored scripts for 178, 187, 191, 198 and 209 have not yet run in game.
 
 **Start-only stub coverage.** The script bridge's activity list (`D1_AH_SCRIPTS_ACTIVITIES`, full-game profile only) holds 473 indices; 249 of them have no restored script and are served by the sidecar's start-only stub (`stubActivity`, used when content bundles exist). 180 indices fall outside the list: the 27 without a world (playlists that launch another activity, credits and cinematics that play a video), and 153 that are not PvE (Tower and social spaces, patrols, Crucible modes, Private Match modes). The stub cannot help the 27: it needs a world. No change is made here. Proposed, not made: none for the list itself; the gap is world binding for the no-world rows and content for the 249 stubs.
 
