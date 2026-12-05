@@ -215,6 +215,9 @@ void loadBoxes() {
     setBox(w.game, toBackslashes(game));
 }
 
+// The rename fix of the last picked split dump whose update folder is not named for the emulator (empty otherwise); shown as the message.
+std::string g_pickNote;
+
 // Validates the boxes and writes paths.json. Returns "" on success, else what is wrong.
 std::wstring savePaths() {
     const std::wstring dataRoot = widen(d1l::cleanPathInput(narrow(boxText(w.data))));
@@ -222,6 +225,7 @@ std::wstring savePaths() {
     if (!std::filesystem::path(dataRoot).is_absolute()) return L"Give the full path of the data folder (for example D:/D1Reimagined), not a relative one.";
     const d1l::DumpPick pick = d1l::pickDumpFolderText(narrow(boxText(w.game)));
     if (!pick.ok) return widen(pick.error);
+    g_pickNote = pick.note;
     const std::wstring file = pathsJsonFile();
     if (file.empty()) return L"%APPDATA% is not set, so paths.json cannot be written.";
     std::string existing;
@@ -414,7 +418,7 @@ void checkNow() {
         setStatus(L"Fix the folder, then press Check again.");
         return;
     }
-    w.message.clear();
+    w.message = g_pickNote;
     run(Job::Check, L"Checking\x2026");
 }
 
@@ -431,7 +435,7 @@ void startPrepare(const wchar_t* status) {
         setStatus(L"Fix the folder, then try again.");
         return;
     }
-    w.message.clear();
+    w.message = g_pickNote;
     run(Job::Prepare, status);
 }
 

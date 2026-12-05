@@ -935,6 +935,18 @@ class SplitDump(unittest.TestCase):
             self.assertFalse(c['param_sfo']['ok'])
             self.assertIn('base folder was not found', c['param_sfo']['detail'])
 
+    def test_contained_boot_reads_the_update_and_launches_the_base(self):
+        # The boot script needs the lab firewall, so this reads its text: the pin and param.sfo come from the resolved
+        # (update) folder, the emulator's -g gets the base eboot, and an update not named for the emulator refuses the launch.
+        text = BOOT.read_text(encoding='utf-8')
+        self.assertIn('Resolve-D1Dump (Get-D1Path Game)', text)
+        self.assertIn(r"$sfo = Join-Path $pinDir 'sce_sys\param.sfo'", text)
+        self.assertIn('Get-Item -LiteralPath $pinEboot', text)
+        self.assertIn("'-g', \"`\"$launch`\"\"", text)
+        self.assertIn("Check 'update folder named for the emulator' $false", text)
+        r = pwsh(['-Command', "$e = $null; [void][Management.Automation.Language.Parser]::ParseFile('%s', [ref]$null, [ref]$e); $e.Count" % BOOT], dict(os.environ))
+        self.assertEqual(r.stdout.strip(), '0', r.stdout + r.stderr)
+
     def test_make_manifest_reads_the_update_eboot_and_the_base_packages(self):
         with tempfile.TemporaryDirectory() as tmp:
             lay = Layout(tmp, elf=None, manifest=None)
