@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_mars_m01_valley\act_mars_m01_valley\act_mars_m01_valley_mission6.esp
+#
+# Phase 6, phase_valley: the valley and the end of the mission. One objective, the monitor (no
+# trigger of its own): one run of the live capture shows it served in slices 24 and then 208,
+# after which the activity completes. The phase's own trigger (pt_overlook_near, volume
+# tv_overlook_near) is the party near the overlook (ours, read from the names); what completes the
+# objective is not observed: the 10 s wait after it is an open value, a placeholder of ours. The
+# phase then waits a short time and completes the activity. The lifetime then ends the game after
+# the results (30 follows the #506 scripts' usage, unverified; the restored scripts were not read
+# for this folder).
+
+act_mars_m01_valley_objective sp_objective_monitor
+trigger_volume tv_overlook_near
+player_trigger pt_overlook_near bind(tv_overlook_near)
+
+script init(): pass
+
+script complete():
+    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)  # the #506 scripts' usage (e.g. cosmo_portal_2), unverified; the restored scripts were not read
+
+script main():
+    sp_objective_monitor.announce()
+    sleep_until(pt_overlook_near.is_triggered())
+    sleep(10)  # open value: ours, nothing observed says what the monitor needs
+    sp_objective_monitor.finish()
+    sleep(3)  # open value: ours
+    set_activity_complete()

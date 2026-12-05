@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_mars_m05_warbase\act_mars_m05_warbase\act_mars_m05_warbase_mission7.esp
+#
+# Phase 7, phase_7_5_warbase: the warbase's approach, slice 224. Two objectives: ascend (a volume
+# with its own trigger) and clear. One run of the live capture activates ascend (the row of index
+# 29) before clear (index 26); the script follows that activation order. The bridge squads of
+# enc_warbase_m05 (served in that run, in that order: the first bridge, last line and dropship
+# squads, then the last line's top squad and the second bridge squads) are placed as ascend
+# starts, behind pt_bridge_spawn and pt_bridge_approach (read from the names, ours); clear is done
+# once they are dead (ours). The other triggers of the bundle are declared and not waited on.
+
+act_mars_m05_warbase_goto pf_trigger_ascend
+act_mars_m05_warbase_objective pf_gen_obj_clear
+encounter_handle enc_warbase_m05
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_trigger_ascend.announce()
+    enc_warbase_m05.begin_bridge()
+    sleep_until(pf_trigger_ascend.reached())
+    pf_trigger_ascend.finish()
+    pf_gen_obj_clear.announce()
+    sleep_until(enc_warbase_m05.bridge_cleared())
+    pf_gen_obj_clear.finish()

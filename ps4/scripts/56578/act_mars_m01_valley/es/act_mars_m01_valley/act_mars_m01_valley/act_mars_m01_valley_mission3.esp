@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_mars_m01_valley\act_mars_m01_valley\act_mars_m01_valley_mission3.esp
+#
+# Phase 3, phase_plains_base: the base, slice 144. One objective, kill (no trigger): one run of
+# the live capture shows it served after the control. It is done once every squad of the plains
+# bundle that run shows activate is dead (ours: what the objective counts is not written; the
+# squads are placed by the intro phase, in the order that run shows).
+
+act_mars_m01_valley_objective sp_objective_kill
+encounter_handle enc_plains_m01
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sp_objective_kill.announce()
+    sleep_until(enc_plains_m01.plains_cleared())
+    sp_objective_kill.finish()

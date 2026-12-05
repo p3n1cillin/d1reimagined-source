@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_mars_m07_lowergarden\act_mars_m07_lowergarden\act_mars_m07_lowergarden_mission1.esp
+#
+# Phase 1, phase_plains: the start, so once the party is ready the activity goes live here.
+# Inferred: the phase row has no objective and no other row; it is placed first because the first
+# objective of one run of the live capture (Xbox 360, build 51539) belongs to the next phase. The
+# phase waits a short time.
+
+
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    sleep(3)  # open value: ours

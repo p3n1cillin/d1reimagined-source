@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_mars_m01_valley\act_mars_m01_valley\act_mars_m01_valley_mission5.esp
+#
+# Phase 5, phase_checkpoint_boss: the checkpoint's boss, slice 24. One objective, loot (no
+# trigger): the boss part of enc_checkpoint_m01 is placed as it starts, in the order one run of
+# the live capture shows it (the dropship, the phalanxes, the psions, the boss, the two
+# legionaries), and the objective is done once the boss is dead (ours). The loot row and the squad
+# binding of the objective are not written; what the loot is, is not observed.
+
+act_mars_m01_valley_objective sp_objective_loot
+encounter_handle enc_checkpoint_m01
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sp_objective_loot.announce()
+    enc_checkpoint_m01.begin_boss()
+    sleep_until(enc_checkpoint_m01.boss_cleared())
+    sp_objective_loot.finish()

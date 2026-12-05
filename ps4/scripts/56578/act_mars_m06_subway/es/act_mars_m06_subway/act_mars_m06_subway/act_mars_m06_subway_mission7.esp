@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_mars_m06_subway\act_mars_m06_subway\act_mars_m06_subway_mission7.esp
+#
+# Phase 7, phase_m06_subway: the subway, slice 176. Two objectives in the order one run of the
+# live capture shows them: kill the warp gates and a generic clear (neither has a trigger of its
+# own). The platform and warp gate squads of enc_subway_m06 (served in that run on the entry to
+# 176, in that order) are placed as the first starts, behind the bundle's triggers (read from the
+# names, ours); the objective is done once they are dead (ours: the gates' own squads,
+# pf_warp_gate1 to 5, never changed in that run and are not written). The last squad that run
+# shows (sq_warpgate5_support_infinite) is placed as the clear starts and the clear is done once
+# it is dead (ours).
+
+act_mars_m06_subway_objective pf_objective_kill_warp_gates
+act_mars_m06_subway_objective pf_objective_generic_clear
+encounter_handle enc_subway_m06
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_objective_kill_warp_gates.announce()
+    enc_subway_m06.begin_gates()
+    sleep_until(enc_subway_m06.gates_cleared())
+    pf_objective_kill_warp_gates.finish()
+    pf_objective_generic_clear.announce()
+    enc_subway_m06.begin_clear()
+    sleep_until(enc_subway_m06.clear_cleared())
+    pf_objective_generic_clear.finish()
