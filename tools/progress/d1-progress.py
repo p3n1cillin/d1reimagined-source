@@ -253,7 +253,7 @@ def chart_block_map(acts):
     return s.render(y + 4)
 
 
-def truncate(name, limit=30):
+def truncate(name, limit=38):
     return name if len(name) <= limit else name[:limit - 1].rstrip() + "…"
 
 
@@ -268,13 +268,13 @@ def chart_systems(syss):
         s.text(20, y + 10, "%s (%d)" % (title, len(rows)), "ink", 13, weight="bold")
         y += 22
         for n, r in enumerate(rows):
-            x, yy = 16 + (n % 4) * 214, y + (n // 4) * 36
+            x, yy = 10 + (n % 3) * 290, y + (n // 3) * 36
             st = STATES.index(r["state"])
-            s.add('<g><rect class="f%d" x="%d" y="%d" width="206" height="28" rx="4"/>'
-                  '<text x="%d" y="%d" class="t%d" font-size="11">%s</text>'
+            s.add('<g><rect class="f%d" x="%d" y="%d" width="280" height="28" rx="4"/>'
+                  '<text x="%d" y="%d" class="t%d" font-size="13">%s</text>'
                   '<title>%s</title></g>' % (st, x, yy, x + 8, yy + 18, st, escape(truncate(r["name"].removeprefix("Activity systems: "))),
                                              escape("%s %s: %s" % (r["id"], r["name"], r["state"]))))
-        y += ((len(rows) + 3) // 4) * 36 + 22
+        y += ((len(rows) + 2) // 3) * 36 + 22
     return s.render(y)
 
 
@@ -286,7 +286,7 @@ def chart_history(hist):
         "%s (%s): %s." % (r["date"], r["source"], count_desc(p)) for r, p in zip(hist, pts))
     s = Svg(880, "Activities by state over time", desc)
     s.text(20, 36, "Activities by state over time", "ink", 18, weight="bold")
-    px0, px1, py0, py1 = 70, 640, 70, 270  # plot box; y grows downward
+    px0, px1, py0, py1 = 70, 580, 70, 270  # plot box; y grows downward
     span = (dates[-1] - dates[0]).days
     xs = [px0 + ((d - dates[0]).days / span if span else 0.5) * (px1 - px0) for d in dates]
     if not span:
@@ -315,11 +315,11 @@ def chart_history(hist):
         s.add('<polyline fill="none" stroke="var(--surface)" stroke-width="2" points="%s"/>' % " ".join(top))
     for x, d in zip(xs, dates):
         s.text(x, py1 + 20, d.isoformat(), "ink2", 11, "middle")
-    # marker and direct label at the last point (works in game)
-    lx, ly = xs[-1], yv(pts[-1][0])
-    s.add('<circle cx="%s" cy="%s" r="4" class="f0" stroke="var(--surface)" stroke-width="2"><title>%s</title></circle>'
-          % (num(lx), num(ly), escape("%s: %s %d" % (STATES[0], hist[-1]["date"], pts[-1][0]))))
-    s.text(lx + 12, ly + 4, "%d works in game (%s)" % (pts[-1][0], hist[-1]["date"]), "ink", 12)
+    # marker and direct label at the top of the partial band at the last point
+    lx, ly = xs[-1], yv(pts[-1][0] + pts[-1][1])
+    s.add('<circle cx="%s" cy="%s" r="4" class="f1" stroke="var(--surface)" stroke-width="2"><title>%s</title></circle>'
+          % (num(lx), num(ly), escape("works in game or partly: %s %d" % (hist[-1]["date"], pts[-1][0] + pts[-1][1]))))
+    s.text(lx + 12, ly + 4, "%d work in game or partly (%s)" % (pts[-1][0] + pts[-1][1], hist[-1]["date"]), "ink", 12)
     legend(s, 20, 316, 150)
     return s.render(350)
 
