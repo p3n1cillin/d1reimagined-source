@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Phase 1, phase_hypogeum: the way to the gate. Once the party is ready the
+# activity goes live; the phase's one objective (pf_objective_gate) ends in its own
+# volume. The Hypogeum's entry squads, the Vex warped in, the bouncers and the
+# sacrifice squads come while the party goes there (ours: the phase has no kill
+# objective of its own, so the fights ride with the walk).
+mars_portal_3_com01_goto pf_objective_gate
+encounter_handle enc_hypogeum_portal3_com01
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    pf_objective_gate.announce()
+    enc_hypogeum_portal3_com01.begin_entry()
+    sleep_until(enc_hypogeum_portal3_com01.entry_cleared())
+    sleep_until(pf_objective_gate.reached())
+    pf_objective_gate.finish()

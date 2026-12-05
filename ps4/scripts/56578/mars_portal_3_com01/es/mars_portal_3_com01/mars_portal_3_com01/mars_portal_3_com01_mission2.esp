@@ -1,0 +1,48 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Phase 2, phase_lowergarden: six objectives, in the order of their names: the
+# first (pf_objective_lower) and the gate (pf_objective_lower_gate) with the Vex
+# and the harpies, then the Taken kill, the Taken polyps and the Taken blight
+# bosses, then the way to the upper garden (pf_objective_upper, a trigger with no
+# volume of its own, bound to the phase's location uppergarden). Which squads go
+# with which objective is ours.
+mars_portal_3_com01_objective pf_objective_lower
+mars_portal_3_com01_objective pf_objective_lower_gate
+mars_portal_3_com01_objective pf_objective_lower_taken_kill
+mars_portal_3_com01_objective pf_objective_lower_taken_polyps
+mars_portal_3_com01_objective pf_objective_lower_taken_boss
+mars_portal_3_com01_goto_area pf_objective_upper
+location uppergarden
+encounter_handle enc_lowergarden_portal3_com01
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    pf_objective_upper.bind_area(uppergarden)
+
+script main():
+    pf_objective_lower.announce()
+    enc_lowergarden_portal3_com01.begin_lower()
+    sleep_until(enc_lowergarden_portal3_com01.lower_cleared())
+    pf_objective_lower.finish()
+    pf_objective_lower_gate.announce()
+    sleep_until(enc_lowergarden_portal3_com01.at_gate())
+    pf_objective_lower_gate.finish()
+    pf_objective_lower_taken_kill.announce()
+    enc_lowergarden_portal3_com01.begin_taken_kill()
+    sleep_until(enc_lowergarden_portal3_com01.taken_kill_cleared())
+    pf_objective_lower_taken_kill.finish()
+    pf_objective_lower_taken_polyps.announce()
+    enc_lowergarden_portal3_com01.begin_taken_polyps()
+    sleep_until(enc_lowergarden_portal3_com01.taken_polyps_cleared())
+    pf_objective_lower_taken_polyps.finish()
+    pf_objective_lower_taken_boss.announce()
+    enc_lowergarden_portal3_com01.begin_taken_boss()
+    sleep_until(enc_lowergarden_portal3_com01.taken_boss_cleared())
+    pf_objective_lower_taken_boss.finish()
+    pf_objective_upper.announce()
+    sleep_until(pf_objective_upper.reached())
+    pf_objective_upper.finish()

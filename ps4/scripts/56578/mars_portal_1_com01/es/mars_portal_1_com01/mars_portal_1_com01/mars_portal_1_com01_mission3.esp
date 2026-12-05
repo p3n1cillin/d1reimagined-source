@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Phase 3, phase02: to the second door. The phase has no objective of its own:
+# it holds a trigger at the second door (pt_atrium_door_hack02) and a nav point.
+
+script init(): pass
+
+script complete(): pass
+
+trigger_volume tv_atrium_door_hack02
+player_trigger pt_atrium_door_hack02 bind(tv_atrium_door_hack02)
+script main():
+    sleep_until(pt_atrium_door_hack02.is_triggered())
