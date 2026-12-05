@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_mars_m05_warbase\act_mars_m05_warbase\act_mars_m05_warbase_mission2.esp
+#
+# Phase 2, phase_3_mesa_goto: the Rubicon. One objective, goto the mesa (the trigger has no volume
+# row and is bound to the phase's location row, mesa): one run of the live capture shows it served
+# in slice 160. The Rubicon's squads of enc_rubicon_amb1 (served on the entry to 160, in the order
+# that run shows: the second floor's rear and cover squads, then the three countdown squads) are
+# placed as the objective starts. The phase of the hellmouth (2) that the numbering suggests is
+# not a row of the export and is not written.
+
+act_mars_m05_warbase_goto_area pf_objective_goto
+location mesa
+encounter_handle enc_rubicon_amb1
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    pf_objective_goto.bind_area(mesa)
+
+script main():
+    pf_objective_goto.announce()
+    enc_rubicon_amb1.begin_rubicon()
+    sleep_until(pf_objective_goto.reached())
+    pf_objective_goto.finish()

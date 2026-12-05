@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_mars_m06_subway\act_mars_m06_subway\act_mars_m06_subway_mission3.esp
+#
+# Phase 3, phase_m06_lobby_goto: the way to the lobby. One objective, goto (the trigger has no
+# volume row and is bound to the phase's location row, lobby): one run of the live capture shows
+# it served in slice 8 and then 96. The gatehouse ambush bundle's lights trigger (pt_lights,
+# enc_gatehouse_amb1) never changed a squad in that run and which phase it belongs to is not
+# observed: it is declared here and not waited on (ours).
+
+act_mars_m06_subway_goto_area pf_objective_lobby_goto
+location lobby
+encounter_handle enc_gatehouse_amb1
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    pf_objective_lobby_goto.bind_area(lobby)
+
+script main():
+    pf_objective_lobby_goto.announce()
+    sleep_until(pf_objective_lobby_goto.reached())
+    pf_objective_lobby_goto.finish()

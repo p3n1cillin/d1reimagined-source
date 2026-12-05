@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_mars_m07_lowergarden\act_mars_m07_lowergarden\act_mars_m07_lowergarden_mission6.esp
+#
+# Phase 6, phase_lowergarden_cinematic: the cinematic. Inferred: one run of the live capture shows
+# the party in slice 105, a slice of the same region as 104, after the way to the heart, and back
+# in 104; this phase row holds the cutscene (sp_cinematic_bookend) and the heart prefab
+# (sp_specops_heart) and no objective, so it is placed here. The cutscene plays and the phase ends
+# when it is done (a player watching or skipping it). The waves of enc_lowergarden_m07 that run
+# shows served in 105 (the goblins, the hobgoblins and the cloud, the harpies, the second
+# hobgoblins and goblins, the minotaurs and goblins, in that order) are placed as the cutscene
+# starts, each once the one before is dead (ours). The three heart squads of this phase's own
+# prefab are placed when the cutscene is done (ours: that run shows both the phase's and the
+# bundle's heart squads change and what relates them is not observed).
+
+act_mars_m07_lowergarden_cutscene sp_cinematic_bookend
+act_mars_m07_lowergarden_heart sp_specops_heart
+encounter_handle enc_lowergarden_m07
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sp_cinematic_bookend.play()
+    enc_lowergarden_m07.begin_minions()
+    sleep_until(sp_cinematic_bookend.done())
+    sp_specops_heart.place_all()

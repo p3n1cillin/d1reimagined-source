@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_mars_m01_valley\act_mars_m01_valley\act_mars_m01_valley_mission4.esp
+#
+# Phase 4, phase_checkpoint: the way to the Cabal checkpoint and the console. Two objectives in
+# the order one run of the live capture shows them: goto (a volume with its own trigger; served in
+# slices 144 and then 24) and the console (served in 24; its placement sp_placement_console is an
+# object with its filter in the checkpoint bundle). The road, overlook and bunker squads of
+# enc_checkpoint_m01 (served on the entry to 24, in that order, behind the triggers pt_road,
+# pt_front and pt_bunker; which trigger starts which group is read from the names, ours) are
+# placed as the console objective starts; it is done once a player has used the placement (ours).
+# The music trigger (pt_checkpoint_music_start) is a row of the phase bundle outside every phase
+# and is not written.
+
+act_mars_m01_valley_goto sp_objective_goto
+act_mars_m01_valley_objective sp_objective_console
+encounter_handle enc_checkpoint_m01
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sp_objective_goto.announce()
+    sleep_until(sp_objective_goto.reached())
+    sp_objective_goto.finish()
+    sp_objective_console.announce()
+    enc_checkpoint_m01.begin_road()
+    enc_checkpoint_m01.arm_console()
+    sleep_until(enc_checkpoint_m01.console_used())
+    sp_objective_console.finish()

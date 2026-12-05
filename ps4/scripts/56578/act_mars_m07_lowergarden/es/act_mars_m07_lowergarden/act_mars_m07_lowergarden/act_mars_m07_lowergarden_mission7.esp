@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_mars_m07_lowergarden\act_mars_m07_lowergarden\act_mars_m07_lowergarden_mission7.esp
+#
+# Phase 7, phase_lowergarden_hopdown: the first of the three final kills. One objective, kill: one
+# run of the live capture lists its row and never shows it active, so its place after the
+# cinematic is inferred (ours). It is done once the waves of the cinematic are dead and the first
+# heart minotaur (sq_bg_mino_a of enc_lowergarden_m07) placed here is dead (ours; the three heart
+# squads line up with the three kill objectives, which is read from the names).
+
+act_mars_m07_lowergarden_objective sp_objective_kill
+encounter_handle enc_lowergarden_m07
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sp_objective_kill.announce()
+    sleep_until(enc_lowergarden_m07.minions_cleared())
+    enc_lowergarden_m07.place_mino_a()
+    sleep_until(enc_lowergarden_m07.mino_a_dead())
+    sp_objective_kill.finish()

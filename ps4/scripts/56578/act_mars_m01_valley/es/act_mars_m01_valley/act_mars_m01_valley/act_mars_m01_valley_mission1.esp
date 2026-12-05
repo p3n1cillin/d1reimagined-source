@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_mars_m01_valley\act_mars_m01_valley\act_mars_m01_valley_mission1.esp
+#
+# Phase 1, phase_plains_cinematic: the start, so once the party is ready the activity goes live
+# here. Inferred: the phase row holds one cutscene (sp_cinematic_bookend) and no objective, and
+# one run of the live capture never shows type-60 rows or cinematic state; it is placed first
+# because the first objective of that run belongs to the next phase. The cutscene plays for the
+# party and the phase ends when it is done (a player watching or skipping it). What it shows is
+# not written.
+
+act_mars_m01_valley_cutscene sp_cinematic_bookend
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    sp_cinematic_bookend.play()
+    sleep_until(sp_cinematic_bookend.done())
