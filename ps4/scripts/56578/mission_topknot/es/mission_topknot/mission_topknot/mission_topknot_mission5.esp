@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_topknot\mission_topknot\mission_topknot_mission5.esp
+#
+# Phase 5, phase_topknot_henchmen_tower: the henchmen. Two objectives, pursue_oryx_tower and
+# kill_henchmen (no trigger of its own), both in slice 136. One run of the live capture shows the
+# tower objectives overlap in time; here they run one after the other (ours). The first is
+# announced and done once the Oryx spawn line trigger (oryx_spawn_line_trigger, with its volume;
+# the bundle bundle_a8d24bcb) has fired (inferred from the name; trigger firing is never on the
+# wire) after the visage squad is placed (ours). The second is announced in that run but never
+# shown active: it is scripted as reached, labelled so; its squads (the gladiator and ogre, then
+# the arena anchors and minion, in the order that run shows them change) are placed one step at a
+# time, each once the one before is dead (ours). The phase's quarantine monitor and trigger and
+# the look trigger and points are not written.
+
+mission_topknot_objective pursue_oryx_tower
+mission_topknot_objective kill_henchmen
+encounter_handle bundle_9caeadd0
+encounter_handle bundle_a8d24bcb
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pursue_oryx_tower.announce()
+    bundle_9caeadd0.place_visage()
+    sleep_until(bundle_a8d24bcb.oryx_line_crossed())
+    pursue_oryx_tower.finish()
+    kill_henchmen.announce()
+    bundle_9caeadd0.begin_henchmen()
+    sleep_until(bundle_9caeadd0.henchmen_cleared())
+    kill_henchmen.finish()

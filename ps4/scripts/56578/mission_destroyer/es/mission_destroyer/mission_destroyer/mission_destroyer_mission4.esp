@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_destroyer\mission_destroyer\mission_destroyer_mission4.esp
+#
+# Phase 4, kraken_block_phase: the Kraken. One objective, kill_kraken (no trigger of its own),
+# active in slice 0. The block's last squads in the order one run of the live capture shows them
+# change (the Kraken, then the twenty swarm squads one after another, then six and two Kraken
+# adds) are placed as it starts; the swarm squads and the adds are placed one step at a time, each
+# once the one before is dead (ours), and the objective is done once the Kraken's squad is dead
+# (ours: what counts is not observed). The bubbling tar object, which that run shows change during
+# the fight, is placed as the fight starts (ours: what changes is not observed). The phase's
+# Kraken point is not written.
+
+mission_destroyer_objective kill_kraken
+encounter_handle bundle_b3cdc348
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    kill_kraken.announce()
+    bundle_b3cdc348.begin_kraken()
+    sleep_until(bundle_b3cdc348.kraken_cleared())
+    kill_kraken.finish()

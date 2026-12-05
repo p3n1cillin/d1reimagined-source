@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_toaster\mission_toaster\mission_toaster_mission2.esp
+#
+# Phase 2, assassinate_hold_phase: the hold. Two objectives in the order one run of the live
+# capture shows them: goto_volume_hold (a volume with its own trigger; active in slice 8 and then
+# in 96: done when the party is in the volume is inferred from the row names) and kill_ai (active
+# in slice 96). The hold's bundle (bundle_438dbb7b, served on the entry to slice 96) places its
+# squads in the four steps that run shows them change, each once the one before is dead (ours:
+# that the steps are sequential is not observed), as the second objective starts; it is done once
+# the last step is dead (ours: what counts is not observed). The phase's hold trigger and
+# navigation and the hold location are not written.
+
+mission_toaster_goto goto_volume_hold
+mission_toaster_objective kill_ai
+encounter_handle bundle_438dbb7b
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    goto_volume_hold.announce()
+    sleep_until(goto_volume_hold.reached())
+    goto_volume_hold.finish()
+    kill_ai.announce()
+    bundle_438dbb7b.begin_hold()
+    sleep_until(bundle_438dbb7b.hold_cleared())
+    kill_ai.finish()
