@@ -56,6 +56,18 @@ int main() {
     EXPECT(p.ok && p.folder == (tmp / "a" / "CUSA00219").generic_string());
     makeDump(tmp / "renamed");  // a folder with eboot.bin, whatever its name
     EXPECT(pickDumpFolder(tmp / "renamed").ok);
+    // Another known region's folder (Europe, CUSA00568) is picked the same way; an unknown id is not a title folder.
+    makeDump(tmp / "eu" / "CUSA00568");
+    p = pickDumpFolder(tmp / "eu");
+    EXPECT(p.ok && p.folder == (tmp / "eu" / "CUSA00568").generic_string());
+    EXPECT(pickDumpFolder(tmp / "eu" / "CUSA00568").ok);
+    makeDump(tmp / "unk" / "CUSA99999");
+    p = pickDumpFolder(tmp / "unk");
+    EXPECT(!p.ok && p.error.find("title folder") != std::string::npos);
+    EXPECT(std::string(knownTitleRegion("CUSA00568")) == "EU" && std::string(knownTitleRegion("cusa00219")) == "US");
+    EXPECT(knownTitleRegion("CUSA99999") == nullptr && knownTitleRegion("") == nullptr);
+    EXPECT(titleIdFromParamSfoDetail("D:/g/CUSA00568/sce_sys/param.sfo (CUSA00568, update 01.33)") == "CUSA00568");
+    EXPECT(titleIdFromParamSfoDetail("x (CUSA99999, update 01.33)").empty() && titleIdFromParamSfoDetail("no parens").empty());
     // Parent with none, with two, and an incomplete one.
     fs::create_directories(tmp / "empty");
     p = pickDumpFolder(tmp / "empty");

@@ -823,6 +823,14 @@ class DumpRegion(unittest.TestCase):
         self.assertFalse(c['param_sfo']['ok'])
         self.assertIn('unreadable param.sfo', c['param_sfo']['detail'])
 
+    def test_readiness_check_names_a_known_region_on_a_pin_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = Layout(tmp, eboot=b'some other build', sfo=make_sfo(title_id='CUSA00568'))
+            r = pwsh(['-File', str(FULL_GAME), '-DryRun', '-Json', '-Profile', str(SESSION_PROFILE), '-Name', 'tester1'], lay.env())
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            text = ' | '.join(json.loads(r.stdout)['problems'])
+            self.assertIn("not build later-56578's pinned image; this dump is CUSA00568 (Europe/Germany); its executable differs", text)
+
     def test_readiness_check_adds_the_title_to_a_pin_failure(self):
         with tempfile.TemporaryDirectory() as tmp:
             lay = Layout(tmp, eboot=b'some other build', sfo=make_sfo(title_id='CUSA99999'))

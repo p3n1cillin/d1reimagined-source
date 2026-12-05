@@ -402,7 +402,8 @@ if ($registry) {
         $pin = if ($ok) { $i = Get-Item -LiteralPath $eboot; $i.Length -eq $entry.launch_bytes -and (Get-FileHash -LiteralPath $eboot).Hash.ToLowerInvariant() -eq $entry.launch_sha256 } else { $false }
         $sfo = Join-Path (Split-Path $eboot) 'sce_sys/param.sfo'
         $dumpMismatch = if ($Tester -and (Test-Path -LiteralPath $sfo -PathType Leaf)) { Get-D1DumpMismatch $sfo $entry } else { $null }
-        Need 'eboot' $eboot ($ok -and $pin) $(if (-not $ok) { "build $buildId" } elseif (-not $pin) { "not build $buildId's pinned image$(if ($dumpMismatch) { "; $($dumpMismatch.Hint)" })" } else { "build $buildId ($($entry.build_label)), pin ok" })
+        $regionNote = if ($Tester -and (Test-Path -LiteralPath $sfo -PathType Leaf)) { Get-D1RegionNote $sfo $entry } else { $null }
+        Need 'eboot' $eboot ($ok -and $pin) $(if (-not $ok) { "build $buildId" } elseif (-not $pin) { "not build $buildId's pinned image$(if ($dumpMismatch) { "; $($dumpMismatch.Hint)" } elseif ($regionNote) { "; $regionNote" })" } else { "build $buildId ($($entry.build_label)), pin ok" })
         Need 'content (param.sfo beside the eboot)' $sfo (Test-Path -LiteralPath $sfo -PathType Leaf)
         $man = if ($Tester) { Get-D1ManifestPath } else { Join-Path $loc.WORKSPACE $entry.manifest }
         $mok = Test-Path -LiteralPath $man -PathType Leaf

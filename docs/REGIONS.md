@@ -54,7 +54,6 @@ differs. The report also names the region of a known title id.
 
 ## TODO
 
-- Emulator fork: gate on the game's executable or accept the Europe serial (CUSA00568) as well as CUSA00219, so a
-  region setup accepts also starts. Until then Europe does not start even with a matching executable.
-- `tools/ps4_setup/d1-full-game.ps1` (the start-time readiness check) could name a known region on a pin failure the way
-  `d1-tester-setup.ps1` now does (`Get-D1RegionNote`).
+- Emulator fork: the change to gate on any known Destiny 1 serial (`Core::IsDestiny1Serial`, fork branch
+  `d1-region-serials`) is in review. Until it is merged and deployed, other regions do not start; nothing here claims
+  Europe runs.
