@@ -7,13 +7,14 @@
 # (cave1_h1_squad, cave2_h1_squad of bundle 0x9405a5b0, served from the start until slice 72
 # loads, capture) and the courtyard's door sentries and first summoner (bundle 0x9e35e180, served
 # from the start until slice 8 loads, capture) are placed as the phase starts (ours). Four
-# objective announcements in the capture's order: goto_core, find_path, goto_core again, then
-# goto_core_fallback. What switches between them is not observed. Ours: find_path follows at once
-# and is done at its own trigger; goto_core is announced again; and goto_core_fallback follows
-# after a wait (the capture shows the fallback objectives following their main one after about a
-# minute: the phase's objective_fallback_trigger or a timer, inferred; the 60 s is an open value,
-# ours) and is done at its own trigger. The phase's other trigger sets (platforms, caves,
-# exploring, the ghost prompt) and nav points are not written.
+# objective announcements in the order one run of the live capture shows: goto_core, find_path,
+# goto_core again, then goto_core_fallback. What switches between them is not observed. Ours:
+# find_path follows at once and is done at its own trigger; goto_core is announced again; and
+# goto_core_fallback follows after a wait (one run of the live capture shows each fallback
+# objective after its main one; what brings it is not observed, the phase's
+# objective_fallback_trigger or a timer; the 60 s hold is an open value: ours) and is done at its
+# own trigger. The phase's other trigger sets (platforms, caves, exploring, the ghost prompt) and
+# nav points are not written.
 
 mission_touchdown_goto goto_core
 mission_touchdown_goto find_path

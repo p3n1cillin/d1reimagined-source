@@ -5,8 +5,8 @@
 #
 # Rasputin's vendor: the encounter of goto_rasputin_phase, in the bundle 0xa21381dc (no name found
 # for it). Written: the vendor (sq_rasputin_vendor, member __vendor) and the repairing Fallen
-# (sq_fotc_repairing), the squads the capture serves briefly at the load of slice 144. Not
-# written: the doors' devices, the two performance sensors, the proximity trigger and the
+# (sq_fotc_repairing), the squads one run of the live capture serves briefly at the load of slice
+# 144. Not written: the doors' devices, the two performance sensors, the proximity trigger and the
 # location. Authored from the row names.
 
 @activity_bundle(0xa21381dc)

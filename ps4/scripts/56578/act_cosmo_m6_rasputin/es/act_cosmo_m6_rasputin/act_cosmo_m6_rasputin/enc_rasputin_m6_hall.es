@@ -4,11 +4,12 @@
 # es\act_cosmo_m6_rasputin\act_cosmo_m6_rasputin\enc_rasputin_m6_hall.es
 #
 # The hall: the bundle enc_rasputin_m6_hall (slice set 136, the hall of the core door). Written:
-# the two hall troopers (sq_hall_trooper_a and sq_hall_trooper_b), the squads the capture serves.
-# Not written: the other squads (the hall's knights and thralls, the control room's knight,
-# thralls and troopers), the core door (o_door_core) and its monitor, the announce sequence, the
-# hall triggers (pt_hall, pt_hall_mid, pt_control, pt_core, pt_control_entrance) and the
-# encounter's objective: the capture does not show them, and what places them is not in the rows.
+# the two hall troopers (sq_hall_trooper_a and sq_hall_trooper_b), the squads one run of the live
+# capture serves. Not written: the other squads (the hall's knights and thralls, the control
+# room's knight, thralls and troopers), the core door (o_door_core) and its monitor, the announce
+# sequence, the hall triggers (pt_hall, pt_hall_mid, pt_control, pt_core, pt_control_entrance) and
+# the encounter's objective: one run of the live capture does not show them, and what places them
+# is not in the rows.
 
 @activity_bundle("enc_rasputin_m6_hall")
 squad sq_hall_trooper_a

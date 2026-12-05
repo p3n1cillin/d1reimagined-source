@@ -23,8 +23,8 @@
 #   mission_touchdown_mission6.esp  phase_touchdown_outro              the end (inferred last)
 #
 # The encounters are the mission's own bundles; none has a name found, so each is a file named for
-# its group id. Which phase and objective a squad belongs to is ours; that the capture serves it,
-# and from when to when, is capture (see the README).
+# its group id. Which phase and objective a squad belongs to is ours; that one run of the live
+# capture serves it, and from when to when, is capture (see the README).
 
 @activity_bundle("mission_touchdown")
 # The regions are the slice sets' own (FNV-1 of the names equals the region hashes: shroud is

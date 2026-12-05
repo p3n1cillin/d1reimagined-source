@@ -32,7 +32,7 @@ sp_objective_goto.finish()`,
       name: "moon_m7_phase_selection",
       region: "selection",
       short: "goto the selection (through Strength)",
-      comment: `the way to the selection chamber. One objective, goto (a volume with its own trigger): active in slice 24 and then 88, strength (capture). The two exploders of the strength bundle (sq_m7_exploder1 and sq_m7_exploder2), the squads the capture serves on the load of slice 88, are placed as the objective starts (ours; whether they must die is not observed). The phase's monitor pm_selection is declared; its dialogue trigger (pt_selection_phase_dialog_a) is not written.`,
+      comment: `the way to the selection chamber. One objective, goto (a volume with its own trigger): active in slice 24 and then 88, strength (capture). The two exploders of the strength bundle (sq_m7_exploder1 and sq_m7_exploder2), the squads one run of the live capture serves on the load of slice 88, are placed as the objective starts (ours; whether they must die is not observed). The phase's monitor pm_selection is declared; its dialogue trigger (pt_selection_phase_dialog_a) is not written.`,
       objectives: ["sp_objective_goto"],
       monitors: ["pm_selection"],
       decls: [["location", "selection"]],
@@ -46,7 +46,7 @@ sp_objective_goto.finish()`,
       name: "moon_m7_phase_selection_hall",
       region: "selection",
       short: "goto the hall, the twist",
-      comment: `the hall of the selection. One objective, goto (a volume with its own trigger), active in slice 80 (capture). The left and right twist troopers of the selection bundle (sq_twist_left_trooper and sq_twist_right_trooper), the squads the capture serves, are placed as the objective starts (ours; which slice load they came with, and whether they must die, is not observed).`,
+      comment: `the hall of the selection. One objective, goto (a volume with its own trigger), active in slice 80 (capture). The left and right twist troopers of the selection bundle (sq_twist_left_trooper and sq_twist_right_trooper), the squads one run of the live capture serves, are placed as the objective starts (ours; which slice load they came with, and whether they must die, is not observed).`,
       objectives: ["sp_objective_goto"],
       encs: [SEL],
       body: `sp_objective_goto.announce()
@@ -58,7 +58,7 @@ sp_objective_goto.finish()`,
       name: "moon_m7_phase_selection_boss",
       region: "selection",
       short: "kill the boss (Crota)",
-      comment: `the boss. One objective, kill (no trigger of its own), active in slice 80 (capture). The phase's Crota trigger (pt_crota, volume tv_crota) is declared and is what the script waits on: the objective is done a short time after the party has entered it. The 10 s wait is an open value, a placeholder of ours: the boss is not a squad of the bundle the capture serves and nothing in the rows or the capture says what kills it. The arena volume and its nav point are not written.`,
+      comment: `the boss. One objective, kill (no trigger of its own), active in slice 80 (capture). The phase's Crota trigger (pt_crota, volume tv_crota) is declared and is what the script waits on: the objective is done a short time after the party has entered it. The 10 s wait is an open value, a placeholder of ours: the boss is not a squad of the bundle one run of the live capture serves and nothing in the rows or the capture says what kills it. The arena volume and its nav point are not written.`,
       objectives: ["sp_objective_kill"],
       trigs: ["pt_crota"],
       body: `sp_objective_kill.announce()
@@ -71,7 +71,7 @@ sp_objective_kill.finish()`,
       region: "selection",
       short: "the end (inferred)",
       outro: true,
-      comment: `the end of the mission. Inferred: the phase row has no objective and no other row; it is placed after the boss (the capture shows no phase after it). The phase waits a short time and completes the activity. The lifetime then ends the game after the results (30 follows the #506 scripts' usage, unverified; the restored scripts were not read for this folder).`,
+      comment: `the end of the mission. Inferred: the phase row has no objective and no other row; it is placed after the boss (one run of the live capture shows no phase after it). The phase waits a short time and completes the activity. The lifetime then ends the game after the results (30 follows the #506 scripts' usage, unverified; the restored scripts were not read for this folder).`,
       objectives: [],
       body: `sleep(3)  # ours
 set_activity_complete()`,
@@ -80,7 +80,7 @@ set_activity_complete()`,
   encounters: [
     {
       bundle: SEL,
-      header: `The selection chamber: the bundle ${SEL} (slice set 80). Written: the left and right twist troopers (sq_twist_left_trooper, sq_twist_right_trooper), the squads the capture serves. Not written: the rest of the bundle (the twist knights and troopers, the hall's knights and troopers, the cave, the deck and its ogre, the arena squads with their wizards, the arena minions, the Crota thrall spawns, the oversoul prefab, the flame sequences, the enforcers, the triggers and monitors): the capture does not serve them and what places them is not in the rows.`,
+      header: `The selection chamber: the bundle ${SEL} (slice set 80). Written: the left and right twist troopers (sq_twist_left_trooper, sq_twist_right_trooper), the squads one run of the live capture serves. Not written: the rest of the bundle (the twist knights and troopers, the hall's knights and troopers, the cave, the deck and its ogre, the arena squads with their wizards, the arena minions, the Crota thrall spawns, the oversoul prefab, the flame sequences, the enforcers, the triggers and monitors): one run of the live capture does not serve them and what places them is not in the rows.`,
       body(e) {
         return `def place_twist():
     ${e.P("sq_twist_left_trooper", "sq_twist_right_trooper")}`;
@@ -88,7 +88,7 @@ set_activity_complete()`,
     },
     {
       bundle: STR,
-      header: `Strength: the bundle ${STR} (slice set 88). Written: the first two exploders (sq_m7_exploder1 and sq_m7_exploder2), the squads the capture serves on the load of slice 88. Not written: the other four exploders, the shriekers, the wizard, the strength triggers and monitors: the capture does not serve them and what places them is not in the rows.`,
+      header: `Strength: the bundle ${STR} (slice set 88). Written: the first two exploders (sq_m7_exploder1 and sq_m7_exploder2), the squads one run of the live capture serves on the load of slice 88. Not written: the other four exploders, the shriekers, the wizard, the strength triggers and monitors: one run of the live capture does not serve them and what places them is not in the rows.`,
       body(e) {
         return `def place_exploders():
     ${e.P("sq_m7_exploder1", "sq_m7_exploder2")}`;

@@ -7,8 +7,8 @@
 # One objective, goto the vendor (a volume with its own trigger): active from the start slice 88
 # and done around the entry to slice 136, rasputin (capture). The vendor's squad
 # (sq_rasputin_vendor, member __vendor) and the repairing Fallen (sq_fotc_repairing), the two
-# squads the capture serves briefly at the load of slice 144, are placed as the objective starts
-# (ours; the vendor's machine, doors and performance sensors are not written).
+# squads one run of the live capture serves briefly at the load of slice 144, are placed as the
+# objective starts (ours; the vendor's machine, doors and performance sensors are not written).
 
 mission_turing_goto goto_rasputin_vendor
 encounter_handle bundle_a21381dc

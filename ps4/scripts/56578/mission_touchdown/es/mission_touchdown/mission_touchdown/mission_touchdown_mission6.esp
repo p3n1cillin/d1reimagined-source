@@ -4,10 +4,10 @@
 # es\mission_touchdown\mission_touchdown\mission_touchdown_mission6.esp
 #
 # Phase 6, phase_touchdown_outro: the end of the mission. Inferred: the phase row has no objective
-# and no other row; it is placed last (the capture shows the activity completing after the last
-# objective). The phase waits a short time and completes the activity. The lifetime then ends the
-# game after the results (30 follows the #506 scripts' usage, unverified; the restored scripts
-# were not read for this folder).
+# and no other row; it is placed last (one run of the live capture shows the activity completing
+# after the last objective). The phase waits a short time and completes the activity. The lifetime
+# then ends the game after the results (30 follows the #506 scripts' usage, unverified; the
+# restored scripts were not read for this folder).
 
 
 

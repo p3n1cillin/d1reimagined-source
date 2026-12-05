@@ -5,9 +5,9 @@
 #
 # The road's Fallen and Hive: the encounter of phase_rasputin_vendor_main, in the bundle
 # 0x6071a5f0 (no name found for it). Written: the Fallen road squad (sq_fallen_road01) and the
-# Hive road squad (sq_hive_road01), the two squads the capture serves until slice 136 loads. Not
-# written: the Hive sea squads, the small cave ambient, the shore door device and the monitors.
-# Authored from the row names.
+# Hive road squad (sq_hive_road01), the two squads one run of the live capture serves until slice
+# 136 loads. Not written: the Hive sea squads, the small cave ambient, the shore door device and
+# the monitors. Authored from the row names.
 
 @activity_bundle(0x6071a5f0)
 squad sq_fallen_road01

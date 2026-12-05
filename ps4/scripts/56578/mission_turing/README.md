@@ -38,7 +38,7 @@ an arrangement we chose; **inferred** = a reading of ours with the way to confir
 
 **Two objectives of the last phase are not scripted.** `goto_door` and `malice_objective` of `open_door_mind_a_phase` are NEVER seen in that run (open); the script announces `goto_elevator` and completes after it.
 
-**The squads are the ones the capture serves.** The vendor and the repairing Fallen (briefly, at the load of slice 144), the front and mid snipers of the Rasputin bundle, the crypt's centurion and psion, and, on the load of slice 128, the entry's upper and lower snipers. Where and when each is placed is ours; `clear_taken` is done once the entry's two snipers are dead (ours).
+**The squads are the ones one run of the live capture serves.** The vendor and the repairing Fallen (briefly, at the load of slice 144), the front and mid snipers of the Rasputin bundle, the crypt's centurion and psion, and, on the load of slice 128, the entry's upper and lower snipers. Where and when each is placed is ours; `clear_taken` is done once the entry's two snipers are dead (ours).
 
 **No community source was consulted.** Every flow below is read from row names and is labelled ours or inferred.
 
@@ -74,14 +74,14 @@ Regions: the first phase plays in the start slice (its goto is done around the e
 ## Replay
 
 Against the content export, with the lab assist (20 s) releasing the player-only waits: `goto_rasputin_phase` begins at 0 s, `goto_mind_a_phase` 23, `chase_echo_mind_a_phase` 46, `chase_echo_checkpoint_mind_a_phase` 68, `clear_taken_mind_a_phase` 91, `open_door_mind_a_phase` 115, `activity_complete` at about 141 s with 6 assists. Most of it is assist waits where a player would be the real wait.
-The test also checks that every declared member (37 of them) is a row of its bundle with the row type of its native type, and that the objectives are announced in the capture's order.
+The test also checks that every declared member (37 of them) is a row of its bundle with the row type of its native type, and that the objectives are announced in the order one run of the live capture shows.
 
 ## Values that are not content rows
 
 - 15 s: how long an objective's incoming and completion lines may hold it (`*_objective*.esu`, `*_goto*.esu`). Open value, placeholder of ours.
 - 30 s: how long a boss's `is_alive()` is waited on before its death is (so a boss killed before it is seen standing does not hang a phase). Ours.
 - 3 s: the wait before the activity completes. Ours.
-- Which squads each phase counts, and where and when each is placed, are ours (the capture serves them and says no more).
+- Which squads each phase counts, and where and when each is placed, are ours (one run of the live capture serves them and says no more).
 
 ## Not observable (open)
 

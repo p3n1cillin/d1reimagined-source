@@ -4,7 +4,7 @@
 # es\mission_turing\mission_turing\mission_turing_mission5.esp
 #
 # Phase 5, clear_taken_mind_a_phase: clearing the Taken. One objective, clear_taken (no trigger of
-# its own). Ours: it is done once the entry's two snipers the capture serves
+# its own). Ours: it is done once the entry's two snipers one run of the live capture serves
 # (entry_upper_sniper_squad, entry_lower_sniper_squad) are dead; which squads it counts is not
 # observed. The phase's volume (clear_taken_volume) is not written.
 

@@ -4,10 +4,10 @@
 # es\mission_turing\mission_turing\bundle_d6312be4.es
 #
 # Rasputin's hall: the encounter of goto_mind_a_phase, in the bundle 0xd6312be4 (no name found for
-# it). Written: the front and mid snipers (sniper_front_squad, sniper_mid_squad), the squads the
-# capture serves. Not written: the back snipers and anchors, the stairs sniper, the thrall squads
-# and their triggers, the void hop-on, the hazard filter, the doors and the crypt lights. Authored
-# from the row names.
+# it). Written: the front and mid snipers (sniper_front_squad, sniper_mid_squad), the squads one
+# run of the live capture serves. Not written: the back snipers and anchors, the stairs sniper,
+# the thrall squads and their triggers, the void hop-on, the hazard filter, the doors and the
+# crypt lights. Authored from the row names.
 
 @activity_bundle(0xd6312be4)
 squad sniper_front_squad

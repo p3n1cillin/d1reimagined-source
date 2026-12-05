@@ -4,9 +4,9 @@
 # es\mission_turing\mission_turing\bundle_8c776dc2.es
 #
 # The crypt: the encounter of goto_mind_a_phase, in the bundle 0x8c776dc2 (no name found for it).
-# Written: the centurion and the psion (centurion_squad, psion_squad), the squads the capture
-# serves. Not written: the strike doors' devices, the slide hop-on, the centurion spawn trigger
-# and the end music trigger. Authored from the row names.
+# Written: the centurion and the psion (centurion_squad, psion_squad), the squads one run of the
+# live capture serves. Not written: the strike doors' devices, the slide hop-on, the centurion
+# spawn trigger and the end music trigger. Authored from the row names.
 
 @activity_bundle(0x8c776dc2)
 squad centurion_squad
