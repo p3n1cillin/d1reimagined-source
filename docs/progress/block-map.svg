@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="770" viewBox="0 0 880 770" role="img" aria-label="Block map: one square per activity, by kind and state" font-family='system-ui, -apple-system, "Segoe UI", sans-serif'>
 <title>Block map: one square per activity, by kind and state</title>
-<desc>One square per activity row (653), grouped by kind, ordered by activity index. States: works in game 3, partial 43, offline only 405, stub 202, missing 0.</desc>
+<desc>One square per activity row (653), grouped by kind, ordered by activity index. States: works in game 3, partial 51, offline only 430, stub 169, missing 0.</desc>
 <style>
 :root{--surface:#fcfcfb;--ink:#0b0b0b;--ink2:#52514e;--muted:#898781;--base:#c3c2b7;--grid:#e1e0d9;--stroke:#c3c2b7;--s0:#104281;--t0:#ffffff;--s1:#256abf;--t1:#ffffff;--s2:#5598e7;--t2:#0b0b0b;--s3:#86b6ef;--t3:#0b0b0b;--s4:#e1e0d9;--t4:#0b0b0b}
 @media (prefers-color-scheme: dark){:root{--surface:#1a1a19;--ink:#f0efec;--ink2:#c3c2b7;--muted:#898781;--base:#383835;--grid:#2c2c2a;--stroke:#383835;--s0:#cde2fb;--t0:#0b0b0b;--s1:#86b6ef;--t1:#0b0b0b;--s2:#3987e5;--t2:#0b0b0b;--s3:#1c5cab;--t3:#ffffff;--s4:#2c2c2a;--t4:#ffffff}}
@@ -25,7 +25,7 @@
 <text x="488" y="64" class="ink2" font-size="12">stub</text>
 <rect class="f4" x="620" y="54" width="12" height="12" rx="2"/>
 <text x="638" y="64" class="ink2" font-size="12">missing</text>
-<text x="20" y="106" class="ink" font-size="12" font-weight="bold">Story missions (158): 27 partial, 78 offline only, 53 stub</text>
+<text x="20" y="106" class="ink" font-size="12" font-weight="bold">Story missions (158): 29 partial, 108 offline only, 21 stub</text>
 <rect class="f1" x="20" y="116" width="12" height="12" rx="2" data-state="partial" data-id="164"><title>164 A Guardian Rises: partial</title></rect>
 <rect class="f1" x="34" y="116" width="12" height="12" rx="2" data-state="partial" data-id="166"><title>166 Restoration: partial</title></rect>
 <rect class="f1" x="48" y="116" width="12" height="12" rx="2" data-state="partial" data-id="168"><title>168 The Dark Within: partial</title></rect>
@@ -38,17 +38,17 @@
 <rect class="f2" x="146" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="175"><title>175 The Dark Beyond: offline only</title></rect>
 <rect class="f1" x="160" y="116" width="12" height="12" rx="2" data-state="partial" data-id="176"><title>176 The World's Grave: partial</title></rect>
 <rect class="f2" x="174" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="177"><title>177 The World's Grave: offline only</title></rect>
-<rect class="f3" x="188" y="116" width="12" height="12" rx="2" data-state="stub" data-id="178"><title>178 The Sword of Crota: stub</title></rect>
+<rect class="f2" x="188" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="178"><title>178 The Sword of Crota: offline only</title></rect>
 <rect class="f2" x="202" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="179"><title>179 The Sword of Crota: offline only</title></rect>
 <rect class="f1" x="216" y="116" width="12" height="12" rx="2" data-state="partial" data-id="180"><title>180 Chamber of Night: partial</title></rect>
 <rect class="f2" x="230" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="181"><title>181 Chamber of Night: offline only</title></rect>
-<rect class="f2" x="244" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="182"><title>182 Shrine of Oryx: offline only</title></rect>
+<rect class="f1" x="244" y="116" width="12" height="12" rx="2" data-state="partial" data-id="182"><title>182 Shrine of Oryx: partial</title></rect>
 <rect class="f2" x="258" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="183"><title>183 Shrine of Oryx: offline only</title></rect>
 <rect class="f1" x="272" y="116" width="12" height="12" rx="2" data-state="partial" data-id="184"><title>184 A Stranger's Call: partial</title></rect>
 <rect class="f2" x="286" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="185"><title>185 A Stranger's Call: offline only</title></rect>
 <rect class="f1" x="300" y="116" width="12" height="12" rx="2" data-state="partial" data-id="187"><title>187 Ishtar Collective: partial</title></rect>
 <rect class="f2" x="314" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="188"><title>188 Ishtar Collective: offline only</title></rect>
-<rect class="f2" x="328" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="189"><title>189 The Archive: offline only</title></rect>
+<rect class="f1" x="328" y="116" width="12" height="12" rx="2" data-state="partial" data-id="189"><title>189 The Archive: partial</title></rect>
 <rect class="f2" x="342" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="190"><title>190 The Archive: offline only</title></rect>
 <rect class="f1" x="356" y="116" width="12" height="12" rx="2" data-state="partial" data-id="191"><title>191 Scourge of Winter: partial</title></rect>
 <rect class="f2" x="370" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="192"><title>192 Scourge of Winter: offline only</title></rect>
@@ -68,7 +68,7 @@
 <rect class="f2" x="566" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="208"><title>208 Fist of Crota: offline only</title></rect>
 <rect class="f1" x="580" y="116" width="12" height="12" rx="2" data-state="partial" data-id="209"><title>209 Siege of the Warmind: partial</title></rect>
 <rect class="f2" x="594" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="210"><title>210 Siege of the Warmind: offline only</title></rect>
-<rect class="f3" x="608" y="116" width="12" height="12" rx="2" data-state="stub" data-id="211"><title>211 The Wakening: stub</title></rect>
+<rect class="f2" x="608" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="211"><title>211 The Wakening: offline only</title></rect>
 <rect class="f2" x="622" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="212"><title>212 The Wakening: offline only</title></rect>
 <rect class="f1" x="636" y="116" width="12" height="12" rx="2" data-state="partial" data-id="214"><title>214 A Kell Rising: partial</title></rect>
 <rect class="f2" x="650" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="215"><title>215 A Kell Rising: offline only</title></rect>
@@ -82,27 +82,27 @@
 <rect class="f2" x="762" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="224"><title>224 Wolves' Gambit: offline only</title></rect>
 <rect class="f1" x="776" y="116" width="12" height="12" rx="2" data-state="partial" data-id="235"><title>235 The Coming War: partial</title></rect>
 <rect class="f2" x="790" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="236"><title>236 The Coming War: offline only</title></rect>
-<rect class="f3" x="804" y="116" width="12" height="12" rx="2" data-state="stub" data-id="238"><title>238 Lost to Light: stub</title></rect>
-<rect class="f3" x="818" y="116" width="12" height="12" rx="2" data-state="stub" data-id="239"><title>239 Lost to Light: stub</title></rect>
-<rect class="f3" x="832" y="116" width="12" height="12" rx="2" data-state="stub" data-id="240"><title>240 Summoner's Circle: stub</title></rect>
+<rect class="f2" x="804" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="238"><title>238 Lost to Light: offline only</title></rect>
+<rect class="f2" x="818" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="239"><title>239 Lost to Light: offline only</title></rect>
+<rect class="f2" x="832" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="240"><title>240 Summoner's Circle: offline only</title></rect>
 <rect class="f1" x="846" y="116" width="12" height="12" rx="2" data-state="partial" data-id="241"><title>241 Cayde's Stash: partial</title></rect>
 <rect class="f2" x="20" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="242"><title>242 Cayde's Stash: offline only</title></rect>
-<rect class="f3" x="34" y="130" width="12" height="12" rx="2" data-state="stub" data-id="254"><title>254 Enemy of My Enemy: stub</title></rect>
-<rect class="f3" x="48" y="130" width="12" height="12" rx="2" data-state="stub" data-id="255"><title>255 Enemy of My Enemy: stub</title></rect>
-<rect class="f3" x="62" y="130" width="12" height="12" rx="2" data-state="stub" data-id="259"><title>259 Paradox: stub</title></rect>
-<rect class="f3" x="76" y="130" width="12" height="12" rx="2" data-state="stub" data-id="260"><title>260 Paradox: stub</title></rect>
-<rect class="f3" x="90" y="130" width="12" height="12" rx="2" data-state="stub" data-id="268"><title>268 Last Rites: stub</title></rect>
-<rect class="f3" x="104" y="130" width="12" height="12" rx="2" data-state="stub" data-id="269"><title>269 Last Rites: stub</title></rect>
-<rect class="f3" x="118" y="130" width="12" height="12" rx="2" data-state="stub" data-id="270"><title>270 Outbound Signal: stub</title></rect>
-<rect class="f3" x="132" y="130" width="12" height="12" rx="2" data-state="stub" data-id="271"><title>271 Outbound Signal: stub</title></rect>
-<rect class="f3" x="146" y="130" width="12" height="12" rx="2" data-state="stub" data-id="272"><title>272 Outbound Signal: stub</title></rect>
-<rect class="f3" x="160" y="130" width="12" height="12" rx="2" data-state="stub" data-id="273"><title>273 Regicide: stub</title></rect>
-<rect class="f3" x="174" y="130" width="12" height="12" rx="2" data-state="stub" data-id="274"><title>274 Regicide: stub</title></rect>
-<rect class="f3" x="188" y="130" width="12" height="12" rx="2" data-state="stub" data-id="275"><title>275 The Dreadnaught: stub</title></rect>
+<rect class="f2" x="34" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="254"><title>254 Enemy of My Enemy: offline only</title></rect>
+<rect class="f2" x="48" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="255"><title>255 Enemy of My Enemy: offline only</title></rect>
+<rect class="f2" x="62" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="259"><title>259 Paradox: offline only</title></rect>
+<rect class="f2" x="76" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="260"><title>260 Paradox: offline only</title></rect>
+<rect class="f2" x="90" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="268"><title>268 Last Rites: offline only</title></rect>
+<rect class="f2" x="104" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="269"><title>269 Last Rites: offline only</title></rect>
+<rect class="f2" x="118" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="270"><title>270 Outbound Signal: offline only</title></rect>
+<rect class="f2" x="132" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="271"><title>271 Outbound Signal: offline only</title></rect>
+<rect class="f2" x="146" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="272"><title>272 Outbound Signal: offline only</title></rect>
+<rect class="f2" x="160" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="273"><title>273 Regicide: offline only</title></rect>
+<rect class="f2" x="174" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="274"><title>274 Regicide: offline only</title></rect>
+<rect class="f2" x="188" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="275"><title>275 The Dreadnaught: offline only</title></rect>
 <rect class="f2" x="202" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="276"><title>276 The Dreadnaught: offline only</title></rect>
-<rect class="f3" x="216" y="130" width="12" height="12" rx="2" data-state="stub" data-id="277"><title>277 The Promethean Code: stub</title></rect>
-<rect class="f3" x="230" y="130" width="12" height="12" rx="2" data-state="stub" data-id="278"><title>278 The Promethean Code: stub</title></rect>
-<rect class="f3" x="244" y="130" width="12" height="12" rx="2" data-state="stub" data-id="279"><title>279 The Promethean Code: stub</title></rect>
+<rect class="f2" x="216" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="277"><title>277 The Promethean Code: offline only</title></rect>
+<rect class="f2" x="230" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="278"><title>278 The Promethean Code: offline only</title></rect>
+<rect class="f2" x="244" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="279"><title>279 The Promethean Code: offline only</title></rect>
 <rect class="f3" x="258" y="130" width="12" height="12" rx="2" data-state="stub" data-id="387"><title>387 King of the Mountain: stub</title></rect>
 <rect class="f3" x="272" y="130" width="12" height="12" rx="2" data-state="stub" data-id="388"><title>388 King of the Mountain: stub</title></rect>
 <rect class="f3" x="286" y="130" width="12" height="12" rx="2" data-state="stub" data-id="389"><title>389 The Walls Come Down: stub</title></rect>
@@ -129,15 +129,15 @@
 <rect class="f2" x="580" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="533"><title>533 The Ruling House: offline only</title></rect>
 <rect class="f2" x="594" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="534"><title>534 Queen's Ransom: offline only</title></rect>
 <rect class="f2" x="608" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="536"><title>536 The Coming War: offline only</title></rect>
-<rect class="f3" x="622" y="130" width="12" height="12" rx="2" data-state="stub" data-id="537"><title>537 Lost to Light: stub</title></rect>
+<rect class="f2" x="622" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="537"><title>537 Lost to Light: offline only</title></rect>
 <rect class="f2" x="636" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="538"><title>538 Cayde's Stash: offline only</title></rect>
-<rect class="f3" x="650" y="130" width="12" height="12" rx="2" data-state="stub" data-id="540"><title>540 Enemy of My Enemy: stub</title></rect>
-<rect class="f3" x="664" y="130" width="12" height="12" rx="2" data-state="stub" data-id="542"><title>542 Paradox: stub</title></rect>
-<rect class="f3" x="678" y="130" width="12" height="12" rx="2" data-state="stub" data-id="545"><title>545 Last Rites: stub</title></rect>
-<rect class="f3" x="692" y="130" width="12" height="12" rx="2" data-state="stub" data-id="546"><title>546 Outbound Signal: stub</title></rect>
-<rect class="f3" x="706" y="130" width="12" height="12" rx="2" data-state="stub" data-id="547"><title>547 Regicide: stub</title></rect>
+<rect class="f2" x="650" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="540"><title>540 Enemy of My Enemy: offline only</title></rect>
+<rect class="f2" x="664" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="542"><title>542 Paradox: offline only</title></rect>
+<rect class="f2" x="678" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="545"><title>545 Last Rites: offline only</title></rect>
+<rect class="f2" x="692" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="546"><title>546 Outbound Signal: offline only</title></rect>
+<rect class="f2" x="706" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="547"><title>547 Regicide: offline only</title></rect>
 <rect class="f2" x="720" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="548"><title>548 The Dreadnaught: offline only</title></rect>
-<rect class="f3" x="734" y="130" width="12" height="12" rx="2" data-state="stub" data-id="549"><title>549 The Promethean Code: stub</title></rect>
+<rect class="f2" x="734" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="549"><title>549 The Promethean Code: offline only</title></rect>
 <rect class="f3" x="748" y="130" width="12" height="12" rx="2" data-state="stub" data-id="573"><title>573 Earth and Moon: stub</title></rect>
 <rect class="f3" x="762" y="130" width="12" height="12" rx="2" data-state="stub" data-id="574"><title>574 Mars and Venus: stub</title></rect>
 <rect class="f3" x="776" y="130" width="12" height="12" rx="2" data-state="stub" data-id="575"><title>575 Dark Champions: stub</title></rect>
@@ -159,13 +159,13 @@
 <rect class="f2" x="160" y="144" width="12" height="12" rx="2" data-state="offline only" data-id="591"><title>591 The Ruling House: offline only</title></rect>
 <rect class="f2" x="174" y="144" width="12" height="12" rx="2" data-state="offline only" data-id="592"><title>592 Queen's Ransom: offline only</title></rect>
 <rect class="f2" x="188" y="144" width="12" height="12" rx="2" data-state="offline only" data-id="593"><title>593 The Coming War: offline only</title></rect>
-<rect class="f3" x="202" y="144" width="12" height="12" rx="2" data-state="stub" data-id="594"><title>594 Lost to Light: stub</title></rect>
+<rect class="f2" x="202" y="144" width="12" height="12" rx="2" data-state="offline only" data-id="594"><title>594 Lost to Light: offline only</title></rect>
 <rect class="f2" x="216" y="144" width="12" height="12" rx="2" data-state="offline only" data-id="595"><title>595 Cayde's Stash: offline only</title></rect>
-<rect class="f3" x="230" y="144" width="12" height="12" rx="2" data-state="stub" data-id="596"><title>596 Enemy of My Enemy: stub</title></rect>
-<rect class="f3" x="244" y="144" width="12" height="12" rx="2" data-state="stub" data-id="597"><title>597 Last Rites: stub</title></rect>
-<rect class="f3" x="258" y="144" width="12" height="12" rx="2" data-state="stub" data-id="598"><title>598 Regicide: stub</title></rect>
+<rect class="f2" x="230" y="144" width="12" height="12" rx="2" data-state="offline only" data-id="596"><title>596 Enemy of My Enemy: offline only</title></rect>
+<rect class="f2" x="244" y="144" width="12" height="12" rx="2" data-state="offline only" data-id="597"><title>597 Last Rites: offline only</title></rect>
+<rect class="f2" x="258" y="144" width="12" height="12" rx="2" data-state="offline only" data-id="598"><title>598 Regicide: offline only</title></rect>
 <rect class="f2" x="272" y="144" width="12" height="12" rx="2" data-state="offline only" data-id="599"><title>599 The Dreadnaught: offline only</title></rect>
-<rect class="f3" x="286" y="144" width="12" height="12" rx="2" data-state="stub" data-id="600"><title>600 The Promethean Code: stub</title></rect>
+<rect class="f2" x="286" y="144" width="12" height="12" rx="2" data-state="offline only" data-id="600"><title>600 The Promethean Code: offline only</title></rect>
 <rect class="f3" x="300" y="144" width="12" height="12" rx="2" data-state="stub" data-id="601"><title>601 King of the Mountain: stub</title></rect>
 <rect class="f3" x="314" y="144" width="12" height="12" rx="2" data-state="stub" data-id="602"><title>602 The Walls Come Down: stub</title></rect>
 <rect class="f3" x="328" y="144" width="12" height="12" rx="2" data-state="stub" data-id="603"><title>603 The Plaguelands: stub</title></rect>
@@ -184,7 +184,7 @@
 <rect class="f2" x="510" y="144" width="12" height="12" rx="2" data-state="offline only" data-id="616"><title>616 A Stranger's Call: offline only</title></rect>
 <rect class="f2" x="524" y="144" width="12" height="12" rx="2" data-state="offline only" data-id="617"><title>617 Ishtar Collective: offline only</title></rect>
 <rect class="f2" x="538" y="144" width="12" height="12" rx="2" data-state="offline only" data-id="618"><title>618 Exclusion Zone: offline only</title></rect>
-<text x="20" y="186" class="ink" font-size="12" font-weight="bold">Strikes (215): 12 partial, 197 offline only, 6 stub</text>
+<text x="20" y="186" class="ink" font-size="12" font-weight="bold">Strikes (215): 18 partial, 191 offline only, 6 stub</text>
 <rect class="f2" x="20" y="196" width="12" height="12" rx="2" data-state="offline only" data-id="17"><title>17 Weekly Nightfall Strike: offline only</title></rect>
 <rect class="f2" x="34" y="196" width="12" height="12" rx="2" data-state="offline only" data-id="18"><title>18 Weekly Nightfall Strike: offline only</title></rect>
 <rect class="f2" x="48" y="196" width="12" height="12" rx="2" data-state="offline only" data-id="19"><title>19 Weekly Nightfall Strike: offline only</title></rect>
@@ -247,16 +247,16 @@
 <rect class="f1" x="846" y="196" width="12" height="12" rx="2" data-state="partial" data-id="90"><title>90 The Wretched Eye: partial</title></rect>
 <rect class="f1" x="20" y="210" width="12" height="12" rx="2" data-state="partial" data-id="91"><title>91 Sepiks Perfected: partial</title></rect>
 <rect class="f1" x="34" y="210" width="12" height="12" rx="2" data-state="partial" data-id="92"><title>92 The Abomination Heist: partial</title></rect>
-<rect class="f2" x="48" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="288"><title>288 Fallen S.A.B.E.R.: offline only</title></rect>
+<rect class="f1" x="48" y="210" width="12" height="12" rx="2" data-state="partial" data-id="288"><title>288 Fallen S.A.B.E.R.: partial</title></rect>
 <rect class="f2" x="62" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="289"><title>289 Fallen S.A.B.E.R.: offline only</title></rect>
 <rect class="f2" x="76" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="290"><title>290 Fallen S.A.B.E.R.: offline only</title></rect>
-<rect class="f2" x="90" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="291"><title>291 The Sunless Cell: offline only</title></rect>
+<rect class="f1" x="90" y="210" width="12" height="12" rx="2" data-state="partial" data-id="291"><title>291 The Sunless Cell: partial</title></rect>
 <rect class="f2" x="104" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="292"><title>292 The Sunless Cell: offline only</title></rect>
 <rect class="f2" x="118" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="293"><title>293 The Sunless Cell: offline only</title></rect>
-<rect class="f2" x="132" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="294"><title>294 Shield Brothers: offline only</title></rect>
+<rect class="f1" x="132" y="210" width="12" height="12" rx="2" data-state="partial" data-id="294"><title>294 Shield Brothers: partial</title></rect>
 <rect class="f2" x="146" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="295"><title>295 Shield Brothers: offline only</title></rect>
 <rect class="f2" x="160" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="296"><title>296 Shield Brothers: offline only</title></rect>
-<rect class="f2" x="174" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="297"><title>297 Echo Chamber: offline only</title></rect>
+<rect class="f1" x="174" y="210" width="12" height="12" rx="2" data-state="partial" data-id="297"><title>297 Echo Chamber: partial</title></rect>
 <rect class="f2" x="188" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="300"><title>300 The Undying Mind: offline only</title></rect>
 <rect class="f2" x="202" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="302"><title>302 The Devils' Lair: offline only</title></rect>
 <rect class="f2" x="216" y="210" width="12" height="12" rx="2" data-state="offline only" data-id="303"><title>303 The Will of Crota: offline only</title></rect>
@@ -360,13 +360,13 @@
 <rect class="f2" x="748" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="517"><title>517 The Wretched Eye: offline only</title></rect>
 <rect class="f2" x="762" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="518"><title>518 Sepiks Perfected: offline only</title></rect>
 <rect class="f2" x="776" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="519"><title>519 The Abomination Heist: offline only</title></rect>
-<rect class="f2" x="790" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="555"><title>555 The Shadow Thief: offline only</title></rect>
+<rect class="f1" x="790" y="224" width="12" height="12" rx="2" data-state="partial" data-id="555"><title>555 The Shadow Thief: partial</title></rect>
 <rect class="f2" x="804" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="556"><title>556 The Shadow Thief: offline only</title></rect>
 <rect class="f2" x="818" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="557"><title>557 The Shadow Thief: offline only</title></rect>
 <rect class="f2" x="832" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="558"><title>558 The Nexus: offline only</title></rect>
 <rect class="f2" x="846" y="224" width="12" height="12" rx="2" data-state="offline only" data-id="559"><title>559 The Nexus: offline only</title></rect>
 <rect class="f2" x="20" y="238" width="12" height="12" rx="2" data-state="offline only" data-id="560"><title>560 The Nexus: offline only</title></rect>
-<rect class="f2" x="34" y="238" width="12" height="12" rx="2" data-state="offline only" data-id="561"><title>561 The Will of Crota: offline only</title></rect>
+<rect class="f1" x="34" y="238" width="12" height="12" rx="2" data-state="partial" data-id="561"><title>561 The Will of Crota: partial</title></rect>
 <rect class="f2" x="48" y="238" width="12" height="12" rx="2" data-state="offline only" data-id="562"><title>562 The Will of Crota: offline only</title></rect>
 <rect class="f2" x="62" y="238" width="12" height="12" rx="2" data-state="offline only" data-id="563"><title>563 The Will of Crota: offline only</title></rect>
 <rect class="f2" x="76" y="238" width="12" height="12" rx="2" data-state="offline only" data-id="564"><title>564 The Shadow Thief: offline only</title></rect>
@@ -574,13 +574,13 @@
 <rect class="f2" x="258" y="474" width="12" height="12" rx="2" data-state="offline only" data-id="552"><title>552 Iron Temple: offline only</title></rect>
 <rect class="f2" x="272" y="474" width="12" height="12" rx="2" data-state="offline only" data-id="553"><title>553 Vestian Outpost: offline only</title></rect>
 <rect class="f2" x="286" y="474" width="12" height="12" rx="2" data-state="offline only" data-id="554"><title>554 The Lighthouse: offline only</title></rect>
-<text x="20" y="516" class="ink" font-size="12" font-weight="bold">Cinematics (12): 3 works in game, 3 offline only, 6 stub</text>
+<text x="20" y="516" class="ink" font-size="12" font-weight="bold">Cinematics (12): 3 works in game, 4 offline only, 5 stub</text>
 <rect class="f0" x="20" y="526" width="12" height="12" rx="2" data-state="works in game" data-id="165"><title>165 A Guardian Rises: works in game</title></rect>
 <rect class="f0" x="34" y="526" width="12" height="12" rx="2" data-state="works in game" data-id="167"><title>167 The Speaker: works in game</title></rect>
 <rect class="f0" x="48" y="526" width="12" height="12" rx="2" data-state="works in game" data-id="186"><title>186 The Awoken: works in game</title></rect>
 <rect class="f2" x="62" y="526" width="12" height="12" rx="2" data-state="offline only" data-id="195"><title>195 A Key Awaits: offline only</title></rect>
 <rect class="f2" x="76" y="526" width="12" height="12" rx="2" data-state="offline only" data-id="206"><title>206 A Hero's Return: offline only</title></rect>
-<rect class="f3" x="90" y="526" width="12" height="12" rx="2" data-state="stub" data-id="230"><title>230 Lost to Light: stub</title></rect>
+<rect class="f2" x="90" y="526" width="12" height="12" rx="2" data-state="offline only" data-id="230"><title>230 Lost to Light: offline only</title></rect>
 <rect class="f3" x="104" y="526" width="12" height="12" rx="2" data-state="stub" data-id="231"><title>231 Oryx Triumphant: stub</title></rect>
 <rect class="f3" x="118" y="526" width="12" height="12" rx="2" data-state="stub" data-id="233"><title>233 (unnamed): stub</title></rect>
 <rect class="f2" x="132" y="526" width="12" height="12" rx="2" data-state="offline only" data-id="234"><title>234 The Coming War: offline only</title></rect>
