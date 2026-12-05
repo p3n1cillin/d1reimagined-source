@@ -217,6 +217,30 @@ In game (build 56578, runs gc4 and gc5, A Guardian Rises from the start):
 - the loop walked the Breach route itself to the investigate-the-wall and weapon triggers (phase 3).
 The routes are recordings kept outside the repository.
 
+## Walking into a raid phase's region (`region_aim.py`)
+
+`region_aim.py WORLD --phase N [--from X,Y[,Z] | --from phase:M] [--out DIR] [--navmesh CACHE] [--tables DIR]` plans, offline, the
+walk the lab player takes into phase N's region instead of the forced teleport (which crashes the client). It prints:
+- the region: the slice set. The world script's own `@phase("name", "region")` line gives the region name, and its
+  FNV-1 is the region hash of the world's slice sets in `ps4/fixtures/56578/worlds/slice-sets.tsv`. The phase index is
+  the position in the script (venus_raid_1: 4 is `bridge_phase03` in 128, 5 is `pit_phase01` in 136). `--regions P:R`
+  overrides, as the activity table's `regions=` does;
+- an aim point: a mesh floor point inside the phase's own trigger volume (`<phase>.tv_*` rows of the
+  `d1-mission-objects.py` table; `tv_start`, else an `encounter` volume, else the first; quarantine, temp, container
+  and kill volumes are skipped; a phase with no volume of its own takes another phase's of the same region and says so).
+  This is a lab stand-in, not game data;
+- the nav tiles and the island of the aim point. Tiles are matched by geometry (at least `--min-hits` polygon
+  centres inside the script phases' volumes), because the nav index has no world column and no tag names a raid's
+  tiles; `--tiles` names them by hand. Give the cache of one destination only
+  (`d1-navmesh.py extract --family venus_destination --cache DIR`), since other destinations' tiles overlap in world
+  coordinates;
+- a route over those tiles, planned with no unchecked crossings first, then with 2 m ones (`--bridge 0,2.0`), written
+  to `DIR/<phase name>.json` in the list-of-`[x, y, z, jump]` format `goal.py --routes DIR` reads.
+
+Tables come from `d1-mission-objects.py WORLD --out DIR` (the tool uses `DIR/tables`). Everything it reads and writes
+is derived from game data and stays outside the repository. Offline only: no walk of these routes is claimed.
+Tests: `tests/test_region_aim.py`.
+
 `follow_light.py` steers toward the Ghost's blue glow in the emulator's own frame (F12 screenshots, HUD
 masked). Its glow test is lab tuning from gc4 frames.
 
