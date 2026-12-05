@@ -220,7 +220,7 @@ const STRANGER = {
   replay: "`phase_shattered_coast_intro` begins at 0 s, `phase_shattered_coast_sensors` 21, `phase_entrance_goto` 46, `phase_entrance_vex_conflux` 68, `phase_entrance_resist_vex` 117, `phase_engineering_outro` 141, `activity_complete` at about 165 s with 6 assists",
   members: 48,
   openValues: "- 10 s (twice): how long each sensor objective waits: nothing in the rows or the capture says what a sensor needs. Open value, placeholder of ours.\n- 3 s: the wait before the activity completes. Open value, ours.\n- That the Vex block and the waves belong to the objectives above, and that kill and resist end separately, are ours (that run shows kill and resist overlapping and ending together).\n",
-  openList: "Open: what a sensor needs; what the Vex block asks of the party; the objectives' own overlap; the squads that run does not show change.",
+  openList: "Here kill the Vex (phase 4) and resist the Vex (phase 5) run one after the other, not overlapping as in that run. Open: what a sensor needs; what the Vex block asks of the party; the objectives' own overlap; the squads that run does not show change.",
   notWritten: [
     "The mission's dialogue and music sequences and the objectives' own incoming and completion lines beyond waiting on them.",
     "The sensors' encounter binding rows, the phase's globals, the nav points and action points, the kill and resist volumes, `pt_in_baby_shat` and its location `baby_shat`.",
