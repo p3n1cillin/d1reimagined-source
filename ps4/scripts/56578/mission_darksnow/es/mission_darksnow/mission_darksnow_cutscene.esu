@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
-# es${world}${world}_cutscene.esu
+# es\mission_darksnow\mission_darksnow_cutscene.esu
 #
 # A cutscene as the bundle keeps it (row <group>._cinematic). Plays for the party and is done once
 # every player has watched or skipped it. Our name for the class.
