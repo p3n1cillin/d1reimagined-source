@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_venus_m01_engineering\act_venus_m01_engineering\act_venus_m01_engineering_mission2.esp
+#
+# Phase 2, phase_shattered_coast_sensors: the shattered coast. Two objectives in the order one run
+# of the live capture shows them: the first sensor (active in slice 24) and the second (active in
+# slice 160). Neither has a trigger of its own and each has an encounter binding row of its own
+# (not written); what completes a sensor is not observed: each 10 s wait is an open value, a
+# placeholder of ours.
+
+act_venus_m01_engineering_objective pf_sensor01
+act_venus_m01_engineering_objective pf_sensor02
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_sensor01.announce()
+    sleep(10)  # open value: ours, nothing observed says what the sensor needs
+    pf_sensor01.finish()
+    pf_sensor02.announce()
+    sleep(10)  # open value: ours, nothing observed says what the sensor needs
+    pf_sensor02.finish()

@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_moon_m3_lowercitadel\act_moon_m3_lowercitadel\act_moon_m3_lowercitadel_mission3.esp
+#
+# Phase 3, phase_strength: the way to Strength and the first fight. Two objectives in the order
+# one run of the live capture shows them: goto (the trigger has no volume row and is bound to the
+# phase's location row, strength; active in slice 40 and again in 88) and kill (active in 88). The
+# two music triggers (pt_music_str_start, pt_music_str_alt) are declared; the music is not
+# written. The Strength bundle's squads (enc_strength_m3: the cave, the guards, the stairs, the
+# pushes and the exploders, placed in the order one run of the live capture lists them, served on
+# the entry to slice 88) are placed as the kill starts and it is done once they are dead (ours:
+# which squads it counts is not observed).
+
+act_moon_m3_lowercitadel_goto_area pf_objective_goto
+act_moon_m3_lowercitadel_objective pf_objective_kill
+location strength
+encounter_handle enc_strength_m3
+trigger_volume tv_music_str_start
+player_trigger pt_music_str_start bind(tv_music_str_start)
+trigger_volume tv_music_str_alt
+player_trigger pt_music_str_alt bind(tv_music_str_alt)
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    pf_objective_goto.bind_area(strength)
+
+script main():
+    pf_objective_goto.announce()
+    sleep_until(pf_objective_goto.reached())
+    pf_objective_goto.finish()
+    pf_objective_kill.announce()
+    enc_strength_m3.begin_kill()
+    sleep_until(enc_strength_m3.kill_cleared())
+    pf_objective_kill.finish()

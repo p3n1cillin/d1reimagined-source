@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_venus_m07_northern_tides\act_venus_m07_northern_tides\act_venus_m07_northern_tides_mission4.esp
+#
+# Phase 4, phase_northern_tides_boss: the boss, slice 104. Two objectives in the order one run of
+# the live capture shows them: summon the Gatekeeper and kill the Gatekeeper. The altar
+# (pf_boss_pillar.o_altar; one run of the live capture shows its row change with the summon
+# objective) is placed as the summon starts (ours) and what completes the summon is not observed:
+# the 10 s wait is an open value, a placeholder of ours. The kill places the boss (sq_boss, member
+# __ultra_minotaur; the invincible hop-on that run shows near it is not written), the adds with
+# their goblins and the hobgoblins with their clouds, in the order that run shows, and is done
+# once the boss is dead (ours: which squads it counts is not observed). The mega warpgate (one run
+# of the live capture shows its object change just before the mission completes) is placed after
+# the kill. The phase's monitors, firing area and respawn trigger group are not written.
+
+act_venus_m07_northern_tides_objective pf_summon_gatekeeper
+act_venus_m07_northern_tides_objective pf_kill_gatekeeper
+act_venus_m07_northern_tides_altar pf_boss_pillar
+encounter_handle enc_north_tides_m07
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_summon_gatekeeper.announce()
+    pf_boss_pillar.arm()
+    sleep(10)  # open value: ours, nothing observed says what summons the Gatekeeper
+    pf_summon_gatekeeper.finish()
+    pf_kill_gatekeeper.announce()
+    enc_north_tides_m07.begin_boss()
+    sleep_until(enc_north_tides_m07.boss_cleared())
+    enc_north_tides_m07.arm_warpgate()
+    pf_kill_gatekeeper.finish()

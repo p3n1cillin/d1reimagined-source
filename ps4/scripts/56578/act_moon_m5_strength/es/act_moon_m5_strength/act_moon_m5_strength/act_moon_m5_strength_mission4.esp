@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_moon_m5_strength\act_moon_m5_strength\act_moon_m5_strength_mission4.esp
+#
+# Phase 4, phase_cinematic: the cinematic. Inferred: one run of the live capture shows the party
+# in slice 25, a slice of the same region as 24 that holds the door device (o_door_device)
+# changing and returns to 24; this phase row holds the door device and the cinematic
+# (pf_cine_110a_mrt) and no objective, so it is placed here. The cinematic plays and the phase
+# ends when it is done (a player watching or skipping it). What the door device does is not
+# written.
+
+object o_door_device
+act_moon_m5_strength_cutscene pf_cine_110a_mrt
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_cine_110a_mrt.play()
+    sleep_until(pf_cine_110a_mrt.done())

@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_moon_m3_lowercitadel\act_moon_m3_lowercitadel\act_moon_m3_lowercitadel_mission2.esp
+#
+# Phase 2, phase_lowercitadel: the Lower Citadel. Two objectives in the order one run of the live
+# capture shows them, both active in slice 40: the ultra trigger (a volume with its own trigger)
+# and the loot. The loot's own rows (its loot row, its squad binding) are not written and what
+# completes the objective is not observed: ours, it is done once the encounter's squads
+# (enc_lowercitadel_amb1: the cutter's pilot, the drops, the transport and wave squads and the
+# arena, placed in the order one run of the live capture shows them activate) are dead.
+
+act_moon_m3_lowercitadel_goto pf_obj_ultra_trigger
+act_moon_m3_lowercitadel_objective pf_objective_loot
+encounter_handle enc_lowercitadel_amb1
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_obj_ultra_trigger.announce()
+    sleep_until(pf_obj_ultra_trigger.reached())
+    pf_obj_ultra_trigger.finish()
+    pf_objective_loot.announce()
+    enc_lowercitadel_amb1.begin_citadel()
+    sleep_until(enc_lowercitadel_amb1.citadel_cleared())
+    pf_objective_loot.finish()
