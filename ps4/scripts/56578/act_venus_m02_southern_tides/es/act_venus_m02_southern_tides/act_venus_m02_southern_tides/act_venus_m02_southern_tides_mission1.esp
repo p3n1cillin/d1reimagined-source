@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_venus_m02_southern_tides\act_venus_m02_southern_tides\act_venus_m02_southern_tides_mission1.esp
+#
+# Phase 1, phase00: the first phase, so once the party is ready the activity goes live here. Two
+# objectives in the capture's order: enter the bubble (a trigger with no volume row, bound to the
+# phase's location row, headlands: active in slice 24 and done when the party enters slice 80) and
+# collect loot (slice 80; the objective's loot row, type 35, and squad row, type 61, are not
+# written). What completes the loot objective is not observed: the 10 s wait is an open value, a
+# placeholder of ours.
+
+act_venus_m02_southern_tides_goto_area ch2m2_enter_bubble
+act_venus_m02_southern_tides_objective ch2m2_collect_loot
+location headlands
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    ch2m2_enter_bubble.bind_area(headlands)
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    ch2m2_enter_bubble.announce()
+    sleep_until(ch2m2_enter_bubble.reached())
+    ch2m2_enter_bubble.finish()
+    ch2m2_collect_loot.announce()
+    sleep(10)  # open value: ours, nothing observed says what completes the loot objective
+    ch2m2_collect_loot.finish()

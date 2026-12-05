@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_mars_m03_penthouse\act_mars_m03_penthouse\act_mars_m03_penthouse_mission8.esp
+#
+# Phase 8, phase_m03_penthouse_close: the close. One objective, interact (the placement's object
+# with its filter, an interaction: an object with an interactable bound to it). The capture shows
+# the close touch the rows o_penthouse_ai_dummy, o_ghost_bottom_cage, o_ghost_top_cage and the
+# interaction's object: what that does is not written. The mission then ends, by our choice
+# (nothing observed says how the close ends it): the lifetime ends the game after the results (30
+# follows the #506 scripts' usage, unverified; the restored scripts were not read for this
+# folder).
+
+act_mars_m03_penthouse_objective pf_objective_penthouse_interact
+act_mars_m03_penthouse_interact pf_placement_penthouse_interact
+
+script init(): pass
+
+script complete():
+    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)  # the #506 scripts' usage (e.g. cosmo_portal_2), unverified; the restored scripts were not read
+
+script main():
+    pf_objective_penthouse_interact.announce()
+    pf_placement_penthouse_interact.arm()
+    sleep_until(pf_placement_penthouse_interact.used())
+    pf_objective_penthouse_interact.finish()
+    sleep(3)  # open value: ours
+    set_activity_complete()

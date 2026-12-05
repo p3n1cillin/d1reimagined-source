@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_moon_m4_uppercitadel\act_moon_m4_uppercitadel\act_moon_m4_uppercitadel_mission3.esp
+#
+# Phase 3, phase_m4_uppercitadel_goto: the walk to the Upper Citadel. One objective whose trigger
+# has no volume row and is bound to the phase's location row (uppercitadel): active in slice 16
+# and done when the party enters slice 96.
+
+act_moon_m4_uppercitadel_goto_area pf_objective_uppercitadel_goto
+location uppercitadel
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    pf_objective_uppercitadel_goto.bind_area(uppercitadel)
+
+script main():
+    pf_objective_uppercitadel_goto.announce()
+    sleep_until(pf_objective_uppercitadel_goto.reached())
+    pf_objective_uppercitadel_goto.finish()
