@@ -63,7 +63,7 @@ Order is ${m.orderLabel}. The objectives of a phase are listed in the order one 
 ${TABLE(["#", "Phase row", "Region (slice set)", "Objectives (row group)", "Encounter", "The phase"], m.phases)}
 ${m.regionNote}
 
-## Offline replay against the content export (synthetic, the lab assist's 20 s release; script seconds)
+## Offline replay against the content export (synthetic, the offline replay's assist release (20 s, ours, a test value); script seconds)
 
 ${m.replay}. Most of it is assist waits where a player would be the real wait. This is a unit test on the content export, not a play.
 The test also checks that every declared member (${m.members} of them) is a row of its bundle with the row type of its native type, that the phases begin once each in the order above, that the start region holds the start slice, and that the objectives are announced in the order one run of the live capture shows.
@@ -77,7 +77,7 @@ ${m.openValues}
 
 Sequences, music and cinematic playback, trigger conditions, what causes a transition, counters, the objectives one run of the live capture never shows, failure and retry, checkpoints and rewards are in neither the rows nor the capture.
 ${m.openList}
-Everything the scripts do about them is ours and labelled so above.
+A section that waits on an in-game trigger whose condition is inferred from its row name would stall the mission in game if that trigger never fires (open). Everything the scripts do about them is ours and labelled so above.
 
 ## Not written
 
@@ -219,7 +219,7 @@ const STASH = {
   regionNote: "Regions: a phase's region is the slice its first objective is served in in that run.",
   replay: "`gantry_ball_phase` begins at 23 s, `climb_ball_phase` 178, `boss_ball_phase` 201, `get_item_ball_phase` 246, `activity_complete` at 262 s with 17 assists (the first phase begins at 0 s)",
   members: 102,
-  openValues: "- 10 s: what completes the loot. Nothing in the rows or the live capture says. Open value, placeholder of ours.\n- 3 s: the wait before the activity completes. Open value, ours.\n- Which squads each objective counts and which trigger gates which group are ours or inferred.\n",
+  openValues: "- 10 s: what completes the loot. Nothing in the rows or in one run of the live capture (Xbox 360, build 51539) says. Open value, placeholder of ours.\n- 3 s: the wait before the activity completes. Open value, ours.\n- Which squads each objective counts and which trigger gates which group are ours or inferred.\n",
   openList: "Open: the elevator and checkpoint objectives (never appear in that run); what completes the gantry objective and the loot; the conditions of every trigger; the cinematics.",
   notWritten: [
     "The dialogue and music sequences and the objectives' own incoming and completion lines beyond waiting on them.",
@@ -244,7 +244,7 @@ const LIGHT = {
 
 **The phase order is the export's, not the capture's.** The eleven phase rows are type 60, which never appear on that run's wire; the order here is the order the export lists them. **Which phase holds which objective is inferred from the phase names** (goto-selection and selection-entrance for the goto objective; selection-boss for kill-boss and the shard; selection-crystal for the dummy objective; selection-escape through moon bay for the escape objective, the key and the escape again). The objective rows carry no phase prefix (except the dummy objective): placing them is ours. The pick-up-key objective is put in the phase where the return to slice 88 fits (ours). The escape objective is one objective across the last phases; the phase that announces it again, and the one that finishes it, are ours.
 
-**The squads are the ones one run of the live capture shows change; which phase and objective each belongs to is ours.** The citadel's ambient squads (40); the strength bundle's ambient squads (88, the first visit) and the three ambush groups together on the return to 88; the selection's ambient squads, the boss squad with its reinforcements, thralls, anchors and Oryx, and the ambush that follows (80); the launch tubes' D, E and F ambushes (24), the E ambush's squads and the D ambush's last items placed together in the second tubes phase (ours). The two bundles of the slices the party never visits in the normal path (\`0xd1250fdc\`, \`0x61b7ee6b\`) are not used.
+**The squads are the ones one run of the live capture shows change; which phase and objective each belongs to is ours.** The citadel's ambient squads (40); the strength bundle's ambient squads (88, the first visit) and the three ambush groups the export holds (a, b and c) together on the return to 88; the selection's ambient squads, the boss squad with its reinforcements, thralls, anchors and Oryx, and the ambush that follows (80); the launch tubes' D, E and F ambushes (24), the E ambush's squads and the D ambush's last items placed together in the second tubes phase (ours). The two bundles of the slices the party never visits in the normal path (\`0xd1250fdc\`, \`0x61b7ee6b\`) are not used.
 
 **Trigger rows are \`row\`; what each gates is inferred.** The phase triggers end the phases that wait on them (inferred from the names: a trigger named for a location is bound to the phase's location of that name). The moon bay trigger is declared and not waited on: that run shows the activity complete in slice 24 and the moon bay is slice set 56, which it does not visit (open). The secret door trigger is not used.`,
   names: "The phase bundle is the world's own name (`mission_deja`); no name was found for the four script bundles of the visited slices, so each is a file named for its group id. The phase bundle also holds the doors' devices and the music row (not written); `0xd1250fdc` and `0x61b7ee6b` and the bundles of the slices that run never visits are not used.",
@@ -273,7 +273,7 @@ const LIGHT = {
   regionNote: "Regions: a phase's region is the slice its first objective is served in in that run; the phases without an objective take the slice around them, and the last three take `launchtubes`, where that run ends (the moon bay phase's own location is slice set 56, which it does not visit).",
   replay: "`selection_entrance_phase` begins at 23 s, `selection_boss_phase` 46, `selection_crystal_phase` 81, `selection_escape_phase` 92, `strength_escape_a_phase` 115, `strength_escape_b_phase` 138, `goto_launchtubes_phase` 161, `launchtubes_escape_a_phase` 182, `launchtubes_escape_b_phase` 306, `moonbay_phase` 447, `activity_complete` at 472 s with 21 assists (the first phase begins at 0 s)",
   members: 152,
-  openValues: "- 10 s (twice): what completes the shard and the dummy objective. Nothing in the rows or the live capture says. Open value, placeholder of ours.\n- 3 s: the wait before the activity completes. Open value, ours.\n- Which squads each objective counts, that the ambush steps are sequential and which phase holds which objective are ours or inferred.\n",
+  openValues: "- 10 s (twice): what completes the shard and the dummy objective. Nothing in the rows or in one run of the live capture (Xbox 360, build 51539) says. Open value, placeholder of ours.\n- 3 s: the wait before the activity completes. Open value, ours.\n- Which squads each objective counts, that the ambush steps are sequential and which phase holds which objective are ours or inferred.\n",
   openList: "Open: the secret branch (the explore-ketch and clear-ketch objectives, the secret door trigger and volume, activity 239); what completes the shard, the dummy objective and the escape; the moon bay trigger; the conditions of every trigger; the cinematics.",
   notWritten: [
     "The music row and the objectives' own incoming and completion lines beyond waiting on them.",
