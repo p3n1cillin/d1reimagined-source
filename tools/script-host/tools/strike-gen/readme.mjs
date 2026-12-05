@@ -143,7 +143,6 @@ readme({
     "`po_left_behind` (a bare player objective with no lines), the shenanigans monitors and volumes, the ammo drops.",
     "The audio bundle (dialogue sequences and its trigger); the phase's `ap_*` action points.",
     "The two other faction variants of the Southern Tides' campus and charge zone; the Northern Tides' own carry prefab (the tracker door is read as the walk to the gate).",
-    "Whether the strike starts in the Northern Tides or in the warp ruins (above).",
   ],
   members: 243, assists: 29, siblings: sib("strike_tracker"),
 });
