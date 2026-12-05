@@ -1750,6 +1750,8 @@ struct Run {
     /// Its rows are stand-ins (no content export): they never go on the wire.
     stand_in: bool,
     started: bool,
+    /// When the scripts started (the stand-in ready timer counts from it at the earliest).
+    started_at: Option<Instant>,
     halted: Option<String>,
     /// The last 10 Hz stamp sent as a `tick`, and how many ticks have no `tick_done` yet.
     last_tick: Option<u32>,
@@ -2239,7 +2241,10 @@ impl ScriptBridge {
             .iter()
             .map(player_key)
             .filter(|k| !run.ready_keys.contains(k))
-            .filter(|k| now >= run.row_first_at.get(k).copied().unwrap_or(any_at) + delay)
+            .filter(|k| {
+                let base = run.row_first_at.get(k).copied().unwrap_or(any_at).max(run.started_at.unwrap_or(any_at));
+                now >= base + delay
+            })
             .collect();
         if late.is_empty() {
             return;
@@ -2697,6 +2702,7 @@ impl ScriptBridge {
             loaded: false,
             stand_in: false,
             started: false,
+            started_at: None,
             halted: None,
             last_tick: None,
             ticks_out: 0,
@@ -3104,6 +3110,7 @@ impl ScriptBridge {
         }
         if !run.started && run.loaded && self.rows.full_delivered() && cushion_over {
             run.started = true;
+            run.started_at = Some(now);
             run.last_tick = Some(self.rows.tick(now));
             tracing::info!(
                 "⭐ script bridge: {} scripts start (+{:.0} s after the full list, +{:.0} s after the client's first udt 6)",
@@ -6952,6 +6959,25 @@ mod tests {
         run_for(&mut b, &mut t, 31.0, &mut wire);
         assert!(start_sent(&shared), "started once the cushion passed");
         assert_eq!(players_sent(&shared), vec![vec![(KEY1.to_string(), false)]], "not ready at the start");
+        // No second sense: the stand-in ready counts from the start, not from the first sense.
+        let started = t;
+        while t < started + Duration::from_secs(55) {
+            run_for(&mut b, &mut t, 1.0, &mut wire);
+        }
+        assert_eq!(players_sent(&shared).len(), 1, "the stand-in ready waits a cushion after the start");
+        run_for(&mut b, &mut t, 10.0, &mut wire);
+        assert_eq!(players_sent(&shared), vec![vec![(KEY1.to_string(), false)], vec![(KEY1.to_string(), true)]]);
+        // A changed second sense instead (a fresh bridge): ready at once, before any stand-in.
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let mut b = ready_bridge(&shared, true);
+        b.set_start_on_sense(false);
+        let (mut t, mut wire) = (Instant::now(), Vec::new());
+        b.on_client_message(&join(1), 165, HOST, t);
+        run_for(&mut b, &mut t, 1.0, &mut wire);
+        let first = row_sense(&b, 0);
+        b.player_row_sense(KEY1, &first, t);
+        run_for(&mut b, &mut t, 62.0, &mut wire);
+        assert_eq!(players_sent(&shared), vec![vec![(KEY1.to_string(), false)]]);
         let second = row_sense(&b, 8);
         b.player_row_sense(KEY1, &second, t);
         run_for(&mut b, &mut t, 0.5, &mut wire);
