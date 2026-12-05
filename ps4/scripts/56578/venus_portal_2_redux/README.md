@@ -5,7 +5,7 @@
 BullShcript source for the reworked Winter's Run (world `venus_portal_2_redux`; activity 88 and the playlist and
 Nightfall activities that name the same world). It is **ours**, written for this project the way the folders
 beside it were (read `../cosmo_portal_2/README.md` for the method). It is not Bungie's script and nothing here is
-copied from the restored scripts (their `venus_portal_2_redux` is a start-only stub; none was opened). Load it with
+copied from the restored scripts (there is no restored script for `venus_portal_2_redux`; the activity host starts it with its own start-only stub, the "start-only stub; the scripts do not drive the lifetime" path in tools/script-host; the restored scripts were not read for this folder). Load it with
 `D1_SCRIPTS_DIR_FOR=venus_portal_2_redux=<this folder>`.
 
 Offline results only: the replay below is a unit test on the content export, with no emulator, no client and no
@@ -78,7 +78,7 @@ Replay (script seconds, from the test): `phase_dock_goto_redux` begins at 23, `p
 ## Values that are not content rows
 
 - 15 s: how long an objective's lines may hold it (open value, placeholder of ours); 30 s: how long a boss's
-  `is_alive()` is waited on before its death is (ours); `end_game(30)` follows the restored scripts' usage.
+  `is_alive()` is waited on before its death is (ours); `end_game(30)` follows the restored scripts' usage, unverified (the label of the #506 scripts, e.g. cosmo_portal_2, which this folder follows; the restored scripts were not read for this folder).
 - Test budgets (assist 20 s, 7200 s limit) are ours.
 - The order of squads within a phase and which squads go with which objective: ours (the rows say neither).
 - No hard wipe is armed (`@hard_wipe()` appears nowhere): retail's flags are unknown.

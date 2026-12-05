@@ -6,7 +6,7 @@ BullShcript source for the reworked Dust Palace (world `mars_portal_1_com01`; ac
 Nightfall activities that name the same world). It is **ours**, written for this project the way the folders
 beside it were (`cosmo_portal_2`, `mars_portal_1`, `mars_portal_2`, `venus_portal_2`; read
 `../cosmo_portal_2/README.md` for the method). It is not Bungie's script and nothing here is copied from the
-restored scripts (their `mars_portal_1_com01` is a start-only stub; none was opened). Load it with
+restored scripts (there is no restored script for `mars_portal_1_com01`; the activity host starts it with its own start-only stub, the "start-only stub; the scripts do not drive the lifetime" path in tools/script-host; the restored scripts were not read for this folder). Load it with
 `D1_SCRIPTS_DIR_FOR=mars_portal_1_com01=<this folder>`.
 
 Offline results only: the replay below is a unit test on the content export, with no emulator, no client and no
@@ -64,7 +64,7 @@ their bundle with the row's type; "is not a row" count: 0.
 ## Values that are not content rows
 
 - 15 s: how long an objective's lines may hold it (open value, placeholder of ours).
-- `end_game(30)`: follows the restored scripts' usage, unverified.
+- `end_game(30)`: follows the restored scripts' usage, unverified (the label of the #506 scripts, e.g. cosmo_portal_2, which this folder follows; the restored scripts were not read for this folder).
 - Test budgets (assist 20 s, 7200 s limit) are ours.
 - The order of squads within a phase and which squads go with which objective: ours (the rows say neither).
 - No hard wipe is armed (`@hard_wipe()` appears nowhere): retail's flags are unknown.

@@ -5,7 +5,7 @@
 BullShcript source for the reworked Cerberus Vae III (world `mars_portal_2_com01`; activity 76 and the playlist and
 Nightfall activities that name the same world). It is **ours**, written for this project the way the folders
 beside it were (read `../cosmo_portal_2/README.md` for the method). It is not Bungie's script and nothing here is
-copied from the restored scripts (their `mars_portal_2_com01` is a start-only stub; none was opened). Load it with
+copied from the restored scripts (there is no restored script for `mars_portal_2_com01`; the activity host starts it with its own start-only stub, the "start-only stub; the scripts do not drive the lifetime" path in tools/script-host; the restored scripts were not read for this folder). Load it with
 `D1_SCRIPTS_DIR_FOR=mars_portal_2_com01=<this folder>`.
 
 Offline results only: the replay below is a unit test on the content export, with no emulator, no client and no
@@ -74,7 +74,7 @@ to a row of their bundle with the row's type; "is not a row" count: 0.
 ## Values that are not content rows
 
 - 15 s: how long an objective's lines may hold it (open value, placeholder of ours); 30 s: how long a boss's
-  `is_alive()` is waited on before its death is (ours); `end_game(30)` follows the restored scripts' usage.
+  `is_alive()` is waited on before its death is (ours); `end_game(30)` follows the restored scripts' usage, unverified (the label of the #506 scripts, e.g. cosmo_portal_2, which this folder follows; the restored scripts were not read for this folder).
 - Test budgets (assist 20 s, 7200 s limit) are ours.
 - The order of squads within a phase and which squads go with which objective: ours (the rows say neither). That the
   scan's three lure triggers each bring one stage is inferred from the names.
