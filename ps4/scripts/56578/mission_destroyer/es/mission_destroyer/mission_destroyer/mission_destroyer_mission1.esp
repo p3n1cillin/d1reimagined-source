@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_destroyer\mission_destroyer\mission_destroyer_mission1.esp
+#
+# Phase 1, goto_block_phase: the start, so once the party is ready the activity goes live here.
+# One objective, goto_bubble_block (a trigger with no volume row of its own, bound to the phase's
+# location block), active in slices 8, 152 and then 0: that it is done when the party is at the
+# block is inferred from the row names. The phase's other objective, goto_volume_block, never
+# activates in one run of the live capture (Xbox 360, build 51539) and is not scripted (open). The
+# phase's block trigger and the volume objective's rows are not written.
+
+mission_destroyer_goto_area goto_bubble_block
+location block
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    goto_bubble_block.bind_area(block)
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    goto_bubble_block.announce()
+    sleep_until(goto_bubble_block.reached())
+    goto_bubble_block.finish()

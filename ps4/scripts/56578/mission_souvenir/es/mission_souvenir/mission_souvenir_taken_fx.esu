@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_souvenir\mission_souvenir_taken_fx.esu
+#
+# The area effect of the Taken as the bundle keeps it (row <name>.taken_area_fx_object). The
+# script places the object. What it does in the world is not written. Our name for the class.
+
+object taken_area_fx_object
+
+def arm():
+    taken_area_fx_object.create()

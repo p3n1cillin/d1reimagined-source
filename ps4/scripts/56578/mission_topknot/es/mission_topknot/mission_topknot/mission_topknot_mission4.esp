@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_topknot\mission_topknot\mission_topknot_mission4.esp
+#
+# Phase 4, phase_topknot_assault_tower: the tower. One objective, kill_ai (no trigger of its own),
+# active in slice 136. The tower's bundle (bundle_9caeadd0, served on the entry to slice 136)
+# places its door squads in the four steps that run shows them change, each once the one before is
+# dead (ours), and the objective is done once the last is dead (ours: what counts is not
+# observed). The phase's tower trigger and door point are not written.
+
+mission_topknot_objective kill_ai
+encounter_handle bundle_9caeadd0
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    kill_ai.announce()
+    bundle_9caeadd0.begin_door()
+    sleep_until(bundle_9caeadd0.door_cleared())
+    kill_ai.finish()

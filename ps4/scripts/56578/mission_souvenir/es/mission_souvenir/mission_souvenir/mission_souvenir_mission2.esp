@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_souvenir\mission_souvenir\mission_souvenir_mission2.esp
+#
+# Phase 2, lens_hallway_phase: the hallway to the funeral. One objective,
+# lens_goto_funeral_objective (its row carries no phase prefix; placing it here is ours), in the
+# order one run of the live capture shows it. That the phase starts where the bridge phase ends is
+# inferred (the boundary between the two is not observed). The objective is done when the phase's
+# end trigger has fired (inferred from the row name; trigger firing is never on the wire). The
+# phase's nav point is not written.
+
+trigger_volume end_volume
+player_trigger end_trigger bind(end_volume)
+mission_souvenir_objective lens_goto_funeral_objective
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    lens_goto_funeral_objective.announce()
+    sleep_until(end_trigger.is_triggered())
+    lens_goto_funeral_objective.finish()

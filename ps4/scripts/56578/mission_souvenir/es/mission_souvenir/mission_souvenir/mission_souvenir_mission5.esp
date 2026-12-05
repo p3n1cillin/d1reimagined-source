@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_souvenir\mission_souvenir\mission_souvenir_mission5.esp
+#
+# Phase 5, lens_outro_phase: the end. The phase row holds no objective; one run of the live
+# capture shows the mission complete after the survive objective, and which rows change at the end
+# is the teleport objects, so the four teleport points are placed and the phase waits a short time
+# and completes the activity. The lifetime then ends the game after the results (30 follows the
+# #506 scripts' usage, unverified; the restored scripts were not read for this folder).
+
+encounter_handle bundle_04c4619a
+
+script init(): pass
+
+script complete():
+    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)  # the #506 scripts' usage (e.g. cosmo_portal_2), unverified; the restored scripts were not read
+
+script main():
+    bundle_04c4619a.arm_teleports()
+    sleep(3)  # open value: ours
+    set_activity_complete()
