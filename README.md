@@ -19,6 +19,17 @@ Experimental, independent Destiny 1 preservation research and original local ser
 
 **Built on other people's work.** Most of the PS4 work comes from **aknumbers'** [Destiny 1 Preservation Project](https://gitlab.com/aknumbers), and the game runs on the [shadPS4](https://github.com/shadps4-emu/shadPS4) emulator. Everyone whose work this project uses is credited in [CREDITS.md](CREDITS.md).
 
+## Progress to 100%
+
+Every Destiny 1 activity and system has a state in the [coverage register](ps4/status/coverage.tsv):
+works in game, partial, offline only, stub or missing. "Partial" includes whole runs where a lab assist
+stood in for the player. The charts are generated from the register; [PROGRESS.md](docs/PROGRESS.md)
+has all of them with their tables, by activity kind, by system and over time.
+
+[![Progress to 100%: activities and systems by state](docs/progress/overall.svg)](docs/PROGRESS.md)
+
+[![Block map: one square per activity, coloured by state](docs/progress/block-map.svg)](docs/PROGRESS.md)
+
 ## Get involved
 
 - **Star the repository:** it costs nothing, and stars are how other Destiny players find the project on GitHub.
