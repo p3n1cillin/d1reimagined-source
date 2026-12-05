@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_paradox\mission_paradox\mission_paradox_mission1.esp
+#
+# Phase 1, goto_baby_ruins_phase: the start, so once the party is ready the activity goes live
+# here. Two objectives in the order one run of the live capture shows them, active in the start
+# slice: open_vault_objective and explore_vault_objective (neither has a trigger of its own).
+# Their rows carry no phase prefix, so they belong to no phase by name: placing them in this first
+# phase is ours. What completes the first is not observed (a 10 s wait, an open value of ours);
+# the second is done when the party enters the baby ruins (the phase's trigger baby_ruins_trigger,
+# bound to the phase's location baby_ruins; that run shows the objective active until slice 128,
+# so ending it here is also ours). The vault's bundle (0x795379bc) holds the vault's door and gate
+# trigger and no squad that changes in that run: not written.
+
+location baby_ruins
+player_trigger baby_ruins_trigger
+mission_paradox_objective open_vault_objective
+mission_paradox_objective explore_vault_objective
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    baby_ruins_trigger.import_only_bind(baby_ruins)
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    open_vault_objective.announce()
+    sleep(10)  # open value: ours, nothing observed says what completes the vault opening
+    open_vault_objective.finish()
+    explore_vault_objective.announce()
+    sleep_until(baby_ruins_trigger.is_triggered())
+    explore_vault_objective.finish()

@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_pact\mission_pact\mission_pact_mission3.esp
+#
+# Phase 3, phase_command: the way to the command centre. One objective, obj_m7_o3b (a volume with
+# its own trigger), active in slice 152 and announced again in slice 32 after the transit slice
+# (160); that run never activates the phase's other objective, obj_m7_o3a, which is not scripted
+# (open). The command bundle's rooms (bundle_66c01eb9, served on the entry to slice 32: the locker
+# room, the lunch rooms, the two-level rooms and the servitor, in the order that run shows them
+# change) are placed as the objective starts (ours: which objective a squad belongs to is not
+# observed) and it is done once the rooms are dead and the party is in the volume (inferred from
+# the row names). The phase's monitors (pm_rocketyard, pm_command) are declared.
+
+mission_pact_goto obj_m7_o3b
+encounter_handle bundle_66c01eb9
+player_monitor pm_rocketyard
+player_monitor pm_command
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    obj_m7_o3b.announce()
+    bundle_66c01eb9.begin_rooms()
+    sleep_until(bundle_66c01eb9.rooms_cleared())
+    sleep_until(obj_m7_o3b.reached())
+    obj_m7_o3b.finish()

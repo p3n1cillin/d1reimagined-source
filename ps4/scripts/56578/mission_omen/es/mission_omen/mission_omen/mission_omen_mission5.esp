@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_omen\mission_omen\mission_omen_mission5.esp
+#
+# Phase 5, contain_rupture_phase: the rupture. Three objectives in the order one run of the live
+# capture shows them, all active in slice 152: pf_obj_approach_rupture, pf_obj_contain_rupture and
+# pf_obj_enter_rupture (none has a trigger of its own). The phase's triggers pt_gate and
+# pt_enter_gate are the first and third objectives' waits (inferred from the row names; trigger
+# firing is never on the wire). The Hive portal thralls and the third range squad (the squads that
+# run shows change next in the wall's bundle) are placed as the second starts and it is done once
+# they are dead (ours). The phase's reminder monitor (pm_enter_gate_remind) and the gate's volumes
+# and action points are not written.
+
+mission_omen_objective pf_obj_approach_rupture
+mission_omen_objective pf_obj_contain_rupture
+mission_omen_objective pf_obj_enter_rupture
+encounter_handle bundle_14d44d70
+trigger_volume tv_gate
+player_trigger pt_gate bind(tv_gate)
+trigger_volume tv_enter_gate
+player_trigger pt_enter_gate bind(tv_enter_gate)
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_obj_approach_rupture.announce()
+    sleep_until(pt_gate.is_triggered())
+    pf_obj_approach_rupture.finish()
+    pf_obj_contain_rupture.announce()
+    bundle_14d44d70.begin_contain()
+    sleep_until(bundle_14d44d70.contain_cleared())
+    pf_obj_contain_rupture.finish()
+    pf_obj_enter_rupture.announce()
+    sleep_until(pt_enter_gate.is_triggered())
+    pf_obj_enter_rupture.finish()

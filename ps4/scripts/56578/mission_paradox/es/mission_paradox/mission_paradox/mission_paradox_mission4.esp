@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_paradox\mission_paradox\mission_paradox_mission4.esp
+#
+# Phase 4, goto_pit_phase: the walk to the pit. The phase row holds no objective: it ends when its
+# trigger raid_pit_trigger (bound to the phase's location raid_pit) has fired, which one run of
+# the live capture shows on the entry to slice 136 (trigger firing is never on the wire; inferred
+# from that and the name). The phase's nav point is not written.
+
+location raid_pit
+player_trigger raid_pit_trigger
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    raid_pit_trigger.import_only_bind(raid_pit)
+
+script main():
+    sleep_until(raid_pit_trigger.is_triggered())

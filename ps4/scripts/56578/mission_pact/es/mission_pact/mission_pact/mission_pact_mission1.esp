@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_pact\mission_pact\mission_pact_mission1.esp
+#
+# Phase 1, phase_hive_shore: the start, so once the party is ready the activity goes live here.
+# Two objectives in the order one run of the live capture shows them, both active in slice 120:
+# obj_m7_o1a (a volume with its own trigger; that it is done when the party is in the volume is
+# inferred from the row names) and obj_m7_o1b (no trigger of its own). The shore's bundle
+# (bundle_99f4fbfa, served on the entry to slice 120) holds the fights: its first squad
+# (sq_hive_entrance_thrall01) is placed as the first objective starts, and the cave squads in the
+# order that run shows them change (the Fallen servitor and cave squads, the two Hive cave squads,
+# then the two last Fallen cave squads) as the second starts, which is done once they are dead
+# (ours: which objective a squad belongs to and what counts are not observed). The phase's
+# fallback monitor (pm_obj_m7_o1a_fallback) is declared; the o1a fallback volume and the o1b
+# volume and action point are not written.
+
+mission_pact_goto obj_m7_o1a
+mission_pact_objective obj_m7_o1b
+encounter_handle bundle_99f4fbfa
+player_monitor pm_obj_m7_o1a_fallback
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    obj_m7_o1a.announce()
+    bundle_99f4fbfa.place_entrance()
+    sleep_until(obj_m7_o1a.reached())
+    obj_m7_o1a.finish()
+    obj_m7_o1b.announce()
+    bundle_99f4fbfa.begin_cave()
+    sleep_until(bundle_99f4fbfa.cave_cleared())
+    obj_m7_o1b.finish()

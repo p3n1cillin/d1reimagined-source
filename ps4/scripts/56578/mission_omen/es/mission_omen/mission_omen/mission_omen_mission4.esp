@@ -1,0 +1,51 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_omen\mission_omen\mission_omen_mission4.esp
+#
+# Phase 4, activate_rupture_phase: the Wall. Four objectives in the order one run of the live
+# capture shows them, all active in slice 152: pf_obj_scout_wall, pf_obj_scout_rupture,
+# pf_obj_scan_first_statue and pf_obj_scan_other_statues (none has a trigger of its own). The
+# phase's other three objectives (pf_obj_approach_rupture, pf_obj_contain_rupture,
+# pf_obj_enter_rupture) never activate in that run and are not scripted (open). The wall's bundle
+# (bundle_14d44d70, served on the entry to slice 152) holds the fight: its first squads (the
+# Rocksteady, the fodder, the range squads, the ambient squads and the two single thralls, in the
+# order that run shows them change) are placed as the first objective starts, which is done once
+# the spawn-two-thrall trigger of the bundle has fired (inferred from the row name: it is the wall
+# entry); the turret, second pillar and wizard squads are placed as the second starts, done once
+# the Rocksteady's retreat trigger has fired (inferred from the row name); the third is done once
+# the phase's trigger pt_scan_first_statue has fired (inferred). Nothing observed says what
+# completes the last: its wait is an open value of ours. The gate triggers (pt_gate,
+# pt_enter_gate), the statue objects and ghost links and the wall's other rows are not written.
+
+mission_omen_objective pf_obj_scout_wall
+mission_omen_objective pf_obj_scout_rupture
+mission_omen_objective pf_obj_scan_first_statue
+mission_omen_objective pf_obj_scan_other_statues
+encounter_handle bundle_14d44d70
+trigger_volume tv_gate
+player_trigger pt_gate bind(tv_gate)
+trigger_volume tv_enter_gate
+player_trigger pt_enter_gate bind(tv_enter_gate)
+trigger_volume tv_scan_first_statue
+player_trigger pt_scan_first_statue bind(tv_scan_first_statue)
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_obj_scout_wall.announce()
+    bundle_14d44d70.place_entry()
+    sleep_until(bundle_14d44d70.wall_entered())
+    pf_obj_scout_wall.finish()
+    pf_obj_scout_rupture.announce()
+    bundle_14d44d70.place_rupture()
+    sleep_until(bundle_14d44d70.retreat_started())
+    pf_obj_scout_rupture.finish()
+    pf_obj_scan_first_statue.announce()
+    sleep_until(pt_scan_first_statue.is_triggered())
+    pf_obj_scan_first_statue.finish()
+    pf_obj_scan_other_statues.announce()
+    sleep(10)  # open value: ours, nothing observed says what completes the other statues
+    pf_obj_scan_other_statues.finish()

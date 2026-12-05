@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_darksnow\mission_darksnow\mission_darksnow_mission6.esp
+#
+# Phase 6, exfil_airfield_phase: the airfield. One objective, exfil_trigger_volume_objective (a
+# volume with its own trigger; one run of the live capture shows it active in slice 0). The
+# airfield's bundle (bundle_15823806) is served on the entry to slice 0: its squads, in four
+# groups in the order that run shows them change, are placed as the objective starts (ours: which
+# objective they belong to is not observed). The ship's fly-in trigger (ship_fly_in_trigger, with
+# its volume ship_fly_in_volume) is crossed before the exfil is done (inferred from the row names;
+# trigger firing is never on the wire). The phase's wipe-players hop-on (never used in that run),
+# its cinematic ci_159_sep_entry (unidentified), its return-to-orbit override and the airfield's
+# other rows are not written.
+
+mission_darksnow_goto exfil_trigger_volume_objective
+trigger_volume ship_fly_in_volume
+player_trigger ship_fly_in_trigger bind(ship_fly_in_volume)
+encounter_handle bundle_15823806
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    exfil_trigger_volume_objective.announce()
+    bundle_15823806.place_airfield()
+    sleep_until(ship_fly_in_trigger.is_triggered())
+    sleep_until(exfil_trigger_volume_objective.reached())
+    exfil_trigger_volume_objective.finish()

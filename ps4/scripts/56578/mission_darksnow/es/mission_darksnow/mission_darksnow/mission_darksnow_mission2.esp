@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_darksnow\mission_darksnow\mission_darksnow_mission2.esp
+#
+# Phase 2, kill_cabal_stronghold_phase: the stronghold. One objective,
+# enter_base_trigger_volume_objective (a volume with its own trigger; one run of the live capture
+# shows it served in slice 24): that it is done when the party is in the volume is inferred from
+# the row names. The stronghold's two squads that run shows change (back_anchor_squad, then
+# running_cabal_squad; the bundle's other squads stay idle there) are placed as the objective
+# starts (ours: that they belong to it is not observed). The phase's two ghost links, its other
+# cinematic (ci_154a_sto) and the stronghold's objects, sequences and triggers are not written.
+
+mission_darksnow_goto enter_base_trigger_volume_objective
+encounter_handle bundle_b38f4748
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    enter_base_trigger_volume_objective.announce()
+    bundle_b38f4748.place_stronghold()
+    sleep_until(enter_base_trigger_volume_objective.reached())
+    enter_base_trigger_volume_objective.finish()
