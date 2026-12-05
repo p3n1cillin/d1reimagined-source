@@ -39,7 +39,7 @@ its values are test targets, not constants, and no timing is taken from it (phas
 
 **The phase order is `capture`:** the type-60 rows are the bridge, hallway, funeral, bomb and outro phases and the abyss phase. The bridge, funeral and bomb phases follow the objectives; the hallway phase's boundary with the bridge phase is **inferred** (the go-to-the-funeral objective is its only row group), and the outro phase's place (completion, the teleport objects) is read from the capture's last object changes. The abyss phase (`abyss_phase`) is never observed in that run and is not scripted (open); nothing needs it as a start, so the first scripted phase is the bridge phase.
 
-**The squads are the ones one run of the live capture shows change; which phase and objective each belongs to is ours.** The sentry group's ten squads (the six patrols, the three door patrols and the wizard, together) on the entry to 32; the funeral's wizard, catwalk, tower and pit patrols; the bomb's Taken squads in six steps and the ultra ogre and centurion. The oryx, knight, worshipper, bouncer and failure squads and the anchors never change in that run and are not placed.
+**The squads are the ones one run of the live capture shows change; which phase and objective each belongs to is ours.** The sentry group's ten squads (the six patrols, the three door patrols and the wizard, together) on the entry to 32; the funeral's wizard, catwalk, tower and pit patrols; the bomb's Taken squads in steps and the ultra ogre and centurion. The oryx, knight, worshipper, bouncer and failure squads and the anchors never change in that run and are not placed.
 
 **The five story objectives' rows (all but the bomb phase's) carry no phase prefix** (`goto_lens_objective._player_objective`): they belong to no phase by name. The script declares each in a phase file and the host binds a phase member under the phase's name and then bare; the placement is ours.
 
@@ -69,12 +69,12 @@ Order is `capture` except the hallway phase's boundary and the outro's place, wh
 | 1 | `lens_bridge_phase` | `lens` (32, the start) | go to the lens, get the key, summon the bridge (the last two announced only) | `bundle_b6cb0732` | ready; the sentry group's ten squads; the interior trigger; the carry prefab used; the bridge trigger; the end trigger |
 | 2 | `lens_hallway_phase` | `lens` (32) | go to the funeral | none | the phase's end trigger |
 | 3 | `lens_funeral_phase` | `lens` (32) | the coffin ghost link | `bundle_04c4619a` | the sarcophagus and chants; the funeral's squads (ours: done once they are dead) |
-| 4 | `lens_bomb_phase` | `lens` (32) | survive the Taken (announced only) | `bundle_04c4619a`, `bundle_7cfedd66` | the Taken effect object, blights and ring controller; the six Taken steps one at a time (ours) |
+| 4 | `lens_bomb_phase` | `lens` (32) | survive the Taken (announced only) | `bundle_04c4619a`, `bundle_7cfedd66` | the Taken effect object, blights and ring controller; the Taken steps one at a time (ours) |
 | 5 | `lens_outro_phase` | `lens` (32) | none | `bundle_04c4619a` | the four teleport points, a 3 s wait (open value, ours), then `set_activity_complete()` and the lifetime's `end_game(30)` |
 
 Regions: all five phases play in `lens` (32), the slice the run stays in after the first report.
 
-## Offline replay against the content export (synthetic, the lab assist's 20 s release; script seconds)
+## Offline replay against the content export (synthetic, the the offline replay's assist release (20 s, ours, a test value); script seconds)
 
 `lens_hallway_phase` begins at 88 s, `lens_funeral_phase` 112, `lens_bomb_phase` 136, `lens_outro_phase` 264, `activity_complete` at about 267 s with 12 assists (the first phase begins at 0 s). Most of it is assist waits where a player would be the real wait. This is a unit test on the content export, not a play.
 The test also checks that every declared member (80 of them) is a row of its bundle with the row type of its native type, that the phases begin once each in the order above, that the start region holds the start slice, that every squad and object the encounter scripts declare is placed (its rows change in the replay), and that the objectives are announced in the order one run of the live capture shows.

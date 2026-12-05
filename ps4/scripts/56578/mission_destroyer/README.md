@@ -39,7 +39,7 @@ its values are test targets, not constants, and no timing is taken from it (phas
 
 **The phase order is `capture`;** the outro phase (`phase_destroyer_outro`) is **inferred** last and completes the activity by our choice.
 
-**The squads are the ones one run of the live capture shows change; which phase and objective each belongs to is ours.** The block's squads in the order that run shows them after slice 0 is entered (the summoners, mezzanine squads and shadows, the sentries and hounds, the Kraken, the twenty swarm squads one after another, the Kraken's adds), split by us into three groups; the bubbling tar object changes during the Kraken fight. The twenty objects of `0x50e92c05` are served on the entry to 0. The squads are placed one step at a time, each once the one before is dead (ours).
+**The squads are the ones one run of the live capture shows change; which phase and objective each belongs to is ours.** The block's squads in the order that run shows them after slice 0 is entered (the summoners, mezzanine squads and shadows, the sentries and hounds, the Kraken, the swarm squads one after another, the Kraken's adds), split by us into three groups; the bubbling tar object changes during the Kraken fight. The 20 object rows the export holds in `0x50e92c05` are served on the entry to 0. The squads are placed one step at a time, each once the one before is dead (ours).
 
 **No community source was consulted.** Every flow below is read from row names and is labelled ours or inferred.
 
@@ -69,7 +69,7 @@ Order is `capture` except the outro phase, which is inferred (above). The object
 
 Regions: a phase's region is the slice its first objective is served in in that run.
 
-## Offline replay against the content export (synthetic, the lab assist's 20 s release; script seconds)
+## Offline replay against the content export (synthetic, the the offline replay's assist release (20 s, ours, a test value); script seconds)
 
 `recon_core_phase` begins at 23 s, `contain_block_phase` 140, `kraken_block_phase` 187, `phase_destroyer_outro` 654, `activity_complete` at about 657 s with 34 assists (the first phase begins at 0 s). Most of it is assist waits where a player would be the real wait. This is a unit test on the content export, not a play.
 The test also checks that every declared member (89 of them) is a row of its bundle with the row type of its native type, that the phases begin once each in the order above, that the start region holds the start slice, that every squad and object the encounter scripts declare is placed (its rows change in the replay), and that the objectives are announced in the order one run of the live capture shows.
@@ -81,7 +81,7 @@ The test also checks that every declared member (89 of them) is a row of its bun
 - 10 s (three times): what completes the loot count, the key pick-up and the key placing. Nothing in the rows or the live capture says. Open value, placeholder of ours.
 - 3 s: the wait before the activity completes. Open value, ours.
 - That the squad steps are sequential, which objective each squad belongs to and that the Kraken's squad is what the kill objective counts are ours.
-- The objects are placed with one line per element: in the offline host a loop over an array of the 20 objects also took in same-named rows of other bundles.
+- The objects are placed with one line per element: in the offline host a loop over an array of its 20 object rows also took in same-named rows of other bundles.
 
 ## Not observable (open)
 

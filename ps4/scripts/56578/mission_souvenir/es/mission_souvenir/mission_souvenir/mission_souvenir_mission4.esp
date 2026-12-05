@@ -8,9 +8,9 @@
 # labelled so). The plant-bomb objective (lens_plant_bomb_objective) never activates in that run
 # and is not scripted (open). The Taken effect object, the five blights and the ring controller
 # object (the bundle bundle_7cfedd66) are placed as the phase starts (ours). The Taken squads (the
-# bundle bundle_04c4619a) are placed in the six steps that run shows them change, each once the
-# one before is dead (ours: that the steps are sequential is not observed), and the objective is
-# done once the last is dead. The phase's teleport success volume and monitor are not written.
+# bundle bundle_04c4619a) are placed in the steps that run shows them change, each once the one
+# before is dead (ours: that the steps are sequential is not observed), and the objective is done
+# once the last is dead. The phase's teleport success volume and monitor are not written.
 
 mission_souvenir_objective survive_taken_objective
 encounter_handle bundle_04c4619a

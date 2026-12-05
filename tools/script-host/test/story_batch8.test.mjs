@@ -363,10 +363,12 @@ for (const strike of STRIKES) {
         const rows = [...changed].filter((k) => k.startsWith(`${group}:`)).map((k) => k.slice(String(group).length + 1));
         for (const line of head.split(/\r?\n/)) {
           const one = /^(?:squad|object) (\S+)$/.exec(line);
-          const many = /^static_array<(?:squad|object), \d+> (\S+)$/.exec(line);
+          const many = /^static_array<(?:squad|object), (\d+)> (\S+)$/.exec(line);
           const prefab = /^(?:mission_\w+) (\S+)$/.exec(line);
           if (one) assert.ok(rows.includes(one[1]), `${name}: ${one[1]} is placed`);
-          else if (many) assert.ok(rows.some((r) => r.startsWith(`${many[1]}[`)), `${name}: ${many[1]} is placed`);
+          // an array is placed whole: every element changes (a prefab instance is checked by any of its rows: the patrol prefabs
+          // hold rows the script does not place on purpose)
+          else if (many) for (let i = 0; i < Number(many[1]); i++) assert.ok(rows.includes(`${many[2]}[${i}]`), `${name}: ${many[2]}[${i}] is placed`);
           else if (prefab) assert.ok(rows.some((r) => r.startsWith(`${prefab[1]}.`)), `${name}: ${prefab[1]} is placed`);
         }
       }

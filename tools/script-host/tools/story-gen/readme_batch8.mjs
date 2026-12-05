@@ -63,7 +63,7 @@ Order is ${m.orderLabel}. The objectives of a phase are listed in the order one 
 ${TABLE(["#", "Phase row", "Region (slice set)", "Objectives (row group)", "Encounter", "The phase"], m.phases)}
 ${m.regionNote}
 
-## Offline replay against the content export (synthetic, the lab assist's 20 s release; script seconds)
+## Offline replay against the content export (synthetic, the the offline replay's assist release (20 s, ours, a test value); script seconds)
 
 ${m.replay}. Most of it is assist waits where a player would be the real wait. This is a unit test on the content export, not a play.
 The test also checks that every declared member (${m.members} of them) is a row of its bundle with the row type of its native type, that the phases begin once each in the order above, that the start region holds the start slice, that every squad and object the encounter scripts declare is placed (its rows change in the replay), and that the objectives are announced in the order one run of the live capture shows.
@@ -109,7 +109,7 @@ const RITES = {
 
 **The phase order is \`capture\`:** the type-60 rows are the bridge, hallway, funeral, bomb and outro phases and the abyss phase. The bridge, funeral and bomb phases follow the objectives; the hallway phase's boundary with the bridge phase is **inferred** (the go-to-the-funeral objective is its only row group), and the outro phase's place (completion, the teleport objects) is read from the capture's last object changes. The abyss phase (\`abyss_phase\`) is never observed in that run and is not scripted (open); nothing needs it as a start, so the first scripted phase is the bridge phase.
 
-**The squads are the ones one run of the live capture shows change; which phase and objective each belongs to is ours.** The sentry group's ten squads (the six patrols, the three door patrols and the wizard, together) on the entry to 32; the funeral's wizard, catwalk, tower and pit patrols; the bomb's Taken squads in six steps and the ultra ogre and centurion. The oryx, knight, worshipper, bouncer and failure squads and the anchors never change in that run and are not placed.
+**The squads are the ones one run of the live capture shows change; which phase and objective each belongs to is ours.** The sentry group's ten squads (the six patrols, the three door patrols and the wizard, together) on the entry to 32; the funeral's wizard, catwalk, tower and pit patrols; the bomb's Taken squads in steps and the ultra ogre and centurion. The oryx, knight, worshipper, bouncer and failure squads and the anchors never change in that run and are not placed.
 
 **The five story objectives' rows (all but the bomb phase's) carry no phase prefix** (\`goto_lens_objective._player_objective\`): they belong to no phase by name. The script declares each in a phase file and the host binds a phase member under the phase's name and then bare; the placement is ours.
 
@@ -127,7 +127,7 @@ const RITES = {
     ["1", "`lens_bridge_phase`", "`lens` (32, the start)", "go to the lens, get the key, summon the bridge (the last two announced only)", "`bundle_b6cb0732`", "ready; the sentry group's ten squads; the interior trigger; the carry prefab used; the bridge trigger; the end trigger"],
     ["2", "`lens_hallway_phase`", "`lens` (32)", "go to the funeral", "none", "the phase's end trigger"],
     ["3", "`lens_funeral_phase`", "`lens` (32)", "the coffin ghost link", "`bundle_04c4619a`", "the sarcophagus and chants; the funeral's squads (ours: done once they are dead)"],
-    ["4", "`lens_bomb_phase`", "`lens` (32)", "survive the Taken (announced only)", "`bundle_04c4619a`, `bundle_7cfedd66`", "the Taken effect object, blights and ring controller; the six Taken steps one at a time (ours)"],
+    ["4", "`lens_bomb_phase`", "`lens` (32)", "survive the Taken (announced only)", "`bundle_04c4619a`, `bundle_7cfedd66`", "the Taken effect object, blights and ring controller; the Taken steps one at a time (ours)"],
     ["5", "`lens_outro_phase`", "`lens` (32)", "none", "`bundle_04c4619a`", "the four teleport points, a 3 s wait (open value, ours), then `set_activity_complete()` and the lifetime's `end_game(30)`"],
   ],
   regionNote: "Regions: all five phases play in `lens` (32), the slice the run stays in after the first report.",
@@ -259,7 +259,7 @@ const CIRCLE = {
 
 **The phase order is \`capture\`;** the outro phase (\`phase_destroyer_outro\`) is **inferred** last and completes the activity by our choice.
 
-**The squads are the ones one run of the live capture shows change; which phase and objective each belongs to is ours.** The block's squads in the order that run shows them after slice 0 is entered (the summoners, mezzanine squads and shadows, the sentries and hounds, the Kraken, the twenty swarm squads one after another, the Kraken's adds), split by us into three groups; the bubbling tar object changes during the Kraken fight. The twenty objects of \`0x50e92c05\` are served on the entry to 0. The squads are placed one step at a time, each once the one before is dead (ours).`,
+**The squads are the ones one run of the live capture shows change; which phase and objective each belongs to is ours.** The block's squads in the order that run shows them after slice 0 is entered (the summoners, mezzanine squads and shadows, the sentries and hounds, the Kraken, the swarm squads one after another, the Kraken's adds), split by us into three groups; the bubbling tar object changes during the Kraken fight. The 20 object rows the export holds in \`0x50e92c05\` are served on the entry to 0. The squads are placed one step at a time, each once the one before is dead (ours).`,
   names: "The phase bundle is the world's own name; no name was found for the two encounter bundles of the visited slices, so each is a file named for its group id. The tower-door and catacomb-gate bundle (`0x92fe2532`), the dialogue bundle (`0xeb839ccf`) and the other slices' bundles are not written.",
   bundles: [
     ["`mission_destroyer`", "`0x8f0f5cdf`", "the phase rows (type 60), their objectives, triggers and volumes (52 rows)"],
@@ -278,7 +278,7 @@ const CIRCLE = {
   regionNote: "Regions: a phase's region is the slice its first objective is served in in that run.",
   replay: "`recon_core_phase` begins at 23 s, `contain_block_phase` 140, `kraken_block_phase` 187, `phase_destroyer_outro` 654, `activity_complete` at about 657 s with 34 assists (the first phase begins at 0 s)",
   members: 89,
-  openValues: "- 10 s (three times): what completes the loot count, the key pick-up and the key placing. Nothing in the rows or the live capture says. Open value, placeholder of ours.\n- 3 s: the wait before the activity completes. Open value, ours.\n- That the squad steps are sequential, which objective each squad belongs to and that the Kraken's squad is what the kill objective counts are ours.\n- The objects are placed with one line per element: in the offline host a loop over an array of the 20 objects also took in same-named rows of other bundles.\n",
+  openValues: "- 10 s (three times): what completes the loot count, the key pick-up and the key placing. Nothing in the rows or the live capture says. Open value, placeholder of ours.\n- 3 s: the wait before the activity completes. Open value, ours.\n- That the squad steps are sequential, which objective each squad belongs to and that the Kraken's squad is what the kill objective counts are ours.\n- The objects are placed with one line per element: in the offline host a loop over an array of its 20 object rows also took in same-named rows of other bundles.\n",
   openList: "Open: the block-volume objective; what completes the loot, key and key-placing objectives; what the bubbling tar does; the conditions of every trigger; the carry prefab; the cinematics.",
   notWritten: [
     "The dialogue and music sequences, the objectives' own incoming and completion lines beyond waiting on them.",

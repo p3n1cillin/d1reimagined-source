@@ -47,7 +47,7 @@ goto_bubble_block.finish()`,
       name: "recon_core_phase",
       region: "block",
       short: "recon the core, collect the loot",
-      comment: `the core. One objective, collect_loot (no trigger of its own), active in slice 0; its count goes up in one run of the live capture, but counters are not observable. The block's bundle (${BLOCK}, served on the entry to slice 0) places the first group of its squads (the summoners, the mezzanine squads, the shadows and two sentries, in the five steps that run shows them change) as the objective starts, each step once the one before is dead (ours: that the steps are sequential is not observed); the 20 dynamic and explosive objects of the second bundle (${OBJECTS}, served on the same entry) are placed with them (ours). What completes the objective is not observed: the wait after the squads is an open value of ours. The loot and squad rows of the phase and the core point are not written.`,
+      comment: `the core. One objective, collect_loot (no trigger of its own), active in slice 0; its count goes up in one run of the live capture, but counters are not observable. The block's bundle (${BLOCK}, served on the entry to slice 0) places the first group of its squads (the summoners, the mezzanine squads, the shadows and two sentries, in the five steps that run shows them change) as the objective starts, each step once the one before is dead (ours: that the steps are sequential is not observed); the 20 object rows (dynamic and explosive) the export holds in the second bundle (${OBJECTS}, served on the same entry) are placed with them (ours). What completes the objective is not observed: the wait after the squads is an open value of ours. The loot and squad rows of the phase and the core point are not written.`,
       objectives: ["collect_loot"],
       encs: [BLOCK, OBJECTS],
       body: `collect_loot.announce()
@@ -79,7 +79,7 @@ place_key.finish()`,
       name: "kraken_block_phase",
       region: "block",
       short: "kill the Kraken",
-      comment: `the Kraken. One objective, kill_kraken (no trigger of its own), active in slice 0. The block's last squads in the order one run of the live capture shows them change (the Kraken, then the twenty swarm squads one after another, then six and two Kraken adds) are placed as it starts; the swarm squads and the adds are placed one step at a time, each once the one before is dead (ours), and the objective is done once the Kraken's squad is dead (ours: what counts is not observed). The bubbling tar object, which that run shows change during the fight, is placed as the fight starts (ours: what changes is not observed). The phase's Kraken point is not written.`,
+      comment: `the Kraken. One objective, kill_kraken (no trigger of its own), active in slice 0. The block's last squads in the order one run of the live capture shows them change (the Kraken, then the swarm squads one after another, then the Kraken adds in two groups) are placed as it starts; the swarm squads and the adds are placed one step at a time, each once the one before is dead (ours), and the objective is done once the Kraken's squad is dead (ours: what counts is not observed). The bubbling tar object, which that run shows change during the fight, is placed as the fight starts (ours: what changes is not observed). The phase's Kraken point is not written.`,
       objectives: ["kill_kraken"],
       encs: [BLOCK],
       body: `kill_kraken.announce()
@@ -102,7 +102,7 @@ set_activity_complete()`,
     {
       bundle: BLOCK,
       id: 0xb3cdc348,
-      header: `The block: the bundle 0xb3cdc348 (slice set 0; no name found for it). Written: the squads one run of the live capture shows change after the party enters slice 0, in that order (the summoners, the mezzanine squads, the shadows, the first sentries, the hounds 3 to 6, the third and the fifth and sixth sentries, the Kraken, the twenty swarm squads one after another, then the Kraken's adds), and the bubbling tar object. The split into the three groups the phases place is ours. Not written: the first two hounds, the seventh and eighth, the fourth sentry, the carry prefab and its filter, the stun and immune hop-ons and filters, the monitors, the triggers, the sentry alert tasks, the objectives and the ultra ogre performance: one run of the live capture does not show them change, or the language has no verb for them.`,
+      header: `The block: the bundle 0xb3cdc348 (slice set 0; no name found for it). Written: the squads one run of the live capture shows change after the party enters slice 0, in that order (the summoners, the mezzanine squads, the shadows, the first sentries, the hounds 3 to 6, the third and the fifth and sixth sentries, the Kraken, the swarm squads one after another, then the Kraken's adds), and the bubbling tar object. The split into the three groups the phases place is ours. Not written: the first two hounds, the seventh and eighth, the fourth sentry, the carry prefab and its filter, the stun and immune hop-ons and filters, the monitors, the triggers, the sentry alert tasks, the objectives and the ultra ogre performance: one run of the live capture does not show them change, or the language has no verb for them.`,
       body(e) {
         e.bools.push("recon_done = false", "contain_done = false", "kraken_done = false");
         e.obj("bubbling_tar");
@@ -144,7 +144,7 @@ def kraken_cleared():
     {
       bundle: OBJECTS,
       id: 0x50e92c05,
-      header: `The objects: the bundle 0x50e92c05 (slice set 0; no name found for it). Written: its twenty objects (fifteen dynamic and five explosive), which one run of the live capture shows served on the entry to slice 0. It holds nothing else.`,
+      header: `The objects: the bundle 0x50e92c05 (slice set 0; no name found for it). Written: the 20 object rows the export holds (15 dynamic and 5 explosive), which one run of the live capture shows served on the entry to slice 0. It holds nothing else.`,
       body(e) {
         e.obj("dynamic_objects", "explosive_objects");
         // one line per element: a loop over an array would take in the same-named rows of the other bundles' arrays in the host

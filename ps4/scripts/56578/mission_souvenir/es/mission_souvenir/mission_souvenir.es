@@ -28,11 +28,11 @@
 @activity_bundle("mission_souvenir")
 # The regions are the slice sets' own (FNV-1 of the names equals the region hashes: lens is slice
 # set 32 and abyss slice set 0; the region name of slice set 16 was not found). One run of the
-# live capture (Xbox 360, build 51539; label capture) shows the client report slice 0 first (the
-# first objective goes active there) and then slice 32. The script starts at 32, the activity
-# table's start (the fixture's; label capture for the second report); that the approach may start
-# in slice set 0 is open. All five phases play in lens (32). The capture is of one run: it gives
-# the order and the slices, not timings, and no timing is taken from it.
+# live capture (Xbox 360, build 51539) shows the client report slice 0 first (the first objective
+# goes active there) and then slice 32. The script starts at 32, the activity table's start (the
+# fixture's; label capture for the second report); that the approach may start in slice set 0 is
+# open. All five phases play in lens (32). The capture is of one run: it gives the order and the
+# slices, not timings, and no timing is taken from it.
 # slices: one run of the live capture (Xbox 360, build 51539); test targets, not constants
 @activity("mission_souvenir")
 @start_slice("lens", "lens_bridge_phase")

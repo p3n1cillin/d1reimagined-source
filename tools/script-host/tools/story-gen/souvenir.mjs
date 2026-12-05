@@ -72,7 +72,7 @@ export const spec = {
   extraClasses: [[OBJECTIVE.cls, OBJECTIVE.text], [`${W}_blight`, BLIGHT_CLASS], [`${W}_taken_fx`, FX_CLASS]],
   encountersComment: `The encounters are the mission's own bundles; none has a name found, so each is a file named for its group id. Which phase and objective a squad belongs to is ours; that one run of the live capture serves it, and in which order, is capture (see the README). The first-slice bundles (0x23064a8e, with eris_squad, and 0x8962f2a4) are not written.`,
   rootComment: `Last Rites (world ${W}; activity 268 and the activities that name the same world). The root starts nothing of its own: it declares the five phase rows it plays from its bundle (named ${W}: the FNV-1 of that name is the bundle's group id) in the order they are played, and each phase is the mission file beside it. Authored for this project from the rows of the content export; the start slice, the objective order and the slice sequence come from one run of the live capture (Xbox 360, build 51539) of this same world (provenance label capture); the abyss phase (abyss_phase) is never observed in that run and is not scripted (open); the flow inside a phase is read from row names and is ours or inferred wherever it says so. It is not Bungie's script (see the README beside the scripts). The bundle lists the phases in no order. The mission's dialogue and music sequences, its cinematics and checkpoints are not written.`,
-  regionsComment: `The regions are the slice sets' own (FNV-1 of the names equals the region hashes: lens is slice set 32 and abyss slice set 0; the region name of slice set 16 was not found). One run of the live capture (Xbox 360, build 51539; label capture) shows the client report slice 0 first (the first objective goes active there) and then slice 32. The script starts at 32, the activity table's start (the fixture's; label capture for the second report); that the approach may start in slice set 0 is open. All five phases play in lens (32). The capture is of one run: it gives the order and the slices, not timings, and no timing is taken from it.`,
+  regionsComment: `The regions are the slice sets' own (FNV-1 of the names equals the region hashes: lens is slice set 32 and abyss slice set 0; the region name of slice set 16 was not found). One run of the live capture (Xbox 360, build 51539) shows the client report slice 0 first (the first objective goes active there) and then slice 32. The script starts at 32, the activity table's start (the fixture's; label capture for the second report); that the approach may start in slice set 0 is open. All five phases play in lens (32). The capture is of one run: it gives the order and the slices, not timings, and no timing is taken from it.`,
   sliceNote: "# slices: one run of the live capture (Xbox 360, build 51539); test targets, not constants",
   phases: [
     {
@@ -134,7 +134,7 @@ coffin_ghost_link_objective.finish()`,
       name: "lens_bomb_phase",
       region: "lens",
       short: "survive the Taken",
-      comment: `the bomb phase. One objective, survive_taken_objective (announced in the order one run of the live capture shows it, never shown active; scripted as reached, labelled so). The plant-bomb objective (lens_plant_bomb_objective) never activates in that run and is not scripted (open). The Taken effect object, the five blights and the ring controller object (the bundle ${RING}) are placed as the phase starts (ours). The Taken squads (the bundle ${FUNERAL}) are placed in the six steps that run shows them change, each once the one before is dead (ours: that the steps are sequential is not observed), and the objective is done once the last is dead. The phase's teleport success volume and monitor are not written.`,
+      comment: `the bomb phase. One objective, survive_taken_objective (announced in the order one run of the live capture shows it, never shown active; scripted as reached, labelled so). The plant-bomb objective (lens_plant_bomb_objective) never activates in that run and is not scripted (open). The Taken effect object, the five blights and the ring controller object (the bundle ${RING}) are placed as the phase starts (ours). The Taken squads (the bundle ${FUNERAL}) are placed in the steps that run shows them change, each once the one before is dead (ours: that the steps are sequential is not observed), and the objective is done once the last is dead. The phase's teleport success volume and monitor are not written.`,
       objectives: ["survive_taken_objective"],
       encs: [FUNERAL, RING],
       body: `${FUNERAL}.arm_bomb()
@@ -205,7 +205,7 @@ ${BLIGHTS.map((n) => `    ${n}.arm()`).join("\n")}
 def begin_bomb():
     sc_bomb.wake()
 
-# The Taken squads in the six steps one run of the live capture shows them change; the placement and the wait between steps are ours, the order is capture.
+# The Taken squads in the steps one run of the live capture shows them change; the placement and the wait between steps are ours, the order is capture.
 script sc_bomb():
 ${steps}
     bomb_done = true

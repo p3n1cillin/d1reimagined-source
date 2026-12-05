@@ -160,7 +160,7 @@ ${SHROUD}.place_door()`,
       name: "phase_topknot_deadking_opening_orb",
       region: "orb",
       short: "the Dead King, the opening stage",
-      comment: `the orb, first half. One objective, opening_stage (no trigger of its own), active in slice 104. The orb's bundle (${ORB}, served on the entry to slice 104) places its first-stage squads (the two minions with their turrets) as the objective starts, then the Dead King's squad and the first anchor in the order one run of the live capture shows them change (ours: which stage belongs to which objective); it is done once the minions, turrets and anchor are dead (ours: the Dead King's squad is not waited on here). The phase's quarantine volume and orb point are not written.`,
+      comment: `the orb, first half. One objective, opening_stage (no trigger of its own), active in slice 104. The orb's bundle (${ORB}, served on the entry to slice 104) places its first-stage squads (the two minions with their turrets) as the objective starts, then the Dead King's squad and the first anchor in the order one run of the live capture (Xbox 360, build 51539) shows them change (ours: which stage belongs to which objective); it is done once the minions, turrets and anchor are dead (ours: the Dead King's squad is not waited on here). The phase's quarantine volume and orb point are not written.`,
       objectives: ["opening_stage"],
       encs: [ORB],
       body: `opening_stage.announce()
