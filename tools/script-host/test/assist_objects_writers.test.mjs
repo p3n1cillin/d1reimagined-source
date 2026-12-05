@@ -188,6 +188,7 @@ const seconds5 = () => assistFromEnv({ D1_AH_SCRIPTS_ASSIST: "5" }).assist;
 
 describe("assist: a Loot row's get_count", { skip }, () => {
   it("classifyRead takes a Loot row's get_count as an interactable count", () => {
+    // synthetic type ids for this unit test, not game values
     const types = { Loot: 21, PlayerMonitor: 3 };
     assert.deepEqual(classifyRead({ path: "obj._loot", row: { typeId: 21 }, types }, "get_count"), {
       count: true,
