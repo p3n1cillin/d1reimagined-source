@@ -97,7 +97,7 @@ bundle holds a volume named `pt_center_reactor`).
 
 Regions: the first phase plays in the start slice (`launchtubes`, slice set 24, as the activity table says),
 each later phase in the slice set of the place it goes to or works in. No slice change of a run is known, so
-this is **ours**.
+this is **ours**, and whether the first phase should play in the start slice is open.
 
 Replay (script seconds, from the test): `goto_wisdom_phase` begins at 129 s, `scan_wormway_phase` 300,
 `locked_wormway_phase` 533, `goto_reactor_phase` 597, `outer_reactor_phase` 620, `boss_reactor_phase` 723,
@@ -111,7 +111,8 @@ the row's type; no member is "not a row".
   `*_goto_area.esu`). Open value, placeholder of ours.
 - 30 s: how long a boss's `is_alive()` is waited on before its death is. Ours.
 - 3 s: the pause before the last phase completes the activity. Ours.
-- `end_game(30)`: follows the restored scripts' usage, unverified.
+- `end_game(30)`: follows the restored scripts' usage, unverified (the label of the #506 scripts, e.g.
+  `cosmo_portal_2`, which this folder follows; the restored scripts were not read for this folder).
 - Test budgets (assist 20 s, 7200 s limit) are ours.
 - The squads of each wave and their order, which squads answer which objective, and that the Taken squads
   are the ones placed (the Hive twins `sq_hive*` are not): ours (the rows say none of it).

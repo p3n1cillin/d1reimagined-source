@@ -29,7 +29,8 @@
 # The regions are the slice sets' own (FNV-1 of the names equals the region hashes).
 # block is slice set 0 (the activity table's start), tower 136 and cell 24. Each phase is placed
 # in the slice set of the region it ends in (the goto phases in the place they go to); the first
-# plays in the start slice.
+# plays in the start slice. Open: whether the first phase should play in the start slice, as
+# here, is not known.
 @activity("strike_pandora")
 @start_slice("block", "pandora_block_goto_phase")
 @phase("pandora_block_goto_phase", "block")

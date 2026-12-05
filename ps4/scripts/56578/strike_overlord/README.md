@@ -96,7 +96,7 @@ from names:
 
 Regions: the first phase plays in the start slice (`block`, slice set 0, as the activity table says), each
 later phase in the slice set of the place it goes to or works in. No slice change of a run is known, so this
-is **ours**.
+is **ours**, and whether the first phase should play in the start slice is open.
 
 Replay (script seconds, from the test): `overlord_hold_door_phase` begins at 44 s,
 `overlord_hold_tank_phase` 110, `overlord_deck_goto_phase` 280, `overlord_crux_goto_phase` 403,
@@ -110,7 +110,8 @@ members, every one a row of its bundle with the row's type; no member is "not a 
   `*_goto_area.esu`). Open value, placeholder of ours.
 - 30 s: how long a boss's `is_alive()` is waited on before its death is. Ours.
 - 3 s: the pause before the last phase completes the activity. Ours.
-- `end_game(30)`: follows the restored scripts' usage, unverified.
+- `end_game(30)`: follows the restored scripts' usage, unverified (the label of the #506 scripts, e.g.
+  `cosmo_portal_2`, which this folder follows; the restored scripts were not read for this folder).
 - Test budgets (assist 20 s, 7200 s limit) are ours.
 - The squads of each wave and their order, which squads answer which objective, and which of the plain and
   `_taken` variants the strike plays (the plain ones are placed): ours (the rows say none of it).
