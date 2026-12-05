@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_elevator\mission_elevator\mission_elevator_mission1.esp
+#
+# Phase 1, goto_ship_phase: the start, so once the party is ready the activity goes live here. One
+# objective, goto_ship_trigger_volume_objective (a goto: done once its own trigger has fired;
+# trigger firing is never on the wire), active in the start slice. The blast bundle's
+# (bundle_4a0f2dd9, served on the entry to slice 16) first squads in the order one run of the live
+# capture shows them change (the Fallen dropship squad, then the left and right Taken snipers) are
+# placed as it starts and the objective waits for its trigger; they are not waited on (ours). The
+# phase's door controller object is not written.
+
+mission_elevator_goto goto_ship_trigger_volume_objective
+encounter_handle bundle_4a0f2dd9
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    goto_ship_trigger_volume_objective.announce()
+    bundle_4a0f2dd9.begin_start()
+    sleep_until(goto_ship_trigger_volume_objective.reached())
+    goto_ship_trigger_volume_objective.finish()

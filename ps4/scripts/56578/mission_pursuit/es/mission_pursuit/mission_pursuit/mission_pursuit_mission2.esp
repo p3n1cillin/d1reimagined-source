@@ -1,0 +1,45 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_pursuit\mission_pursuit\mission_pursuit_mission2.esp
+#
+# Phase 2, phase_dock_main: the dock. Four objectives in the order one run of the live capture
+# shows them: skolas_trigger_volume_objective (a goto, active in slice 8 and then 48),
+# damage_skolas_generic_objective, summit_trigger_volume_objective (a goto) and
+# kill_summit_generic_objective, the last three in slice 48. The cliff's bundle (bundle_53a9d3d7,
+# served on the entry to slice 48) holds the squads, in the order that run shows them: the flat
+# Dregs, then the cliff Shank exploders, the skiff, the first cliff Dreg and the servitors (the
+# exploders and the skiff once their bundle triggers have fired: inferred from the row names),
+# placed as the damage-Skolas objective starts and counted by it once dead (ours: nothing observed
+# says what damages Skolas); the second and third cliff Dregs and the laser web objects are placed
+# as the kill-summit objective starts and it is done once the Dregs are dead (ours). The flee
+# performance of Skolas is declared; what it does is not in the rows. The phase's fallen door
+# object is not written.
+
+mission_pursuit_goto skolas_trigger_volume_objective
+mission_pursuit_objective damage_skolas_generic_objective
+mission_pursuit_goto summit_trigger_volume_objective
+mission_pursuit_objective kill_summit_generic_objective
+encounter_handle bundle_53a9d3d7
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    skolas_trigger_volume_objective.announce()
+    sleep_until(skolas_trigger_volume_objective.reached())
+    skolas_trigger_volume_objective.finish()
+    damage_skolas_generic_objective.announce()
+    bundle_53a9d3d7.begin_flat()
+    sleep_until(bundle_53a9d3d7.flat_cleared())
+    bundle_53a9d3d7.begin_cliff()
+    sleep_until(bundle_53a9d3d7.cliff_cleared())
+    damage_skolas_generic_objective.finish()
+    summit_trigger_volume_objective.announce()
+    sleep_until(summit_trigger_volume_objective.reached())
+    summit_trigger_volume_objective.finish()
+    kill_summit_generic_objective.announce()
+    bundle_53a9d3d7.begin_summit()
+    sleep_until(bundle_53a9d3d7.summit_cleared())
+    kill_summit_generic_objective.finish()

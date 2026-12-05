@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_traitor\mission_traitor\mission_traitor_mission4.esp
+#
+# Phase 4, phase_tower_find: the top. One objective, pf_find_boss (a goto), active in slice 192.
+# The boss squad and the end cloud squad (the next the tower's bundle shows change in that run)
+# are placed as it starts (ours); it is done once its trigger has fired (trigger firing is never
+# on the wire).
+
+mission_traitor_goto pf_find_boss
+encounter_handle bundle_8a595800
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_find_boss.announce()
+    bundle_8a595800.begin_find()
+    sleep_until(pf_find_boss.reached())
+    pf_find_boss.finish()

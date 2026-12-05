@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_deja\mission_deja\mission_deja_mission3.esp
+#
+# Phase 3, selection_boss_phase: the boss. Two objectives in the order one run of the live capture
+# shows them, both active in slice 80: kill_boss_objective (shown announced only: that it is done
+# once the boss squad is dead is ours) and gather_shard_objective (what completes it is not
+# observed: its wait is an open value of ours). The objective rows carry no phase prefix, so
+# placing them here is ours. The selection's bundle places the boss squad with the three ambient
+# reinforcement squads, the first boss thrall squad, the second boss thrall squad with the four
+# boss anchors, and Oryx's squad, in the order that run shows them change, as the first objective
+# starts (one step at a time, ours); it is done once the boss squad is dead. The phase's
+# quarantine volume is not written.
+
+mission_deja_objective kill_boss_objective
+mission_deja_objective gather_shard_objective
+encounter_handle bundle_72133705
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    kill_boss_objective.announce()
+    bundle_72133705.begin_boss()
+    sleep_until(bundle_72133705.boss_cleared())
+    kill_boss_objective.finish()
+    gather_shard_objective.announce()
+    sleep(10)  # open value: ours, nothing observed says what completes the shard
+    gather_shard_objective.finish()

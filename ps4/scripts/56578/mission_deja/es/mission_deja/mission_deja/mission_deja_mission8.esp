@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_deja\mission_deja\mission_deja_mission8.esp
+#
+# Phase 8, goto_launchtubes_phase: the walk to the launch tubes. The phase holds no objective: it
+# ends when its trigger (launchtubes_trigger, bound to the phase's location launchtubes: inferred
+# from the names) has fired, which one run of the live capture puts around the move from slice 88
+# to 24 (trigger firing is never on the wire).
+
+location launchtubes
+player_trigger launchtubes_trigger
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    launchtubes_trigger.import_only_bind(launchtubes)
+
+script main():
+    sleep_until(launchtubes_trigger.is_triggered())

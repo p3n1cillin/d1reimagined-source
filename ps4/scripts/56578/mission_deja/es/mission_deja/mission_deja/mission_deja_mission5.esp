@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_deja\mission_deja\mission_deja_mission5.esp
+#
+# Phase 5, selection_escape_phase: the escape. One objective, escape_objective (its row carries no
+# phase prefix, so placing it here is ours; no trigger of its own), active in slice 80 and then
+# 88. The selection's bundle places the ambush as it starts, in the order one run of the live
+# capture shows it change: the Taken boss squad, the rear squads, the chaser squads and the
+# forward squads A, B and C (the grouping is ours); the objective is done once the phase's
+# strength trigger (strength_trigger, bound to the phase's location strength: inferred from the
+# names) has fired. The phase's boss-room and exit triggers (with their volumes) are declared;
+# what they gate is not observed.
+
+location strength
+player_trigger strength_trigger
+trigger_volume boss_room_volume
+player_trigger boss_room_trigger bind(boss_room_volume)
+trigger_volume exit_volume
+player_trigger exit_trigger bind(exit_volume)
+mission_deja_objective escape_objective
+encounter_handle bundle_72133705
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    strength_trigger.import_only_bind(strength)
+
+script main():
+    escape_objective.announce()
+    bundle_72133705.begin_escape()
+    sleep_until(strength_trigger.is_triggered())
+    escape_objective.finish()
