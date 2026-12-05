@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_kingpin\strike_kingpin_beacon.esu
+#
+# The beacon of the wormway (rows scan_wormway_phase.pf_fotc_turret.o_beacon, .o_interact_zone
+# and .o_turret in the phase bundle). The three objects are placed; the interaction is an
+# interactable bound to the interact zone and counts as done once a player has used it. Which of
+# the three objects the players use is our reading of the names. Our name for the class.
+
+object o_beacon
+object o_interact_zone
+object o_turret
+interactable _use
+
+def user_import():
+    _use.import_only_bind(o_interact_zone)
+
+def arm():
+    o_beacon.create()
+    o_interact_zone.create()
+    o_turret.create()
+    _use.enable_all_players()
+
+def used():
+    return _use.is_active()

@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_overlord\strike_overlord\strike_overlord_mission4.esp
+#
+# Phase 4 of 7, overlord_deck_goto_phase: to the deck. The objective's trigger has no volume row
+# and is bound to the phase's location row (deck); the deck's squads (enc_deck_overlord) are
+# fought while it is shown.
+
+strike_overlord_goto_area pf_enter_deck
+location deck
+encounter_handle enc_deck_overlord
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    pf_enter_deck.bind_area(deck)
+
+script main():
+    pf_enter_deck.announce()
+    enc_deck_overlord.begin_deck()
+    sleep_until(enc_deck_overlord.deck_cleared())
+    sleep_until(pf_enter_deck.reached())
+    pf_enter_deck.finish()

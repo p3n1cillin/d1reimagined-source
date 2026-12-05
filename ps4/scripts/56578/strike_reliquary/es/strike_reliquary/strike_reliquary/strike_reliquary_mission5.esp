@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_reliquary\strike_reliquary\strike_reliquary_mission5.esp
+#
+# Phase 5 of 7, fodder_crypt_phase: the crypt's fodder. The objective ends in its volume; the
+# party fights the three stages of Fallen fodder (enc_crypt_reliquary) and crosses the catwalk
+# (pt_catwalkentry) first. The ghost scan prefab (ghost_scan_crypt) is not written.
+
+strike_reliquary_goto trigger_volume_objective_crypt
+encounter_handle enc_crypt_reliquary
+trigger_volume tv_catwalkentry
+player_trigger pt_catwalkentry bind(tv_catwalkentry)
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    trigger_volume_objective_crypt.announce()
+    enc_crypt_reliquary.begin_fodder()
+    sleep_until(enc_crypt_reliquary.fodder_cleared())
+    sleep_until(pt_catwalkentry.is_triggered())
+    sleep_until(trigger_volume_objective_crypt.reached())
+    trigger_volume_objective_crypt.finish()

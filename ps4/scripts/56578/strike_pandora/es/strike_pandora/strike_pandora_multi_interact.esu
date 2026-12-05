@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es${BS}strike_pandora${BS}strike_pandora_multi_interact.esu
+#
+# The tower's two-part interaction (rows
+# pandora_tower_open_cell_phase.pf_multi_interact_tower._objects[0..1] and
+# ._object_filters[0..3] in the phase bundle). Read from the names: two objects a player uses,
+# four filters beside them. The script places both and counts the interaction as done once both
+# have been used; the filters are declared and not used (which player may use which object is
+# open). Our name for the class.
+
+static_array<object, 2> _objects
+static_array<object_filter, 4> _object_filters
+interactable _use0
+interactable _use1
+
+def user_import():
+    _use0.import_only_bind(_objects[0])
+    _use1.import_only_bind(_objects[1])
+
+def arm():
+    _objects[0].create()
+    _objects[1].create()
+    _use0.enable_all_players()
+    _use1.enable_all_players()
+
+def used():
+    if not _use0.is_active():
+        return false
+    return _use1.is_active()

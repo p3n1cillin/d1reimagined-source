@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_reliquary\strike_reliquary\strike_reliquary_mission6.esp
+#
+# Phase 6 of 7, kill_crypt_phase: the crypt's boss. The intro objective holds the two servitors;
+# the second is the boss fight (the Fallen, then the anchor squad with its ultra).
+
+strike_reliquary_objective generic_objective_crypt_intro
+strike_reliquary_objective generic_objective_crypt
+encounter_handle enc_crypt_reliquary
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    generic_objective_crypt_intro.announce()
+    enc_crypt_reliquary.begin_intro()
+    sleep_until(enc_crypt_reliquary.intro_cleared())
+    generic_objective_crypt_intro.finish()
+    generic_objective_crypt.announce()
+    enc_crypt_reliquary.begin_boss()
+    sleep_until(enc_crypt_reliquary.boss_dead())
+    generic_objective_crypt.finish()

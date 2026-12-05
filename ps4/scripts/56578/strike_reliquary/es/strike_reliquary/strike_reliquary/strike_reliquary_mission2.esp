@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_reliquary\strike_reliquary\strike_reliquary_mission2.esp
+#
+# Phase 2 of 7, warsat_hiveshore_phase: the war satellite at the Hive shore: three waves
+# (enc_hive_shore_reliquary). That this phase comes before the pod door (the next one) and not
+# after it is our reading of the names (ap_hiveshore_warsat is the phase's one nav point).
+
+strike_reliquary_objective generic_objective_hive_shore
+encounter_handle enc_hive_shore_reliquary
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    generic_objective_hive_shore.announce()
+    enc_hive_shore_reliquary.begin_warsat()
+    sleep_until(enc_hive_shore_reliquary.warsat_cleared())
+    generic_objective_hive_shore.finish()

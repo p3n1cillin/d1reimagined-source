@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_pandora\strike_pandora\strike_pandora_mission7.esp
+#
+# Phase 7 of 8, pandora_cell_boss_phase: the pit and the boss. The first objective
+# (pf_generic_pandora_boss) is the descent (pt_descended_into_pit01); the second
+# (pf_generic_kill_watcher) is the boss itself and its adds. That the first is the descent and
+# the second the kill is our reading of the names. sv_spawn_override_cell_boss is a volume with
+# no use here.
+
+strike_pandora_objective pf_generic_pandora_boss
+strike_pandora_objective pf_generic_kill_watcher
+encounter_handle enc_cell_pandora
+trigger_volume tv_descended_into_pit01
+player_trigger pt_descended_into_pit01 bind(tv_descended_into_pit01)
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_generic_pandora_boss.announce()
+    sleep_until(pt_descended_into_pit01.is_triggered())
+    pf_generic_pandora_boss.finish()
+    pf_generic_kill_watcher.announce()
+    enc_cell_pandora.begin_boss()
+    sleep_until(enc_cell_pandora.boss_dead())
+    pf_generic_kill_watcher.finish()

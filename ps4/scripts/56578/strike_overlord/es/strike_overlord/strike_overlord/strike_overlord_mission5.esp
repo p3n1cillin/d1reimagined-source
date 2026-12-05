@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_overlord\strike_overlord\strike_overlord_mission5.esp
+#
+# Phase 5 of 7, overlord_crux_goto_phase: to the crux. The objective's trigger has no volume row
+# and is bound to the phase's location row (crux).
+
+strike_overlord_goto_area pf_enter_crux
+location crux
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    pf_enter_crux.bind_area(crux)
+
+script main():
+    pf_enter_crux.announce()
+    sleep_until(pf_enter_crux.reached())
+    pf_enter_crux.finish()
