@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_mars_m07_lowergarden\act_mars_m07_lowergarden\act_mars_m07_lowergarden_mission2.esp
+#
+# Phase 2, phase_valley: the valley. Three objectives in the order one run of the live capture
+# shows them: goto (a volume with its own trigger; served in slice 144 and then 208), kill and the
+# gate (a volume with its own trigger; both served in 208). The two psions of enc_checkpoint_amb1
+# (served in that run on the entry to slice 24, which the party passes through during the goto)
+# are placed as the goto starts, and the kill is done once they are dead (ours: the squads the
+# kill counts are not written).
+
+act_mars_m07_lowergarden_goto sp_objective_goto
+act_mars_m07_lowergarden_objective sp_objective_kill
+act_mars_m07_lowergarden_goto sp_objective_gate
+encounter_handle enc_checkpoint_amb1
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sp_objective_goto.announce()
+    enc_checkpoint_amb1.begin_bunker()
+    sleep_until(sp_objective_goto.reached())
+    sp_objective_goto.finish()
+    sp_objective_kill.announce()
+    sleep_until(enc_checkpoint_amb1.bunker_cleared())
+    sp_objective_kill.finish()
+    sp_objective_gate.announce()
+    sleep_until(sp_objective_gate.reached())
+    sp_objective_gate.finish()

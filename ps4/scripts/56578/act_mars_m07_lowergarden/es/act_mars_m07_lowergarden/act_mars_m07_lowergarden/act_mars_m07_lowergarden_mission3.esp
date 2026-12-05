@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_mars_m07_lowergarden\act_mars_m07_lowergarden\act_mars_m07_lowergarden_mission3.esp
+#
+# Phase 3, phase_catacombs: the way into the catacombs. One objective, goto (the trigger has no
+# volume row and is bound to the phase's location row, catacombs): one run of the live capture
+# shows it served in slices 208 and then 32.
+
+act_mars_m07_lowergarden_goto_area sp_objective_goto
+location catacombs
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    sp_objective_goto.bind_area(catacombs)
+
+script main():
+    sp_objective_goto.announce()
+    sleep_until(sp_objective_goto.reached())
+    sp_objective_goto.finish()

@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_mars_m07_lowergarden\act_mars_m07_lowergarden\act_mars_m07_lowergarden_mission8.esp
+#
+# Phase 8, phase_lowergarden_darkness: the second final kill. One objective, kill: listed and
+# never active in one run of the live capture, so its place is inferred (ours). The phase's boss
+# trigger (pt_boss, volume tv_boss) is waited on first (ours, read from the name); the kill is
+# done once the second heart minotaur (sq_bg_mino_b of enc_lowergarden_m07) placed here is dead
+# (ours).
+
+act_mars_m07_lowergarden_objective sp_objective_kill
+encounter_handle enc_lowergarden_m07
+trigger_volume tv_boss
+player_trigger pt_boss bind(tv_boss)
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sp_objective_kill.announce()
+    sleep_until(pt_boss.is_triggered())
+    enc_lowergarden_m07.place_mino_b()
+    sleep_until(enc_lowergarden_m07.mino_b_dead())
+    sp_objective_kill.finish()

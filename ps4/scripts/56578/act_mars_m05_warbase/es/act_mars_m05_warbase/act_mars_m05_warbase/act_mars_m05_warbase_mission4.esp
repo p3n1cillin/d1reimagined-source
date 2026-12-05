@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_mars_m05_warbase\act_mars_m05_warbase\act_mars_m05_warbase_mission4.esp
+#
+# Phase 4, phase_5_gatehouse_goto: the way to the gatehouse. One objective, goto (the trigger has
+# no volume row and is bound to the phase's location row, gatehouse): one run of the live capture
+# shows it served in slices 112 and then 72.
+
+act_mars_m05_warbase_goto_area pf_objective_goto
+location gatehouse
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    pf_objective_goto.bind_area(gatehouse)
+
+script main():
+    pf_objective_goto.announce()
+    sleep_until(pf_objective_goto.reached())
+    pf_objective_goto.finish()

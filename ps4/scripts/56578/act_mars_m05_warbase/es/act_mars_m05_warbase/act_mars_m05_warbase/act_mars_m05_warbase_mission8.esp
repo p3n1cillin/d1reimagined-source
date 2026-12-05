@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_mars_m05_warbase\act_mars_m05_warbase\act_mars_m05_warbase_mission8.esp
+#
+# Phase 8, phase_8_warbase: the warbase's top. Three objectives in the order one run of the live
+# capture shows them: button b (placement pf_placement_button_b), kill the boss and button c
+# (placement pf_placement_button_c); the placements are objects with their filters in this phase.
+# Each button's placement is placed as its objective starts and the objective is done once a
+# player has used it (ours). The boss steps of enc_warbase_m05 (served in that run, in that order:
+# the two pre-boss squads, the boss intro, the boss, its reinforcement, the second dropship, the
+# first boss wave, the first dropship and the second boss wave) are placed as the kill starts,
+# behind pt_preboss and pt_boss (read from the names, ours); the kill is done once the boss is
+# dead (ours). The invulnerability hop-on (ho_ultra_invuln) is not written: no verb of its type is
+# known.
+
+act_mars_m05_warbase_objective pf_objective_button_b
+act_mars_m05_warbase_objective pf_kill_boss
+act_mars_m05_warbase_objective pf_objective_button_c
+act_mars_m05_warbase_interact pf_placement_button_b
+act_mars_m05_warbase_interact pf_placement_button_c
+encounter_handle enc_warbase_m05
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_objective_button_b.announce()
+    pf_placement_button_b.arm()
+    sleep_until(pf_placement_button_b.used())
+    pf_objective_button_b.finish()
+    pf_kill_boss.announce()
+    enc_warbase_m05.begin_boss()
+    sleep_until(enc_warbase_m05.boss_cleared())
+    pf_kill_boss.finish()
+    pf_objective_button_c.announce()
+    pf_placement_button_c.arm()
+    sleep_until(pf_placement_button_c.used())
+    pf_objective_button_c.finish()

@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_mars_m07_lowergarden\act_mars_m07_lowergarden_heart.esu
+#
+# The heart's spec-ops prefab as the bundle keeps it (rows sp_specops_heart.sq_bg_mino_a, _b and
+# _c, in the phase bundle under phase_lowergarden_cinematic and in the lowergarden bundle): the
+# three heart minotaur squads. The script places each squad and is done with it when it is dead;
+# their ultra members, the heart, statues and the other objects of the prefab are not written. Our
+# name for the class.
+
+squad sq_bg_mino_a
+squad sq_bg_mino_b
+squad sq_bg_mino_c
+
+def place_all():
+    sq_bg_mino_a.place()
+    sq_bg_mino_b.place()
+    sq_bg_mino_c.place()
+
+def place_a():
+    sq_bg_mino_a.place()
+
+def place_b():
+    sq_bg_mino_b.place()
+
+def place_c():
+    sq_bg_mino_c.place()
+
+def dead_a():
+    return sq_bg_mino_a.alive_count() == 0
+
+def dead_b():
+    return sq_bg_mino_b.alive_count() == 0
+
+def dead_c():
+    return sq_bg_mino_c.alive_count() == 0
