@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_moon_m6_reactor\act_moon_m6_reactor\act_moon_m6_reactor_mission3.esp
+#
+# Phase 3, phase_wisdom: the Hall of Wisdom. Two objectives in the capture's order: goto (its
+# trigger has no volume row and is bound to the phase's location row, wisdom; active in slice 40
+# and then 104) and exit (a volume with its own trigger). The Fallen of the way (hub, ledge,
+# bridge anchor and neck) are placed once the party has gone to Wisdom; the slope's dregs and the
+# reactor's squads, which the capture serves only between Wisdom and the reactor, are placed after
+# the exit is done. The phase's monitor pm_wisdom is declared; its fallen trigger
+# (pt_wisdom_fallen) is a row outside any phase and is not written.
+
+act_moon_m6_reactor_goto_area sp_objective_goto
+act_moon_m6_reactor_goto sp_objective_exit
+location wisdom
+encounter_handle enc_wisdom_m6
+player_monitor pm_wisdom
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    sp_objective_goto.bind_area(wisdom)
+
+script main():
+    sp_objective_goto.announce()
+    sleep_until(sp_objective_goto.reached())
+    sp_objective_goto.finish()
+    sp_objective_exit.announce()
+    enc_wisdom_m6.begin_way()
+    sleep_until(enc_wisdom_m6.way_cleared())
+    sleep_until(sp_objective_exit.reached())
+    sp_objective_exit.finish()
+    enc_wisdom_m6.begin_stretch()
+    sleep_until(enc_wisdom_m6.stretch_cleared())

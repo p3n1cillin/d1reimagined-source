@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_moon_m6_reactor\act_moon_m6_reactor\act_moon_m6_reactor_mission1.esp
+#
+# Phase 1, phase_hellmouth: the first phase, so once the party is ready the activity goes live
+# here. It holds no objective row; its order (first) is inferred from that and from the intro
+# dialogue rows of the audio bundle (seq_dialog_hellmouth_intro and the transition into the Upper
+# Citadel), which are not written. What the phase does beyond starting the mission is not in the
+# rows and not observed: it ends at once.
+
+
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
