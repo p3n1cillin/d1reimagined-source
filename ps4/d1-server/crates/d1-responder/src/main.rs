@@ -2384,6 +2384,7 @@ const KNOBS: &[(&str, &str, &str)] = &[
     ("D1_PROFILE_PUSH_FILE", "<unset>", "on-demand family-4 profile delta: write this file (plus optional .item/.soid) to push it"),
     ("D1_ACCOUNT_PUSH_FILE", "<unset>", "on-demand family-4 account delta: write this file (a client-encoded account) to push it"),
     ("D1_SOCIAL", "0", "1: stream I's social services on 901-905 and 402-405 (vendor rules, vault, Postmaster, refunds, bounties, Armsday, Cryptarch); social_hooks.rs"),
+    ("D1_CLAN_STUB", "0", "1: log `stub: clan request` for BAP clan messages (44/45); recognition only, no clan service, replies unchanged; social_hooks.rs"),
     ("D1_SOCIAL_STOCK", "0", "1 (with D1_SOCIAL): refuse sales outside the vendor's current stock (the placeholder rotation)"),
     ("D1_DISMANTLE_YIELDS", "<unset>", "a sourced dismantle yields table (content<TAB>content:quantity:bucket, ...); its rows win over the placeholder ones (integration review, finding 32)"),
     ("D1_DISMANTLE_PLACEHOLDER", "0", "1 (with D1_SOCIAL): dismantles give the labelled PLACEHOLDER yields of inventory_ops::PLACEHOLDER_YIELDS"),
@@ -3196,6 +3197,9 @@ async fn main() -> Result<()> {
                                                                 }
                                                             }
                                                             let inner_type = inner.as_ref().ok().map(|i| i.msg_type);
+                                                            if let Some(t) = inner_type {
+                                                                social_hooks::note_clan_stub(t); // D1_CLAN_STUB=1: log only, the reply path is untouched
+                                                            }
                                                             if inner_type == Some(d1_bap::TYPE_QUEUEZ_REGISTER_REQUEST) {
                                                                 let prev = PRIMARY_BAP_CONNECTION.swap(conn_index, Ordering::SeqCst);
                                                                 players::note_register(conn_index); // stream O3: each player's own primary

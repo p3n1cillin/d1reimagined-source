@@ -36,6 +36,32 @@ fn env_num<T: std::str::FromStr>(k: &str, d: T) -> T {
     std::env::var(k).ok().and_then(|v| v.parse().ok()).unwrap_or(d)
 }
 
+/// BAP message ids of the clan service (`client_to_bap_clan_request` and its response, from the
+/// client's RTTI via `d1_bap::message_name`). There is no clan service behind them.
+pub const CLAN_MSG_IDS: [u16; 2] = [44, 45];
+
+/// `D1_CLAN_STUB=1`: log the clan messages the responder receives. Recognition only: how the
+/// message is answered (or dropped) is the BAP conversation's, unchanged by this knob.
+pub fn clan_stub_enabled() -> bool {
+    std::env::var("D1_CLAN_STUB").is_ok_and(|v| v == "1")
+}
+
+/// The `stub:` line for a received BAP message type, if it is a clan message.
+pub fn clan_stub_line(msg_type: u16) -> Option<String> {
+    CLAN_MSG_IDS.contains(&msg_type).then(|| {
+        format!("stub: clan request {msg_type} ({}) - no clan service", d1_bap::message_name(msg_type).unwrap_or("?"))
+    })
+}
+
+/// Log a clan message when `D1_CLAN_STUB=1`; a no-op for every other id and with the knob off.
+pub fn note_clan_stub(msg_type: u16) {
+    if clan_stub_enabled() {
+        if let Some(line) = clan_stub_line(msg_type) {
+            tracing::warn!("{line}");
+        }
+    }
+}
+
 /// The side stores (bounty progress, Armsday counters, XP waiting for the player store), one per
 /// character: stream O3, so two players served by one responder (`D1_MP=1`) keep their own.
 static SIDE: Mutex<std::collections::BTreeMap<u64, MemoryStore>> = Mutex::new(std::collections::BTreeMap::new());
@@ -284,5 +310,16 @@ mod tests {
         assert_eq!(w.account_instances.get(&20), Some(&0x30b));
         apply(&mut w, sales, op).unwrap();
         assert!(w.account_instances.is_empty());
+    }
+
+    #[test]
+    fn clan_messages_are_recognised_and_named_and_nothing_else() {
+        assert_eq!(
+            clan_stub_line(44).as_deref(),
+            Some("stub: clan request 44 (client_to_bap_clan_request) - no clan service")
+        );
+        assert!(clan_stub_line(45).unwrap().contains("client_to_bap_clan_response"));
+        assert_eq!(clan_stub_line(46), None, "nat punch is not a clan message");
+        assert_eq!(clan_stub_line(36), None, "friends are not clans");
     }
 }
