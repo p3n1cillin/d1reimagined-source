@@ -139,6 +139,6 @@ then replays from phase 0 with an assist of 20 s and expects the 9 phases once e
 `activity_complete` and `ended`, no failed thread and every assist logged. The same test file runs the other
 three strikes (`cosmo_portal_2`, `mars_portal_2`, `venus_portal_2`).
 
-In the lab, `D1_SCRIPTS_DIR_FOR=mars_portal_1=<this folder>` (several entries are separated by `;`) and
+In the lab, the sidecar knob `D1_SCRIPTS_DIR_FOR=mars_portal_1=<this folder>` (one world per run, set in the profile's `[sidecar]` section; the lab's extra-settings list is itself split on `;`, so pass one entry) and
 `D1_AH_SCRIPTS_ASSIST=15` run the strike's own scripts, the same way King's Fall and the Vault of Glass are
 loaded; no profile knob names it.
