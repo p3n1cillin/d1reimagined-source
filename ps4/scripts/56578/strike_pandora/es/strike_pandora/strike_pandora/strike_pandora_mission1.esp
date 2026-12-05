@@ -4,9 +4,12 @@
 # es\strike_pandora\strike_pandora\strike_pandora_mission1.esp
 #
 # Phase 1 of 8, pandora_block_goto_phase: to the block. Once the party is ready the activity
-# goes live. The first objective's trigger has no volume row and is bound to the phase's
-# location row (block); the squads of the start (enc_block_pandora) are fought while it is
-# shown, and the phase ends once they are dead and the party is at the block.
+# goes live. The phase plays in the public slice set 152 and is done by a trigger volume on
+# entering the block, slice set 0 (capture, Xbox 360, build 51539). The first objective's
+# trigger has no volume row and is bound to the phase's location row (block); the squads of the
+# start (enc_block_pandora, a bundle of slice set 0) are fought while it is shown, and the phase
+# ends once they are dead and the party is at the block. Whether those squads are fought before
+# the party leaves the public slice is open: the capture does not say.
 
 strike_pandora_goto_area pf_objective_block
 location block

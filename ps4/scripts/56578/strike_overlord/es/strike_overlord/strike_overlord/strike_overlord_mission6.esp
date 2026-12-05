@@ -5,10 +5,11 @@
 #
 # Phase 6 of 7, overlord_crux_boss_phase: the boss fight. The party uses the boss placement
 # (pf_interact_boss_placement; the objective's own object row is an encounter binding and is not
-# used), walks into the arena's volume (pt_open_arena), kills the two bosses (pf_kill_bosses)
-# and then uses the six device controls (pf_disable_turrets). That the controls are used after
-# the kill and not before is our reading of the objectives' order in the rows;
-# sv_spawn_override_crux_boss is a volume with no use here.
+# used), walks into the arena's volume (pt_open_arena), uses the six device controls
+# (pf_disable_turrets) and kills the two bosses (pf_kill_bosses). That pf_disable_turrets goes
+# active before pf_kill_bosses is capture (Xbox 360, build 51539; earlier versions of this
+# folder had them the other way round, from row names); that the bosses' fight starts with the
+# first of them is ours; sv_spawn_override_crux_boss is a volume with no use here.
 
 strike_overlord_objective pf_interact_boss_objective
 strike_overlord_placement pf_interact_boss_placement
@@ -28,11 +29,11 @@ script main():
     sleep_until(pf_interact_boss_placement.used())
     pf_interact_boss_objective.finish()
     sleep_until(pt_open_arena.is_triggered())
-    pf_kill_bosses.announce()
-    enc_crux_overlord.begin_bosses()
-    sleep_until(enc_crux_overlord.bosses_dead())
-    pf_kill_bosses.finish()
     pf_disable_turrets.announce()
     enc_crux_overlord.arm_controls()
+    enc_crux_overlord.begin_bosses()
     sleep_until(enc_crux_overlord.controls_used())
     pf_disable_turrets.finish()
+    pf_kill_bosses.announce()
+    sleep_until(enc_crux_overlord.bosses_dead())
+    pf_kill_bosses.finish()

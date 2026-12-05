@@ -3,7 +3,7 @@
 # strike_dolphin_dlc03: the project's own The Will of Crota script (build 56578)
 
 BullShcript source for the strike The Will of Crota (world `strike_dolphin_dlc03`; activity 561 and the weekly, nightfall and playlist strike activities that name the same world). It is **ours**: written for this
-project from the rows of the content export, with no live capture of this strike behind it (there is none). It is not
+project from the rows of the content export (the live capture, Xbox 360, build 51539, of the original world of this strike, `cosmo_portal_2`, is applied by analogy, see below). It is not
 Bungie's script and nothing here is copied from the restored scripts. There is no restored script for this world: the
 activity host starts it with its own start-only stub (the 'start-only stub; the scripts do not drive the lifetime' path in `tools/script-host`). It is the strike's own folder: load it
 with `D1_SCRIPTS_DIR_FOR=strike_dolphin_dlc03=<this folder>`.
@@ -32,11 +32,11 @@ load this folder (the shared binders of `D1_SCRIPTS_DIR` are not required, but h
 ## Provenance of each thing
 
 Labels: **row** = a row of the 56578 content export (a name, a type, an index); **capture** = a live capture:
-**none of this folder's content is labelled capture, because there is no live capture of this world**; **ours** = an arrangement we
+the live capture (Xbox 360, build 51539) of the **original** world of this strike, `cosmo_portal_2`, is applied here by analogy and is labelled _capture of the original world, applied by analogy_ (the Taken King rework may differ). Nothing is captured of this reworked world itself; **ours** = an arrangement we
 chose; **inferred** = a reading of ours with the way to confirm it; **open value** = a number that no row
 or source gives, a placeholder of ours.
 
-**The order is from row names only.** The nine phase rows are `phase00` to `phase07` and `phase03_trans`; the order is the number in their names, and what each holds agrees with the project's own `cosmo_portal_2` script (the same objective names `obj_r1_s2_strike2_phase0N_mM`, dome C's central console, the scan codes, the dialogue volumes, the awakening volume), which is read as an analogy and never as a capture of this world. `phase03_trans` has no number to place it by: it holds a player trigger with no volume row (`pt_array`) and a location row `array`, so it is read as the transition at the array and placed **after `phase03`**, whose second objective goes to the same location. Placing it before `phase03` is not excluded by the rows. The title is the activity table's ("The Will of Crota", the same title as `cosmo_portal_2`'s), not ours.
+**The order is the number in the phase rows' names; the original world's capture agrees with it where it has a counterpart (analogy only).** The nine phase rows are `phase00` to `phase07` and `phase03_trans`; the order is the number in their names, and what each holds agrees with the project's own `cosmo_portal_2` script (the same objective names `obj_r1_s2_strike2_phase0N_mM`, dome C's central console, the scan codes, the dialogue volumes, the awakening volume), which is read as an analogy and never as a capture of this world; the live capture of the original world (`cosmo_portal_2`) is the same kind of analogy. `phase03_trans` has no number to place it by: it holds a player trigger with no volume row (`pt_array`) and a location row `array`, so it is read as the transition at the array and placed **after `phase03`**, whose second objective goes to the same location. Placing it before `phase03` is not excluded by the rows, and the original world has no counterpart of it in its capture, so its place is still unconfirmed. The title is the activity table's ("The Will of Crota", the same title as `cosmo_portal_2`'s), not ours.
 
 **No community source was consulted.** The brief for this script named no mechanic from the community and no page was read, so no mechanic or number is cited to the community. Every flow
 below is read from row names and is labelled ours or inferred. A reviewer with the
@@ -60,7 +60,7 @@ The encounters are named `enc_dolphin_<region>_dlc03` (the strike's short name, 
 
 ## Phase to encounter mapping
 
-Order is the number in the phase rows' names, the transition phase excepted (above); there is no capture to check it against. Which squads belong to which phase of dome C is ours, set by analogy with `cosmo_portal_2` (the encounter of this world has other squads, so the assignment is not copied).
+Order is the number in the phase rows' names, the transition phase excepted (above); the live capture of the original world (`cosmo_portal_2`, Xbox 360, build 51539) agrees with the order by analogy only. Which squads belong to which phase of dome C is ours, set by analogy with `cosmo_portal_2` (the encounter of this world has other squads, so the assignment is not copied).
 
 | # | Phase row | Region (slice set) | Encounter bundle | The phase |
 |---|---|---|---|---|
@@ -74,7 +74,7 @@ Order is the number in the phase rows' names, the transition phase excepted (abo
 | 8 | `phase06` | `dome_hive` (80) | `enc_dolphin_dome_hive_dlc03` | the witch, five doppelganger rounds with the adds' waves, the last boss |
 | 9 | `phase07` | `dome_hive` (80) | none | `set_activity_complete()`; the lifetime's `end_game(30)` |
 
-Regions: the start is `dry_sea` (slice set 88), a reading of ours by the analogy of `cosmo_portal_2` (whose capture put the party there): `phase00`'s objective goes to dome C. The activity table's own start for this world is a stand-in (the first private slice set, `array`, 0), which is the region of `phase03_trans` here; the start here replaces it and has not been checked. `phase03_trans` plays in the array because its location row is the array (inferred); `phase04` plays in dome C (inferred: its trash volumes are in dome C's bundle), so a run that follows the order here leaves dome C for the array and comes back: whether `phase03_trans` really sits between `phase03` and `phase04` is **open**.
+Regions: the start is `dry_sea` (slice set 88), a reading of ours by the analogy of `cosmo_portal_2` (whose capture put the party there): `phase00`'s objective goes to dome C. The activity table's own start for this world is a stand-in (the first private slice set, `array`, 0), which is the region of `phase03_trans` here; the start here replaces it and has not been checked. `phase03_trans` plays in the array because its location row is the array (inferred); `phase04` plays in dome C (inferred: its trash volumes are in dome C's bundle), so a run that follows the order here leaves dome C for the array and comes back: whether `phase03_trans` really sits between `phase03` and `phase04` is **open**. A second open point from the capture of the original world (analogy only): there `phase04`'s objective is active in the array (slice set 0) and the party then goes to the Hive dome (80), not back to dome C (72), so `phase04` here playing in dome C is **open**, and is likely to be the array or a transit to 80.
 
 Replay (script seconds, from the test): `phase00` begins at 0 s, `phase01` 23, `phase02` 192, `phase03` 298, `phase03_trans` 463, `phase04` 505, `phase05` 690, `phase06` 974, `phase07` 1254, `activity_complete` at about 1257 s with 65 assists; nearly all
 of it assist waits (20 s each) where a player would be the real wait.
@@ -98,7 +98,7 @@ of it assist waits (20 s each) where a player would be the real wait.
 - The squad groups (the rows list no children), the AI objectives (`obj_*` rows of type objective, the witch intro, battle and doppelganger ones among them), the firing areas, the kill volumes, the Ghost prefabs (`pf_strike_ghost01`, `pf_strike_ghost02`) and the scan the first objective of `phase01` points at (an object import and a nav point).
 - The phases' action points and nav points, the dialogue prefab of `phase04` (`pf_md_020_30`) and the dialogue triggers of the audio bundle, the flame sequences, the boss's invincibility and debuff-removal hop-ons, the Hive lock and arena door controller objects, the reinforcement timer, the skiff's four commands, the teleport.
 - The boss chest bundle; the countdown-like encounter bindings and objective imports (row type 61) of `phase01` and `phase04`.
-- Whether `phase03_trans` sits where it does (above) and whether the strike starts in the dry sea.
+- Whether `phase03_trans` sits where it does and where `phase04` plays (above), and whether the strike starts in the dry sea.
 
 ## Run it
 

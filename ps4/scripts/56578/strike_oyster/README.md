@@ -3,7 +3,7 @@
 # strike_oyster: the project's own The Shadow Thief script (build 56578)
 
 BullShcript source for the strike The Shadow Thief (world `strike_oyster`; activity 555 and the weekly, nightfall and playlist strike activities that name the same world). It is **ours**: written for this
-project from the rows of the content export, with no live capture of this strike behind it (there is none). It is not
+project from the rows of the content export (the live capture, Xbox 360, build 51539, of the original world of this strike, `strike_vampire`, is applied by analogy, see below). It is not
 Bungie's script and nothing here is copied from the restored scripts. There is no restored script for this world: the
 activity host starts it with its own start-only stub (the 'start-only stub; the scripts do not drive the lifetime' path in `tools/script-host`). It is the strike's own folder: load it
 with `D1_SCRIPTS_DIR_FOR=strike_oyster=<this folder>`.
@@ -32,11 +32,11 @@ load this folder (the shared binders of `D1_SCRIPTS_DIR` are not required, but h
 ## Provenance of each thing
 
 Labels: **row** = a row of the 56578 content export (a name, a type, an index); **capture** = a live capture:
-**none of this folder's content is labelled capture, because there is no live capture of this world**; **ours** = an arrangement we
+the live capture (Xbox 360, build 51539) of the **original** world of this strike, `strike_vampire`, shows the same phase order and the start in slice set 24; it is applied here by analogy and is labelled _capture of the original world, applied by analogy_ (the Taken King rework may differ). Nothing is captured of this reworked world itself; **ours** = an arrangement we
 chose; **inferred** = a reading of ours with the way to confirm it; **open value** = a number that no row
 or source gives, a placeholder of ours.
 
-**The order is from row names only.** The eight phase rows carry no number and the bundle lists them in no order: `phase_launchtubes_main`, `phase_moonthrone_main`, `phase_moonbay_eye`, `phase_moonbay_pretank`, `phase_moonbay_tank`, `phase_moonbay_chase`, `phase_moonbay_boss`, `phase_moonbay_end`. Only the first and the last are fixed by their names with any force (the launch tubes are where the world starts and `end` closes), so the order is **inferred**: the throne and its ketch follow the launch tubes (the only two phases with a location row of their own besides the bay's `tank` and `boss`), then the bay in the order eye, pre-tank, tank, chase, boss, which is how a bay with an entrance (`pretank`: its entrance door), a tank (`tank`), a chase to the depot (`chase`) and a boss reads. Whether the eye comes before the pre-tank, and whether the throne comes before the bay at all, is not in the rows.
+**The order is inferred from the rows, and the original world's capture agrees with it (analogy only).** The eight phase rows carry no number and the bundle lists them in no order: `phase_launchtubes_main`, `phase_moonthrone_main`, `phase_moonbay_eye`, `phase_moonbay_pretank`, `phase_moonbay_tank`, `phase_moonbay_chase`, `phase_moonbay_boss`, `phase_moonbay_end`. Only the first and the last are fixed by their names with any force (the launch tubes are where the world starts and `end` closes), so the order is **inferred**: the throne and its ketch follow the launch tubes (the only two phases with a location row of their own besides the bay's `tank` and `boss`), then the bay in the order eye, pre-tank, tank, chase, boss, which is how a bay with an entrance (`pretank`: its entrance door), a tank (`tank`), a chase to the depot (`chase`) and a boss reads. Whether the eye comes before the pre-tank, and whether the throne comes before the bay at all, is not in the rows; the live capture of the original world (`strike_vampire`) shows the same order and the same start (slice set 24), applied here by analogy only.
 
 **No community source was consulted.** The brief for this script named no mechanic from the community and no page was read, so no mechanic or number is cited to the community. Every flow
 below is read from row names and is labelled ours or inferred. A reviewer with the
@@ -59,7 +59,7 @@ The phase and audio bundles are `strike_oyster` and `strike_oyster_audio` (the w
 
 ## Phase to encounter mapping
 
-Order is inferred from the names of the phase rows (there is no capture to check it against). The encounter of each phase is the bundle of its region; which squads belong to which phase of the bay is ours.
+Order is inferred from the names of the phase rows and agrees with the live capture of the original world (`strike_vampire`, Xbox 360, build 51539; analogy only). The encounter of each phase is the bundle of its region; which squads belong to which phase of the bay is ours.
 
 | # | Phase row | Region (slice set) | Encounter bundle | The phase |
 |---|---|---|---|---|
@@ -72,7 +72,7 @@ Order is inferred from the names of the phase rows (there is no capture to check
 | 7 | `phase_moonbay_boss` | `moonbay` (56) | `bundle_f35bc347` | kill the bay: the boss's escorts, the boss's tank, then the final boss |
 | 8 | `phase_moonbay_end` | `moonbay` (56) | `bundle_f35bc347` | the end dregs, then `set_activity_complete()`; the lifetime's `end_game(30)` |
 
-Regions: each phase's `@phase` region is the region of its location row where it holds one (`launchtubes`, `moonthrone`, and `moonbay` for the tank and boss phases), and the moon bay's for the other four (they hold none, and a bay phase plays in the bay: inferred). The start is `launchtubes` (slice set 24), the region of the first phase, and the activity table also names slice set 24 for this world (as a stand-in: the first private slice set), so the two agree by chance and nothing says a run really starts there: **open**.
+Regions: each phase's `@phase` region is the region of its location row where it holds one (`launchtubes`, `moonthrone`, and `moonbay` for the tank and boss phases), and the moon bay's for the other four (they hold none, and a bay phase plays in the bay: inferred). The start is `launchtubes` (slice set 24), the region of the first phase, and the activity table also names slice set 24 for this world (as a stand-in: the first private slice set), so the two agree by chance; the live capture of the original world (`strike_vampire`) also starts in slice set 24, which supports the start by analogy only: whether this reworked strike starts there is not captured.
 
 Replay (script seconds, from the test): `phase_launchtubes_main` begins at 0 s, `phase_moonthrone_main` 169, `phase_moonbay_eye` 358, `phase_moonbay_pretank` 461, `phase_moonbay_tank` 583, `phase_moonbay_chase` 628, `phase_moonbay_boss` 670, `phase_moonbay_end` 755, `activity_complete` at about 779 s with 44 assists; nearly all
 of it assist waits (20 s each) where a player would be the real wait.
@@ -97,7 +97,7 @@ of it assist waits (20 s each) where a player would be the real wait.
 - The throne's non-combat boss, the two dropship squads with their enter and exit paths, the boss-flee performance, the boss teleport and non-combat states, the teleporter objects, the turret prefab, the five tendril clouds.
 - The bay's doors (devices) and bubble shield, the 82 anti-cheese objects with their monitors and volumes, the teleports and their hop-ons, the damage and invulnerability hop-ons, the spider tank's state, the dropship passengers, the 28 tendril clouds, the control volume, the spawn-override volume and the kill volumes.
 - The squad groups (the rows list no children), the AI objectives, the firing areas, the ammo drops, the music and dialogue volumes of the phase bundle (`tv_mns02_*`, `music_cue1_trigger_volume`, `first_boss_fight_trigger_volume`, `on_ketch_trigger_volume`, `final_fight_trigger_volume`) and the audio bundle.
-- The order of the phases (above) and whether the strike starts in the launch tubes.
+- Whether the reworked strike's order and start differ from the original's (above: analogy only).
 
 ## Run it
 

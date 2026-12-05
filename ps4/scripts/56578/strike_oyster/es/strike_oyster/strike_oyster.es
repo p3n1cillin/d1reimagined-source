@@ -7,12 +7,15 @@
 # strike activities that name the same world: 556, 557, 564, 567, 649). The root starts nothing of
 # its own: it declares the eight phase rows of its bundle (named strike_oyster: the FNV-1 of that
 # name is the bundle's group id) in the order they are played, and each phase is the mission file
-# beside it. Authored for this project from the row names of the content export alone: there is no
-# live capture of this strike. The phase rows are named for what they hold and carry no number, so
-# the ORDER IS INFERRED (see the README): the launch tubes first (the only phase with a
-# launch-tubes location row and the world's start), the throne and its ketch, then the moon bay in
-# the order eye, pre-tank, tank, chase, boss, with the end phase last. It is not Bungie's script
-# (see the README beside the scripts). The bundle lists the phases in no order.
+# beside it. Authored for this project from the rows of the content export. The phase rows are
+# named for what they hold and carry no number. There is no capture of this reworked strike
+# itself; the live capture (Xbox 360, build 51539) of the original world of the strike,
+# strike_vampire, shows the same order and the start in slice set 24, which is applied here by
+# analogy (label: capture of the original world, applied by analogy; the Taken King rework may
+# differ). The order read from the rows and agreeing with it is: the launch tubes first (the only
+# phase with a launch-tubes location row and the world's start), the throne and its ketch, then
+# the moon bay in the order eye, pre-tank, tank, chase, boss, with the end phase last. It is not
+# Bungie's script (see the README beside the scripts). The bundle lists the phases in no order.
 #
 #   strike_oyster_mission1.esp  phase_launchtubes_main   the launch tubes: the gateway, the court and the bowl
 #   strike_oyster_mission2.esp  phase_moonthrone_main    the throne: to the ketch, the boss and his guard

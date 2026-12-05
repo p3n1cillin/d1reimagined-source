@@ -3,7 +3,7 @@
 # strike_lobster: the project's own The Nexus script (build 56578)
 
 BullShcript source for the strike The Nexus (world `strike_lobster`; activity 558 and the weekly, nightfall and playlist strike activities that name the same world). It is **ours**: written for this
-project from the rows of the content export, with no live capture of this strike behind it (there is none). It is not
+project from the rows of the content export, with its phase order, start and slices taken from the live capture (Xbox 360, build 51539) of the original world of this strike (`venus_portal_1`) by analogy. It is not
 Bungie's script and nothing here is copied from the restored scripts. There is no restored script for this world: the
 activity host starts it with its own start-only stub (the 'start-only stub; the scripts do not drive the lifetime' path in `tools/script-host`). It is the strike's own folder: load it
 with `D1_SCRIPTS_DIR_FOR=strike_lobster=<this folder>`.
@@ -32,11 +32,11 @@ load this folder (the shared binders of `D1_SCRIPTS_DIR` are not required, but h
 ## Provenance of each thing
 
 Labels: **row** = a row of the 56578 content export (a name, a type, an index); **capture** = a live capture:
-**none of this folder's content is labelled capture, because there is no live capture of this world**; **ours** = an arrangement we
+the phase order, the start slice (the public slice set 120) and the slice sequence 120, 56, 40, 216 come from the live capture (Xbox 360, build 51539) of the **original** world of this strike, `venus_portal_1`, which has the same slice table and the same five phase names; the label is _capture of the original world (venus_portal_1), applied by analogy; the Taken King rework may differ_. Nothing is captured of this reworked world itself; **ours** = an arrangement we
 chose; **inferred** = a reading of ours with the way to confirm it; **open value** = a number that no row
 or source gives, a placeholder of ours.
 
-**The order is from row names only.** The five phase rows carry no number and the bundle lists them in no order: `ruins_phase`, `dig_site_phase`, `engineering_trans_phase`, `engineering_phase`, `end_phase`. Two things are fixed by their names: `end_phase` is last, and `engineering_trans_phase` (whose location row is the dig site, with the dig site's bubble monitor) goes from the dig site into engineering, so `dig_site_phase`, the transition and `engineering_phase` are in that order. Where `ruins_phase` goes is **inferred**: it holds the boss (the ultra hydra with six guards, a quarantine monitor, the boss's invincibility and shield hop-ons), and the engineering phase's own portal end door (`o_portal_end_door`) reads as the way on, so the ruins are placed after engineering and before the end. The reverse reading (the ruins first, the dig site next) is not excluded by the rows. The title in the activity table is the table's ("The Nexus"; the 2014 table named venus_portal_1 for it).
+**The order and the start are `capture` of the original world, applied by analogy.** The five phase rows carry no number and the bundle lists them in no order: `ruins_phase`, `dig_site_phase`, `engineering_trans_phase`, `engineering_phase`, `end_phase`. The live capture (Xbox 360, build 51539) of the original world (`venus_portal_1`, the same slice table and the same five phase names) shows `engineering_phase`, then `engineering_trans_phase` (the walk from engineering to the dig site, whose location row is the dig site and whose bubble monitor is the dig site's), then `dig_site_phase`, then `ruins_phase`, with `end_phase` last: that order is used here. It is applied by analogy; the Taken King rework may differ. The earlier reading of this folder (the dig site first, from the row names) is replaced. The title in the activity table is the table's ("The Nexus"; the 2014 table named venus_portal_1 for it).
 
 **No community source was consulted.** The brief for this script named no mechanic from the community and no page was read, so no mechanic or number is cited to the community. Every flow
 below is read from row names and is labelled ours or inferred. A reviewer with the
@@ -59,19 +59,19 @@ The encounters are named `enc_<region>_lobster` (`enc_dig_site_lobster`, `enc_en
 
 ## Phase to encounter mapping
 
-Order is inferred from the names of the phase rows (there is no capture to check it against). Which squads belong to which objective of a phase is ours.
+Order is `capture` of the original world (`venus_portal_1`, Xbox 360, build 51539), applied by analogy. Which squads belong to which objective of a phase is ours.
 
 | # | Phase row | Region (slice set) | Encounter bundle | The phase |
 |---|---|---|---|---|
-| 1 | `dig_site_phase` | `dig_site` (40) | `enc_dig_site_lobster` | goto the dig site, the carry (use the interact object), the pad's counter squads, the strike waves |
-| 2 | `engineering_trans_phase` | `dig_site` (40) | none | the way into engineering: done when a player is in the dig site's bubble monitor |
-| 3 | `engineering_phase` | `engineering` (56) | `enc_engineering_lobster` | goto engineering (bound to the phase's location row), the floors' Fallen, kill the objective squads |
+| 1 | `engineering_phase` | `(public slice set)` (120) | `enc_engineering_lobster` | goto engineering (bound to the phase's location row), the floors' Fallen, kill the objective squads; the first phase, in the start slice |
+| 2 | `engineering_trans_phase` | `engineering` (56) | none | the walk from engineering to the dig site: done when a player is in the dig site's bubble monitor |
+| 3 | `dig_site_phase` | `dig_site` (40) | `enc_dig_site_lobster` | goto the dig site, the carry (use the interact object), the pad's counter squads, the strike waves |
 | 4 | `ruins_phase` | `vex_ruins` (216) | `enc_ruins_lobster` | goto the ruins, the ledge, the warp storms and strike waves, kill the ultra hydra and its guards |
 | 5 | `end_phase` | `vex_ruins` (216) | none | `set_activity_complete()`; the lifetime's `end_game(30)` |
 
-Regions: each phase's `@phase` region is the region of the location row it holds (the dig site for the dig site phase and the transition, `engineering`, `vex_ruins`), and the ruins' for the end phase, which holds none (inferred). The start is `dig_site` (slice set 40), a reading of ours: the compiler wants the start slice to be the slice of the first phase. The activity table's own start for this world is a stand-in (the first private slice set, `archive`, 0), which has no encounter of the strike; the start here replaces it and has not been checked.
+Regions: the start is the public slice set 120 (the region has no name found, so the script writes its region hash `0x1AD5E415`), and the party then moves 120, 56 (engineering), 40 (dig site), 216 (vex ruins): `capture` of the original world, applied by analogy. Which phase plays in which slice is **inferred** from that sequence: the first phase (its goto is active in 120 and ends in engineering) plays in the start slice, the transition in engineering, the dig site phase in the dig site, the ruins phase and the end phase in the ruins. The activity table's own start for this world is a stand-in (the first private slice set, `archive`, 0), which has no encounter of the strike; the start here replaces it.
 
-Replay (script seconds, from the test): `dig_site_phase` begins at 0 s, `engineering_trans_phase` 105, `engineering_phase` 128, `ruins_phase` 198, `end_phase` 412, `activity_complete` at about 415 s with 24 assists; nearly all
+Replay (script seconds, from the test): `engineering_phase` begins at 0 s, `engineering_trans_phase` 68, `dig_site_phase` 91, `ruins_phase` 198, `end_phase` 412, `activity_complete` at about 415 s with 24 assists; nearly all
 of it assist waits (20 s each) where a player would be the real wait.
 
 ## Values that are not content rows
@@ -94,7 +94,7 @@ of it assist waits (20 s each) where a player would be the real wait.
 - The ruins' four relics (shatter and well hop-ons), three wells of light with their monitors and volumes, four Vex block doors, rings, aperture and steps, the quarantine and numbered monitors and volumes, the boss's invincibility, shield and void-mark hop-ons and the safe volume.
 - The dig site's pad prefab (altar, volume, monitor), the Vex clouds, the door device and the music and shenanigans volumes; engineering's bubble monitor and the phase's portal end door.
 - The mines, turret prefabs, ammo drops and candy objects of all three bundles, the squad groups (the rows list no children), the AI objectives, the firing areas and the kill volumes; the phases' action points and nav points; the audio bundle.
-- The order of the phases (above) and whether the strike starts at the dig site.
+- Whether the reworked strike's order, start and slices differ from the original's (above: analogy only).
 
 ## Run it
 

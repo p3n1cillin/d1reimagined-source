@@ -10,40 +10,22 @@ const TR = "strike_tracker_tracker";
 const spec = {
   world: W,
   phaseBundle: "strike_tracker",
-  start: ["northern_tides", "fallen_northerntides_phase"],
+  start: ["warp_ruins", "goto_southerntides_phase"],
   pad: 30,
   carry: "Used by the Southern Tides' charge, the Tracker's six relays and the phase's own initial carry.",
-  rootComment: `Echo Chamber (world strike_tracker; activity 89 and the weekly, nightfall and playlist strike activities that name the same world). The root starts nothing of its own: it declares the six phase rows of its bundle (named strike_tracker: the FNV-1 of that name is the bundle's group id) in the order they are played, and each phase is the mission file beside it. Authored for this project from the row names of the content export alone: there is no live capture of this strike, so the order below is read from the phase rows' own names (what each phase is called and what it holds) and is ours or inferred wherever it says so, never captured. It is not Bungie's script (see the README beside the scripts). The bundle lists the phases in no order.`,
-  regionsComment: `The regions are the slice sets' own (FNV-1 of the names equals the region hashes: northern_tides is slice set 104, southern_tides 168, tracker 200). Each phase plays in the slice of the region its own name carries, and the strike's three encounter bundles are each in the slice set of the region their names carry. The start is a reading of ours: the compiler wants the start slice to be the slice of the first phase, and the first phase is the one that goes to and fights in the Northern Tides. The activity table's own start (warp_ruins, set 224) is not a slice this script uses.`,
+  rootComment: `Echo Chamber (world strike_tracker; activity 89 and the weekly, nightfall and playlist strike activities that name the same world). The root starts nothing of its own: it declares the six phase rows of its bundle (named strike_tracker: the FNV-1 of that name is the bundle's group id) in the order they are played, and each phase is the mission file beside it. Authored for this project from the rows of the content export; the phase order, the start slice and each phase's slice come from the live capture (Xbox 360, build 51539) of this same world (provenance label capture); the flow inside a phase is read from row names and is ours or inferred wherever it says so. It is not Bungie's script (see the README beside the scripts). The bundle lists the phases in no order.`,
+  regionsComment: `The regions are the slice sets' own (FNV-1 of the names equals the region hashes: northern_tides is slice set 104, southern_tides 168, tracker 200). Each encounter bundle is in the slice set of the region its name carries. The live capture (Xbox 360, build 51539; label capture) shows the party start in the public slice 224 (warp_ruins) and move 224, 168, 104, 200: the start and the phase regions here follow it. A goto objective is active in the slice before its destination and is done by a trigger volume in the destination, so goto_southerntides_phase plays in warp_ruins (224) and goto_tracker_phase in the Northern Tides (104), the slice the party leaves for the Tracker; the other phases play in the slice their own name carries. The capture is of one run: it gives the order and the slices, not timings, and no timing is taken from it.`,
   phases: [
     {
-      name: "fallen_northerntides_phase",
-      region: "northern_tides",
-      short: "to the Northern Tides, the Vex and the Taken there, the tracker door",
-      comment: `to and through the Northern Tides. Once the party is ready the activity goes live and the first objective points at the Northern Tides (its trigger has no volume row: it is bound to the phase's location row, northern_tides). The Vex, the cyclops, the Taken and the cave stand on the way and are driven by the encounter's own triggers. The second objective (the tracker door, rows with no trigger of their own) is done when the party reaches the gate (pt_gate). The order is ours (row names only).`,
-      objectives: ["pf_obj_goto_northerntides", "pf_tracker_door_obj"],
-      areas: { pf_obj_goto_northerntides: "northern_tides" },
-      decls: [["location", "northern_tides"]],
-      encs: [NT],
-      body: `${READY}
-pf_obj_goto_northerntides.announce()
-${NT}.begin_approach()
-sleep_until(pf_obj_goto_northerntides.reached())
-pf_obj_goto_northerntides.finish()
-pf_tracker_door_obj.announce()
-sleep_until(${NT}.approach_cleared())
-sleep_until(${NT}.at_gate())
-pf_tracker_door_obj.finish()`,
-    },
-    {
       name: "goto_southerntides_phase",
-      region: "southern_tides",
+      region: "warp_ruins",
       short: "to the Southern Tides",
-      comment: `to the Southern Tides. One goto objective whose trigger has no volume row and is bound to the phase's location row (southern_tides).`,
+      comment: `to the Southern Tides; the first phase, so once the party is ready the activity goes live here. One goto objective whose trigger has no volume row and is bound to the phase's location row (southern_tides).`,
       objectives: ["pf_obj_goto_southerntides"],
       areas: { pf_obj_goto_southerntides: "southern_tides" },
       decls: [["location", "southern_tides"]],
-      body: `pf_obj_goto_southerntides.announce()
+      body: `${READY}
+pf_obj_goto_southerntides.announce()
 sleep_until(pf_obj_goto_southerntides.reached())
 pf_obj_goto_southerntides.finish()`,
     },
@@ -71,8 +53,26 @@ sleep_until(${ST}.timotaurs_cleared())
 pf_bring_charge.finish()`,
     },
     {
+      name: "fallen_northerntides_phase",
+      region: "northern_tides",
+      short: "to the Northern Tides, the Vex and the Taken there, the tracker door",
+      comment: `to and through the Northern Tides. The first objective points at the Northern Tides (its trigger has no volume row: it is bound to the phase's location row, northern_tides). The Vex, the cyclops, the Taken and the cave stand on the way and are driven by the encounter's own triggers. The second objective (the tracker door, rows with no trigger of their own) is done when the party reaches the gate (pt_gate). The order is the capture's (Xbox 360, build 51539); the flow inside is ours (row names only).`,
+      objectives: ["pf_obj_goto_northerntides", "pf_tracker_door_obj"],
+      areas: { pf_obj_goto_northerntides: "northern_tides" },
+      decls: [["location", "northern_tides"]],
+      encs: [NT],
+      body: `pf_obj_goto_northerntides.announce()
+${NT}.begin_approach()
+sleep_until(pf_obj_goto_northerntides.reached())
+pf_obj_goto_northerntides.finish()
+pf_tracker_door_obj.announce()
+sleep_until(${NT}.approach_cleared())
+sleep_until(${NT}.at_gate())
+pf_tracker_door_obj.finish()`,
+    },
+    {
       name: "goto_tracker_phase",
-      region: "tracker",
+      region: "northern_tides",
       short: "to the Tracker",
       comment: `to the Tracker. One goto objective whose trigger has no volume row and is bound to the phase's location row (tracker).`,
       objectives: ["pf_obj_goto_tracker"],

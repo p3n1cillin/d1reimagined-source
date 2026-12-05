@@ -10,8 +10,9 @@
 //
 // The world's binder (the world group of the activity table) is not in the folders: the script host
 // writes it in memory from the content's rows (synthesiseLifetimeBinders).
-// Offline: no emulator, no client, no player. There is no live capture of these strikes: the phase
-// order is read from row names only. Nothing here says a strike works in game.
+// Offline: no emulator, no client, no player. The phase order, the start slice and the phase slices are
+// the live capture's (Xbox 360, build 51539, the same worlds); the flow inside a phase is read from row
+// names only. Nothing here says a strike works in game.
 
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -28,7 +29,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const SCRIPTS = resolve(HERE, "../../../ps4/scripts/56578");
 
 // For each strike: its world, the bundle that holds its phase rows, the phase rows in the
-// order the strike plays them (read from row names only: inferred) with the region each plays in,
+// order the strike plays them (the live capture's, Xbox 360, build 51539; the two wormway phases of kingpin are inferred) with the region each plays in,
 // the encounter bundles (`named`: the file name is the FNV-1 preimage of the group id; otherwise
 // the file name is ours and the bundle's name was not found) and the slice set each region name
 // must be.
@@ -38,13 +39,13 @@ const STRIKES = [
     title: "The Sunless Cell",
     phaseBundle: "strike_pandora",
     binder: "0xf29221f5",
-    start: ["block", "pandora_block_goto_phase"],
+    start: ["0x7DB16DB9", "pandora_block_goto_phase"],
     phases: [
-      ["pandora_block_goto_phase", "block"],
-      ["pandora_tower_goto_phase", "tower"],
-      ["pandora_tower_defeat_taken_phase", "tower"],
+      ["pandora_block_goto_phase", "0x7DB16DB9"],
+      ["pandora_tower_goto_phase", "block"],
       ["pandora_tower_open_cell_phase", "tower"],
-      ["pandora_cell_goto_phase", "cell"],
+      ["pandora_tower_defeat_taken_phase", "tower"],
+      ["pandora_cell_goto_phase", "tower"],
       ["pandora_cell_intro_phase", "cell"],
       ["pandora_cell_boss_phase", "cell"],
       ["pandora_cell_post_boss_phase", "cell"],
@@ -54,7 +55,7 @@ const STRIKES = [
       { file: "enc_tower_pandora", group: 0x36befb56, named: false },
       { file: "enc_cell_pandora", group: 0xc6b5b997, named: false },
     ],
-    regions: { block: 0, tower: 136, cell: 24 },
+    regions: { "0x7DB16DB9": 152, block: 0, tower: 136, cell: 24 },
     minMembers: 100,
   },
   {
@@ -62,13 +63,13 @@ const STRIKES = [
     title: "Fallen S.A.B.E.R.",
     phaseBundle: "strike_reliquary",
     binder: "0xf29221f5",
-    start: ["ball", "goto_drysea_phase"],
+    start: ["dry_sea", "goto_drysea_phase"],
     phases: [
-      ["goto_drysea_phase", "ball"],
+      ["goto_drysea_phase", "dry_sea"],
       ["warsat_hiveshore_phase", "hive_shore"],
       ["goto_hiveshore_phase_reliquary", "hive_shore"],
       ["access_minda_phase", "mind_a"],
-      ["fodder_crypt_phase", "crypt"],
+      ["fodder_crypt_phase", "mind_a"],
       ["kill_crypt_phase", "crypt"],
       ["cleanup_crypt_phase", "crypt"],
     ],
@@ -77,7 +78,7 @@ const STRIKES = [
       { file: "enc_mind_a_reliquary", group: 0x31978f1d, named: false },
       { file: "enc_crypt_reliquary", group: 0xd420fc29, named: false },
     ],
-    regions: { ball: 8, hive_shore: 120, mind_a: 128, crypt: 40 },
+    regions: { dry_sea: 88, hive_shore: 120, mind_a: 128, crypt: 40 },
     minMembers: 100,
   },
   {
@@ -85,13 +86,13 @@ const STRIKES = [
     title: "Shield Brothers",
     phaseBundle: "strike_overlord",
     binder: "0xf29221f5",
-    start: ["block", "overlord_hold_goto_phase"],
+    start: ["0x7DB16DB9", "overlord_hold_goto_phase"],
     phases: [
-      ["overlord_hold_goto_phase", "block"],
+      ["overlord_hold_goto_phase", "0x7DB16DB9"],
       ["overlord_hold_door_phase", "hold"],
       ["overlord_hold_tank_phase", "hold"],
-      ["overlord_deck_goto_phase", "deck"],
-      ["overlord_crux_goto_phase", "crux"],
+      ["overlord_deck_goto_phase", "hold"],
+      ["overlord_crux_goto_phase", "deck"],
       ["overlord_crux_boss_phase", "crux"],
       ["overlord_crux_post_boss_phase", "crux"],
     ],
@@ -100,7 +101,7 @@ const STRIKES = [
       { file: "enc_deck_overlord", group: 0xce021118, named: false },
       { file: "enc_crux_overlord", group: 0xfe74a4d7, named: false },
     ],
-    regions: { block: 0, hold: 96, deck: 88, crux: 80 },
+    regions: { "0x7DB16DB9": 152, hold: 96, deck: 88, crux: 80 },
     minMembers: 100,
   },
   {
@@ -108,12 +109,12 @@ const STRIKES = [
     title: "Blighted Chalice",
     phaseBundle: "strike_kingpin",
     binder: "0x4786c0e0",
-    start: ["launchtubes", "goto_lowercitadel_phase"],
+    start: ["wormway", "locked_wormway_phase"],
     phases: [
-      ["goto_lowercitadel_phase", "launchtubes"],
-      ["goto_wisdom_phase", "wisdom"],
-      ["scan_wormway_phase", "wormway"],
       ["locked_wormway_phase", "wormway"],
+      ["scan_wormway_phase", "wormway"],
+      ["goto_lowercitadel_phase", "lowercitadel"],
+      ["goto_wisdom_phase", "wisdom"],
       ["goto_reactor_phase", "reactor"],
       ["outer_reactor_phase", "reactor"],
       ["boss_reactor_phase", "reactor"],
@@ -125,7 +126,7 @@ const STRIKES = [
       { file: "strike_kingpin_wormway", group: 0xa773c623, named: true },
       { file: "strike_kingpin_reactor", group: 0x41a5545b, named: true },
     ],
-    regions: { launchtubes: 24, lowercitadel: 40, wisdom: 104, wormway: 112, reactor: 72 },
+    regions: { lowercitadel: 40, wisdom: 104, wormway: 112, reactor: 72 },
     minMembers: 100,
   },
 ];
@@ -267,7 +268,8 @@ for (const strike of STRIKES) {
       const bundles = readBundlesFile(bundlesFile);
       const hashOf = new Map((bundles.slices ?? []).map((s) => [s.region_hash >>> 0, s.slice_set]));
       for (const [name, set] of Object.entries(strike.regions)) {
-        assert.equal(hashOf.get(bs.api.fnv1(name) >>> 0), set, `${name} is the region of slice set ${set}`);
+        const hash = /^0x/i.test(name) ? Number(name) >>> 0 : bs.api.fnv1(name) >>> 0; // a public slice set whose name was not found is its region hash
+        assert.equal(hashOf.get(hash), set, `${name} is the region of slice set ${set}`);
       }
       const synth = synthesiseLifetimeBinders(ScriptSet.fromDir(bs.api, FOLDER), bundles);
       assert.deepEqual(synth.notes, [`synthesised a lifetime binder for bundle ${strike.binder}`], "only the world's group needs one");

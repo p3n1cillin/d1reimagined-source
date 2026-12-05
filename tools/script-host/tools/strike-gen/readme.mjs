@@ -10,7 +10,7 @@ export function readme(w) {
   const t = `${HEAD}# ${w.world}: the project's own ${w.title} script (build 56578)
 
 BullShcript source for the strike ${w.title} (world \`${w.world}\`; activity ${w.activity} and the weekly, nightfall and playlist strike activities that name the same world). It is **ours**: written for this
-project from the rows of the content export, with no live capture of this strike behind it (there is none). It is not
+project ${w.originNote ?? "from the rows of the content export, with no live capture of this strike behind it (there is none)"}. It is not
 Bungie's script and nothing here is copied from the restored scripts. There is no restored script for this world: the
 activity host starts it with its own start-only stub (the 'start-only stub; the scripts do not drive the lifetime' path in \`tools/script-host\`). It is the strike's own folder: load it
 with \`D1_SCRIPTS_DIR_FOR=${w.world}=<this folder>\`.
@@ -39,11 +39,11 @@ load this folder (the shared binders of \`D1_SCRIPTS_DIR\` are not required, but
 ## Provenance of each thing
 
 Labels: **row** = a row of the 56578 content export (a name, a type, an index); **capture** = a live capture:
-**none of this folder's content is labelled capture, because there is no live capture of this world**; **ours** = an arrangement we
+${w.captureNote ?? "**none of this folder's content is labelled capture, because there is no live capture of this world**"}; **ours** = an arrangement we
 chose; **inferred** = a reading of ours with the way to confirm it; **open value** = a number that no row
 or source gives, a placeholder of ours.
 
-**The order is from row names only.** ${w.orderNote}
+${w.orderHead ?? "**The order is from row names only.**"} ${w.orderNote}
 
 **No community source was consulted.** The brief for this script named no mechanic from the community and no page was read, so no mechanic or number is cited to the community. Every flow
 below is read from row names and is labelled ours or inferred. A reviewer with the
@@ -111,7 +111,10 @@ const sib = (me) => ["strike_tracker", "strike_oath", "strike_starfish", "strike
 
 readme({
   world: "strike_tracker", title: "Echo Chamber", activity: 89, binder: "0x4786c0e0", binderName: ", the FNV-1 of `story_common`",
-  orderNote: "The six phase rows are named for what they hold (`fallen_northerntides_phase`, `goto_southerntides_phase`, `gates_southerntides_phase`, `goto_tracker_phase`, `boss_tracker_phase`, `end_tracker_phase`), and the order follows the places: the Northern Tides, then the Southern Tides, then the Tracker, with the end phase last. Nothing orders the first two phases but their names (the \"goto southern tides\" phase is read as coming after the Fallen's Northern Tides phase), so the order of the middle phases is **inferred**; the end phase being last and the boss phase before it is a reading of the names too.",
+  originNote: "from the rows of the content export, with its phase order, start slice and phase slices taken from the live capture (Xbox 360, build 51539) of this same world",
+  captureNote: "the phase order, the start slice (the public slice 224) and the slice of each phase come from the live capture (Xbox 360, build 51539) of this same world, the same strike (activity 297 there); everything else (the flow inside a phase, the squads of each phase) is read from the rows and is not captured",
+  orderHead: "**The order and the start are `capture`.**",
+  orderNote: "The six phase rows are named for what they hold (`goto_southerntides_phase`, `gates_southerntides_phase`, `fallen_northerntides_phase`, `goto_tracker_phase`, `boss_tracker_phase`, `end_tracker_phase`). The live capture (Xbox 360, build 51539) of this same world shows them in that order: the Southern Tides first, then the Northern Tides, then the Tracker, with the end phase last. The earlier reading of this folder, the Northern Tides first, was an inference from the names and the capture contradicts it. The objectives seen going active, in order, are `pf_obj_goto_southerntides`, `pf_find_charge`, `pf_obj_goto_northerntides`, `pf_tracker_door_obj`, `pf_obj_goto_tracker`, `pf_obj_enter_tracker` and `pf_obj_disrupt_power`; the flow between them and inside each phase is ours.",
   bundleCount: 57, hits: "30 (and 27 hold nothing the strike needs)", ownCount: "Five",
   bundles: [
     ["strike_tracker", "0x14d36b1a", "the six phase rows (type 60), their objectives, triggers and volumes (76 rows)"],
@@ -121,17 +124,17 @@ readme({
     ["strike_tracker_audio", "0xde6a20d5", "dialogue and audio sequences (12 rows, not scripted)"],
   ],
   patternNote: "The names follow the pattern `strike_<world suffix>` for the phase bundle (the world's own name), `strike_<suffix>_audio` and `strike_<suffix>_<region without underscores>` for the encounters (`northern_tides` becomes `northerntides`): the #506 scripts' `<world>_activity` and `enc_<region>_<name>` patterns, tried first, hit none of the strike's own bundles here. The other 25 matches are ambient and shared bundles that follow `enc_<region>_amb1`, `<region>_loot` and `<region>_materials`, and the region names (25 of the 27 slice sets' region hashes) were cracked from words of the row names. Each encounter bundle sits in the slice set of the region its name carries, which is the check that the match is not a hash coincidence (a hit on a name list this size can be one). Hit rate for the strike's own bundles: 5 of 5 (the phase bundle, the audio bundle and three encounters); the #506 scripts' `<world>_activity` pattern was tried and hit none; 30 of 57 bundles in all.",
-  mapNote: "Order is read from the names of the phase rows (there is no capture to check it against).",
+  mapNote: "Order is `capture` (Xbox 360, build 51539, the same world; one run, so no timing is taken from it).",
   phases: [
-    ["fallen_northerntides_phase", "northern_tides", 104, "`strike_tracker_northerntides`", "goto the Northern Tides, the Vex, cyclopes, Taken and the cave, the tracker door (the gate volume)"],
-    ["goto_southerntides_phase", "southern_tides", 168, "none", "goto the Southern Tides (bound to its location row)"],
+    ["goto_southerntides_phase", "warp_ruins", 224, "none", "goto the Southern Tides (bound to its location row); the party starts in the public slice (224)"],
     ["gates_southerntides_phase", "southern_tides", 168, "`strike_tracker_southerntides`", "find, get and bring the charge: the campus, the charge zone, the carries, the timotaurs"],
-    ["goto_tracker_phase", "tracker", 200, "none", "goto the Tracker (bound to its location row)"],
+    ["fallen_northerntides_phase", "northern_tides", 104, "`strike_tracker_northerntides`", "goto the Northern Tides, the Vex, cyclopes, Taken and the cave, the tracker door (the gate volume)"],
+    ["goto_tracker_phase", "northern_tides", 104, "none", "goto the Tracker (bound to its location row)"],
     ["boss_tracker_phase", "tracker", 200, "`strike_tracker_tracker`", "enter (the reveal volume), disrupt the power (six relay carries and the adds), kill the ultra harpy"],
     ["end_tracker_phase", "tracker", 200, "none", "`set_activity_complete()`; the lifetime's `end_game(30)`"],
   ],
-  regionNote: "Regions: each phase's `@phase` region is the region its name carries (the encounter of that region holds its squads). The start is `northern_tides`, a reading of ours: the compiler wants the start slice to be the slice of the first phase, and the first phase goes to and fights in the Northern Tides. The activity table's own start for this world is `warp_ruins` (slice set 224), which this script does not use; whether the strike should start in the Northern Tides or walk there from the warp ruins is **open** (starting there skips the walk).",
-  replay: "`fallen_northerntides_phase` begins at 0 s, `goto_southerntides_phase` 213, `gates_southerntides_phase` 236, `goto_tracker_phase` 322, `boss_tracker_phase` 344, `end_tracker_phase` 475, `activity_complete` at about 478 s with 29 assists",
+  regionNote: "Regions (`capture`, Xbox 360, build 51539, the same world): the start is `warp_ruins`, the public slice set 224, and the party then moves 224, 168, 104, 200. A goto objective is active in the slice before its destination and is done by a trigger volume in the destination, so `goto_southerntides_phase` plays in 224 and `goto_tracker_phase` in 104 (the slice the party leaves for the Tracker); `goto_tracker_phase` placed in 104 is read from that rule and not seen as such. The other phases play in the slice their names carry. The encounter bundles each sit in their own region's slice set.",
+  replay: "`goto_southerntides_phase` begins at 0 s, `gates_southerntides_phase` 23, `fallen_northerntides_phase` 111, `goto_tracker_phase` 322, `boss_tracker_phase` 344, `end_tracker_phase` 475, `activity_complete` at about 478 s with 29 assists",
   openValues: "- The carry prefabs (`strike_tracker_carry.esu`): the objects are placed and the party is assumed to use the interact object once; how a carried object is held, moved and delivered to a receptacle is not written (the rows list the objects and a holder filter and nothing about the rules).\n- Which of the three faction variants of the campus and the charge zone a run gets (Fallen: no suffix or `_fallen`; `_vex`; `_taken`): the Fallen set is placed, ours.\n",
   notWritten: [
     "The Vex clouds, the warpgates, the Blight prefabs (the Taken, polyps and tendril clouds), the seven intro skiffs' flight, the Taken area effect, the turrets and the boss pillar's altar and monitor: the squads they own are not placed.",

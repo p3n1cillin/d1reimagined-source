@@ -29,24 +29,25 @@ const SCRIPTS = resolve(HERE, "../../../ps4/scripts/56578");
 // For each strike: its world, the bundle that holds its phase rows, the phase rows in the
 // order the strike plays them with the region each plays in, the encounter bundles (the
 // file name of each is its bundle name) and the slice set each region name must be. There is
-// no live capture of these worlds: the order is read from the phase rows' own names.
+// no live capture of oath, starfish and turtle: their order is read from the phase rows' own names; strike_tracker's
+// order, start and slices are the live capture's (Xbox 360, build 51539, the same world).
 const STRIKES = [
   {
     world: "strike_tracker",
     binder: 0x4786c0e0,
     title: "Echo Chamber",
     phaseBundle: "strike_tracker",
-    start: ["northern_tides", "fallen_northerntides_phase"],
+    start: ["warp_ruins", "goto_southerntides_phase"],
     phases: [
-      ["fallen_northerntides_phase", "northern_tides"],
-      ["goto_southerntides_phase", "southern_tides"],
+      ["goto_southerntides_phase", "warp_ruins"],
       ["gates_southerntides_phase", "southern_tides"],
-      ["goto_tracker_phase", "tracker"],
+      ["fallen_northerntides_phase", "northern_tides"],
+      ["goto_tracker_phase", "northern_tides"],
       ["boss_tracker_phase", "tracker"],
       ["end_tracker_phase", "tracker"],
     ],
     encounters: { strike_tracker_northerntides: 0xebdaafc6, strike_tracker_southerntides: 0x8e24a7e8, strike_tracker_tracker: 0x9a907e17 },
-    regions: { northern_tides: 104, southern_tides: 168, tracker: 200 },
+    regions: { warp_ruins: 224, northern_tides: 104, southern_tides: 168, tracker: 200 },
     minMembers: 60,
   },
   {

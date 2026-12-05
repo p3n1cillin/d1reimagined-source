@@ -30,7 +30,9 @@ const SCRIPTS = resolve(HERE, "../../../ps4/scripts/56578");
 // For each strike: its world, the bundle that holds its phase rows, the phase rows in the
 // order the strike plays them with the region each plays in, the encounter bundles (the
 // file name of each is its bundle name) and the slice set each region name must be. There is
-// no live capture of these worlds: the order is read from the phase rows' own names.
+// capture of these reworked worlds themselves: the order is read from the phase rows' own names and, for strike_lobster, taken
+// from the live capture (Xbox 360, build 51539) of the original world venus_portal_1 by analogy; the order of oyster and
+// dolphin agrees with the captures of their original worlds (analogy only).
 const STRIKES = [
   {
     world: "strike_oyster",
@@ -78,16 +80,16 @@ const STRIKES = [
     binder: 0xf29221f5,
     title: "The Nexus",
     phaseBundle: "strike_lobster_activity",
-    start: ["dig_site", "dig_site_phase"],
+    start: ["0x1AD5E415", "engineering_phase"],
     phases: [
+      ["engineering_phase", "0x1AD5E415"],
+      ["engineering_trans_phase", "engineering"],
       ["dig_site_phase", "dig_site"],
-      ["engineering_trans_phase", "dig_site"],
-      ["engineering_phase", "engineering"],
       ["ruins_phase", "vex_ruins"],
       ["end_phase", "vex_ruins"],
     ],
     encounters: { enc_dig_site_lobster: 0xf9e63eee, enc_engineering_lobster: 0x022bd5c5, enc_ruins_lobster: 0x0f9ce1f1 },
-    regions: { dig_site: 40, engineering: 56, vex_ruins: 216 },
+    regions: { "0x1AD5E415": 120, engineering: 56, dig_site: 40, vex_ruins: 216 },
     minMembers: 60,
   },
 ];
@@ -231,7 +233,8 @@ for (const strike of STRIKES) {
       const bundles = readBundlesFile(bundlesFile);
       const hashOf = new Map((bundles.slices ?? []).map((s) => [s.region_hash >>> 0, s.slice_set]));
       for (const [name, set] of Object.entries(strike.regions)) {
-        assert.equal(hashOf.get(bs.api.fnv1(name) >>> 0), set, `${name} is the region of slice set ${set}`);
+        const hash = /^0x/i.test(name) ? Number(name) >>> 0 : bs.api.fnv1(name) >>> 0; // a public slice set whose name was not found is its region hash
+        assert.equal(hashOf.get(hash), set, `${name} is the region of slice set ${set}`);
       }
       const synth = synthesiseLifetimeBinders(ScriptSet.fromDir(bs.api, FOLDER), bundles);
       assert.deepEqual(synth.notes, [`synthesised a lifetime binder for bundle 0x${strike.binder.toString(16)}`], "only the world's group needs one");

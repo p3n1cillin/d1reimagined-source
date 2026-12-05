@@ -6,6 +6,8 @@ import { CARRY_CLASS, Enc, HDR, HELPERS, OUT, Phase, World, classKey, classSuffi
 
 const ind = (text, n = 4) => text.split("\n").map((l) => (l ? " ".repeat(n) + l : l)).join("\n");
 
+const rg = (r) => (/^0x/i.test(r) ? r : `"${r}"`); // a region whose name was not found is its hash
+
 // spec: see the world files
 export function build(spec) {
   const world = new World(spec.world);
@@ -93,8 +95,8 @@ ${comment(`The encounters are the strike's own bundles, each in the file named f
 @activity_bundle("${spec.phaseBundle}")
 ${comment(spec.regionsComment)}
 @activity("${spec.world}")
-@start_slice("${spec.start[0]}", "${spec.start[1]}")
-${spec.phases.map((p) => `@phase("${p.name}", "${p.region}")`).join("\n")}
+@start_slice(${rg(spec.start[0])}, "${spec.start[1]}")
+${spec.phases.map((p) => `@phase("${p.name}", ${rg(p.region)})`).join("\n")}
 
 ${spec.phases.map((p, i) => `${spec.world}_mission${i + 1} ${p.name}`).join("\n")}
 

@@ -3,8 +3,10 @@
 #
 # es\strike_reliquary\strike_reliquary\strike_reliquary_mission6.esp
 #
-# Phase 6 of 7, kill_crypt_phase: the crypt's boss. The intro objective holds the two servitors;
-# the second is the boss fight (the Fallen, then the anchor squad with its ultra).
+# Phase 6 of 7, kill_crypt_phase: the crypt's boss. The intro objective
+# (generic_objective_crypt_intro) holds the two servitors and goes active before the second
+# (generic_objective_crypt; capture, Xbox 360, build 51539), which is the boss fight (the
+# Fallen, then the anchor squad with its ultra).
 
 strike_reliquary_objective generic_objective_crypt_intro
 strike_reliquary_objective generic_objective_crypt

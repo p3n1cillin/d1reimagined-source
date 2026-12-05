@@ -148,22 +148,23 @@ ${ctl.map((_, i) => `    if not _control${i + 1}.is_active():\n        return fa
 `, { waitFall: true });
 }
 
+const PUBLIC = "0x7DB16DB9"; // the region hash of the public slice set 152 (its name was not found)
 const phases = [
-  ["overlord_hold_goto_phase", "block"],
+  ["overlord_hold_goto_phase", PUBLIC],
   ["overlord_hold_door_phase", "hold"],
   ["overlord_hold_tank_phase", "hold"],
-  ["overlord_deck_goto_phase", "deck"],
-  ["overlord_crux_goto_phase", "crux"],
+  ["overlord_deck_goto_phase", "hold"],
+  ["overlord_crux_goto_phase", "deck"],
   ["overlord_crux_boss_phase", "crux"],
   ["overlord_crux_post_boss_phase", "crux"],
 ];
 root(W, {
   bundle: "strike_overlord", title: "Shield Brothers", activityNote: "activity 74 and the weekly and nightfall strike activities that name the same world",
-  orderNote: "# block is slice set 0 (the activity table's start), hold 96, deck 88 and crux 80. The first phase plays in the start slice, each later one in the slice set of the place it works in.",
-  start: ["block", phases[0][0]], phases,
+  orderNote: "# The order, the start and the slices are capture (Xbox 360, build 51539, this same world; one run): the party starts in the public slice set 152 (name not found, so its region hash is written; slice set 0, block, is never visited) and moves 152, 96 (hold), 88 (deck), 80 (crux). A goto objective is active in the slice before its destination and is done by a trigger volume in the destination, so the hold goto plays in 152 (done on entering 96), the deck goto in 96 and the crux goto in 88 (done in 80); the other phases play in the slice their names carry.",
+  start: [PUBLIC, phases[0][0]], phases,
   descs: ["to the hold, the engine bay", "the door of the hold, the hall", "the tank", "to the deck, the performance and the battle", "to the crux", "the boss interaction and the two bosses, the turrets", "the end of the strike"],
 });
-mission(W, 1, 7, phases[0][0], "to the hold. Once the party is ready the activity goes live. The objective's trigger has no volume row and is bound to the phase's location row (hold); the engine bay squads (enc_hold_overlord) are fought while it is shown. The strike starts in the block (slice set 0), which has no phase of its own.",
+mission(W, 1, 7, phases[0][0], "to the hold. Once the party is ready the activity goes live. The objective's trigger has no volume row and is bound to the phase's location row (hold); the engine bay squads (enc_hold_overlord) are fought while it is shown. The phase plays in the public slice set 152 and ends on entering the hold, slice set 96 (capture, Xbox 360, build 51539); slice set 0, the block, is never visited.",
   `strike_overlord_goto_area pf_enter_hold
 location hold
 encounter_handle enc_hold_overlord`, `
@@ -224,7 +225,7 @@ script main():
 def user_import():
     pf_enter_crux.bind_area(crux)
 `);
-mission(W, 6, 7, phases[5][0], "the boss fight. The party uses the boss placement (pf_interact_boss_placement; the objective's own object row is an encounter binding and is not used), walks into the arena's volume (pt_open_arena), kills the two bosses (pf_kill_bosses) and then uses the six device controls (pf_disable_turrets). That the controls are used after the kill and not before is our reading of the objectives' order in the rows; sv_spawn_override_crux_boss is a volume with no use here.",
+mission(W, 6, 7, phases[5][0], "the boss fight. The party uses the boss placement (pf_interact_boss_placement; the objective's own object row is an encounter binding and is not used), walks into the arena's volume (pt_open_arena), uses the six device controls (pf_disable_turrets) and kills the two bosses (pf_kill_bosses). That pf_disable_turrets goes active before pf_kill_bosses is capture (Xbox 360, build 51539; earlier versions of this folder had them the other way round, from row names); that the bosses' fight starts with the first of them is ours; sv_spawn_override_crux_boss is a volume with no use here.",
   `strike_overlord_objective pf_interact_boss_objective
 strike_overlord_placement pf_interact_boss_placement
 strike_overlord_objective pf_kill_bosses
@@ -238,16 +239,16 @@ script main():
     sleep_until(pf_interact_boss_placement.used())
     pf_interact_boss_objective.finish()
     sleep_until(pt_open_arena.is_triggered())
-    pf_kill_bosses.announce()
-    enc_crux_overlord.begin_bosses()
-    sleep_until(enc_crux_overlord.bosses_dead())
-    pf_kill_bosses.finish()
     pf_disable_turrets.announce()
     enc_crux_overlord.arm_controls()
+    enc_crux_overlord.begin_bosses()
     sleep_until(enc_crux_overlord.controls_used())
     pf_disable_turrets.finish()
+    pf_kill_bosses.announce()
+    sleep_until(enc_crux_overlord.bosses_dead())
+    pf_kill_bosses.finish()
 `);
-mission(W, 7, 7, phases[6][0], "the end of the strike. The phase row carries nothing but its utilities: when the controls are used the strike is complete and the lifetime ends the game after the results (30 follows the restored scripts' usage, unverified).",
+mission(W, 7, 7, phases[6][0], "the end of the strike. The phase row carries nothing but its utilities: when the bosses are down the strike is complete and the lifetime ends the game after the results (30 follows the restored scripts' usage, unverified).",
   ``, `
 script main():
     sleep(3)

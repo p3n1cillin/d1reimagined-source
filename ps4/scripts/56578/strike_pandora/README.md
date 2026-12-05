@@ -13,8 +13,11 @@ the four strikes of `cosmo_portal_2`, `mars_portal_1`, `mars_portal_2` and `venu
 Offline results only: the replay below is a unit test on the content export, with no emulator, no client and
 no player. Nothing here says the strike works in game.
 
-**There is no live capture of this strike.** The four strikes above took their order from a capture's
-triggers; here the order comes from row names only, and is labelled **inferred** wherever it is used.
+**The phase order, the start slice and the slice of each phase are from a live capture** (Xbox 360, build 51539) of
+this same world, label `capture`; it is one run, so it gives an order and the slices the party moved through, not
+timings or constants. Everything else (the flow inside a phase, which squads belong to which phase) is read from row
+names and is labelled **ours** or **inferred**. An earlier version of this folder had the order from row names only;
+where the capture disagreed, the capture won.
 
 ## Layout
 
@@ -35,8 +38,9 @@ script. The script host writes the binder in memory from the rows (`synthesiseLi
 
 ## Provenance of each thing
 
-Labels: **row** = a row of the 56578 content export (a name, a type, a count); **capture** = none: no live
-capture of this strike exists, so the label is never used; **ours** = an arrangement we chose; **inferred**
+Labels: **row** = a row of the 56578 content export (a name, a type, a count); **capture** = the live capture
+(Xbox 360, build 51539) of this same world, one run: it is used for the phase order, the start slice and the
+slice of each phase, and for nothing else (no timing is taken from it); **ours** = an arrangement we chose; **inferred**
 = a reading of ours with the way to confirm it; **open value** = a number that no row or source gives, a
 placeholder of ours.
 
@@ -70,34 +74,31 @@ ambient layers other scripts own and are not scripted here.
 
 ## Phase order
 
-The bundle lists the phases in no order and their names carry no numbers. The order below is **inferred**
-from the names alone:
-
-- the activity starts in slice set 0 (region `block`), so `pandora_block_goto_phase` is first;
-- the tower bundle lists its objectives as `obj_pandora_tower`, `obj_pandora_taken` and
-  `obj_pandora_tower_to_cell`, so the tower phases come before the cell ones, and the phase named
-  `pandora_tower_defeat_taken_phase` before `pandora_tower_open_cell_phase`;
-- the cell phases follow their own names (goto, intro, boss, post boss).
-
-Whether `tower_defeat_taken` comes before or after `tower_open_cell` is the weakest part of that reading.
+The bundle lists the phases in no order and their names carry no numbers. The order is `capture` (Xbox 360, build 51539, this same
+world): the party starts in the public slice set 152 (its region name was not found, so the script writes its region
+hash `0x7DB16DB9`) and moves 152, 0 (`block`), 136 (`tower`), 24 (`cell`). The objectives seen going active, in order, are
+`pf_objective_block` (in 152, done on entering 0), the tower goto, `pf_obj_open_door` then `pf_obj_cleanup`,
+`pf_obj_crypt_keepers`, the cell goto, the cell intro, the boss objective and then `pf_generic_kill_watcher`. So
+`pandora_tower_open_cell_phase` comes **before** `pandora_tower_defeat_taken_phase` (the earlier version of this folder had
+them the other way round, from row names). A goto objective is active in the slice before its destination and is done by a trigger volume in the destination, so a goto phase plays in the slice it leaves.
 
 | # | Phase row | Region (slice set) | Encounter bundle | The phase |
 |---|---|---|---|---|
-| 1 | `pandora_block_goto_phase` | `block` (0) | `enc_block_pandora` | the Hive at the start; a goto bound to the `block` location |
-| 2 | `pandora_tower_goto_phase` | `tower` (136) | none | a goto bound to the `tower` location |
-| 3 | `pandora_tower_defeat_taken_phase` | `tower` (136) | `enc_tower_pandora` | the tower's fodder, shriekers, balconies, wizards and terrace |
-| 4 | `pandora_tower_open_cell_phase` | `tower` (136) | `enc_tower_pandora` | the two-part interaction, the door guards, the after-door squads and the sweepers |
-| 5 | `pandora_cell_goto_phase` | `cell` (24) | none | a goto bound to the `cell` location |
+| 1 | `pandora_block_goto_phase` | `0x7DB16DB9` (152, public) | `enc_block_pandora` | the Hive at the start; a goto bound to the `block` location, done on entering slice 0 |
+| 2 | `pandora_tower_goto_phase` | `block` (0) | none | a goto bound to the `tower` location |
+| 3 | `pandora_tower_open_cell_phase` | `tower` (136) | `enc_tower_pandora` | the two-part interaction, the door guards, the after-door squads and the sweepers |
+| 4 | `pandora_tower_defeat_taken_phase` | `tower` (136) | `enc_tower_pandora` | the tower's fodder, shriekers, balconies, wizards and terrace |
+| 5 | `pandora_cell_goto_phase` | `tower` (136) | none | a goto bound to the `cell` location |
 | 6 | `pandora_cell_intro_phase` | `cell` (24) | `enc_cell_pandora` | the guards in three rounds, the bridge and the blademasters |
 | 7 | `pandora_cell_boss_phase` | `cell` (24) | `enc_cell_pandora` | the descent into the pit, the boss and its adds |
 | 8 | `pandora_cell_post_boss_phase` | `cell` (24) | none | `set_activity_complete()`; the lifetime's `end_game(30)` |
 
-Regions: the first phase plays in the start slice (`block`, slice set 0, as the activity table says), each
-later phase in the slice set of the place it goes to or works in. No slice change of a run is known, so
-this is **ours**, and whether the first phase should play in the start slice is open.
+Regions: the order and the slice sequence are `capture`; the slice of each goto phase (152, 0, 136) follows from the goto
+rule above and is **inferred** where the capture does not show it directly. Open: the start squads of
+`enc_block_pandora` (a bundle of slice set 0) are fought here while the first phase is still in 152.
 
 Replay (script seconds, from the test): `pandora_tower_goto_phase` begins at 211 s,
-`pandora_tower_defeat_taken_phase` 234, `pandora_tower_open_cell_phase` 358, `pandora_cell_goto_phase` 444,
+`pandora_tower_open_cell_phase` 234, `pandora_tower_defeat_taken_phase` 321, `pandora_cell_goto_phase` 444,
 `pandora_cell_intro_phase` 467, `pandora_cell_boss_phase` 711, `pandora_cell_post_boss_phase` 796,
 `activity_complete` at about 799 s with 39 assists; nearly all of it assist waits (20 s each) where a player
 would be the real wait. 174 declared members, every one a row of its bundle with the row's type; no member

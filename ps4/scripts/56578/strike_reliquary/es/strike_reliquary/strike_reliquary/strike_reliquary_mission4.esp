@@ -3,12 +3,15 @@
 #
 # es\strike_reliquary\strike_reliquary\strike_reliquary_mission4.esp
 #
-# Phase 4 of 7, access_minda_phase: Mind A. A goto into the place, then (once the party is in
-# the room, pt_dialog_roomentry) three objectives of the bundle's names: contain the fodder
-# (generic_objective_contain1), the destructible (blight squads; its object row is an encounter
-# binding and is not used) and the carry to the exit, which ends in its volume. What each
-# objective asks is our reading of its name; the action points ap_contain_first and
-# ap_contain_second and pt_bubble are not used.
+# Phase 4 of 7, access_minda_phase: Mind A. Four objectives in the order the capture shows them
+# going active (Xbox 360, build 51539): the destructible (blight squads; its object row is an
+# encounter binding and is not used), the carry to the exit (which ends in its volume), the
+# containing of the fodder (generic_objective_contain1) and last a goto into the place
+# (goto_mind_a). The order is capture, which puts the goto last where its name reads as first:
+# whether it is a goto into the room or a marker of the end of the phase is open. What each
+# objective asks is our reading of its name; the room-entry volume (pt_dialog_roomentry) is
+# waited on before the fodder; the action points ap_contain_first and ap_contain_second and
+# pt_bubble are not used.
 
 strike_reliquary_goto goto_mind_a
 strike_reliquary_objective generic_objective_contain1
@@ -23,14 +26,6 @@ script init(): pass
 script complete(): pass
 
 script main():
-    goto_mind_a.announce()
-    sleep_until(goto_mind_a.reached())
-    goto_mind_a.finish()
-    sleep_until(pt_dialog_roomentry.is_triggered())
-    generic_objective_contain1.announce()
-    enc_mind_a_reliquary.begin_fodder()
-    sleep_until(enc_mind_a_reliquary.fodder_cleared())
-    generic_objective_contain1.finish()
     destructible_objective_mind_a.announce()
     enc_mind_a_reliquary.begin_blight()
     sleep_until(enc_mind_a_reliquary.blight_cleared())
@@ -40,3 +35,11 @@ script main():
     sleep_until(enc_mind_a_reliquary.fallen_cleared())
     sleep_until(goto_carry_mind_a.reached())
     goto_carry_mind_a.finish()
+    sleep_until(pt_dialog_roomentry.is_triggered())
+    generic_objective_contain1.announce()
+    enc_mind_a_reliquary.begin_fodder()
+    sleep_until(enc_mind_a_reliquary.fodder_cleared())
+    generic_objective_contain1.finish()
+    goto_mind_a.announce()
+    sleep_until(goto_mind_a.reached())
+    goto_mind_a.finish()
