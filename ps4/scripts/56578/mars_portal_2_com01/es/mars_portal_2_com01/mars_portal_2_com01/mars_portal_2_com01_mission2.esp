@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Phase 2, phase01_gatehouse_outer_goto: to the outer gatehouse. The objective's trigger
+# has no volume row; the phase holds a location row (gatehouse_outer) and the
+# trigger is bound to it. The garage squads of the outer gatehouse stand on the way.
+
+mars_portal_2_com01_goto_area pf_obj_gatehouse_outer_goto
+location gatehouse_outer
+encounter_handle enc_gatehouse_outer_portal2_com01
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    pf_obj_gatehouse_outer_goto.bind_area(gatehouse_outer)
+
+script main():
+    pf_obj_gatehouse_outer_goto.announce()
+    enc_gatehouse_outer_portal2_com01.begin_garage()
+    sleep_until(pf_obj_gatehouse_outer_goto.reached())
+    pf_obj_gatehouse_outer_goto.finish()

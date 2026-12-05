@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Phase 3, phase_dock_objective01: clear the dock. One kill objective: the dock's Fallen and
+# Vex squads (the encounter enc_fallen_dock_portal2_redux). The phase's volume
+# (tv_clear_dock) has no trigger or monitor row and is not used.
+
+venus_portal_2_redux_objective pf_clear_dock
+encounter_handle enc_fallen_dock_portal2_redux
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_clear_dock.announce()
+    enc_fallen_dock_portal2_redux.begin_clear()
+    sleep_until(enc_fallen_dock_portal2_redux.clear_cleared())
+    pf_clear_dock.finish()

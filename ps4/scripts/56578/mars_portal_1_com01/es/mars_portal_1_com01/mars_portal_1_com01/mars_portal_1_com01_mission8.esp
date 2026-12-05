@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Phase 8, phase07: the courtyard. One kill objective: the psions, the drop-ship
+# Cabal and the reinforcements.
+
+mars_portal_1_com01_objective pf_killsquads_courtyard1
+encounter_handle enc_courtyard_portal1_com01
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_killsquads_courtyard1.announce()
+    enc_courtyard_portal1_com01.begin_courtyard()
+    sleep_until(enc_courtyard_portal1_com01.courtyard_cleared())
+    pf_killsquads_courtyard1.finish()

@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mars_portal_1_com01\mars_portal_1_com01_target.esu
+#
+# The psion AI the party destroys in the courtyard (row pf_destroy_psionai._object
+# in the encounter's bundle). The script only places it. Our name for the class.
+
+object _object
+
+def raise():
+    _object.create()

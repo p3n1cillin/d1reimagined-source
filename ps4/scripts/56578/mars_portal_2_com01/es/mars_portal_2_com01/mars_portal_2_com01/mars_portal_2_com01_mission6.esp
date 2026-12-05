@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Phase 6, phase05_tank_commander: the tank. The first objective is the staging
+# squads; when the party crosses to the repair bay (pt_staging_repair_trans) the second objective is the commander, an ultra
+# gladiator, with the resident squads and the reinforcements. The party's
+# damage zones (the left and right hop-ons and objects) are not written.
+
+mars_portal_2_com01_objective pf_obj_tank_commander
+mars_portal_2_com01_objective pf_obj_kill_commander
+encounter_handle enc_tank_portal2_com01
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_obj_tank_commander.announce()
+    enc_tank_portal2_com01.begin_staging()
+    sleep_until(enc_tank_portal2_com01.staging_cleared())
+    pf_obj_tank_commander.finish()
+    sleep_until(enc_tank_portal2_com01.in_repair())
+    pf_obj_kill_commander.announce()
+    enc_tank_portal2_com01.begin_repair()
+    sleep_until(enc_tank_portal2_com01.repair_cleared())
+    pf_obj_kill_commander.finish()

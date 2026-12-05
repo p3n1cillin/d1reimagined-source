@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Phase 5, phase_technogod_goto: to the Technogod. The party crosses the back of the
+# dock (the encounter enc_baby_dock_portal2_redux) and the
+# objective ends where it reaches the Technogod (pt_technogod_obj, bound to the
+# phase's location row technogod).
+
+venus_portal_2_redux_objective pf_goto_technogod
+location technogod
+player_trigger pt_technogod_obj bind(technogod)
+encounter_handle enc_baby_dock_portal2_redux
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_goto_technogod.announce()
+    enc_baby_dock_portal2_redux.begin_back()
+    sleep_until(enc_baby_dock_portal2_redux.back_cleared())
+    sleep_until(pt_technogod_obj.is_triggered())
+    pf_goto_technogod.finish()

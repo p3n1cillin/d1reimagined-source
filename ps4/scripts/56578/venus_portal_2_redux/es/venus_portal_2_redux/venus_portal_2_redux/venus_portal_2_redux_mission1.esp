@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Phase 1, phase_thieves_den_goto: to the Thieves' Den. Once the party is ready the
+# activity goes live. The objective ends where the party reaches the den: the
+# phase's trigger (pt_thieves_den) has no volume row and is bound to the phase's
+# location row (thieves_den). It is the base world's reading of the same rows.
+
+venus_portal_2_redux_objective pf_goto_thieves_den
+location thieves_den
+player_trigger pt_thieves_den bind(thieves_den)
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    pf_goto_thieves_den.announce()
+    sleep_until(pt_thieves_den.is_triggered())
+    pf_goto_thieves_den.finish()

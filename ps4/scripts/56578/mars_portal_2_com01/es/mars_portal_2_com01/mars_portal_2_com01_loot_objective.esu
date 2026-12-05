@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mars_portal_2_com01\mars_portal_2_com01_loot_objective.esu
+#
+# The collect objective of the outpost (rows <phase>.<objective>._player_objective,
+# ._incoming_sequence, ._completion_sequence and ._loot). It is done once the
+# party has picked up something (a count above zero): how many pieces the rows
+# want is not in them, so one is our placeholder (an open value). Our name for the
+# class; the 15 s line limit is the open value of mars_portal_2_com01_objective.esu.
+
+player_objective _player_objective
+sequence _incoming_sequence
+sequence _completion_sequence
+loot _loot
+
+def announce():
+    _incoming_sequence.start()
+    _player_objective.set_incoming()
+    sleep_until_timeout(_incoming_sequence.is_done(), 15)  # open value (see mars_portal_2_com01_objective.esu)
+    _player_objective.set_active()
+    _loot.enable()
+
+def collected():
+    return _loot.get_count() > 0  # open value: one pickup, ours
+
+def finish():
+    _loot.disable()
+    _player_objective.set_complete()
+    _completion_sequence.start()
+    sleep_until_timeout(_completion_sequence.is_done(), 15)  # open value (see mars_portal_2_com01_objective.esu)
+    _player_objective.clear()
