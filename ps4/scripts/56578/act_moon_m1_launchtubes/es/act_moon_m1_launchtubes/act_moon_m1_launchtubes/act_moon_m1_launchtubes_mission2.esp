@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_moon_m1_launchtubes\act_moon_m1_launchtubes\act_moon_m1_launchtubes_mission2.esp
+#
+# Phase 2, phase_1_accelerator: the accelerator. Three objectives in the order one run of the live
+# capture shows them: pf_gen_obj_explore, pf_objective_button_a and pf_gen_obj_defend (none has a
+# trigger of its own). The accelerator's squads (the bundle bundle_2495f541, active in slice 8,
+# capture) are split between them by our reading of the row names: the interior squads go with the
+# explore objective, the drop, north, east and pike squads with the defend objective. The button
+# is an interaction (the phase's pf_placement_button_a: an object with an interactable), done once
+# used (ours: nothing observed says what completes the objectives). The phase's trigger group and
+# volume (tg_m1_accel_combat, sv_m1_accel_combat), its volume tv_obj_defend and its action points
+# are not written.
+
+act_moon_m1_launchtubes_objective pf_gen_obj_explore
+act_moon_m1_launchtubes_objective pf_objective_button_a
+act_moon_m1_launchtubes_objective pf_gen_obj_defend
+act_moon_m1_launchtubes_interact pf_placement_button_a
+encounter_handle bundle_2495f541
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_gen_obj_explore.announce()
+    bundle_2495f541.begin_interior()
+    sleep_until(bundle_2495f541.interior_cleared())
+    pf_gen_obj_explore.finish()
+    pf_objective_button_a.announce()
+    pf_placement_button_a.arm()
+    sleep_until(pf_placement_button_a.used())
+    pf_objective_button_a.finish()
+    pf_gen_obj_defend.announce()
+    bundle_2495f541.begin_defend()
+    sleep_until(bundle_2495f541.defend_cleared())
+    pf_gen_obj_defend.finish()

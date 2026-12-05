@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_moon_m1_launchtubes\act_moon_m1_launchtubes\act_moon_m1_launchtubes_mission6.esp
+#
+# Phase 6, phase_door_launchtubes: the gate. One objective, pf_gen_obj_kill_all (no trigger of its
+# own), with the phase's wave announce sequence and action points (not written). The gate squads
+# of the encounter bundle bundle_43f9e8c0 (sq_gate_*, served around this objective, capture) and
+# the gate's objects are placed as it starts (ours), and the objective is done once they are dead
+# (ours: what counts is not observed). The phase's trigger group and volume (tg_moon_m1_door_so,
+# sv_moon_m1_door_so) are not written.
+
+act_moon_m1_launchtubes_objective pf_gen_obj_kill_all
+encounter_handle bundle_43f9e8c0
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_gen_obj_kill_all.announce()
+    bundle_43f9e8c0.begin_gate()
+    sleep_until(bundle_43f9e8c0.gate_cleared())
+    pf_gen_obj_kill_all.finish()
