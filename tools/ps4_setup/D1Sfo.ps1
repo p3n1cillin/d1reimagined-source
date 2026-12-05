@@ -8,9 +8,12 @@
 # key_table_start + key_offset; data sits at data_table_start + data_offset. data_fmt 0x0004 and 0x0204
 # are UTF-8 text, 0x0404 is a u32. Nothing is read beyond the file; anything out of range is "unreadable".
 
-# Regions the project can name by title id (a hint for a tester, not a support list). From the public
+# The known Destiny 1 PS4 titles: title id -> region label. This is the one place to extend (setup, d1-find-game and
+# d1-dump-id read it; the launcher keeps a short-label copy in tools/launcher/src/setup.cpp, keep the ids in step).
+# A known title is not a support claim: the dump's executable (the eboot pin) decides that. From the public
 # PlayStation Store listings: UP0002-CUSA00219 (US; the Asia English edition uses it too), EP0002-CUSA00568 (Europe).
-$script:D1KnownTitles = @{ 'CUSA00568' = 'Europe/Germany'; 'CUSA00219' = 'US' }
+# The Japan title id is not known yet; add it here when a dump names it.
+$script:D1KnownTitles = [ordered]@{ 'CUSA00219' = 'US'; 'CUSA00568' = 'Europe/Germany' }
 
 # Returns [pscustomobject]@{ Ok; Error; TitleId; Version; AppVer; Category; Values } (Values: key -> string or int).
 function Read-D1Sfo([string]$Path) {
@@ -49,24 +52,32 @@ function Read-D1Sfo([string]$Path) {
     $r
 }
 
-# Compares a dump's param.sfo with the registry entry. Returns $null when the dump is the supported
-# title and update (or the registry names none to compare), else [pscustomobject]@{ Detail; Fix; Hint }.
+# Compares a dump's param.sfo with the registry entry. Returns $null when the dump is a known Destiny 1 title at the
+# supported update (or the registry names none to compare), else [pscustomobject]@{ Detail; Fix; Hint }.
+# The region does not matter here: whether the dump's executable is the supported build is the eboot pin's job.
 # Hint is a short sentence for other failures (the eboot pin) to append. An unreadable file is a mismatch too.
 function Get-D1DumpMismatch([string]$SfoPath, $Entry) {
     $sfo = Read-D1Sfo $SfoPath
     if (-not $sfo.Ok) { return [pscustomobject]@{ Detail = $sfo.Error; Fix = 'Dump the game again; sce_sys\param.sfo must be the file from your console.'; Hint = $sfo.Error } }
-    $wantTitle = if ($Entry) { [string]$Entry.title_id } else { '' }
     $wantVer = if ($Entry) { [string]$Entry.package_version } else { '' }
-    $supported = "the project supports only the US release $wantTitle, update $wantVer, for now"
-    if ($wantTitle -and $sfo.TitleId -ne $wantTitle) {
-        $name = if ($script:D1KnownTitles.ContainsKey([string]$sfo.TitleId)) { " ($($script:D1KnownTitles[[string]$sfo.TitleId]))" } else { '' }
+    $known = ($script:D1KnownTitles.Keys -join ', ')
+    if ($Entry -and -not $script:D1KnownTitles.Contains([string]$sfo.TitleId)) {
         $id = if ($sfo.TitleId) { $sfo.TitleId } else { 'a dump with no TITLE_ID' }
-        $d = "this dump is $id$name; $supported"
-        return [pscustomobject]@{ Detail = $d; Fix = "Use a dump of the US version ($wantTitle) with update $wantVer."; Hint = $d }
+        $d = "this dump is $id, which is not a known Destiny 1 PS4 title"
+        return [pscustomobject]@{ Detail = $d; Fix = "Use a dump of Destiny 1 for the PS4 (known title ids: $known) with update $wantVer."; Hint = $d }
     }
     if ($wantVer -and $sfo.Version -ne $wantVer) {
         $d = "update $($sfo.Version), the project needs $wantVer"
-        return [pscustomobject]@{ Detail = $d; Fix = "Use a dump of the US version ($wantTitle) with update $wantVer."; Hint = $d }
+        return [pscustomobject]@{ Detail = $d; Fix = "Use a dump with update $wantVer."; Hint = $d }
     }
     $null
+}
+
+# For a known title other than the registry's own: a sentence for a failed eboot pin (its executable differs from the
+# supported build, so its region is not supported yet). $null for the registry's title, an unknown title or an unreadable file.
+function Get-D1RegionNote([string]$SfoPath, $Entry) {
+    $sfo = Read-D1Sfo $SfoPath
+    if (-not $sfo.Ok -or -not $Entry -or -not $sfo.TitleId) { return $null }
+    if (-not $script:D1KnownTitles.Contains([string]$sfo.TitleId) -or $sfo.TitleId -eq [string]$Entry.title_id) { return $null }
+    "this dump is $($sfo.TitleId) ($($script:D1KnownTitles[[string]$sfo.TitleId])); its executable differs from the supported build ($($Entry.title_id), update $($Entry.package_version)), so this region is not supported yet - run tools\ps4_setup\d1-dump-id.ps1 and file a region report (docs/REGIONS.md)"
 }

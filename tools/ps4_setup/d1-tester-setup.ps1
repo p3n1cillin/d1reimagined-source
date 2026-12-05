@@ -181,6 +181,7 @@ $haveGame = $game -and (Test-Path -LiteralPath $game -PathType Container)
 # Which title and update the dump is (param.sfo), so a wrong region or update is named, not just a failed pin.
 $sfoPath = if ($haveGame) { Join-Path $game 'sce_sys/param.sfo' } else { $null }
 $dumpMismatch = if ($sfoPath -and (Test-Path -LiteralPath $sfoPath -PathType Leaf)) { Get-D1DumpMismatch $sfoPath $entry } else { $null }
+$regionNote = if ($sfoPath -and (Test-Path -LiteralPath $sfoPath -PathType Leaf)) { Get-D1RegionNote $sfoPath $entry } else { $null }
 
 if (-not $entry) { Add-Check 'eboot_pin' $false $(if ($registryNote) { $registryNote } else { 'no build registry entry' }) 'Use the repository as released: ps4/capture-rig/builds.json holds the pins.' }
 elseif (-not $haveGame) { Add-Check 'eboot_pin' $false 'no D1_GAME folder to read eboot.bin from' $setGame }
@@ -191,8 +192,8 @@ else {
         $len = (Get-Item -LiteralPath $eboot).Length
         $sha = Get-Sha $eboot
         $ok = $len -eq $entry.launch_bytes -and $sha -eq $entry.launch_sha256
-        Add-Check 'eboot_pin' $ok $(if ($ok) { "build $($reg.Build) ($($entry.build_label)): $len bytes, pin ok" } else { "not build $($reg.Build)'s pinned image: $len bytes, sha256 $sha (expected $($entry.launch_bytes) bytes, $($entry.launch_sha256))$(if ($dumpMismatch) { "; $($dumpMismatch.Hint)" })" }) `
-            "Only CUSA00219 build $($entry.build_label)$(if ($entry.package_version) { " (package version $($entry.package_version))" }) is supported. Update the game on your console to the final version and dump it again."
+        Add-Check 'eboot_pin' $ok $(if ($ok) { "build $($reg.Build) ($($entry.build_label)): $len bytes, pin ok" } else { "not build $($reg.Build)'s pinned image: $len bytes, sha256 $sha (expected $($entry.launch_bytes) bytes, $($entry.launch_sha256))$(if ($dumpMismatch) { "; $($dumpMismatch.Hint)" } elseif ($regionNote) { "; $regionNote" })" }) `
+            "Only the Destiny 1 PS4 executable of build $($entry.build_label)$(if ($entry.package_version) { " (package version $($entry.package_version))" }) is supported. Update the game on your console to the final version and dump it again."
     }
 }
 

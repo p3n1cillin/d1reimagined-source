@@ -37,6 +37,9 @@ $fn = $ast.Find({ param($n) $n -is [Management.Automation.Language.FunctionDefin
 if (-not $fn) { Stop-Id 'Convert-D1SelfToElf not found in d1-tester-setup.ps1' }
 . ([scriptblock]::Create($fn.Extent.Text))
 
+# The known-title table (title id -> region label) is shared with the setup check.
+. (Join-Path $PSScriptRoot 'D1Sfo.ps1')
+
 function Get-Sha([byte[]]$Bytes) { [BitConverter]::ToString([Security.Cryptography.SHA256]::HashData($Bytes)).Replace('-', '').ToLowerInvariant() }
 
 # param.sfo: "\0PSF", u32 version, u32 key table, u32 data table, u32 entries; entries of 16 bytes
@@ -103,6 +106,7 @@ if ($sfo) {
     $lab = if ($m.Success -and $m.Groups[3].Value -match '^[A-Z0-9_]{1,16}$') { $m.Groups[3].Value } elseif ($m.Success) { '(unusual)' } else { $null }
     $out.param_sfo = [ordered]@{
         title_id = Get-Clean $sfo['TITLE_ID']
+        region = $(if ($script:D1KnownTitles.Contains([string](Get-Clean $sfo['TITLE_ID']))) { $script:D1KnownTitles[[string](Get-Clean $sfo['TITLE_ID'])] } else { 'unknown' })
         content_id_publisher = $(if ($m.Success) { $m.Groups[1].Value } else { $null })
         content_id_title = $(if ($m.Success) { $m.Groups[2].Value } else { $null })
         content_id_label = $lab
@@ -181,7 +185,7 @@ $L.Add("dump:       <dump>")
 if ($out.folder_used) { $L.Add("folder:     $($out.folder_used)$(if ($out.folder_note) { "  ($($out.folder_note))" })") }
 if ($out.param_sfo) {
     $p = $out.param_sfo
-    $L.Add("title:      $($p.title)"); $L.Add("title id:   $($p.title_id)")
+    $L.Add("title:      $($p.title)"); $L.Add("title id:   $($p.title_id) ($($p.region))")
     $L.Add("content id: $($p.content_id_publisher) / $($p.content_id_title) / $($p.content_id_label)")
     $L.Add("version:    $($p.version)   app_ver: $($p.app_ver)   category: $($p.category)")
 } else { $L.Add($out.param_sfo_note) }

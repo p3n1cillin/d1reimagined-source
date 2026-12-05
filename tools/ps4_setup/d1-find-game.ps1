@@ -130,7 +130,7 @@ foreach ($dir in $found) {
     try {
         $sfo = Read-D1Sfo (Join-Path $dir 'sce_sys\param.sfo')
         $titleId = [string]$sfo.TitleId; $version = [string]$sfo.Version
-        if ($sfo.Ok -and $sfo.TitleId -and $script:D1KnownTitles.ContainsKey([string]$sfo.TitleId)) { $region = $script:D1KnownTitles[[string]$sfo.TitleId] }
+        if ($sfo.Ok -and $sfo.TitleId -and $script:D1KnownTitles.Contains([string]$sfo.TitleId)) { $region = $script:D1KnownTitles[[string]$sfo.TitleId] }
         if (-not $sfo.Ok) { $reason = $sfo.Error }
         elseif (-not $entry) { $reason = 'no build registry entry to compare with' }
         else {
@@ -148,7 +148,7 @@ foreach ($dir in $found) {
             }
         }
     } catch { $supported = $false; $reason = 'could not read this dump (eboot.bin or param.sfo is unreadable)' }
-    if ($supported -eq $false -and $region -ne 'US' -and $region -ne 'unknown') { $reason = $reason.TrimEnd('.') + '. See docs/REGIONS.md for other regions.' }
+    if ($supported -eq $false -and $region -ne 'US' -and $region -ne 'unknown') { $reason = "$titleId ($region): " + $reason.TrimEnd('.') + '. See docs/REGIONS.md for other regions.' }
     $candidates.Add([ordered]@{
         path = $dir; title_id = $titleId; version = $version; region = $region
         supported = $supported; reason = $reason.Trim()

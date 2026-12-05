@@ -41,9 +41,36 @@ bool hasDumpFiles(const fs::path& dir, std::string& missing) {
     return true;
 }
 
-constexpr const char* kTitleId = "CUSA00219";
+struct KnownTitle {
+    const char* id;
+    const char* region;
+};
+// Extend here (the Japan title id is not known yet); keep in step with $D1KnownTitles in tools/ps4_setup/D1Sfo.ps1.
+constexpr KnownTitle kKnownTitles[] = {{"CUSA00219", "US"}, {"CUSA00568", "EU"}};
+
+// The known title whose id is `name` (case-insensitive), or nullptr.
+const KnownTitle* knownTitle(const std::string& name) {
+    for (const KnownTitle& t : kKnownTitles) {
+        if (equalsNoCase(name, t.id)) return &t;
+    }
+    return nullptr;
+}
 
 }  // namespace
+
+const char* knownTitleRegion(std::string_view titleId) {
+    const KnownTitle* t = knownTitle(std::string(titleId));
+    return t ? t->region : nullptr;
+}
+
+std::string titleIdFromParamSfoDetail(std::string_view detail) {
+    const size_t open = detail.rfind('(');
+    if (open == std::string_view::npos) return std::string();
+    const size_t comma = detail.find(',', open);
+    if (comma == std::string_view::npos) return std::string();
+    const std::string id(detail.substr(open + 1, comma - open - 1));
+    return knownTitle(id) ? id : std::string();
+}
 
 bool testerModeAt(const fs::path& exeDir) {
     std::error_code ec;
@@ -120,29 +147,28 @@ DumpPick pickDumpFolder(const fs::path& chosen) {
         r.error = "That folder does not exist.";
         return r;
     }
-    // Descend through single CUSA00219 children (the folder itself, its parent, or D:\CUSA00219\CUSA00219) until eboot.bin shows.
+    // Descend through single known-title children (the folder itself, its parent, or D:\CUSA00219\CUSA00219) until eboot.bin shows.
     fs::path dump = chosen.has_filename() ? chosen : chosen.parent_path();  // "...\CUSA00219\" -> "...\CUSA00219"
     for (int depth = 0; depth < 3 && !fs::exists(dump / "eboot.bin", ec); ++depth) {
         std::vector<fs::path> hits;
         for (fs::directory_iterator it(dump, ec), end; !ec && it != end; it.increment(ec)) {
             std::error_code e2;
-            if (it->is_directory(e2) && equalsNoCase(forward(it->path().filename()), kTitleId)) hits.push_back(it->path());
+            if (it->is_directory(e2) && knownTitle(forward(it->path().filename()))) hits.push_back(it->path());
         }
         if (hits.size() > 1) {
-            r.error = std::string("More than one ") + kTitleId + " folder is in there. Pick the one you want directly.";
+            r.error = "More than one Destiny title folder (such as CUSA00219) is in there. Pick the one you want directly.";
             return r;
         }
         if (hits.empty()) break;
         dump = hits.front();
     }
-    if (!fs::exists(dump / "eboot.bin", ec) && !equalsNoCase(forward(dump.filename()), kTitleId)) {
-        r.error = std::string("No ") + kTitleId + " folder was found there. Pick the " + kTitleId +
-                  " folder (the one holding eboot.bin) or the folder that contains it.";
+    if (!fs::exists(dump / "eboot.bin", ec) && !knownTitle(forward(dump.filename()))) {
+        r.error = "No Destiny title folder (such as CUSA00219) was found there. Pick the title folder (the one holding eboot.bin) or the folder that contains it.";
         return r;
     }
     std::string missing;
     if (!hasDumpFiles(dump, missing)) {
-        r.error = "The " + std::string(kTitleId) + " folder is incomplete: " + missing + " was not found in " + forward(dump) + ".";
+        r.error = "The " + forward(dump.filename()) + " folder is incomplete: " + missing + " was not found in " + forward(dump) + ".";
         return r;
     }
     r.ok = true;
@@ -390,7 +416,7 @@ std::string nextStepLabel(NextStep s) {
 std::string nextStepHint(NextStep s) {
     switch (s) {
     case NextStep::InstallPowerShell: return "Destiny needs PowerShell 7 to run its checks. A message shows how to install it.";
-    case NextStep::FindGame: return "The launcher looks for your own dump of Destiny (US CUSA00219, update 01.33) on this PC.";
+    case NextStep::FindGame: return "The launcher looks for your own dump of Destiny (update 01.33; US or a region whose executable matches) on this PC.";
     case NextStep::PrepareData: return "Makes the files the local servers read from your dump. It runs once, on this PC.";
     case NextStep::SetupNetwork: return "Windows asks you to approve one administrator step, once, to set up the local network.";
     case NextStep::FixRelease: return "Something in this copy of the release is missing. Setup shows what.";

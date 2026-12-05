@@ -773,15 +773,41 @@ class DumpRegion(unittest.TestCase):
         self.assertTrue(c['param_sfo']['ok'], c['param_sfo'])
         self.assertIn('CUSA00219, update 01.33', c['param_sfo']['detail'])
 
-    def test_eu_dump_is_named(self):
+    def test_eu_dump_passes_param_sfo(self):
+        # A known title at the supported update is fine; the executable pin decides whether it is the supported build.
         c = self.setup_checks(make_sfo(title_id='CUSA00568'))
-        self.assertFalse(c['param_sfo']['ok'])
-        self.assertEqual(c['param_sfo']['detail'], 'this dump is CUSA00568 (Europe/Germany); the project supports only the US release CUSA00219, update 01.33, for now')
-        self.assertEqual(c['param_sfo']['fix'], 'Use a dump of the US version (CUSA00219) with update 01.33.')
+        self.assertTrue(c['param_sfo']['ok'], c['param_sfo'])
+        self.assertIn('CUSA00568, update 01.33', c['param_sfo']['detail'])
 
-    def test_unknown_title_is_named_without_a_region(self):
+    def test_eu_dump_with_the_supported_eboot_passes_both_checks(self):
+        c = self.setup_checks(make_sfo(title_id='CUSA00568'))
+        self.assertTrue(c['eboot_pin']['ok'], c['eboot_pin'])
+        self.assertTrue(c['param_sfo']['ok'], c['param_sfo'])
+
+    def test_eu_dump_with_another_eboot_gets_the_build_message(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = Layout(tmp, eboot=b'some other build', sfo=make_sfo(title_id='CUSA00568'))
+            r = pwsh(['-File', str(TESTER_SETUP), '-Json'], lay.env())
+            c = {x['check']: x for x in (json.loads(l) for l in r.stdout.splitlines() if l.startswith('{'))}
+        self.assertTrue(c['param_sfo']['ok'], c['param_sfo'])
+        self.assertFalse(c['eboot_pin']['ok'])
+        d = c['eboot_pin']['detail']
+        self.assertIn('this dump is CUSA00568 (Europe/Germany); its executable differs from the supported build', d)
+        self.assertIn('region is not supported yet', d)
+        self.assertIn('d1-dump-id.ps1', d)
+
+    def test_us_dump_with_another_eboot_gets_no_region_note(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = Layout(tmp, eboot=b'some other build')
+            r = pwsh(['-File', str(TESTER_SETUP), '-Json'], lay.env())
+            c = {x['check']: x for x in (json.loads(l) for l in r.stdout.splitlines() if l.startswith('{'))}
+        self.assertFalse(c['eboot_pin']['ok'])
+        self.assertNotIn('region', c['eboot_pin']['detail'])
+
+    def test_unknown_title_is_refused(self):
         c = self.setup_checks(make_sfo(title_id='CUSA99999'))
-        self.assertTrue(c['param_sfo']['detail'].startswith('this dump is CUSA99999; the project supports only'))
+        self.assertFalse(c['param_sfo']['ok'])
+        self.assertEqual(c['param_sfo']['detail'], 'this dump is CUSA99999, which is not a known Destiny 1 PS4 title')
 
     def test_wrong_update_is_named_and_the_pin_failure_repeats_it(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -799,11 +825,11 @@ class DumpRegion(unittest.TestCase):
 
     def test_readiness_check_adds_the_title_to_a_pin_failure(self):
         with tempfile.TemporaryDirectory() as tmp:
-            lay = Layout(tmp, eboot=b'some other build', sfo=make_sfo(title_id='CUSA00568'))
+            lay = Layout(tmp, eboot=b'some other build', sfo=make_sfo(title_id='CUSA99999'))
             r = pwsh(['-File', str(FULL_GAME), '-DryRun', '-Json', '-Profile', str(SESSION_PROFILE), '-Name', 'tester1'], lay.env())
             self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
             text = ' | '.join(json.loads(r.stdout)['problems'])
-            self.assertIn("not build later-56578's pinned image; this dump is CUSA00568 (Europe/Germany)", text)
+            self.assertIn("not build later-56578's pinned image; this dump is CUSA99999, which is not a known Destiny 1 PS4 title", text)
 
 
 if __name__ == '__main__':

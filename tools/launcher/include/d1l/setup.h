@@ -28,15 +28,22 @@ ReleasePaths releasePaths(const std::filesystem::path& exeDir);
 // The default data folder: <LOCALAPPDATA>/D1Reimagined ("" when LOCALAPPDATA is empty).
 std::string defaultDataRoot(std::string_view localAppData);
 
-// What the tester picked as the game dump. Accepts the CUSA00219 folder itself or a parent holding exactly one
-// CUSA00219 child; either way eboot.bin and sce_sys/param.sfo must exist. `folder` (forward slashes) is the
-// CUSA00219 folder when ok; otherwise `error` says what is wrong.
+// The known Destiny 1 PS4 title ids with a short region label ("CUSA00219" -> "US", "CUSA00568" -> "EU"). The one place the
+// launcher names titles; keep the ids in step with $D1KnownTitles in tools/ps4_setup/D1Sfo.ps1. Being known is not a
+// support claim: the setup check's executable pin decides that. nullptr for an id that is not in the table (case-insensitive).
+const char* knownTitleRegion(std::string_view titleId);
+// The title id in a passed param_sfo check's detail ("<path> (CUSA00568, update 01.33)"), "" when there is none.
+std::string titleIdFromParamSfoDetail(std::string_view detail);
+
+// What the tester picked as the game dump. Accepts a known title id folder (see knownTitleRegion, e.g. CUSA00219) itself or a
+// parent holding exactly one such child; either way eboot.bin and sce_sys/param.sfo must exist. `folder` (forward slashes) is the
+// title folder when ok; otherwise `error` says what is wrong.
 struct DumpPick {
     bool ok = false;
     std::string folder;
     std::string error;
 };
-// A relative path is refused. A CUSA00219 folder without eboot.bin that holds a single CUSA00219 child (D:\CUSA00219\CUSA00219) is descended.
+// A relative path is refused. A known title folder without eboot.bin that holds a single known title child (D:\CUSA00219\CUSA00219) is descended.
 DumpPick pickDumpFolder(const std::filesystem::path& chosen);
 // The same for text typed or pasted into a box (UTF-8): blanks and surrounding double quotes ("Copy as path") are removed first.
 DumpPick pickDumpFolderText(std::string_view text);

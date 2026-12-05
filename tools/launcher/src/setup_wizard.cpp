@@ -469,6 +469,7 @@ Summary summary() {
         s.passed = static_cast<int>(d1l::passedCount(last.checks));
         for (const d1l::CheckResult& c : last.checks) {
             if (!c.ok) s.failed.push_back(d1l::plainCheckLabel(c.id));
+            if (c.ok && c.id == "param_sfo") s.dumpTitleId = d1l::titleIdFromParamSfoDetail(c.detail);
         }
         s.state = d1l::allChecksPassed(last.checks, last.exitCode) ? Summary::State::Complete : Summary::State::Needed;
     } else if (last.problem == Summary::Problem::ScriptMissing) {
@@ -710,7 +711,7 @@ bool afterFrame(HWND parent) {
     if (what == 1) {
         if (const std::wstring p = browse(parent, L"Choose the data folder (game data and run files are kept here)"); !p.empty()) setBox(w.data, p);
     } else {
-        if (const std::wstring p = browse(parent, L"Choose your game dump: the CUSA00219 folder, or the folder that contains it"); !p.empty()) {
+        if (const std::wstring p = browse(parent, L"Choose your game dump: the title folder (such as CUSA00219), or the folder that contains it"); !p.empty()) {
             setBox(w.game, p);
             if (d1l::pickDumpFolderText(narrow(p)).ok && !w.busy) useGame(p);  // a usable dump: save, check, prepare the data when needed
         }
@@ -926,7 +927,7 @@ bool draw(ImVec2 size) {
     y += S(30 + 30);
     y += drawText(dl, fonts.sg700, 44, ImVec2(x0, y), colour::text, "Let's get your game ready", leftW) + S(10);
     y += drawText(dl, fonts.inter400, 15.5f, ImVec2(x0, y), colour::secondary,
-                  "Point the launcher at your own dump of Destiny (US CUSA00219, update 01.33). Nothing from your dump ever leaves this PC.",
+                  "Point the launcher at your own dump of Destiny (update 01.33; US or a region whose executable matches). Nothing from your dump ever leaves this PC.",
                   leftW) + S(26);
 
     labelledInput("Game dump", "##game", w.game, x0, y, leftW, 2, !w.busy);
