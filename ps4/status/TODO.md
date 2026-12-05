@@ -6,6 +6,17 @@ read [the current contributor checkpoint](../../docs/STATUS.md). The exact
 01.29 executable is missing here; these historical native observations are not
 a local boot acceptance result.
 
+> **5 December 2026 (PS4, build 56578).** In game, synthetic lab assist (nobody played the encounters):
+> King's Fall (kfh3) and Vault of Glass (vogh3) ran whole, nine phases each, to CONTINUE; The Nexus (wh85)
+> ran whole. The earlier raid silent exits were the lab launcher's 25-minute session limit. Open: The Coming
+> War (235) needs flag 435, wh235b ended on a Vulkan device loss, retry pending; Siege of the Warmind (209)
+> crashes at eboot+0x4cd7ea. Twelve activities have only a 9-line start-only stub in the restored 56578 set
+> (coverage register, [`coverage.tsv`](coverage.tsv)); offline replay of a locally used third-party
+> restoration of the July 2014 live scripts reaches completion for five of them.
+> - [ ] PLACEHOLDER (Opus fills): in-game runs of the four authored strikes (79, 80, 81, 86; st79 to st86).
+> - [ ] PLACEHOLDER (Opus fills): in-game runs of the locally loaded restored scripts for 187, 191, 198, 178, 209.
+> - [ ] Rerun The Coming War whole with flag 435; root-cause the eboot+0x4cd7ea crash.
+
 > ## ⭐⭐⭐ 2026-08-11 HEAD OF THE ITEM/VISUALS LANE ⇒ `design/geared-visuals-run-1.md` §7
 > ⛔⛔ **RETRACTED same day: "the fixtures were never DELIVERED" is FALSE.** The push fired
 > (`--> BAP QUEUEZ PUSH` lines, formerly labelled `QUEUEZ CHARACTER`), the client ACCEPTED
