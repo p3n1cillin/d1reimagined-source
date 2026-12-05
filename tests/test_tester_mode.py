@@ -876,6 +876,23 @@ class SplitDump(unittest.TestCase):
                     self.assertIn('split dump', c['param_sfo']['detail'])
                     self.assertNotIn('rename', c['param_sfo']['detail'].lower())
 
+    def test_update_wins_when_both_update_and_patch_folders_exist(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = self.build(tmp, 'CUSA00568')   # '<base>-UPDATE' has the pinned executable
+            other = lay.game.parent / (lay.game.name + '-patch')
+            (other / 'sce_sys').mkdir(parents=True)
+            (other / 'eboot.bin').write_bytes(b'a stale patch executable')
+            (other / 'sce_sys' / 'param.sfo').write_bytes(make_sfo(title_id='CUSA00568', **self.UPDATE))
+            self.assert_passes(self.checks(lay), 'CUSA00568')
+
+    def test_full_game_readiness_refuses_an_update_without_its_base(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = self.build(tmp, 'CUSA00219')
+            shutil.rmtree(lay.game)
+            r = pwsh(['-File', str(FULL_GAME), '-DryRun', '-Json', '-Profile', str(SESSION_PROFILE), '-Name', 'tester1'], lay.env(D1_GAME=str(lay.update)))
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            self.assertIn('base folder was not found', ' | '.join(json.loads(r.stdout)['problems']))
+
     def test_the_update_folder_alone_finds_its_base(self):
         with tempfile.TemporaryDirectory() as tmp:
             lay = self.build(tmp, 'CUSA00568')

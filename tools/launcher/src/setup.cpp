@@ -47,7 +47,7 @@ struct KnownTitle {
     const char* id;
     const char* region;
 };
-// Extend here (the Japan title id is not known yet); keep in step with $D1KnownTitles in tools/ps4_setup/D1Sfo.ps1.
+// Extend here; keep in step with $D1KnownTitles in tools/ps4_setup/D1Sfo.ps1.
 constexpr KnownTitle kKnownTitles[] = {{"CUSA00219", "US"}, {"CUSA00568", "EU"}, {"CUSA01000", "JP"}};
 
 // The known title whose id is `name` (case-insensitive), or nullptr.
@@ -146,12 +146,17 @@ const char* knownTitleRegion(std::string_view titleId) {
 }
 
 std::string titleIdFromParamSfoDetail(std::string_view detail) {
-    const size_t open = detail.rfind('(');
-    if (open == std::string_view::npos) return std::string();
-    const size_t comma = detail.find(',', open);
-    if (comma == std::string_view::npos) return std::string();
-    const std::string id(detail.substr(open + 1, comma - open - 1));
-    return knownTitle(id) ? id : std::string();
+    // The "(CUSAxxxxx, update" group; a later note may hold other parentheses (the rename fix "(next to '<base>')").
+    size_t at = 0;
+    while ((at = detail.find(", update", at)) != std::string_view::npos) {
+        const size_t open = detail.rfind('(', at);
+        if (open != std::string_view::npos) {
+            const std::string id(detail.substr(open + 1, at - open - 1));
+            if (knownTitle(id)) return id;
+        }
+        at += 8;
+    }
+    return std::string();
 }
 
 bool testerModeAt(const fs::path& exeDir) {

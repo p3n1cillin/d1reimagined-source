@@ -92,7 +92,8 @@ function Resolve-D1Dump([string]$Path) {
             else { $r.Kind = 'update-only'; $r.Error = 'this folder is a game update (category gp) and its base folder was not found next to it; keep the base and the update dump folders side by side' }
         } else {
             $r.Base = $p; $r.Kind = 'merged'
-            $upd = @($others | Where-Object { $_.Sfo.Category -eq 'gp' -and (Test-D1UpdateName $_.Name $here.Name) }) | Select-Object -First 1
+            # When both <base>-UPDATE and <base>-patch exist, -UPDATE wins (the emulator probes it first).
+            $upd = @($others | Where-Object { $_.Sfo.Category -eq 'gp' -and (Test-D1UpdateName $_.Name $here.Name) } | Sort-Object { if ($_.Name -ieq "$($here.Name)-UPDATE") { 0 } else { 1 } }) | Select-Object -First 1
             if (-not $upd -and $here.Sfo.Ok -and $here.Sfo.Category -eq 'gd') {
                 $same = @($others | Where-Object { $_.Sfo.Ok -and $_.Sfo.Category -eq 'gp' -and $_.Sfo.TitleId -eq $here.Sfo.TitleId })
                 if ($same.Count -eq 1) { $upd = $same[0] }
