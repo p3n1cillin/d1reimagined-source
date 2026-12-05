@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_pandora\strike_pandora\strike_pandora_mission3.esp
+#
+# Phase 3 of 8, pandora_tower_defeat_taken_phase: the Hive of the tower (the objective's rows
+# are named pf_obj_crypt_keepers; the tower bundle lists its objectives as obj_pandora_tower,
+# obj_pandora_taken and obj_pandora_tower_to_cell, which puts this phase before the opening of
+# the cell (our reading)). The phase ends when the tower's first squads are dead.
+
+strike_pandora_objective pf_obj_crypt_keepers
+encounter_handle enc_tower_pandora
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_obj_crypt_keepers.announce()
+    enc_tower_pandora.begin_taken()
+    sleep_until(enc_tower_pandora.taken_cleared())
+    pf_obj_crypt_keepers.finish()

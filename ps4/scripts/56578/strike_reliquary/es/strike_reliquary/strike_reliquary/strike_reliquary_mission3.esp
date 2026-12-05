@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_reliquary\strike_reliquary\strike_reliquary_mission3.esp
+#
+# Phase 3 of 7, goto_hiveshore_phase_reliquary: leave the Hive shore. The first objective is an
+# interaction (the pod door of the encounter, used once the party is at its volume; the
+# objective's own object row is an encounter binding and is not used); the second is the bubble
+# to Mind A, bound to the phase's location row (mind_a). The two ghost lights of the door
+# (gl_hive_door_r, gl_hive_door_l) are not written.
+
+strike_reliquary_objective interactable_objective_hive_shore
+strike_reliquary_goto_area trigger_bubble_objective_mind_a
+location mind_a
+encounter_handle enc_hive_shore_reliquary
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    trigger_bubble_objective_mind_a.bind_area(mind_a)
+
+script main():
+    interactable_objective_hive_shore.announce()
+    sleep_until(enc_hive_shore_reliquary.at_door())
+    enc_hive_shore_reliquary.arm_door()
+    sleep_until(enc_hive_shore_reliquary.door_used())
+    interactable_objective_hive_shore.finish()
+    trigger_bubble_objective_mind_a.announce()
+    sleep_until(trigger_bubble_objective_mind_a.reached())
+    trigger_bubble_objective_mind_a.finish()
