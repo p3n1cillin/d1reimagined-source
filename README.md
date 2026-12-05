@@ -58,8 +58,9 @@ stands in December 2026, from lab runs on build 56578:
   player in each encounter: nobody has played them by hand.
 - **Vendors and gear:** a purchase is applied end to end and equipping works
   ([purchase notes](notes/ps4-56578-vendor-purchase-2026-10-30.md),
-  [equip notes](notes/ps4-56578-equip-2026-11-01.md)). Dismantling removes the item but gives nothing back
-  yet ([dismantle notes](notes/ps4-56578-dismantle-2026-11-02.md)); selling and marks prices are open.
+  [equip notes](notes/ps4-56578-equip-2026-11-01.md)). Dismantling removes the item in game; its
+  yields, from live captures, are unit-tested only ([dismantle notes](notes/ps4-56578-dismantle-2026-11-02.md)).
+  Selling and marks prices are open.
 - **Still open:** native stability (a few activities still crash in world, among them the strike The
   Undying Mind), progression (XP and Light), the Crucible and multiplayer. The runs use a high-level
   lab Guardian and skip some cutscenes.
