@@ -18,7 +18,9 @@
 //   interactable  Object.is_active() / get_active() (an interactable used since clear(); get_active
 //                 also on the encounter_binding of a countdown_objective), and the use count of
 //                 an interactable_incident_listener bound by import_only_bind (no incident
-//                 watch of its own: get_count() > 0 is how interactable_objective completes)
+//                 watch of its own: get_count() > 0 is how interactable_objective completes);
+//                 a Loot row's get_count(), a pickup, is assisted as an interactable count
+//                 (how a collect_loot_objective completes)
 //   destructible  (opt-in, not in the default set) Object.is_alive() on a world object, tried false
 //   cinematic     Cinematic.is_done()
 //   ready         c_player_script_utilities.all_players_are_ready() (the host's own
@@ -133,6 +135,8 @@ export function classifyRead(self, method) {
     case "is_done":
       return typeId === types.Cinematic ? { kind: "cinematic", count: false } : undefined;
     case "get_count": {
+      // a Loot row's count is a pickup (a collect_loot_objective): assisted as an interactable count
+      if (types.Loot !== undefined && typeId === types.Loot) return { kind: "interactable", count: true };
       if (typeId === types.PlayerMonitor) return { kind: "trigger", count: true };
       const watch = self.incident?.watch;
       if (watch) {
