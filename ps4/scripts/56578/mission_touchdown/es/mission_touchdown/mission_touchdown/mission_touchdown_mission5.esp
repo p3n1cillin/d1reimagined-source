@@ -4,12 +4,14 @@
 # es\mission_touchdown\mission_touchdown\mission_touchdown_mission5.esp
 #
 # Phase 5, phase_touchdown_secure_breech: securing the breech. One objective, eliminate_cabal (no
-# trigger of its own). The capture does not say which squads it counts: the 10 s wait is an open
-# value, a placeholder of ours. The heavy caches, the dustoff cinematic (lz_dustoff_cinematic) and
-# the breech trigger are not written.
+# trigger of its own). The assault bundle's ten Cabal squads (cabal_w1s1..5, cabal_w2s1..5), which
+# the capture serves to the end of the mission, are placed and the objective is done once they are
+# dead (ours; which squads it counts is not observed). The heavy caches, the dustoff cinematic
+# (lz_dustoff_cinematic) and the breech trigger are not written.
 
 mission_touchdown_objective eliminate_cabal
 location breech
+encounter_handle bundle_0c6ea3a4
 
 script init(): pass
 
@@ -17,5 +19,6 @@ script complete(): pass
 
 script main():
     eliminate_cabal.announce()
-    sleep(10)  # open value: ours, nothing observed says what eliminates the Cabal
+    bundle_0c6ea3a4.begin_assault()
+    sleep_until(bundle_0c6ea3a4.assault_cleared())
     eliminate_cabal.finish()

@@ -3,7 +3,9 @@
 #
 # es\mission_touchdown\mission_touchdown\mission_touchdown_mission4.esp
 #
-# Phase 4, phase_touchdown_goto_breech: the breech. Two objectives in the capture's order:
+# Phase 4, phase_touchdown_goto_breech: the breech. The breech task's squads of bundle 0x9e7d3c02
+# (breech_d1_squad, both anchors, the first minion; served from the start until slice 8 loads,
+# capture) are placed as the phase starts (ours). Two objectives in the capture's order:
 # investigate_cabal (a volume with its own trigger, active in slice 8) and deploy_link (no trigger
 # of its own). What deploys the link is not observed: the 10 s wait is an open value, a
 # placeholder of ours (the phase's placement object and its filter are not written).
@@ -11,6 +13,7 @@
 mission_touchdown_goto investigate_cabal
 mission_touchdown_objective deploy_link
 location breech
+encounter_handle bundle_9e7d3c02
 
 script init(): pass
 
@@ -18,6 +21,7 @@ script complete(): pass
 
 script main():
     investigate_cabal.announce()
+    bundle_9e7d3c02.place_breech()
     sleep_until(investigate_cabal.reached())
     investigate_cabal.finish()
     deploy_link.announce()
