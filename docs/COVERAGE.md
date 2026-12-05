@@ -95,13 +95,13 @@ exists but stream K's replay did not cover the world.
 | A Guardian Rises (the reveal) | 165 | cinematic | `cine_reveal` | cross-checked | written | 2/2, ends | baseline (step-driven) |
 | Restoration | 166, 606 | story | `act_cosmo_m0_5_hangar` | cross-checked | written | 1/3, no end | loads with the live mission host's list (rst8), first objective RECON THE CRASH SITE shows (rst11, rst13; #392, #394, #395; with the 56578 scripts and readiness on the loaded sense: rst17); its interaction ("Deploy Ghost" at the crash site) reaches the mission script and the Ghost scans the wreck (rst25, #407); its last phase from the hangar completes, the rewards screen shows and CONTINUE goes to orbit (rst29, #409, started at that phase); the middle phases not played through |
 | The Speaker | 167 | cinematic | `cine_speaker` | cross-checked | stub (runs from a step schedule) | – | plays end to end (spk3, spk7, 7 Nov) |
-| The Dark Within | 168, 169, 607 | story | `act_cosmo_m1_dome_a` | cross-checked | written | 1/3, no end | public start and hard-wipe row as live (dw2, dw3); phase 1 in the dome loads (dw5, #409); its encounter and end not seen (needs the Guardian to walk in: dw8) |
+| The Dark Within | 168, 169, 607 | story | `act_cosmo_m1_dome_a` | cross-checked | written | 1/3, no end | public start and hard-wipe row as live (dw2, dw3); phase 1 in the dome loads (dw5, #409); whole in game with the lab assist (mw168, 4 Dec) |
 | The Warmind | 170, 171, 608 | story | `act_cosmo_m2_dome_c` | cross-checked | written | 3/5, no end | none |
 | The Last Array | 172, 173, 520, 578 | story | `act_cosmo_m4_dome_c` | cross-checked | written | 1/4, no end | whole in game with the lab assist, 29 releases (mw172b, 5 Dec) |
-| The Dark Beyond | 174, 175, 609 | story | `act_moon_m1_launchtubes` | cross-checked | written | 2/9, no end | none |
+| The Dark Beyond | 174, 175, 609 | story | `act_moon_m1_launchtubes` | cross-checked | written | 2/9, no end | whole in game with the lab assist (mw174, 4 Dec) |
 | The World's Grave | 176, 177, 610 | story | `act_moon_m3_lowercitadel` | cross-checked | written | 2/5, no end | whole in game with the lab assist, 13 releases (mw176b, 5 Dec) |
 | The Sword of Crota | 178, 179, 521, 579 | story | `act_moon_m4_uppercitadel` | cross-checked | stub | – | none |
-| Chamber of Night | 180, 181, 522, 580 | story | `act_moon_m5_strength` | cross-checked | written | 7/8, no end | none |
+| Chamber of Night | 180, 181, 522, 580 | story | `act_moon_m5_strength` | cross-checked | written | 7/8, no end | whole in game with the lab assist (mw180, 4 Dec) |
 | Shrine of Oryx | 182, 183, 523, 581 | story | `act_moon_m6_reactor` | cross-checked | stub | – | none |
 | A Stranger's Call | 184, 185, 616 | story | `act_venus_m01_engineering` | cross-checked | written | 4/6, no end | none |
 | The Awoken | 186 | cinematic | `act_cinematic_queen_101` | cross-checked | stub (runs from a step schedule) | – | plays end to end (awk5, 7 Nov) |
@@ -114,7 +114,7 @@ exists but stream K's replay did not cover the world.
 | The Buried City | 198, 199, 527, 585 | story | `act_mars_m03_penthouse` | cross-checked | stub | – | none |
 | The Garden's Spire | 200, 201, 528, 586 | story | `act_mars_m05_warbase` | cross-checked | written | 3/9, no end | none |
 | A Rising Tide | 202, 203, 529, 587 | story | `act_mars_m06_subway` | cross-checked | written | 2/8, no end | none |
-| The Black Garden | 204, 205, 530, 588 | story | `act_mars_m07_lowergarden` | cross-checked | written | 4/10, no end | none |
+| The Black Garden | 204, 205, 530, 588 | story | `act_mars_m07_lowergarden` | cross-checked | written | 4/10, no end | whole in game with the lab assist (mw204, 4 Dec) |
 | A Hero's Return | 206 | cinematic | `cine_end` | cross-checked | stub | – | none |
 | Fist of Crota | 207, 208, 611 | story | `quest_bonzo_dlc01` | cross-checked | written | 2/2, no end | none |
 | Siege of the Warmind | 209, 210, 531, 589 | story | `act_cosmo_m6_rasputin` | cross-checked | stub | – | none |
@@ -125,7 +125,7 @@ exists but stream K's replay did not cover the world.
 | Queen's Ransom | 218, 219, 534, 592 | story | `mission_traitor` | cross-checked | written | 2/6, no end | none |
 | The Silent Fang | 220, 221, 614 | story | `quest_infidel` | cross-checked | written | 3/4, no end | none |
 | The Archon-Slayer | 222 | quest | `quest_nightcrawler` | generated | none (start-only stub) | – | none |
-| Wolves' Gambit | 223, 224, 615 | story | `quest_safari` | cross-checked | written | 3/5, no end | none |
+| Wolves' Gambit | 223, 224, 615 | story | `quest_safari` | cross-checked | written | 3/5, no end | whole in game with the lab assist (mw223d, 4 Dec) |
 | Tenebrous Tunnels | 225 | quest | `quest_apollo` | generated | none (start-only stub) | – | none |
 | Shadows at Twilight | 226 | quest (solo) | `pvp_city_defense_carbon` | generated | none (start-only stub) | – | none |
 | Entropy's Pinnacle | 227, 228, 535 | quest | `quest_catalyst` | generated | none (start-only stub) | – | none |
@@ -134,7 +134,7 @@ exists but stream K's replay did not cover the world.
 | The Coming War | 234, 235, 236, 536, 593 | cinematic | `mission_darksnow` | cross-checked | written | 7/7, ends | none |
 | Dread Patrol | 237 | quest | `quest_deadflower` | cross-checked | none | – | none |
 | Summoner's Circle | 240 | story | `mission_destroyer` | generated | none (start-only stub) | – | none |
-| Cayde's Stash | 241, 242, 538, 595 | story | `mission_elevator` | cross-checked | written | 4/5, no end | none |
+| Cayde's Stash | 241, 242, 538, 595 | story | `mission_elevator` | cross-checked | written | 4/5, no end | whole in game with the lab assist (cs1, 4 Dec, permission flags seeded in the lab store) |
 | Shadow Call | 243 | quest (solo) | `quest_helium` | generated | none (start-only stub) | – | none |
 | The Prime's Path | 244, 245, 539 | quest | `quest_hydrogen` | generated | none (start-only stub) | – | none |
 | Knock Knock | 246 | quest | `quest_lithium` | generated | none (start-only stub) | – | none |
