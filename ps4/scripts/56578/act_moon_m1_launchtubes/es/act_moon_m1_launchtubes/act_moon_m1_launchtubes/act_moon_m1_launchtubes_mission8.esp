@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_moon_m1_launchtubes\act_moon_m1_launchtubes\act_moon_m1_launchtubes_mission8.esp
+#
+# Phase 8, phase_5_launchtubes: the court. Two objectives in the order one run of the live capture
+# shows them: pf_trigger_ghost (a volume with its own trigger; that it is done when the party is
+# in the volume is inferred from the row names) and pf_objective_kill (no trigger of its own; its
+# squad row, type 61, is not written). The court, tube and end squads of the encounter bundle
+# bundle_43f9e8c0 (served later in the capture) are placed as the kill objective starts (ours),
+# and it is done once they are dead (ours: what counts is not observed). The phase's wizard
+# trigger pt_wizard and its volumes (tv_wizard, tv_loot, sv_moon_m1_climax_so) are declared or not
+# written; what they gate is not observed.
+
+act_moon_m1_launchtubes_goto pf_trigger_ghost
+act_moon_m1_launchtubes_objective pf_objective_kill
+encounter_handle bundle_43f9e8c0
+trigger_volume tv_wizard
+player_trigger pt_wizard bind(tv_wizard)
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_trigger_ghost.announce()
+    sleep_until(pf_trigger_ghost.reached())
+    pf_trigger_ghost.finish()
+    pf_objective_kill.announce()
+    bundle_43f9e8c0.begin_court()
+    sleep_until(bundle_43f9e8c0.court_cleared())
+    pf_objective_kill.finish()

@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_moon_m1_launchtubes\act_moon_m1_launchtubes\act_moon_m1_launchtubes_mission7.esp
+#
+# Phase 7, phase_4_launchtubes: the cinematic pf_cine_110_mst. Inferred: the phase row holds only
+# the cinematic and has no objective, and it is placed between the door phase and the fifth phase
+# (the capture does not show it; only its place between the two is inferred from the numbering).
+# It plays for the party and the phase ends when it is done. What it shows is not written;
+# playback is never on the wire.
+
+act_moon_m1_launchtubes_cutscene pf_cine_110_mst
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_cine_110_mst.play()
+    sleep_until(pf_cine_110_mst.done())

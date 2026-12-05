@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_moon_m1_launchtubes\act_moon_m1_launchtubes\act_moon_m1_launchtubes_mission5.esp
+#
+# Phase 5, phase_3_launchtubes: the launch tubes. Two objectives in the order one run of the live
+# capture shows them: pf_gen_obj_find_guardian and pf_objective_button_false (neither has a
+# trigger of its own). The encounter bundle bundle_43f9e8c0 wakes on entering slice 25 (capture);
+# its helipad squads (sq_hp_*) are placed as the first objective starts (ours), and the objective
+# is done when the phase's trigger pt_guardian_down has fired (inferred from the row name; trigger
+# firing is never on the wire). The second is an interaction (the phase's
+# pf_placement_button_false: an object with an interactable), done once used (ours). The phase's
+# music trigger pt_music_lt_alt and its volume are not written.
+
+act_moon_m1_launchtubes_objective pf_gen_obj_find_guardian
+act_moon_m1_launchtubes_objective pf_objective_button_false
+act_moon_m1_launchtubes_interact pf_placement_button_false
+encounter_handle bundle_43f9e8c0
+trigger_volume tv_guardian_down
+player_trigger pt_guardian_down bind(tv_guardian_down)
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_gen_obj_find_guardian.announce()
+    bundle_43f9e8c0.begin_helipad()
+    sleep_until(pt_guardian_down.is_triggered())
+    pf_gen_obj_find_guardian.finish()
+    pf_objective_button_false.announce()
+    pf_placement_button_false.arm()
+    sleep_until(pf_placement_button_false.used())
+    pf_objective_button_false.finish()
