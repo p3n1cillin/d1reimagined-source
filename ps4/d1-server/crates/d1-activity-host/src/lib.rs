@@ -87,6 +87,7 @@ pub mod generated;
 pub mod group; // MP(H): several clients in one instance
 pub mod incident_catalog;
 pub mod listener;
+pub mod noworld; // D1_AH_NOWORLD_RESOLVE: a stub path for activities whose row names no world
 pub mod messages;
 pub mod native;
 pub mod open_world;

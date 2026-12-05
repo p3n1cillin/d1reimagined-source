@@ -1080,6 +1080,29 @@ fn main() -> anyhow::Result<()> {
                                 tracing::warn!("⭐ activity follow: launched index {from} is published as {to} (D1_AH_ACTIVITY_REMAP)");
                             }
                         }
+                        // D1_AH_NOWORLD_RESOLVE=1 (noworld.rs): a stub path for every activity whose row
+                        // names no world; a playlist row is served as its first member with a world,
+                        // as the remap above does. An explicit D1_AH_ACTIVITY_REMAP wins.
+                        if d1_activity_host::noworld::knob_on() {
+                            let worlds = std::env::var("D1_AH_WORLDS")
+                                .map_err(|_| anyhow::anyhow!("D1_AH_NOWORLD_RESOLVE needs D1_AH_WORLDS"))?;
+                            let playlists = std::env::var("D1_AH_PLAYLISTS")
+                                .unwrap_or_else(|_| "ps4/fixtures/56578/activities/matchmaking-playlists.tsv".to_string());
+                            let resolved = d1_activity_host::noworld::resolve_from(
+                                std::path::Path::new(&worlds),
+                                std::path::Path::new(&playlists),
+                            )
+                            .map_err(|e| anyhow::anyhow!("D1_AH_NOWORLD_RESOLVE: {e:#}"))?;
+                            for r in resolved {
+                                tracing::warn!("{}", r.line);
+                                if let Some(to) = r.remap_to {
+                                    if map.get(&r.hash) == Some(&r.index) {
+                                        map.insert(r.hash, to);
+                                        remapped_hashes.insert(r.hash);
+                                    }
+                                }
+                            }
+                        }
                         tracing::info!(
                             "⭐ activity follow armed: {} hashes from {table}, launched activity read from {file} on each join",
                             map.len()
