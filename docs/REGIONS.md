@@ -13,7 +13,7 @@ safe to paste.
 | US | CUSA00219 | supported (update 01.33, build 56578); [PlayStation Store](https://store.playstation.com/en-us/product/UP0002-CUSA00219_00-DESTINYVANGUARD0) |
 | Asia, English | CUSA00219 | the Asia English edition ("Destiny: The Collection (English Ver.)") is listed under the same title id: [PlayStation Store](https://store.playstation.com/en-hk/product/UP0002-CUSA00219_00-ASIAOLLECTION001); not yet compared |
 | Europe | CUSA00568 | [PlayStation Store](https://store.playstation.com/en-om/product/EP0002-CUSA00568_00-DSTCOLLECTION001) (content id EP0002-CUSA00568); the final update 01.33 has the same executable as the US build (confirmed from a tester's `d1-dump-id` report, 5 Dec); needs the emulator region change before it runs |
-| Japan | unknown | not yet compared; its title id is not known, so setup refuses it until the id is added to the one table (`tools/ps4_setup/D1Sfo.ps1`, and the launcher's copy in `tools/launcher/src/setup.cpp`) |
+| Japan | CUSA01000 | content id JP9200-CUSA01000_00-DESTINYTHEGAME01 (public [ORBISPatches](https://orbispatches.com/CUSA01000) listing); setup and the emulator accept the title, and the executable check decides: if its update 01.33 is the same executable as the US and EU ones, it runs; not yet compared with a dump |
 
 A dump that came as a base folder and an update (patch) folder is supported (see [TESTING.md](TESTING.md)): the base
 holds the original files (category `gd`, VERSION 01.01, APP_VER 01.00 for Europe) and the update the final ones

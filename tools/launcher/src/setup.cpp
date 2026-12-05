@@ -48,7 +48,7 @@ struct KnownTitle {
     const char* region;
 };
 // Extend here (the Japan title id is not known yet); keep in step with $D1KnownTitles in tools/ps4_setup/D1Sfo.ps1.
-constexpr KnownTitle kKnownTitles[] = {{"CUSA00219", "US"}, {"CUSA00568", "EU"}};
+constexpr KnownTitle kKnownTitles[] = {{"CUSA00219", "US"}, {"CUSA00568", "EU"}, {"CUSA01000", "JP"}};
 
 // The known title whose id is `name` (case-insensitive), or nullptr.
 const KnownTitle* knownTitle(const std::string& name) {
