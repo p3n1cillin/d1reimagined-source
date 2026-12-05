@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_moon_m5_strength\act_moon_m5_strength\act_moon_m5_strength_mission1.esp
+#
+# Phase 1, phase_2_hellmouth: the start, so once the party is ready the activity goes live here.
+# One objective, a multiple interaction (four binding rows of its own, not written; it has no
+# trigger): active in slice 16. What the four interactions are and what completes the objective
+# are not observed: the 10 s wait is an open value, a placeholder of ours.
+
+act_moon_m5_strength_objective obj_m5_multi_interact
+location hellmouth
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    obj_m5_multi_interact.announce()
+    sleep(10)  # open value: ours, nothing observed says what the interactions are
+    obj_m5_multi_interact.finish()

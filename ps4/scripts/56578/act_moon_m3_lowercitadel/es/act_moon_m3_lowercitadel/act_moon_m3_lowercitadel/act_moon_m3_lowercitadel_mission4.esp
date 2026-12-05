@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_moon_m3_lowercitadel\act_moon_m3_lowercitadel\act_moon_m3_lowercitadel_mission4.esp
+#
+# Phase 4, phase_strength_b: the second half of Strength. Two objectives in the order one run of
+# the live capture shows them, both in slice 88: the interaction and the defence. The placement
+# object of the interaction (pf_obj_strength_interact_place, an object with its filter; one run of
+# the live capture shows its row change while the kill objective runs) is placed as the
+# interaction starts (ours) and the objective is done once a player has used it. The console,
+# door, cage and spec-ops objects of enc_strength_m3 (o_m3_console_scan, o_m3_doors,
+# o_m3_console_cage, o_m3_spec_ops) and its rear squad (sq_m3_rear) are placed with it, the rear
+# squad being what the defence waits on (ours; the capture shows the objects and the squad during
+# the interaction and the defence). The wave announcement (seq_wave_announce1), the climax trigger
+# group and its volume are not written.
+
+act_moon_m3_lowercitadel_objective pf_obj_strength_interact
+act_moon_m3_lowercitadel_objective pf_obj_strength_defend
+act_moon_m3_lowercitadel_interact pf_obj_strength_interact_place
+encounter_handle enc_strength_m3
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_obj_strength_interact.announce()
+    pf_obj_strength_interact_place.arm()
+    enc_strength_m3.begin_interact()
+    sleep_until(pf_obj_strength_interact_place.used())
+    pf_obj_strength_interact.finish()
+    pf_obj_strength_defend.announce()
+    sleep_until(enc_strength_m3.rear_cleared())
+    pf_obj_strength_defend.finish()

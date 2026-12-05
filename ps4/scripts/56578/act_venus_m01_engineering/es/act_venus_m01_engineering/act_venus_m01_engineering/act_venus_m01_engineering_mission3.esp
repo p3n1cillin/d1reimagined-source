@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_venus_m01_engineering\act_venus_m01_engineering\act_venus_m01_engineering_mission3.esp
+#
+# Phase 3, phase_entrance_goto: the way into the academy. One objective (it has no trigger of its
+# own): active in slice 160 and done after the party enters 64. The phase's own trigger
+# (pt_entrance, volume tv_entrance) is what the script waits on (ours, read from the names: that
+# the trigger completes the objective is not observed).
+
+act_venus_m01_engineering_objective pf_enter_academy
+trigger_volume tv_entrance
+player_trigger pt_entrance bind(tv_entrance)
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_enter_academy.announce()
+    sleep_until(pt_entrance.is_triggered())
+    pf_enter_academy.finish()

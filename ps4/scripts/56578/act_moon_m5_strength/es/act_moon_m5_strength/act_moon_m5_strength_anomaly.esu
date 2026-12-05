@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_moon_m5_strength\act_moon_m5_strength_anomaly.esu
+#
+# The ritual's anomaly prefab as the bundle keeps it (rows specops_moon_anomaly.o_darkness,
+# .o_traveler_shard and .o_wizard_aura, with a wizard-cast hop-on and its filter): the three
+# objects one run of the live capture shows change during the ritual. The script places them; the
+# hop-on and the filter are not written. Our name for the class.
+
+object o_darkness
+object o_traveler_shard
+object o_wizard_aura
+
+def arm():
+    o_darkness.create()
+    o_traveler_shard.create()
+    o_wizard_aura.create()

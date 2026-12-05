@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_moon_m3_lowercitadel\act_moon_m3_lowercitadel\act_moon_m3_lowercitadel_mission1.esp
+#
+# Phase 1, phase_wisdom: the walk out of the start slice; the first phase, so once the party is
+# ready the activity goes live here. One objective, goto, whose trigger has no volume row and is
+# bound to the phase's location row (lowercitadel): one run of the live capture shows it served in
+# slices 8 and 104 and again in 40. The bridge's thrall and wizard squads of enc_wisdom_amb1
+# (sq_bridge_thrall, then sq_bridge_wizard: the order one run of the live capture shows them
+# activate, in slice 104) are placed as the objective starts (ours: that they belong to this
+# objective, and whether they must die, is not observed).
+
+act_moon_m3_lowercitadel_goto_area pf_objective_goto
+location lowercitadel
+encounter_handle enc_wisdom_amb1
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    pf_objective_goto.bind_area(lowercitadel)
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    pf_objective_goto.announce()
+    enc_wisdom_amb1.place_bridge()
+    sleep_until(pf_objective_goto.reached())
+    pf_objective_goto.finish()
