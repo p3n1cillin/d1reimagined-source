@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_paradox\mission_paradox\mission_paradox_mission3.esp
+#
+# Phase 3, bridge_phase: the bridge. One objective, destroy_taken_objective (its row carries no
+# phase prefix, so placing it here is ours; no trigger of its own), active in slice 128. The
+# bridge's bundle (bundle_f93d2241, served on the entry to slice 128) holds the waves: its squads
+# in the six steps one run of the live capture shows them change are placed one step at a time,
+# each once the one before is dead (ours: that the steps are sequential is not observed), and the
+# objective is done once the last is dead. The phase then ends when its gate trigger has fired
+# (gate_trigger, with its volume gate_volume; inferred from the name). The phase's trigger
+# raid_pit_trigger is bound to its location raid_pit and declared; the quarantine volume, nav
+# point and the phase's other location (raid_bridge) are not written.
+
+location raid_pit
+player_trigger raid_pit_trigger
+trigger_volume gate_volume
+player_trigger gate_trigger bind(gate_volume)
+mission_paradox_objective destroy_taken_objective
+encounter_handle bundle_f93d2241
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    raid_pit_trigger.import_only_bind(raid_pit)
+
+script main():
+    destroy_taken_objective.announce()
+    bundle_f93d2241.begin_waves()
+    sleep_until(bundle_f93d2241.waves_cleared())
+    destroy_taken_objective.finish()
+    sleep_until(gate_trigger.is_triggered())

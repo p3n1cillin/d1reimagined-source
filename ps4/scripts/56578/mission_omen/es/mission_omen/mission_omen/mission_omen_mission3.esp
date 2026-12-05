@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_omen\mission_omen\mission_omen_mission3.esp
+#
+# Phase 3, goto_wall_phase: the walk to the Wall. One objective, _pf_obj_goto_wall (no trigger of
+# its own), active in slice 96 and then in 152. That it is done when a player is at the wall is
+# inferred from the phase's location (wall) and monitor (pm_wall): the wait is the monitor's
+# count. The three triggers of the phase (pt_move_lure_front, pt_move_lure_rear,
+# pt_start_wall_transition_music) are declared; the lure object and device and the music are not
+# written, and what the triggers gate is not observed.
+
+mission_omen_objective _pf_obj_goto_wall
+location wall
+trigger_volume _tr_move_lure_front
+player_trigger pt_move_lure_front bind(_tr_move_lure_front)
+trigger_volume _tr_move_lure_rear
+player_trigger pt_move_lure_rear bind(_tr_move_lure_rear)
+trigger_volume _tr_start_wall_transition_music
+player_trigger pt_start_wall_transition_music bind(_tr_start_wall_transition_music)
+player_monitor pm_wall
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    _pf_obj_goto_wall.announce()
+    sleep_until(pm_wall.get_count() > 0)
+    _pf_obj_goto_wall.finish()

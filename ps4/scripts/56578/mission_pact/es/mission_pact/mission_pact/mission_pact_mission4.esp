@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_pact\mission_pact\mission_pact_mission4.esp
+#
+# Phase 4, phase_command_boss: the captains. One objective, kill_generic_objective (no trigger of
+# its own), active in slice 32. The three bosses (sq_boss_devils, sq_boss_wolves and
+# sq_boss_kings, each with a captain) are the objective (ours: that they are what it counts is
+# inferred from the row names and the order). The command bundle's adds and bosses, in the order
+# one run of the live capture shows them change (the devils, kings and wolves adds and the devils
+# boss; then the wolves adds and boss; then the kings boss and the kings adds), are placed as the
+# objective starts, and it is done once the three bosses are dead. The flee trigger
+# (captains_flee_player_trigger, with its volume captains_flee_trigger_volume) is declared in the
+# command bundle's file; what it gates and the captains' flee performances are not written.
+
+mission_pact_objective kill_generic_objective
+encounter_handle bundle_66c01eb9
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    kill_generic_objective.announce()
+    bundle_66c01eb9.begin_bosses()
+    sleep_until(bundle_66c01eb9.bosses_dead())
+    kill_generic_objective.finish()
