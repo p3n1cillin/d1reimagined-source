@@ -7,7 +7,7 @@ read [the current contributor checkpoint](../../docs/STATUS.md). The exact
 a local boot acceptance result.
 
 > **5 December 2026 (PS4, build 56578).** In game, synthetic lab assist (nobody played the encounters):
-> King's Fall (kfh3) and Vault of Glass (vogh3) ran whole, nine phases each, to CONTINUE; The Nexus (wh85)
+> King's Fall (kfh3) and Vault of Glass (vogh3) ran whole, nine and ten phases respectively, to CONTINUE; The Nexus (wh85)
 > ran whole. The earlier raid silent exits were the lab launcher's 25-minute session limit. Open: The Coming
 > War (235) needs flag 435, wh235b ended on a Vulkan device loss, retry pending; Siege of the Warmind (209)
 > crashes at eboot+0x4cd7ea. Twelve activities have only a 9-line start-only stub in the restored 56578 set
