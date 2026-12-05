@@ -131,7 +131,7 @@ obj_s1_phase06_m1.finish()`,
       region: "ship",
       short: "the end of the strike",
       outro: true,
-      comment: `the end of the strike. The phase's one objective is announced and finished and the strike is complete; the lifetime ends the game after the results (30 follows the restored scripts' usage, unverified).`,
+      comment: `the end of the strike. The phase's one objective is announced and finished and the strike is complete; the lifetime ends the game after the results (30 follows the restored scripts' usage, unverified: the label of the #506 scripts, e.g. cosmo_portal_2, which this folder follows; the restored scripts were not read for this folder).`,
       objectives: ["obj_s1_phase07_m1"],
       body: `obj_s1_phase07_m1.announce()
 obj_s1_phase07_m1.finish()
