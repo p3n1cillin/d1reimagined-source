@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_reliquary\strike_reliquary_objective.esu
+#
+# A phase objective as the bundle keeps it: the player objective and the two
+# lines (sequences) beside it (rows <phase>.<objective>._player_objective,
+# ._incoming_sequence and ._completion_sequence). The phase that owns it decides
+# when it is done. Our name and our order; Bungie's are unknown.
+#
+# Open values: how long a line may hold the objective before it moves on is not
+# known from the rows or any capture; 15 s is our placeholder.
+
+player_objective _player_objective
+sequence _incoming_sequence
+sequence _completion_sequence
+
+# The incoming line starts as the objective is shown, and the objective goes
+# active once the line has played (or the placeholder limit runs out).
+def announce():
+    _incoming_sequence.start()
+    _player_objective.set_incoming()
+    sleep_until_timeout(_incoming_sequence.is_done(), 15)  # open value (see above)
+    _player_objective.set_active()
+
+# The objective is marked complete first; it is hidden once the completion line
+# has played (or the placeholder limit runs out).
+def finish():
+    _player_objective.set_complete()
+    _completion_sequence.start()
+    sleep_until_timeout(_completion_sequence.is_done(), 15)  # open value (see above)
+    _player_objective.clear()

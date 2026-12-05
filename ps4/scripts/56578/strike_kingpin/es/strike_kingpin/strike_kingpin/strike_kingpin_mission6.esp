@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_kingpin\strike_kingpin\strike_kingpin_mission6.esp
+#
+# Phase 6 of 8, outer_reactor_phase: the outer reactor. The objective ends in its volume (the
+# way to the boss); the outer squads (strike_kingpin_reactor) are fought first.
+
+strike_kingpin_goto pf_obj_goto_boss
+encounter_handle strike_kingpin_reactor
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_obj_goto_boss.announce()
+    strike_kingpin_reactor.begin_outer()
+    sleep_until(strike_kingpin_reactor.outer_cleared())
+    sleep_until(pf_obj_goto_boss.reached())
+    pf_obj_goto_boss.finish()

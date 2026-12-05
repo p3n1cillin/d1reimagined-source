@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_pandora\strike_pandora\strike_pandora_mission5.esp
+#
+# Phase 5 of 8, pandora_cell_goto_phase: to the cell. A goto whose trigger has no volume row: it
+# is bound to the phase's location row (cell).
+
+strike_pandora_goto_area pf_goto_cell
+location cell
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    pf_goto_cell.bind_area(cell)
+
+script main():
+    pf_goto_cell.announce()
+    sleep_until(pf_goto_cell.reached())
+    pf_goto_cell.finish()
