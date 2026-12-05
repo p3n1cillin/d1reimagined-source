@@ -87,4 +87,20 @@ node) is not assisted.
 | `src/incidents.mjs` | incident id ↔ name hash, from Codex's catalogue (`ps4/fixtures/56578/incidents-56578.tsv`) |
 | `src/bullshcript.mjs` | finds and loads the BullShcript checkout |
 | `tools/coverage.mjs` | the coverage report |
+| `tools/strike-gen/` | the generator behind `ps4/scripts/56578/strike_{tracker,oath,starfish,turtle_dlc03}` (below) |
 | `test/` | Node tests on synthetic scripts we wrote (`test/synthetic.mjs`) |
+
+## Strike script generator
+
+`tools/strike-gen/` wrote the four strikes of `ps4/scripts/56578/strike_*` from the content export: the
+objective classes, the phase files, the encounter files and the READMEs. Each of `tracker.mjs`, `oath.mjs`,
+`starfish.mjs` and `turtle.mjs` holds one world's spec (phase order, regions, flows, comments) and
+`readme.mjs` writes the four READMEs. The export folder (`tools/export-bundles.mjs`) is the first argument
+or `D1_BUNDLES_DIR`; only row names go into the output, and the files land in `ps4/scripts/56578`.
+
+```sh
+D1_BUNDLES_DIR=<export> node tools/strike-gen/oath.mjs    # regenerates strike_oath's scripts; the same for the others
+```
+
+Running it on the committed export reproduces the committed files byte for byte (checked for all four worlds
+and the READMEs). A hand edit to a generated file is lost on the next run: change the spec instead.
