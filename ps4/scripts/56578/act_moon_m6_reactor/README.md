@@ -4,7 +4,7 @@
 
 BullShcript source for the story mission Shrine of Oryx (world `act_moon_m6_reactor`; activity 182 and the activities that name the same world). It is **ours**: written for this
 project from the rows of the content export, with its start slice, objective order and slice sequence taken from the live capture (Xbox 360, build 51539) of this same world. It is not
-Bungie's script and nothing here is copied from the restored scripts (none exists for this world in any build we hold; the restored scripts were not read). The activity
+Bungie's script and nothing here is copied from the restored scripts (the restored sets hold only a start-only stub for this world; they were not read for this folder). The activity
 host starts it with its own start-only stub otherwise. It is the mission's own folder: load it with `D1_SCRIPTS_DIR_FOR=act_moon_m6_reactor=<this folder>`. It is written the way the strikes were (#506, `tools/script-host/tools/strike-gen`); the generator is `tools/script-host/tools/story-gen`.
 
 Offline results only: the replay below is a unit test (`tools/script-host/test/story_oryx_archive.test.mjs`) on the content export, with no emulator, no
@@ -31,9 +31,9 @@ Labels: **row** = a row of the 56578 content export (a name, a type, an index); 
 : its values are test targets, not constants, and no timing is taken from it; **ours** = an arrangement we chose; **inferred** = a reading of ours with the way to confirm it;
 **open value** = a number that no row or source gives, a placeholder of ours.
 
-**The start slice is `capture`: slice set 16 (`hellmouth`).** The activity table's `private_start` for this world (24, `wisdom`'s neighbour in the table's order, a stand-in) is never seen in the capture, which starts in slice 16 (the table's public start agrees); the fixture is not edited and the script starts in `hellmouth`.
+**The start slice is `capture`: slice set 16 (`hellmouth`).** The activity table's `private_start` for this world is 24; one run of the live capture never shows it and starts in slice 16 (the table's public start agrees); the fixture is not edited and the script starts in `hellmouth`.
 
-**The slice sequence is `capture`:** 16, 96, 40, 104, 72 (`hellmouth`, `uppercitadel`, `lowercitadel`, `wisdom`, `reactor`). The objective order is `capture`: the first goto is active in 16 and is done after the party enters 96; the wisdom goto is active in 40 and then 104; the reactor goto is served on 72. The trigger rows served on each entry agree with the phases they belong to. The group `fea07b4b` (`sq_slope_dreg_*`) is served only during the stretch from Wisdom to the reactor; the script places the slope's dregs after the exit objective for that reason (inferred). In the boss fight the knight ultra's intro (`per_knight_ultra_intro`) turns on at the start of the boss and `ho_invincible_boss` shortly after (`capture`): neither is written (no verb for them is known here).
+**The slice sequence is `capture`:** one run of the live capture shows 16, 96, 40, 104, 72 (`hellmouth`, `uppercitadel`, `lowercitadel`, `wisdom`, `reactor`). The objective order in that run is `capture`: the first goto is active in 16 and is done after the party enters 96; the wisdom goto is active in 40 and then 104; the reactor goto is served on 72. The trigger rows served on each entry agree with the phases they belong to. The group `fea07b4b` (`sq_slope_dreg_*`) is served only during the stretch from Wisdom to the reactor; the script places the slope's dregs after the exit objective for that reason (inferred). In the boss fight the knight ultra's intro (`per_knight_ultra_intro`) turns on at the start of the boss and `ho_invincible_boss` shortly after (`capture`): neither is written (no verb for them is known here).
 
 **The first phase is inferred.** `phase_hellmouth` carries no objective row; its dialogue rows (`seq_dialog_hellmouth_intro`, `seq_dialog_hellmouth_uppercitadel_transition`) and the transition volume `tv_hellmouth_uppercitadel_transition` suggest the intro, so it is placed first. The five other phases are in the capture's order. The bundle lists the phases in no order.
 
