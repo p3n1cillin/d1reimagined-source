@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Phase 4, phase03_gatehouse_outer_tank: the arena. One kill objective: the arena's
+# major (a goliath member), its drop ship and the squads that stand with it. The
+# phase's volume (tv_tank_objective) has no trigger or monitor row and is not used.
+
+mars_portal_2_objective pf_obj_gatehouse_outer_kill
+encounter_handle enc_gatehouse_outer_portal2
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_obj_gatehouse_outer_kill.announce()
+    enc_gatehouse_outer_portal2.begin_arena()
+    sleep_until(enc_gatehouse_outer_portal2.arena_cleared())
+    pf_obj_gatehouse_outer_kill.finish()

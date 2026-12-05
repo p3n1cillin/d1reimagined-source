@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Phase 5, phase04_tank_goto: to the tank. Like phase01 the objective's trigger is
+# bound to the phase's location row (tank). The capture has the trigger fire 0.6 s
+# after the slice change to the tank (1117 s), after the valley drive (slice
+# set 208, 110 s).
+
+mars_portal_2_goto_area pf_obj_tank_goto
+location tank
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    pf_obj_tank_goto.bind_area(tank)
+
+script main():
+    pf_obj_tank_goto.announce()
+    sleep_until(pf_obj_tank_goto.reached())
+    pf_obj_tank_goto.finish()

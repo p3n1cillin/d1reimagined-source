@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Phase 5, phase04: the last of Dome C. The dialogue volume (pt_dialog_30) is
+# the party arriving; the first objective is the last Fallen squad, with the
+# Hive trash that comes at the two trash volumes in the capture (690 s and
+# 740 s); the second sends the party on to the dome (pt_strike2_phase04).
+# Whether this phase plays in Dome C or already in the Hive dome is not shown
+# by the capture (its slice change comes 56 s after the second trash volume).
+
+cosmo_portal_2_objective obj_r1_s2_strike2_phase04_m1
+cosmo_portal_2_objective obj_r1_s2_strike2_phase04_m2
+encounter_handle enc_dome_c_portal2
+
+script init(): pass
+
+script complete(): pass
+
+trigger_volume tv_dialog_30
+player_trigger pt_dialog_30 bind(tv_dialog_30)
+trigger_volume tv_strike2_phase04
+player_trigger pt_strike2_phase04 bind(tv_strike2_phase04)
+script main():
+    sleep_until(pt_dialog_30.is_triggered())
+    obj_r1_s2_strike2_phase04_m1.announce()
+    enc_dome_c_portal2.begin_end()
+    sleep_until(enc_dome_c_portal2.end_cleared())
+    obj_r1_s2_strike2_phase04_m1.finish()
+    obj_r1_s2_strike2_phase04_m2.announce()
+    sleep_until(pt_strike2_phase04.is_triggered())
+    obj_r1_s2_strike2_phase04_m2.finish()

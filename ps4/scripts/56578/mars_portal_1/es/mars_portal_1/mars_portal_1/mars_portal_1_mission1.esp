@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Phase 1, phase00: the way into the atrium. Once the party is ready the
+# activity goes live. The atrium's own trigger (pt_atrium, in the encounter's
+# bundle) and the phase's initialise volume are the party arriving (the capture
+# has them at 124 s and 128 s, 99 s after the start); the objective points at
+# the entrance and ends in its volume, then the party goes on to the first door
+# (pt_atrium_door_hack01, 170 s in the capture), which ends the phase.
+
+mars_portal_1_goto pf_tv_entrance
+
+script init(): pass
+
+script complete(): pass
+
+trigger_volume tv_atrium_initialize01
+player_trigger pt_atrium_initialize01 bind(tv_atrium_initialize01)
+trigger_volume tv_atrium_entrance01
+player_trigger pt_atrium_entrance01 bind(tv_atrium_entrance01)
+trigger_volume tv_atrium_door_hack01
+player_trigger pt_atrium_door_hack01 bind(tv_atrium_door_hack01)
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    sleep_until(pt_atrium_initialize01.is_triggered())
+    pf_tv_entrance.announce()
+    sleep_until(pf_tv_entrance.reached())
+    pf_tv_entrance.finish()
+    sleep_until(pt_atrium_entrance01.is_triggered())
+    sleep_until(pt_atrium_door_hack01.is_triggered())

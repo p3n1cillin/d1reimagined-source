@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Phase 9, phase08: the end of the palace. The phase row carries nothing but its
+# utilities (the bundle's hard-wipe row of the phase before it is not used). The
+# encounter's bosses and the three flayers come, the psion AI the party destroys
+# stands, and when they are down the strike is complete and the lifetime ends the
+# game after the results (30 follows the restored scripts' usage, unverified).
+
+encounter_handle enc_courtyard_portal1
+
+script init(): pass
+
+script complete():
+    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)  # convention from the restored scripts, unverified
+
+script main():
+    enc_courtyard_portal1.begin_boss()
+    sleep_until(enc_courtyard_portal1.boss_dead())
+    set_activity_complete()

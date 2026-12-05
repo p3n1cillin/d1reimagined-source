@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\venus_portal_2\venus_portal_2_coffin.esu
+#
+# The soul coffin of the boss fight (rows soul_coffin_prefab.o_soul_coffin and
+# .soul_coffin_seat in the encounter's bundle). The script places the coffin;
+# the seat (a passenger row) is not written. Our name for the class.
+
+object o_soul_coffin
+
+def raise():
+    o_soul_coffin.create()
+
+def drop():
+    o_soul_coffin.delete_object()

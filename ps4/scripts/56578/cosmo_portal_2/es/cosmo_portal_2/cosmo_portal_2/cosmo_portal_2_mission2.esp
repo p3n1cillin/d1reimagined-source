@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Phase 2, phase01: the Fallen on the ground floor of Dome C. The two dialogue
+# volumes and the cue volume (pt_md_10_40, pt_cue3_start) are the party
+# arriving (the capture has them 24 s and 32 s after the slice change); the
+# Fallen squads come on the second of them. The objective is announced when the
+# party is upstairs (pt_objective_start01, the capture has it with the
+# encounter's pt_upstairs at 396 s) and the phase ends at the central
+# console (pt_dome_c_central01, the capture has it 0.5 s later). What the
+# objective asks (a scan by the Ghost at the console) is our reading of its
+# rows: an object and a nav point.
+
+cosmo_portal_2_objective obj_r1_s2_strike2_phase01_m1
+encounter_handle enc_dome_c_portal2
+
+script init(): pass
+
+script complete(): pass
+
+trigger_volume tv_md_10_40
+player_trigger pt_md_10_40 bind(tv_md_10_40)
+trigger_volume tv_cue3_start
+player_trigger pt_cue3_start bind(tv_cue3_start)
+trigger_volume tv_objective_start01
+player_trigger pt_objective_start01 bind(tv_objective_start01)
+trigger_volume tv_dome_c_central01
+player_trigger pt_dome_c_central01 bind(tv_dome_c_central01)
+script main():
+    sleep_until(pt_md_10_40.is_triggered())
+    sleep_until(pt_cue3_start.is_triggered())
+    enc_dome_c_portal2.begin_ground()
+    sleep_until(enc_dome_c_portal2.ground_cleared())
+    sleep_until(pt_objective_start01.is_triggered())
+    obj_r1_s2_strike2_phase01_m1.announce()
+    sleep_until(pt_dome_c_central01.is_triggered())
+    obj_r1_s2_strike2_phase01_m1.finish()
