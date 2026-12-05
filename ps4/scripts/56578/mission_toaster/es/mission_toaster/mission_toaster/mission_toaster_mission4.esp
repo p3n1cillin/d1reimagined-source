@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_toaster\mission_toaster\mission_toaster_mission4.esp
+#
+# Phase 4, defend_deck_phase: the deck. One objective, defend_ghost (no trigger of its own),
+# active in slice 88. The deck's bundle (bundle_14ea3af7, served on the entry to slice 88) places
+# its squads in the eleven steps that run shows them change (the guards and intruders, the Taken
+# ultra, then three waves of Fallen, Cabal and Hive), each once the one before is dead (ours: that
+# the steps are sequential is not observed); the objective is done once the last is dead (ours:
+# what counts as defending is not observed). The phase's navigation point is not written.
+
+mission_toaster_objective defend_ghost
+encounter_handle bundle_14ea3af7
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    defend_ghost.announce()
+    bundle_14ea3af7.begin_defence()
+    sleep_until(bundle_14ea3af7.defence_cleared())
+    defend_ghost.finish()

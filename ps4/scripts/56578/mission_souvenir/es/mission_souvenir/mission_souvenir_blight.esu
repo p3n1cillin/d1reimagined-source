@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_souvenir\mission_souvenir_blight.esu
+#
+# A blight as the bundle keeps it (rows <name>.blight, and a Taken squad <name>.sq_taken that the
+# script does not place). The script places the object. What it does in the world is not written.
+# Our name for the class.
+
+object blight
+
+def arm():
+    blight.create()

@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_destroyer\mission_destroyer\mission_destroyer_mission3.esp
+#
+# Phase 3, contain_block_phase: the containment. Three objectives in the order one run of the live
+# capture shows them: goto_carry (a volume with its own trigger: done when the party is in the
+# volume is inferred from the row names), get_key and place_key (no trigger of their own). The
+# block's second group of squads (the hounds and the sentries, in the four steps that run shows
+# them change) is placed as the first objective starts, each step once the one before is dead
+# (ours); the carry prefab of the bundle is not shown changing in that run and is not written.
+# Nothing observed says what completes the key objectives (the key and its point rows are not
+# written): each wait is an open value of ours.
+
+mission_destroyer_goto goto_carry
+mission_destroyer_objective get_key
+mission_destroyer_objective place_key
+encounter_handle bundle_b3cdc348
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    goto_carry.announce()
+    bundle_b3cdc348.begin_contain()
+    sleep_until(goto_carry.reached())
+    goto_carry.finish()
+    get_key.announce()
+    sleep(10)  # open value: ours, nothing observed says what completes the key pick-up
+    get_key.finish()
+    place_key.announce()
+    sleep(10)  # open value: ours, nothing observed says what completes the key placing
+    place_key.finish()

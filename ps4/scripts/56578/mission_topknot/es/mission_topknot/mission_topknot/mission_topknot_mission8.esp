@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_topknot\mission_topknot\mission_topknot_mission8.esp
+#
+# Phase 8, phase_topknot_deadking_opening_orb: the orb, first half. One objective, opening_stage
+# (no trigger of its own), active in slice 104. The orb's bundle (bundle_d07a6888, served on the
+# entry to slice 104) places its first-stage squads (the two minions with their turrets) as the
+# objective starts, then the Dead King's squad and the first anchor in the order one run of the
+# live capture shows them change (ours: which stage belongs to which objective); it is done once
+# the minions, turrets and anchor are dead (ours: the Dead King's squad is not waited on here).
+# The phase's quarantine volume and orb point are not written.
+
+mission_topknot_objective opening_stage
+encounter_handle bundle_d07a6888
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    opening_stage.announce()
+    bundle_d07a6888.begin_opening()
+    sleep_until(bundle_d07a6888.opening_cleared())
+    opening_stage.finish()

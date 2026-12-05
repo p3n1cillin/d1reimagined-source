@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_topknot\mission_topknot\mission_topknot_mission7.esp
+#
+# Phase 7, phase_topknot_goto_orb: the way to the orb. One objective, goto_volume_orb (a volume
+# with its own trigger), active in slice 136 and then in 128: that it is done when the party is in
+# the volume is inferred from the row names. The shroud door's squads (the bundle bundle_efe9269e,
+# served on the entry to slice 128, the next slice) are placed once it is done (ours). The phase's
+# bridge kickoff trigger and volume, the flame look trigger, the suppress waypoint volume and the
+# orb flame door are not written.
+
+mission_topknot_goto goto_volume_orb
+encounter_handle bundle_efe9269e
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    goto_volume_orb.announce()
+    sleep_until(goto_volume_orb.reached())
+    goto_volume_orb.finish()
+    bundle_efe9269e.place_door()

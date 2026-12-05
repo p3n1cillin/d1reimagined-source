@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_topknot\mission_topknot_patrol4.esu
+#
+# A patrol prefab as the bundle keeps it (rows <name>._squad[0..3]). The script places the squads;
+# the prefab's objective, monitor and the dropship's pilot are not written. Our name for the
+# class.
+
+static_array<squad, 4> _squad
+
+def place_all():
+    for sq in _squad:
+        sq.place()

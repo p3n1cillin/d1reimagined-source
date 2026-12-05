@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_toaster\mission_toaster\mission_toaster_mission3.esp
+#
+# Phase 3, infiltrate_deck_phase: the way to the deck. One objective, goto_volume_deck (a volume
+# with its own trigger), active in slice 96 and then in 88: that it is done when the party is in
+# the volume is inferred from the row names. The phase's deck trigger, navigation, deck location,
+# console object and terminal ghost link are not written.
+
+mission_toaster_goto goto_volume_deck
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    goto_volume_deck.announce()
+    sleep_until(goto_volume_deck.reached())
+    goto_volume_deck.finish()

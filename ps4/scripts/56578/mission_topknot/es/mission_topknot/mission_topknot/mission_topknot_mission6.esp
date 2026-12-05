@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_topknot\mission_topknot\mission_topknot_mission6.esp
+#
+# Phase 6, phase_topknot_goto_shroud: the way to the shroud. One objective, goto_volume_shroud (a
+# volume with its own trigger), active in slice 136: that it is done when the party is in the
+# volume is inferred from the row names. The phase's teleport trigger and volume, the shroud
+# trigger and the nav point are not written.
+
+mission_topknot_goto goto_volume_shroud
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    goto_volume_shroud.announce()
+    sleep_until(goto_volume_shroud.reached())
+    goto_volume_shroud.finish()

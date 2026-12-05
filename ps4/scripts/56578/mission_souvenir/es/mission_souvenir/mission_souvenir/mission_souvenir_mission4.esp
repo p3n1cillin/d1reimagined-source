@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_souvenir\mission_souvenir\mission_souvenir_mission4.esp
+#
+# Phase 4, lens_bomb_phase: the bomb phase. One objective, survive_taken_objective (announced in
+# the order one run of the live capture shows it, never shown active; scripted as reached,
+# labelled so). The plant-bomb objective (lens_plant_bomb_objective) never activates in that run
+# and is not scripted (open). The Taken effect object, the five blights and the ring controller
+# object (the bundle bundle_7cfedd66) are placed as the phase starts (ours). The Taken squads (the
+# bundle bundle_04c4619a) are placed in the six steps that run shows them change, each once the
+# one before is dead (ours: that the steps are sequential is not observed), and the objective is
+# done once the last is dead. The phase's teleport success volume and monitor are not written.
+
+mission_souvenir_objective survive_taken_objective
+encounter_handle bundle_04c4619a
+encounter_handle bundle_7cfedd66
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    bundle_04c4619a.arm_bomb()
+    bundle_7cfedd66.arm_ring()
+    survive_taken_objective.announce()
+    bundle_04c4619a.begin_bomb()
+    sleep_until(bundle_04c4619a.bomb_cleared())
+    survive_taken_objective.finish()
