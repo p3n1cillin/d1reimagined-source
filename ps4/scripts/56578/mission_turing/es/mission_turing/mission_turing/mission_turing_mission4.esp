@@ -4,8 +4,8 @@
 # es\mission_turing\mission_turing\mission_turing_mission4.esp
 #
 # Phase 4, chase_echo_checkpoint_mind_a_phase: the checkpoint of the chase. One objective, goto
-# the door charge (a volume with its own trigger), in the capture's order. The checkpoint itself
-# is not written.
+# the door charge (a volume with its own trigger), in the order one run of the live capture shows.
+# The checkpoint itself is not written.
 
 mission_turing_goto goto_door_charge
 

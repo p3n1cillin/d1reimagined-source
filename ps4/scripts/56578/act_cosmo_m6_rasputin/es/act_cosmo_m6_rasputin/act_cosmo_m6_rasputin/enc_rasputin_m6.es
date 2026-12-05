@@ -4,11 +4,12 @@
 # es\act_cosmo_m6_rasputin\act_cosmo_m6_rasputin\enc_rasputin_m6.es
 #
 # The boss: the bundle enc_rasputin_m6 (slice set 136). Written: the boss, which is the two
-# wizards the capture serves (sq_omnigul, member __wizard, and sq_omnigul_watch). Not written: the
-# minion waves (sq_minions_*, sq_ogre_minions_*), the enforcers (sq_rasputin_enforcer01 and 02),
-# the spawn objects, the invulnerability hop-on and filter (ho_invulnerable,
-# of_omnigul_invulnerable), the laugh and announce sequences and the vestige prefab: the capture
-# does not serve them, and when the boss is hurt or the minions come is not in the rows.
+# wizards one run of the live capture serves (sq_omnigul, member __wizard, and sq_omnigul_watch).
+# Not written: the minion waves (sq_minions_*, sq_ogre_minions_*), the enforcers
+# (sq_rasputin_enforcer01 and 02), the spawn objects, the invulnerability hop-on and filter
+# (ho_invulnerable, of_omnigul_invulnerable), the laugh and announce sequences and the vestige
+# prefab: one run of the live capture does not serve them, and when the boss is hurt or the
+# minions come is not in the rows.
 
 @activity_bundle("enc_rasputin_m6")
 bool boss_done = false

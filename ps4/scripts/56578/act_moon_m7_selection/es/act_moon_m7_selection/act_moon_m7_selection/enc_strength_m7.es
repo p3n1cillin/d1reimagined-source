@@ -4,9 +4,10 @@
 # es\act_moon_m7_selection\act_moon_m7_selection\enc_strength_m7.es
 #
 # Strength: the bundle enc_strength_m7 (slice set 88). Written: the first two exploders
-# (sq_m7_exploder1 and sq_m7_exploder2), the squads the capture serves on the load of slice 88.
-# Not written: the other four exploders, the shriekers, the wizard, the strength triggers and
-# monitors: the capture does not serve them and what places them is not in the rows.
+# (sq_m7_exploder1 and sq_m7_exploder2), the squads one run of the live capture serves on the load
+# of slice 88. Not written: the other four exploders, the shriekers, the wizard, the strength
+# triggers and monitors: one run of the live capture does not serve them and what places them is
+# not in the rows.
 
 @activity_bundle("enc_strength_m7")
 squad sq_m7_exploder1

@@ -38,7 +38,7 @@ an arrangement we chose; **inferred** = a reading of ours with the way to confir
 
 **The last phase is inferred.** `moon_m7_phase_selection_final` has no objective and no other row; it is placed after the boss. **The accelerator phase is not scripted:** `moon_m7_phase_accelerator` is never seen in the capture, nothing says where it plays, and the root does not declare it (open). Slice 8 is the accelerator's region, which is the start.
 
-**The squads are the ones the capture serves.** The twist troopers (`sq_twist_left_trooper`, `sq_twist_right_trooper` of `enc_selection_m7`) and, on the load of slice 88, the first two exploders (`sq_m7_exploder1`, `sq_m7_exploder2` of `enc_strength_m7`). Where and when each is placed is ours. The boss is no squad the capture serves.
+**The squads are the ones one run of the live capture serves.** The twist troopers (`sq_twist_left_trooper`, `sq_twist_right_trooper` of `enc_selection_m7`) and, on the load of slice 88, the first two exploders (`sq_m7_exploder1`, `sq_m7_exploder2` of `enc_strength_m7`). Where and when each is placed is ours. The boss is no squad one run of the live capture serves.
 
 **No community source was consulted.** Every flow below is read from row names and is labelled ours or inferred.
 
@@ -72,7 +72,7 @@ Regions: the first phase plays in the start slice (its goto is done on entering 
 ## Replay
 
 Against the content export, with the lab assist (20 s) releasing the player-only waits: `moon_m7_phase_launchtubes` begins at 0 s, `moon_m7_phase_selection` 23, `moon_m7_phase_selection_hall` 46, `moon_m7_phase_selection_boss` 68, `moon_m7_phase_selection_final` 101, `activity_complete` at about 105 s with 4 assists. Most of it is assist waits where a player would be the real wait.
-The test also checks that every declared member (28 of them) is a row of its bundle with the row type of its native type, and that the objectives are announced in the capture's order.
+The test also checks that every declared member (28 of them) is a row of its bundle with the row type of its native type, and that the objectives are announced in the order one run of the live capture shows.
 
 ## Values that are not content rows
 

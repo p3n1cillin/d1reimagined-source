@@ -7,8 +7,8 @@
 # active in slice 80 (capture). The phase's Crota trigger (pt_crota, volume tv_crota) is declared
 # and is what the script waits on: the objective is done a short time after the party has entered
 # it. The 10 s wait is an open value, a placeholder of ours: the boss is not a squad of the bundle
-# the capture serves and nothing in the rows or the capture says what kills it. The arena volume
-# and its nav point are not written.
+# one run of the live capture serves and nothing in the rows or the capture says what kills it.
+# The arena volume and its nav point are not written.
 
 act_moon_m7_selection_objective sp_objective_kill
 trigger_volume tv_crota

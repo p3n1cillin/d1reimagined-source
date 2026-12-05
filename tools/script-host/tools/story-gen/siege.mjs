@@ -38,7 +38,7 @@ sp_objective_goto.finish()`,
       name: "phase_rasputin_intro",
       region: S144,
       short: "goto the terminal, the hall",
-      comment: `the way to the hall. One objective (goto the terminal: a volume with its own trigger, active in slice 144 and then 136, capture). The two hall troopers (the hall bundle's sq_hall_trooper_a and sq_hall_trooper_b) are the squads the capture serves; they are placed as the objective starts (ours; whether they must die is not observed). The phase's own hive volume and trigger (pt_hive) are declared; the nav point and the rest of the hall bundle (knights, thralls, the control room squads, the core door) are not written.`,
+      comment: `the way to the hall. One objective (goto the terminal: a volume with its own trigger, active in slice 144 and then 136, capture). The two hall troopers (the hall bundle's sq_hall_trooper_a and sq_hall_trooper_b) are the squads one run of the live capture serves; they are placed as the objective starts (ours; whether they must die is not observed). The phase's own hive volume and trigger (pt_hive) are declared; the nav point and the rest of the hall bundle (knights, thralls, the control room squads, the core door) are not written.`,
       objectives: ["sp_objective_goto_terminal"],
       trigs: ["pt_hive"],
       encs: [HALL],
@@ -51,7 +51,7 @@ sp_objective_goto_terminal.finish()`,
       name: "phase_rasputin_boss",
       region: "rasputin",
       short: "kill the boss",
-      comment: `the boss. One objective, kill (no trigger rows; sparse frames in the capture, which shows slice 136 for it). The boss is the two wizards the capture serves (squads sq_omnigul and sq_omnigul_watch of the boss bundle): the objective is done once both are dead (ours; what else counts is not observed). The invulnerability hop-on and filter (ho_invulnerable, of_omnigul_invulnerable), the minion waves and the enforcers are not written.`,
+      comment: `the boss. One objective, kill (no trigger rows; sparse frames in the capture, which shows slice 136 for it). The boss is the two wizards one run of the live capture serves (squads sq_omnigul and sq_omnigul_watch of the boss bundle): the objective is done once both are dead (ours; what else counts is not observed). The invulnerability hop-on and filter (ho_invulnerable, of_omnigul_invulnerable), the minion waves and the enforcers are not written.`,
       objectives: ["sp_objective_kill"],
       decls: [["location", "rasputin"]],
       encs: [BOSS],
@@ -74,7 +74,7 @@ set_activity_complete()`,
   encounters: [
     {
       bundle: HALL,
-      header: `The hall: the bundle ${HALL} (slice set 136, the hall of the core door). Written: the two hall troopers (sq_hall_trooper_a and sq_hall_trooper_b), the squads the capture serves. Not written: the other squads (the hall's knights and thralls, the control room's knight, thralls and troopers), the core door (o_door_core) and its monitor, the announce sequence, the hall triggers (pt_hall, pt_hall_mid, pt_control, pt_core, pt_control_entrance) and the encounter's objective: the capture does not show them, and what places them is not in the rows.`,
+      header: `The hall: the bundle ${HALL} (slice set 136, the hall of the core door). Written: the two hall troopers (sq_hall_trooper_a and sq_hall_trooper_b), the squads one run of the live capture serves. Not written: the other squads (the hall's knights and thralls, the control room's knight, thralls and troopers), the core door (o_door_core) and its monitor, the announce sequence, the hall triggers (pt_hall, pt_hall_mid, pt_control, pt_core, pt_control_entrance) and the encounter's objective: one run of the live capture does not show them, and what places them is not in the rows.`,
       body(e) {
         return `def place_hall():
     ${e.P("sq_hall_trooper_a", "sq_hall_trooper_b")}`;
@@ -82,7 +82,7 @@ set_activity_complete()`,
     },
     {
       bundle: BOSS,
-      header: `The boss: the bundle ${BOSS} (slice set 136). Written: the boss, which is the two wizards the capture serves (sq_omnigul, member __wizard, and sq_omnigul_watch). Not written: the minion waves (sq_minions_*, sq_ogre_minions_*), the enforcers (sq_rasputin_enforcer01 and 02), the spawn objects, the invulnerability hop-on and filter (ho_invulnerable, of_omnigul_invulnerable), the laugh and announce sequences and the vestige prefab: the capture does not serve them, and when the boss is hurt or the minions come is not in the rows.`,
+      header: `The boss: the bundle ${BOSS} (slice set 136). Written: the boss, which is the two wizards one run of the live capture serves (sq_omnigul, member __wizard, and sq_omnigul_watch). Not written: the minion waves (sq_minions_*, sq_ogre_minions_*), the enforcers (sq_rasputin_enforcer01 and 02), the spawn objects, the invulnerability hop-on and filter (ho_invulnerable, of_omnigul_invulnerable), the laugh and announce sequences and the vestige prefab: one run of the live capture does not serve them, and when the boss is hurt or the minions come is not in the rows.`,
       body(e) {
         e.bools.push("boss_done = false");
         e.member("sq_omnigul__wizard");
@@ -100,7 +100,7 @@ def boss_cleared():
     {
       bundle: TANK,
       id: 0x51f665ba,
-      header: `The road's tank: the encounter of phase_rasputin_vendor_main, in the bundle 0x51f665ba (no name found for it). Written: the tank (sq_tank, member __tank) and the dropship tank (sq_dropship_tank, member __dropship), the two squads the capture serves until slice 136 loads. Not written: the ambient squad objectives and monitors, the skiff passenger and the skiff, the placed object. Authored from the row names.`,
+      header: `The road's tank: the encounter of phase_rasputin_vendor_main, in the bundle 0x51f665ba (no name found for it). Written: the tank (sq_tank, member __tank) and the dropship tank (sq_dropship_tank, member __dropship), the two squads one run of the live capture serves until slice 136 loads. Not written: the ambient squad objectives and monitors, the skiff passenger and the skiff, the placed object. Authored from the row names.`,
       body(e) {
         e.member("sq_tank__tank");
         e.member("sq_dropship_tank__dropship");
@@ -111,7 +111,7 @@ def boss_cleared():
     {
       bundle: ROAD,
       id: 0x6071a5f0,
-      header: `The road's Fallen and Hive: the encounter of phase_rasputin_vendor_main, in the bundle 0x6071a5f0 (no name found for it). Written: the Fallen road squad (sq_fallen_road01) and the Hive road squad (sq_hive_road01), the two squads the capture serves until slice 136 loads. Not written: the Hive sea squads, the small cave ambient, the shore door device and the monitors. Authored from the row names.`,
+      header: `The road's Fallen and Hive: the encounter of phase_rasputin_vendor_main, in the bundle 0x6071a5f0 (no name found for it). Written: the Fallen road squad (sq_fallen_road01) and the Hive road squad (sq_hive_road01), the two squads one run of the live capture serves until slice 136 loads. Not written: the Hive sea squads, the small cave ambient, the shore door device and the monitors. Authored from the row names.`,
       body(e) {
         return `def place_road():
     ${e.P("sq_fallen_road01", "sq_hive_road01")}`;

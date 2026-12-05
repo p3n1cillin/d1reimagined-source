@@ -5,11 +5,11 @@
 #
 # The mind: the encounter of the phases in slice 128, in the bundle 0x5e50029c (no name found for
 # it). Written: the entry's upper and lower snipers (entry_upper_sniper_squad,
-# entry_lower_sniper_squad), the squads the capture serves on the load of slice 128. Not written:
-# the rest of the entry, the hall, the elevator, the depths and the malice squads, the vendor
-# squad, the elevator and strike door devices, the spawn and summon triggers, the boss teleport
-# point set and the vendor's performance sensor: the capture does not serve them and what places
-# them is not in the rows.
+# entry_lower_sniper_squad), the squads one run of the live capture serves on the load of slice
+# 128. Not written: the rest of the entry, the hall, the elevator, the depths and the malice
+# squads, the vendor squad, the elevator and strike door devices, the spawn and summon triggers,
+# the boss teleport point set and the vendor's performance sensor: one run of the live capture
+# does not serve them and what places them is not in the rows.
 
 @activity_bundle(0x5e50029c)
 squad entry_upper_sniper_squad

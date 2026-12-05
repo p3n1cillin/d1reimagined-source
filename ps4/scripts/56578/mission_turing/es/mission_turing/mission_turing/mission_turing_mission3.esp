@@ -4,8 +4,8 @@
 # es\mission_turing\mission_turing\mission_turing_mission3.esp
 #
 # Phase 3, chase_echo_mind_a_phase: the chase. One objective, goto the checkpoint (a volume with
-# its own trigger), in the capture's order after the goto to the mind. The echo itself is not
-# written.
+# its own trigger), in the order one run of the live capture shows after the goto to the mind. The
+# echo itself is not written.
 
 mission_turing_goto goto_checkpoint
 

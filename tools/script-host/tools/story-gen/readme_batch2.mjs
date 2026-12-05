@@ -64,7 +64,7 @@ ${m.regionNote}
 ## Replay
 
 Against the content export, with the lab assist (20 s) releasing the player-only waits: ${m.replay}. Most of it is assist waits where a player would be the real wait.
-The test also checks that every declared member (${m.members} of them) is a row of its bundle with the row type of its native type, and that the objectives are announced in the capture's order.
+The test also checks that every declared member (${m.members} of them) is a row of its bundle with the row type of its native type, and that the objectives are announced in the order one run of the live capture shows.
 
 ## Values that are not content rows
 
@@ -107,7 +107,7 @@ const SIEGE = {
 
 **The fourth phase is inferred.** The bundle has a fourth phase row, \`phase_rasputin_final\` (a goto to the end, trigger \`pt_end\`), whose objective the capture NEVER shows: in that run the activity completes after the boss phase. The script keeps the phase last, announces no objective in it and completes the activity after a short wait (ours). Ending at the boss phase would be equally consistent with the capture; the final objective is listed open.
 
-**The squads are the ones the capture serves.** The two hall troopers (\`enc_rasputin_m6_hall\`), the two boss wizards \`sq_omnigul\` and \`sq_omnigul_watch\` (\`enc_rasputin_m6\`) and, until slice 136 loads, the tank, the dropship tank, the Fallen road squad and the Hive road squad of the two road bundles. Where and when each is placed is ours.`,
+**The squads are the ones one run of the live capture serves.** The two hall troopers (\`enc_rasputin_m6_hall\`), the two boss wizards \`sq_omnigul\` and \`sq_omnigul_watch\` (\`enc_rasputin_m6\`) and, until slice 136 loads, the tank, the dropship tank, the Fallen road squad and the Hive road squad of the two road bundles. Where and when each is placed is ours.`,
   names: "The phase bundle is the world's own name; two encounters matched a name (`enc_<region>_m6`); the two road bundles and the others hold no name found, so their scripts are files named for their group id.",
   bundles: [
     ["`act_cosmo_m6_rasputin`", "`0xa303830e`", "the four phase rows (type 60), their objectives, triggers and volumes (37 rows)"],
@@ -127,8 +127,8 @@ const SIEGE = {
   regionNote: "Regions: the first phase plays in the start slice (48), the intro in 144 (a public slice with no name found, written by its region hash `0xB909C7B2`), the boss and the last phase in `rasputin` (136). Slice 88 is passed through and has no phase of its own.",
   replay: "`phase_rasputin_vendor_main` begins at 0 s, `phase_rasputin_intro` 23, `phase_rasputin_boss` 46, `phase_rasputin_final` 69, `activity_complete` at about 72 s with 3 assists",
   members: 27,
-  openValues: "- 3 s: the wait before the activity completes (`phase_rasputin_final`). Ours.\n- Which of the hall and road squads must die, and where each is placed, are ours (the capture serves them and says no more).\n",
-  openList: "Open: the fourth phase's objective (`sp_objective_goto_terminal`, trigger `pt_end`), which the capture never shows; the minion waves and enforcers of the boss; when the invulnerability hop-on turns off.",
+  openValues: "- 3 s: the wait before the activity completes (`phase_rasputin_final`). Ours.\n- Which of the hall and road squads must die, and where each is placed, are ours (one run of the live capture serves them and says no more).\n",
+  openList: "Open: the fourth phase's objective (`sp_objective_goto_terminal`, trigger `pt_end`), which one run of the live capture never shows; the minion waves and enforcers of the boss; when the invulnerability hop-on turns off.",
   notWritten: [
     "The mission's dialogue and music sequences (the audio bundle) and the objectives' own incoming and completion lines beyond waiting on them.",
     "The final phase's objective and trigger (`phase_rasputin_final.sp_objective_goto_terminal`, `pt_end`), the boss phase's volume and nav point (`tv_core`, `np_core`) and its location row's use beyond a declaration.",
@@ -151,7 +151,7 @@ const WAKENING = {
 
 **The last phase is inferred.** \`moon_m7_phase_selection_final\` has no objective and no other row; it is placed after the boss. **The accelerator phase is not scripted:** \`moon_m7_phase_accelerator\` is never seen in the capture, nothing says where it plays, and the root does not declare it (open). Slice 8 is the accelerator's region, which is the start.
 
-**The squads are the ones the capture serves.** The twist troopers (\`sq_twist_left_trooper\`, \`sq_twist_right_trooper\` of \`enc_selection_m7\`) and, on the load of slice 88, the first two exploders (\`sq_m7_exploder1\`, \`sq_m7_exploder2\` of \`enc_strength_m7\`). Where and when each is placed is ours. The boss is no squad the capture serves.`,
+**The squads are the ones one run of the live capture serves.** The twist troopers (\`sq_twist_left_trooper\`, \`sq_twist_right_trooper\` of \`enc_selection_m7\`) and, on the load of slice 88, the first two exploders (\`sq_m7_exploder1\`, \`sq_m7_exploder2\` of \`enc_strength_m7\`). Where and when each is placed is ours. The boss is no squad one run of the live capture serves.`,
   names: "The phase bundle is the world's own name; the three encounters matched a name (`enc_<region>_m7`); the other bundles of the world hold no name found.",
   bundles: [
     ["`act_moon_m7_selection`", "`0xf8725c53`", "the six phase rows (type 60; five are played), their objectives, triggers and volumes (43 rows)"],
@@ -195,9 +195,9 @@ const DREAD = {
 
 **The first and last phases are inferred.** \`phase_touchdown_cinematic_landing\` (the landing cinematic row) is placed first because the capture starts in the landing cinematic's slice, and \`phase_touchdown_outro\` last; neither has an objective in the capture.
 
-**The fallback objectives are ours.** The capture shows each \`_fallback\` objective following its main one after about a minute. Whether that is a timer or the phase's \`objective_fallback_trigger\` is not observed: the scripts wait up to 60 s (open value, ours) and then announce the fallback.
+**The fallback objectives are ours.** One run of the live capture shows each \`_fallback\` objective after its main one (order only). What brings it, whether a timer or the phase's \`objective_fallback_trigger\` is not observed: the scripts hold the main objective up to 60 s (open value: ours) and then announce the fallback.
 
-**The squads are the ones the capture serves; their phase is ours.** The caves' two squads (\`0x9405a5b0\`) and the courtyard's door sentries and first summoner (\`0x9e35e180\`) go to the infiltrate phase; the three guards (\`0x45de78dc\`) to the disable-core phase; the breech task's squads (\`0x9e7d3c02\`) to the goto-breech phase; the ten Cabal squads of the assault bundle (\`0x0c6ea3a4\`, served to the end) to the secure phase, where \`eliminate_cabal\` is done once they are dead. When each is served is \`capture\`; which phase and objective it belongs to is ours. The bundles \`0x9e5c0663\`, \`0x4612a11e\`, \`0x3a56a729\`, \`0xabd45f37\` and \`0xe57d6be6\` hold no squad (objects, devices, a trigger) and are not scripted; the ghost dialogue sequences (\`0x5476e5b1\`) are not written.`,
+**The squads are the ones one run of the live capture serves; their phase is ours.** The caves' two squads (\`0x9405a5b0\`) and the courtyard's door sentries and first summoner (\`0x9e35e180\`) go to the infiltrate phase; the three guards (\`0x45de78dc\`) to the disable-core phase; the breech task's squads (\`0x9e7d3c02\`) to the goto-breech phase; the ten Cabal squads of the assault bundle (\`0x0c6ea3a4\`, served to the end) to the secure phase, where \`eliminate_cabal\` is done once they are dead. When each is served is \`capture\`; which phase and objective it belongs to is ours. The bundles \`0x9e5c0663\`, \`0x4612a11e\`, \`0x3a56a729\`, \`0xabd45f37\` and \`0xe57d6be6\` hold no squad (objects, devices, a trigger) and are not scripted; the ghost dialogue sequences (\`0x5476e5b1\`) are not written.`,
   names: "The phase bundle is the world's own name (`mission_touchdown`); the five encounter bundles scripted hold no name found, so each is a file named for its group id.",
   bundles: [
     ["`mission_touchdown`", "`0x368a1501`", "the six phase rows (type 60), their objectives, triggers, volumes, devices and the cinematics (142 rows)"],
@@ -243,7 +243,7 @@ const TURING = {
 
 **Two objectives of the last phase are not scripted.** \`goto_door\` and \`malice_objective\` of \`open_door_mind_a_phase\` are NEVER seen in that run (open); the script announces \`goto_elevator\` and completes after it.
 
-**The squads are the ones the capture serves.** The vendor and the repairing Fallen (briefly, at the load of slice 144), the front and mid snipers of the Rasputin bundle, the crypt's centurion and psion, and, on the load of slice 128, the entry's upper and lower snipers. Where and when each is placed is ours; \`clear_taken\` is done once the entry's two snipers are dead (ours).`,
+**The squads are the ones one run of the live capture serves.** The vendor and the repairing Fallen (briefly, at the load of slice 144), the front and mid snipers of the Rasputin bundle, the crypt's centurion and psion, and, on the load of slice 128, the entry's upper and lower snipers. Where and when each is placed is ours; \`clear_taken\` is done once the entry's two snipers are dead (ours).`,
   names: "The phase bundle is the world's own name (`mission_turing`); the four encounters hold no name found (the candidates tried did not hit), so each script is a file named for its group id.",
   bundles: [
     ["`mission_turing`", "`0xd60c346f`", "the six phase rows (type 60), their objectives, triggers and volumes (64 rows)"],
@@ -265,7 +265,7 @@ const TURING = {
   regionNote: "Regions: the first phase plays in the start slice (its goto is done around the entry to 136); the others in `mind_a` (128), the slice the mission ends in.",
   replay: "`goto_rasputin_phase` begins at 0 s, `goto_mind_a_phase` 23, `chase_echo_mind_a_phase` 46, `chase_echo_checkpoint_mind_a_phase` 68, `clear_taken_mind_a_phase` 91, `open_door_mind_a_phase` 115, `activity_complete` at about 141 s with 6 assists",
   members: 37,
-  openValues: "- 3 s: the wait before the activity completes. Ours.\n- Which squads each phase counts, and where and when each is placed, are ours (the capture serves them and says no more).\n",
+  openValues: "- 3 s: the wait before the activity completes. Ours.\n- Which squads each phase counts, and where and when each is placed, are ours (one run of the live capture serves them and says no more).\n",
   openList: "Open: the last phase's `goto_door` and `malice_objective` (never seen); what `clear_taken` counts; the echo and the checkpoint; the rest of the mind bundle.",
   notWritten: [
     "The mission's dialogue sequences (`cdm_tur_*`) and the objectives' own incoming and completion lines beyond waiting on them.",

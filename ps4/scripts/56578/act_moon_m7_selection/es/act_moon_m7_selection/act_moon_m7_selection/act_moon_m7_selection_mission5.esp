@@ -4,10 +4,10 @@
 # es\act_moon_m7_selection\act_moon_m7_selection\act_moon_m7_selection_mission5.esp
 #
 # Phase 5, moon_m7_phase_selection_final: the end of the mission. Inferred: the phase row has no
-# objective and no other row; it is placed after the boss (the capture shows no phase after it).
-# The phase waits a short time and completes the activity. The lifetime then ends the game after
-# the results (30 follows the #506 scripts' usage, unverified; the restored scripts were not read
-# for this folder).
+# objective and no other row; it is placed after the boss (one run of the live capture shows no
+# phase after it). The phase waits a short time and completes the activity. The lifetime then ends
+# the game after the results (30 follows the #506 scripts' usage, unverified; the restored scripts
+# were not read for this folder).
 
 
 

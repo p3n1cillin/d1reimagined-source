@@ -37,9 +37,9 @@ an arrangement we chose; **inferred** = a reading of ours with the way to confir
 
 **The first and last phases are inferred.** `phase_touchdown_cinematic_landing` (the landing cinematic row) is placed first because the capture starts in the landing cinematic's slice, and `phase_touchdown_outro` last; neither has an objective in the capture.
 
-**The fallback objectives are ours.** The capture shows each `_fallback` objective following its main one after about a minute. Whether that is a timer or the phase's `objective_fallback_trigger` is not observed: the scripts wait up to 60 s (open value, ours) and then announce the fallback.
+**The fallback objectives are ours.** One run of the live capture shows each `_fallback` objective after its main one (order only). What brings it, whether a timer or the phase's `objective_fallback_trigger` is not observed: the scripts hold the main objective up to 60 s (open value: ours) and then announce the fallback.
 
-**The squads are the ones the capture serves; their phase is ours.** The caves' two squads (`0x9405a5b0`) and the courtyard's door sentries and first summoner (`0x9e35e180`) go to the infiltrate phase; the three guards (`0x45de78dc`) to the disable-core phase; the breech task's squads (`0x9e7d3c02`) to the goto-breech phase; the ten Cabal squads of the assault bundle (`0x0c6ea3a4`, served to the end) to the secure phase, where `eliminate_cabal` is done once they are dead. When each is served is `capture`; which phase and objective it belongs to is ours. The bundles `0x9e5c0663`, `0x4612a11e`, `0x3a56a729`, `0xabd45f37` and `0xe57d6be6` hold no squad (objects, devices, a trigger) and are not scripted; the ghost dialogue sequences (`0x5476e5b1`) are not written.
+**The squads are the ones one run of the live capture serves; their phase is ours.** The caves' two squads (`0x9405a5b0`) and the courtyard's door sentries and first summoner (`0x9e35e180`) go to the infiltrate phase; the three guards (`0x45de78dc`) to the disable-core phase; the breech task's squads (`0x9e7d3c02`) to the goto-breech phase; the ten Cabal squads of the assault bundle (`0x0c6ea3a4`, served to the end) to the secure phase, where `eliminate_cabal` is done once they are dead. When each is served is `capture`; which phase and objective it belongs to is ours. The bundles `0x9e5c0663`, `0x4612a11e`, `0x3a56a729`, `0xabd45f37` and `0xe57d6be6` hold no squad (objects, devices, a trigger) and are not scripted; the ghost dialogue sequences (`0x5476e5b1`) are not written.
 
 **No community source was consulted.** Every flow below is read from row names and is labelled ours or inferred.
 
@@ -76,7 +76,7 @@ Regions: the first two phases play in `shroud`, the disable-core phase in `core`
 ## Replay
 
 Against the content export, with the lab assist (20 s) releasing the player-only waits: `phase_touchdown_cinematic_landing` begins at 0 s, `phase_touchdown_infiltrate_shroud` 21, `phase_touchdown_disable_core` 130, `phase_touchdown_goto_breech` 238, `phase_touchdown_secure_breech` 273, `phase_touchdown_outro` 296, `activity_complete` at about 300 s with 7 assists. Most of it is assist waits where a player would be the real wait.
-The test also checks that every declared member (73 of them) is a row of its bundle with the row type of its native type, and that the objectives are announced in the capture's order.
+The test also checks that every declared member (73 of them) is a row of its bundle with the row type of its native type, and that the objectives are announced in the order one run of the live capture shows.
 
 ## Values that are not content rows
 

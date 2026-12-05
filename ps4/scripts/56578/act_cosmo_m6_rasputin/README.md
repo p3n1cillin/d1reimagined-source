@@ -38,7 +38,7 @@ an arrangement we chose; **inferred** = a reading of ours with the way to confir
 
 **The fourth phase is inferred.** The bundle has a fourth phase row, `phase_rasputin_final` (a goto to the end, trigger `pt_end`), whose objective the capture NEVER shows: in that run the activity completes after the boss phase. The script keeps the phase last, announces no objective in it and completes the activity after a short wait (ours). Ending at the boss phase would be equally consistent with the capture; the final objective is listed open.
 
-**The squads are the ones the capture serves.** The two hall troopers (`enc_rasputin_m6_hall`), the two boss wizards `sq_omnigul` and `sq_omnigul_watch` (`enc_rasputin_m6`) and, until slice 136 loads, the tank, the dropship tank, the Fallen road squad and the Hive road squad of the two road bundles. Where and when each is placed is ours.
+**The squads are the ones one run of the live capture serves.** The two hall troopers (`enc_rasputin_m6_hall`), the two boss wizards `sq_omnigul` and `sq_omnigul_watch` (`enc_rasputin_m6`) and, until slice 136 loads, the tank, the dropship tank, the Fallen road squad and the Hive road squad of the two road bundles. Where and when each is placed is ours.
 
 **No community source was consulted.** Every flow below is read from row names and is labelled ours or inferred.
 
@@ -72,19 +72,19 @@ Regions: the first phase plays in the start slice (48), the intro in 144 (a publ
 ## Replay
 
 Against the content export, with the lab assist (20 s) releasing the player-only waits: `phase_rasputin_vendor_main` begins at 0 s, `phase_rasputin_intro` 23, `phase_rasputin_boss` 46, `phase_rasputin_final` 69, `activity_complete` at about 72 s with 3 assists. Most of it is assist waits where a player would be the real wait.
-The test also checks that every declared member (27 of them) is a row of its bundle with the row type of its native type, and that the objectives are announced in the capture's order.
+The test also checks that every declared member (27 of them) is a row of its bundle with the row type of its native type, and that the objectives are announced in the order one run of the live capture shows.
 
 ## Values that are not content rows
 
 - 15 s: how long an objective's incoming and completion lines may hold it (`*_objective*.esu`, `*_goto*.esu`). Open value, placeholder of ours.
 - 30 s: how long a boss's `is_alive()` is waited on before its death is (so a boss killed before it is seen standing does not hang a phase). Ours.
 - 3 s: the wait before the activity completes (`phase_rasputin_final`). Ours.
-- Which of the hall and road squads must die, and where each is placed, are ours (the capture serves them and says no more).
+- Which of the hall and road squads must die, and where each is placed, are ours (one run of the live capture serves them and says no more).
 
 ## Not observable (open)
 
 Dialogue, music and cinematics, trigger conditions, what causes a transition, counters, failure and retry, checkpoints and rewards are in neither the rows nor the capture.
-Open: the fourth phase's objective (`sp_objective_goto_terminal`, trigger `pt_end`), which the capture never shows; the minion waves and enforcers of the boss; when the invulnerability hop-on turns off.
+Open: the fourth phase's objective (`sp_objective_goto_terminal`, trigger `pt_end`), which one run of the live capture never shows; the minion waves and enforcers of the boss; when the invulnerability hop-on turns off.
 Everything the scripts do about them is ours and labelled so above.
 
 ## Not written

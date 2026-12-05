@@ -4,11 +4,12 @@
 # es\act_moon_m7_selection\act_moon_m7_selection\enc_selection_m7.es
 #
 # The selection chamber: the bundle enc_selection_m7 (slice set 80). Written: the left and right
-# twist troopers (sq_twist_left_trooper, sq_twist_right_trooper), the squads the capture serves.
-# Not written: the rest of the bundle (the twist knights and troopers, the hall's knights and
-# troopers, the cave, the deck and its ogre, the arena squads with their wizards, the arena
-# minions, the Crota thrall spawns, the oversoul prefab, the flame sequences, the enforcers, the
-# triggers and monitors): the capture does not serve them and what places them is not in the rows.
+# twist troopers (sq_twist_left_trooper, sq_twist_right_trooper), the squads one run of the live
+# capture serves. Not written: the rest of the bundle (the twist knights and troopers, the hall's
+# knights and troopers, the cave, the deck and its ogre, the arena squads with their wizards, the
+# arena minions, the Crota thrall spawns, the oversoul prefab, the flame sequences, the enforcers,
+# the triggers and monitors): one run of the live capture does not serve them and what places them
+# is not in the rows.
 
 @activity_bundle("enc_selection_m7")
 squad sq_twist_left_trooper

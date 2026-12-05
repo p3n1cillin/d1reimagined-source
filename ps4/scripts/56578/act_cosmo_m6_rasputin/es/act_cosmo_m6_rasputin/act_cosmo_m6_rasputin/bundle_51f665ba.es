@@ -5,9 +5,9 @@
 #
 # The road's tank: the encounter of phase_rasputin_vendor_main, in the bundle 0x51f665ba (no name
 # found for it). Written: the tank (sq_tank, member __tank) and the dropship tank
-# (sq_dropship_tank, member __dropship), the two squads the capture serves until slice 136 loads.
-# Not written: the ambient squad objectives and monitors, the skiff passenger and the skiff, the
-# placed object. Authored from the row names.
+# (sq_dropship_tank, member __dropship), the two squads one run of the live capture serves until
+# slice 136 loads. Not written: the ambient squad objectives and monitors, the skiff passenger and
+# the skiff, the placed object. Authored from the row names.
 
 @activity_bundle(0x51f665ba)
 squad_member sq_tank__tank
