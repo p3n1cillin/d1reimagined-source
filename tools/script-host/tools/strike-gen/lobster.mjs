@@ -18,21 +18,54 @@ def done(o):
 const spec = {
   world: W,
   phaseBundle: "strike_lobster_activity",
-  start: ["dig_site", "dig_site_phase"],
+  start: ["0x1AD5E415", "engineering_phase"], // the region hash of the public slice set 120 (its name was not found)
   pad: 24,
   carry: "Used by the dig site's one carry prefab (pf_vex_carry_digsite).",
-  rootComment: `The Nexus (world strike_lobster; activity 558 and the weekly, nightfall and playlist strike activities that name the same world: 559, 560, 565, 568, 650). The root starts nothing of its own: it declares the five phase rows of its bundle (named strike_lobster_activity: the FNV-1 of that name is the bundle's group id) in the order they are played, and each phase is the mission file beside it. Authored for this project from the row names of the content export alone: there is no live capture of this strike. The phase rows are named for what they hold and carry no number, so the ORDER IS INFERRED (see the README): the dig site first, then the transition into engineering (the only phase whose name says it follows another, and whose location row is the dig site), engineering, then the ruins, which hold the boss (the ultra hydra, its guards and its quarantine volume), and the end phase last. The reverse reading (the ruins first) is not excluded by the rows. It is not Bungie's script (see the README beside the scripts). The bundle lists the phases in no order.`,
-  regionsComment: `The regions are the slice sets' own (FNV-1 of the names equals the region hashes: dig_site is slice set 40, engineering 56, vex_ruins 216). Each phase's region is the region of the location row it holds (dig_site for the dig site and the transition, engineering, vex_ruins); the end phase holds none and plays where the ruins left the party (inferred). The start is the dig site (40), a reading of ours: the compiler wants the start slice to be the slice of the first phase. The activity table's own start for this world is a stand-in (the first private slice set, archive, 0), which has no encounter of the strike; the start here replaces it and has not been checked.`,
+  rootComment: `The Nexus (world strike_lobster; activity 558 and the weekly, nightfall and playlist strike activities that name the same world: 559, 560, 565, 568, 650). The root starts nothing of its own: it declares the five phase rows of its bundle (named strike_lobster_activity: the FNV-1 of that name is the bundle's group id) in the order they are played, and each phase is the mission file beside it. Authored for this project from the rows of the content export. The phase rows are named for what they hold and carry no number. The order, the start slice and the slices come from the live capture (Xbox 360, build 51539) of the ORIGINAL world of this strike, venus_portal_1, not of this world, applied by analogy (the world's slice table and the five phase names are the same): engineering, the walk from engineering to the dig site (engineering_trans_phase), the dig site, the ruins and the end phase last; the Taken King rework may differ. The flow inside a phase is read from row names and is ours. It is not Bungie's script (see the README beside the scripts). The bundle lists the phases in no order.`,
+  regionsComment: `The regions are the slice sets' own (FNV-1 of the names equals the region hashes: dig_site is slice set 40, engineering 56, vex_ruins 216; the public slice set 120 has no name found and is written as its region hash). The live capture of the original world (venus_portal_1, Xbox 360, build 51539; label: capture of the original world, applied by analogy) starts in the public slice set 120 and moves 120, 56, 40, 216. The first phase plays in the start slice (its goto is active in 120 and ends in engineering); the transition plays in engineering, the dig site phase in the dig site, the ruins and the end phase in the ruins: which phase sits in which slice is inferred from that sequence. The activity table's own start for this world is a stand-in (the first private slice set, archive, 0).`,
   phases: [
+    {
+      name: "engineering_phase",
+      region: "0x1AD5E415",
+      short: "engineering: the floors and the objective squads",
+      comment: `engineering, the first phase: once the party is ready the activity goes live. Two objectives: the bubble objective (a goto bound to the phase's own location row, engineering, since the phase has a player trigger for it and no volume row; done at its trigger), then kill the engineering squads (kill_squad_engineering). The Taken variant of the kill objective (kill_squad_engineering_taken) is not written. The entrance volume (pt_engineering_entrance01) releases the floors' Fallen. The portal's end door (an object of the phase) and the nav points are not written.`,
+      objectives: ["engineering_bubble_objective", "kill_squad_engineering"],
+      areas: { engineering_bubble_objective: "engineering" },
+      decls: [["location", "engineering"]],
+      trigs: ["pt_engineering_entrance01"],
+      encs: [EN],
+      defs: SHOW,
+      body: `${READY}
+engineering_bubble_objective.announce()
+sleep_until(pt_engineering_entrance01.is_triggered())
+${EN}.begin_floors()
+sleep_until(engineering_bubble_objective.reached())
+engineering_bubble_objective.finish()
+kill_squad_engineering.announce()
+${EN}.begin_objective()
+sleep_until(${EN}.objective_cleared())
+kill_squad_engineering.finish()
+sleep_until(${EN}.floors_cleared())`,
+    },
+    {
+      name: "engineering_trans_phase",
+      region: "engineering",
+      short: "the transition into engineering",
+      comment: `the walk from engineering to the dig site (the capture of the original world, applied by analogy). One objective without a volume (obj_generic_engineering), done when a player is in the phase's bubble monitor (pm_bubble_dig_site). The phase's location row is the dig site, the destination; the phase plays in engineering's slice. Its action point (ap_dig_site) is not written.`,
+      objectives: ["obj_generic_engineering"],
+      monitors: ["pm_bubble_dig_site"],
+      body: `obj_generic_engineering.announce()
+sleep_until(pm_bubble_dig_site.test_any_inside())
+obj_generic_engineering.finish()`,
+    },
     {
       name: "dig_site_phase",
       region: "dig_site",
       short: "the dig site: waves, the carry and the pad",
-      comment: `the dig site. Once the party is ready the activity goes live. Three objectives in the order their names give: go to the dig site (done at its volume; the first strike squads fight on the way), carry (the dig site's carry prefab, pf_vex_carry_digsite: the party uses its interact object once) and the pad (the pad's counter squads fight and are to be dead). The suicide, hydra and music volumes of the encounter release the waves. The pad's altar, volume and monitor, the pad's action point and the door device are not written.`,
+      comment: `the dig site. Three objectives in the order their names give: go to the dig site (done at its volume; the first strike squads fight on the way), carry (the dig site's carry prefab, pf_vex_carry_digsite: the party uses its interact object once) and the pad (the pad's counter squads fight and are to be dead). The suicide, hydra and music volumes of the encounter release the waves. The pad's altar, volume and monitor, the pad's action point and the door device are not written.`,
       objectives: ["trigger_volume_dig_site", "carry_objective", "pad_objective"],
       encs: [DS],
-      body: `${READY}
-trigger_volume_dig_site.announce()
+      body: `trigger_volume_dig_site.announce()
 ${DS}.begin_approach()
 sleep_until(trigger_volume_dig_site.reached())
 trigger_volume_dig_site.finish()
@@ -45,39 +78,6 @@ ${DS}.begin_pad()
 sleep_until(${DS}.pad_cleared())
 pad_objective.finish()
 sleep_until(${DS}.approach_cleared())`,
-    },
-    {
-      name: "engineering_trans_phase",
-      region: "dig_site",
-      short: "the transition into engineering",
-      comment: `the way into engineering. One objective without a volume (obj_generic_engineering), done when a player is in the phase's bubble monitor (pm_bubble_dig_site). The phase's location row is the dig site, so it plays in the dig site's slice. Its action point (ap_dig_site) is not written.`,
-      objectives: ["obj_generic_engineering"],
-      monitors: ["pm_bubble_dig_site"],
-      body: `obj_generic_engineering.announce()
-sleep_until(pm_bubble_dig_site.test_any_inside())
-obj_generic_engineering.finish()`,
-    },
-    {
-      name: "engineering_phase",
-      region: "engineering",
-      short: "engineering: the floors and the objective squads",
-      comment: `engineering. Two objectives: the bubble objective (a goto bound to the phase's own location row, engineering, since the phase has a player trigger for it and no volume row; done at its trigger), then kill the engineering squads (kill_squad_engineering). The Taken variant of the kill objective (kill_squad_engineering_taken) is not written. The entrance volume (pt_engineering_entrance01) releases the floors' Fallen. The portal's end door (an object of the phase) and the nav points are not written.`,
-      objectives: ["engineering_bubble_objective", "kill_squad_engineering"],
-      areas: { engineering_bubble_objective: "engineering" },
-      decls: [["location", "engineering"]],
-      trigs: ["pt_engineering_entrance01"],
-      encs: [EN],
-      defs: SHOW,
-      body: `engineering_bubble_objective.announce()
-sleep_until(pt_engineering_entrance01.is_triggered())
-${EN}.begin_floors()
-sleep_until(engineering_bubble_objective.reached())
-engineering_bubble_objective.finish()
-kill_squad_engineering.announce()
-${EN}.begin_objective()
-sleep_until(${EN}.objective_cleared())
-kill_squad_engineering.finish()
-sleep_until(${EN}.floors_cleared())`,
     },
     {
       name: "ruins_phase",

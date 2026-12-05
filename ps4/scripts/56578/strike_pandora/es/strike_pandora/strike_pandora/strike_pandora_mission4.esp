@@ -3,13 +3,11 @@
 #
 # es\strike_pandora\strike_pandora\strike_pandora_mission4.esp
 #
-# Phase 4 of 8, pandora_tower_open_cell_phase: open the cell. The two-part interaction of the
-# tower (pf_multi_interact_tower) opens the door (pf_obj_open_door, the door's guards are fought
-# meanwhile); after it the after-door squads and the sweepers are the clean-up (pf_obj_cleanup).
+# Phase 4 of 8, pandora_tower_defeat_taken_phase: the Hive of the tower (the objective's rows
+# are named pf_obj_crypt_keepers). Its place after the opening of the cell is capture (Xbox 360,
+# build 51539, this same world). The phase ends when the tower's first squads are dead.
 
-strike_pandora_multi_interact pf_multi_interact_tower
-strike_pandora_objective pf_obj_open_door
-strike_pandora_objective pf_obj_cleanup
+strike_pandora_objective pf_obj_crypt_keepers
 encounter_handle enc_tower_pandora
 
 script init(): pass
@@ -17,13 +15,7 @@ script init(): pass
 script complete(): pass
 
 script main():
-    pf_obj_open_door.announce()
-    pf_multi_interact_tower.arm()
-    enc_tower_pandora.begin_door()
-    sleep_until(pf_multi_interact_tower.used())
-    sleep_until(enc_tower_pandora.door_cleared())
-    pf_obj_open_door.finish()
-    pf_obj_cleanup.announce()
-    enc_tower_pandora.begin_cleanup()
-    sleep_until(enc_tower_pandora.cleanup_cleared())
-    pf_obj_cleanup.finish()
+    pf_obj_crypt_keepers.announce()
+    enc_tower_pandora.begin_taken()
+    sleep_until(enc_tower_pandora.taken_cleared())
+    pf_obj_crypt_keepers.finish()

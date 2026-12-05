@@ -3,10 +3,11 @@
 #
 # es\strike_lobster\strike_lobster\strike_lobster_mission2.esp
 #
-# Phase 2, engineering_trans_phase: the way into engineering. One objective without a volume
-# (obj_generic_engineering), done when a player is in the phase's bubble monitor
-# (pm_bubble_dig_site). The phase's location row is the dig site, so it plays in the dig site's
-# slice. Its action point (ap_dig_site) is not written.
+# Phase 2, engineering_trans_phase: the walk from engineering to the dig site (the capture of the
+# original world, applied by analogy). One objective without a volume (obj_generic_engineering),
+# done when a player is in the phase's bubble monitor (pm_bubble_dig_site). The phase's location
+# row is the dig site, the destination; the phase plays in engineering's slice. Its action point
+# (ap_dig_site) is not written.
 
 strike_lobster_objective obj_generic_engineering
 player_monitor pm_bubble_dig_site

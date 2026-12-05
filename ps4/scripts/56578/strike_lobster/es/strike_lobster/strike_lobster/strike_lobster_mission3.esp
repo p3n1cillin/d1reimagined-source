@@ -3,43 +3,33 @@
 #
 # es\strike_lobster\strike_lobster\strike_lobster_mission3.esp
 #
-# Phase 3, engineering_phase: engineering. Two objectives: the bubble objective (a goto bound to
-# the phase's own location row, engineering, since the phase has a player trigger for it and no
-# volume row; done at its trigger), then kill the engineering squads (kill_squad_engineering). The
-# Taken variant of the kill objective (kill_squad_engineering_taken) is not written. The entrance
-# volume (pt_engineering_entrance01) releases the floors' Fallen. The portal's end door (an object
-# of the phase) and the nav points are not written.
+# Phase 3, dig_site_phase: the dig site. Three objectives in the order their names give: go to the
+# dig site (done at its volume; the first strike squads fight on the way), carry (the dig site's
+# carry prefab, pf_vex_carry_digsite: the party uses its interact object once) and the pad (the
+# pad's counter squads fight and are to be dead). The suicide, hydra and music volumes of the
+# encounter release the waves. The pad's altar, volume and monitor, the pad's action point and the
+# door device are not written.
 
-strike_lobster_goto_area engineering_bubble_objective
-strike_lobster_objective kill_squad_engineering
-location engineering
-encounter_handle enc_engineering_lobster
-trigger_volume tv_engineering_entrance01
-player_trigger pt_engineering_entrance01 bind(tv_engineering_entrance01)
+strike_lobster_goto trigger_volume_dig_site
+strike_lobster_objective carry_objective
+strike_lobster_objective pad_objective
+encounter_handle enc_dig_site_lobster
 
 script init(): pass
 
 script complete(): pass
 
-def user_import():
-    engineering_bubble_objective.bind_area(engineering)
-
-def show(o):
-    o.set_incoming()
-    o.set_active()
-
-def done(o):
-    o.set_complete()
-    o.clear()
-
 script main():
-    engineering_bubble_objective.announce()
-    sleep_until(pt_engineering_entrance01.is_triggered())
-    enc_engineering_lobster.begin_floors()
-    sleep_until(engineering_bubble_objective.reached())
-    engineering_bubble_objective.finish()
-    kill_squad_engineering.announce()
-    enc_engineering_lobster.begin_objective()
-    sleep_until(enc_engineering_lobster.objective_cleared())
-    kill_squad_engineering.finish()
-    sleep_until(enc_engineering_lobster.floors_cleared())
+    trigger_volume_dig_site.announce()
+    enc_dig_site_lobster.begin_approach()
+    sleep_until(trigger_volume_dig_site.reached())
+    trigger_volume_dig_site.finish()
+    carry_objective.announce()
+    enc_dig_site_lobster.arm_carry()
+    sleep_until(enc_dig_site_lobster.carry_used())
+    carry_objective.finish()
+    pad_objective.announce()
+    enc_dig_site_lobster.begin_pad()
+    sleep_until(enc_dig_site_lobster.pad_cleared())
+    pad_objective.finish()
+    sleep_until(enc_dig_site_lobster.approach_cleared())

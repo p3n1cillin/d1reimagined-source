@@ -7,15 +7,20 @@
 # nightfall and playlist strike activities that name the same world: 562, 563, 566, 569, 651). The
 # root starts nothing of its own: it declares the nine phase rows of its bundle (named
 # strike_dolphin_dlc03: the FNV-1 of that name is the bundle's group id) in the order they are
-# played, and each phase is the mission file beside it. Authored for this project from the row
-# names of the content export alone: there is no live capture of this world. Its rows follow the
-# same shape as the project's own cosmo_portal_2 script (the objective rows are named
-# obj_r1_s2_strike2_phase0N_mM in both, and the phases hold the same volumes: dome C's central
-# console, the scan codes, the dialogue volumes, the awakening volume), and that script is read
-# here as an analogy only, never as a capture of this world. The order is the number in the phase
-# rows' names (phase00 to phase07); the transition phase phase03_trans is placed after phase03
-# (inferred, see the README). It is not Bungie's script (see the README beside the scripts). The
-# bundle lists the phases in no order.
+# played, and each phase is the mission file beside it. Authored for this project from the rows of
+# the content export. The live capture (Xbox 360, build 51539) of the original world,
+# cosmo_portal_2, is applied here by analogy only (label: capture of the original world, applied
+# by analogy; the Taken King rework may differ), and there is no capture of this reworked world
+# itself. Its rows follow the same shape as the project's own cosmo_portal_2 script (the objective
+# rows are named obj_r1_s2_strike2_phase0N_mM in both, and the phases hold the same volumes: dome
+# C's central console, the scan codes, the dialogue volumes, the awakening volume), and that world
+# is read here as an analogy only, never as a capture of this one. The order is the number in the
+# phase rows' names (phase00 to phase07); the transition phase phase03_trans is placed after
+# phase03 (inferred, see the README: the original has no counterpart of it, so its place is
+# unconfirmed). In the original, phase04's objective is active in the array (slice set 0) and the
+# party then goes to the Hive dome (80), not back to dome C (72); phase04 here plays in dome C,
+# which is open. It is not Bungie's script (see the README beside the scripts). The bundle lists
+# the phases in no order.
 #
 #   strike_dolphin_dlc03_mission1.esp  phase00        the walk to dome C
 #   strike_dolphin_dlc03_mission2.esp  phase01        the ground Fallen, upstairs, the central console

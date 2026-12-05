@@ -3,20 +3,28 @@
 #
 # es\strike_kingpin\strike_kingpin\strike_kingpin_mission4.esp
 #
-# Phase 4 of 8, locked_wormway_phase: the wormway's exit. The objective ends in its volume; the
-# knight of the bundle's boss volume (pt_boss_intro) is fought first. That the boss belongs here
-# and not to the scan phase is our reading.
+# Phase 4 of 8, goto_wisdom_phase: to the Hall of Wisdom. The first objective's trigger has no
+# volume row and is bound to the phase's location row (wisdom); the second (pf_obj_fight_taken)
+# is the fight (strike_kingpin_wisdom) and ends in its volume.
 
-strike_kingpin_goto pf_obj_goto_wormway_exit
-encounter_handle strike_kingpin_wormway
+strike_kingpin_goto_area pf_obj_goto_wisdom
+strike_kingpin_goto pf_obj_fight_taken
+location wisdom
+encounter_handle strike_kingpin_wisdom
 
 script init(): pass
 
 script complete(): pass
 
+def user_import():
+    pf_obj_goto_wisdom.bind_area(wisdom)
+
 script main():
-    pf_obj_goto_wormway_exit.announce()
-    strike_kingpin_wormway.begin_boss()
-    sleep_until(strike_kingpin_wormway.boss_dead())
-    sleep_until(pf_obj_goto_wormway_exit.reached())
-    pf_obj_goto_wormway_exit.finish()
+    pf_obj_goto_wisdom.announce()
+    sleep_until(pf_obj_goto_wisdom.reached())
+    pf_obj_goto_wisdom.finish()
+    pf_obj_fight_taken.announce()
+    strike_kingpin_wisdom.begin_fight()
+    sleep_until(strike_kingpin_wisdom.fight_cleared())
+    sleep_until(pf_obj_fight_taken.reached())
+    pf_obj_fight_taken.finish()

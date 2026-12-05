@@ -7,18 +7,18 @@
 # activities that name the same world: 559, 560, 565, 568, 650). The root starts nothing of its
 # own: it declares the five phase rows of its bundle (named strike_lobster_activity: the FNV-1 of
 # that name is the bundle's group id) in the order they are played, and each phase is the mission
-# file beside it. Authored for this project from the row names of the content export alone: there
-# is no live capture of this strike. The phase rows are named for what they hold and carry no
-# number, so the ORDER IS INFERRED (see the README): the dig site first, then the transition into
-# engineering (the only phase whose name says it follows another, and whose location row is the
-# dig site), engineering, then the ruins, which hold the boss (the ultra hydra, its guards and its
-# quarantine volume), and the end phase last. The reverse reading (the ruins first) is not
-# excluded by the rows. It is not Bungie's script (see the README beside the scripts). The bundle
-# lists the phases in no order.
+# file beside it. Authored for this project from the rows of the content export. The phase rows
+# are named for what they hold and carry no number. The order, the start slice and the slices come
+# from the live capture (Xbox 360, build 51539) of the ORIGINAL world of this strike,
+# venus_portal_1, not of this world, applied by analogy (the world's slice table and the five
+# phase names are the same): engineering, the walk from engineering to the dig site
+# (engineering_trans_phase), the dig site, the ruins and the end phase last; the Taken King rework
+# may differ. The flow inside a phase is read from row names and is ours. It is not Bungie's
+# script (see the README beside the scripts). The bundle lists the phases in no order.
 #
-#   strike_lobster_mission1.esp  dig_site_phase           the dig site: waves, the carry and the pad
+#   strike_lobster_mission1.esp  engineering_phase        engineering: the floors and the objective squads
 #   strike_lobster_mission2.esp  engineering_trans_phase  the transition into engineering
-#   strike_lobster_mission3.esp  engineering_phase        engineering: the floors and the objective squads
+#   strike_lobster_mission3.esp  dig_site_phase           the dig site: waves, the carry and the pad
 #   strike_lobster_mission4.esp  ruins_phase              the ruins: the ledge, the relics and the boss
 #   strike_lobster_mission5.esp  end_phase                the end of the strike
 #
@@ -27,24 +27,25 @@
 
 @activity_bundle("strike_lobster_activity")
 # The regions are the slice sets' own (FNV-1 of the names equals the region hashes: dig_site is
-# slice set 40, engineering 56, vex_ruins 216). Each phase's region is the region of the location
-# row it holds (dig_site for the dig site and the transition, engineering, vex_ruins); the end
-# phase holds none and plays where the ruins left the party (inferred). The start is the dig site
-# (40), a reading of ours: the compiler wants the start slice to be the slice of the first phase.
-# The activity table's own start for this world is a stand-in (the first private slice set,
-# archive, 0), which has no encounter of the strike; the start here replaces it and has not been
-# checked.
+# slice set 40, engineering 56, vex_ruins 216; the public slice set 120 has no name found and is
+# written as its region hash). The live capture of the original world (venus_portal_1, Xbox 360,
+# build 51539; label: capture of the original world, applied by analogy) starts in the public
+# slice set 120 and moves 120, 56, 40, 216. The first phase plays in the start slice (its goto is
+# active in 120 and ends in engineering); the transition plays in engineering, the dig site phase
+# in the dig site, the ruins and the end phase in the ruins: which phase sits in which slice is
+# inferred from that sequence. The activity table's own start for this world is a stand-in (the
+# first private slice set, archive, 0).
 @activity("strike_lobster")
-@start_slice("dig_site", "dig_site_phase")
+@start_slice(0x1AD5E415, "engineering_phase")
+@phase("engineering_phase", 0x1AD5E415)
+@phase("engineering_trans_phase", "engineering")
 @phase("dig_site_phase", "dig_site")
-@phase("engineering_trans_phase", "dig_site")
-@phase("engineering_phase", "engineering")
 @phase("ruins_phase", "vex_ruins")
 @phase("end_phase", "vex_ruins")
 
-strike_lobster_mission1 dig_site_phase
+strike_lobster_mission1 engineering_phase
 strike_lobster_mission2 engineering_trans_phase
-strike_lobster_mission3 engineering_phase
+strike_lobster_mission3 dig_site_phase
 strike_lobster_mission4 ruins_phase
 strike_lobster_mission5 end_phase
 

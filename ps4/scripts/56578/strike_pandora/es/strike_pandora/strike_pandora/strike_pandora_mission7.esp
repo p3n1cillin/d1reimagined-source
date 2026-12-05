@@ -5,9 +5,10 @@
 #
 # Phase 7 of 8, pandora_cell_boss_phase: the pit and the boss. The first objective
 # (pf_generic_pandora_boss) is the descent (pt_descended_into_pit01); the second
-# (pf_generic_kill_watcher) is the boss itself and its adds. That the first is the descent and
-# the second the kill is our reading of the names. sv_spawn_override_cell_boss is a volume with
-# no use here.
+# (pf_generic_kill_watcher) is the boss itself and its adds. That the boss objective comes first
+# and the kill-watcher one second is capture (Xbox 360, build 51539); that the first is the
+# descent and the second the kill is our reading of the names. sv_spawn_override_cell_boss is a
+# volume with no use here.
 
 strike_pandora_objective pf_generic_pandora_boss
 strike_pandora_objective pf_generic_kill_watcher

@@ -13,8 +13,11 @@ the four strikes of `cosmo_portal_2`, `mars_portal_1`, `mars_portal_2` and `venu
 Offline results only: the replay below is a unit test on the content export, with no emulator, no client and
 no player. Nothing here says the strike works in game.
 
-**There is no live capture of this strike.** The order comes from row names only, and is labelled
-**inferred** wherever it is used.
+**The phase order, the start slice and the slice of each phase are from a live capture** (Xbox 360, build 51539) of
+this same world, label `capture`; it is one run, so it gives an order and the slices the party moved through, not
+timings or constants. Everything else (the flow inside a phase, which squads belong to which phase) is read from row
+names and is labelled **ours** or **inferred**. An earlier version of this folder had the order from row names only;
+where the capture disagreed, the capture won.
 
 ## Layout
 
@@ -35,8 +38,9 @@ script. The script host writes the binder in memory from the rows (`synthesiseLi
 
 ## Provenance of each thing
 
-Labels: **row** = a row of the 56578 content export (a name, a type, a count); **capture** = none: no live
-capture of this strike exists, so the label is never used; **ours** = an arrangement we chose; **inferred**
+Labels: **row** = a row of the 56578 content export (a name, a type, a count); **capture** = the live capture
+(Xbox 360, build 51539) of this same world, one run: it is used for the phase order, the start slice and the
+slice of each phase, and for nothing else (no timing is taken from it); **ours** = an arrangement we chose; **inferred**
 = a reading of ours with the way to confirm it; **open value** = a number that no row or source gives, a
 placeholder of ours.
 
@@ -74,33 +78,30 @@ bundles; they are the public or ambient layers other scripts own and are not scr
 
 ## Phase order
 
-The bundle lists the phases in no order and their names carry no numbers. The order below is **inferred**
-from names:
-
-- the activity starts in slice set 0 (region `block`), whose bundle holds no phase, so
-  `overlord_hold_goto_phase` (enter the hold) is first;
-- the hold bundle lists its objectives as `objective_overlord_hold`, `objective_overlord_door_to_tank` and
-  `objective_overlord_goto_deck`: hold, then the door and the tank, then the way to the deck;
-- the deck bundle holds the volumes `pt_enter_hull` and `pt_enter_crux`: the crux comes after the deck;
-- the crux's phases follow their own names (goto, boss, post boss).
+The bundle lists the phases in no order and their names carry no numbers. The order is `capture` (Xbox 360, build 51539, this same
+world; the row-name reading of the earlier version agreed with it): the party starts in the public slice set 152 (its
+region name was not found, so the script writes its region hash `0x7DB16DB9`; slice set 0, `block`, is never visited) and
+moves 152, 96 (`hold`), 88 (`deck`), 80 (`crux`). A goto objective is active in the slice before its destination and is done by a trigger volume in the destination, so a goto phase plays in the slice it leaves. In the crux the capture shows `pf_disable_turrets` going
+active before `pf_kill_bosses` (the earlier version had the kill first, from row names).
 
 | # | Phase row | Region (slice set) | Encounter bundle | The phase |
 |---|---|---|---|---|
-| 1 | `overlord_hold_goto_phase` | `block` (0) | `enc_hold_overlord` | the engine bay squads; a goto bound to the `hold` location |
+| 1 | `overlord_hold_goto_phase` | `0x7DB16DB9` (152, public) | `enc_hold_overlord` | the engine bay squads; a goto bound to the `hold` location, done on entering slice 96 |
 | 2 | `overlord_hold_door_phase` | `hold` (96) | `enc_hold_overlord` | the hall squads and the firing line; a goto ending in its volume |
 | 3 | `overlord_hold_tank_phase` | `hold` (96) | `enc_hold_overlord` | the tank's guards, the tank and its three rounds of adds (volume `pt_tank`) |
-| 4 | `overlord_deck_goto_phase` | `deck` (88) | `enc_deck_overlord` | the deck's squads; a goto bound to the `deck` location |
-| 5 | `overlord_crux_goto_phase` | `crux` (80) | none | a goto bound to the `crux` location |
-| 6 | `overlord_crux_boss_phase` | `crux` (80) | `enc_crux_overlord` | the boss interaction, the arena volume, three Cabal rounds and the two bosses, the six device controls |
+| 4 | `overlord_deck_goto_phase` | `hold` (96) | `enc_deck_overlord` | the deck's squads; a goto bound to the `deck` location |
+| 5 | `overlord_crux_goto_phase` | `deck` (88) | none | a goto bound to the `crux` location, done on entering slice 80 |
+| 6 | `overlord_crux_boss_phase` | `crux` (80) | `enc_crux_overlord` | the boss interaction, the arena volume, the six device controls (`pf_disable_turrets`), three Cabal rounds and the two bosses (`pf_kill_bosses`) |
 | 7 | `overlord_crux_post_boss_phase` | `crux` (80) | none | `set_activity_complete()`; the lifetime's `end_game(30)` |
 
-Regions: the first phase plays in the start slice (`block`, slice set 0, as the activity table says), each
-later phase in the slice set of the place it goes to or works in. No slice change of a run is known, so this
-is **ours**, and whether the first phase should play in the start slice is open.
+Regions: the order and the slice sequence are `capture`; the slices of the goto phases follow from the goto rule and
+are **inferred** where the capture does not show them directly. Open: the engine bay's squads (`enc_hold_overlord`,
+slice set 96) are fought while the first phase is still in 152, and the boss wave starts with the controls
+(ours: the capture gives the order of the two objectives, not what starts the wave).
 
 Replay (script seconds, from the test): `overlord_hold_door_phase` begins at 44 s,
 `overlord_hold_tank_phase` 110, `overlord_deck_goto_phase` 280, `overlord_crux_goto_phase` 403,
-`overlord_crux_boss_phase` 426, `overlord_crux_post_boss_phase` 615, `activity_complete` at about 618 s with
+`overlord_crux_boss_phase` 426, `overlord_crux_post_boss_phase` 593, `activity_complete` at about 596 s with
 29 assists; nearly all of it assist waits (20 s each) where a player would be the real wait. 107 declared
 members, every one a row of its bundle with the row's type; no member is "not a row".
 
