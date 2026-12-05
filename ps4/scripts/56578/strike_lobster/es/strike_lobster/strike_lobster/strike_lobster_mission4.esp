@@ -1,0 +1,39 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_lobster\strike_lobster\strike_lobster_mission4.esp
+#
+# Phase 4, ruins_phase: the ruins. Four objectives in the order the phase's names read: go to the
+# ruins (done at its volume), the word objective (the ledge's squads), the relic objective (the
+# warp storms and the three strike waves, the party's work on the relics) and kill the squad (the
+# ultra hydra with its six guards; squad sq_boss, member __ultra_hydra). What the word and the
+# relic objectives are, beyond their names, is not in the rows and is ours: the relics (four
+# objects with shatter and well hop-ons), the three wells of light and the Vex block doors are not
+# written. The Taken set of the ruins is not written.
+
+strike_lobster_goto trigger_volume_ruins
+strike_lobster_objective word_objective
+strike_lobster_objective relic_objective
+strike_lobster_objective kill_squad_ruins
+encounter_handle enc_ruins_lobster
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    trigger_volume_ruins.announce()
+    sleep_until(trigger_volume_ruins.reached())
+    trigger_volume_ruins.finish()
+    word_objective.announce()
+    enc_ruins_lobster.begin_ledge()
+    sleep_until(enc_ruins_lobster.ledge_cleared())
+    word_objective.finish()
+    relic_objective.announce()
+    enc_ruins_lobster.begin_waves()
+    sleep_until(enc_ruins_lobster.waves_cleared())
+    relic_objective.finish()
+    kill_squad_ruins.announce()
+    enc_ruins_lobster.begin_boss()
+    sleep_until(enc_ruins_lobster.boss_cleared())
+    kill_squad_ruins.finish()

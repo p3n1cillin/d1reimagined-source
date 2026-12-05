@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_dolphin_dlc03\strike_dolphin_dlc03\strike_dolphin_dlc03_mission3.esp
+#
+# Phase 3, phase02: dome C, the scan codes. When the party has the scan codes
+# (pt_temp_scan_codes01) the door opens (o_auto_door02); at the dialogue volume (pt_dialog_70) the
+# objective is announced and the phase's squads and the two majors come; the objective ends when
+# they are down. Our reading of the rows: the phase has two kill points (ap_kill_major01 and
+# ap_kill_major02) and the encounter two major squads. The action points are not written.
+
+strike_dolphin_dlc03_objective obj_r1_s2_strike2_phase02_m1
+object o_auto_door02
+encounter_handle enc_dolphin_dome_c_dlc03
+trigger_volume tv_temp_scan_codes01
+player_trigger pt_temp_scan_codes01 bind(tv_temp_scan_codes01)
+trigger_volume tv_dialog_70
+player_trigger pt_dialog_70 bind(tv_dialog_70)
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(pt_temp_scan_codes01.is_triggered())
+    o_auto_door02.set_device_position(1)
+    sleep_until(pt_dialog_70.is_triggered())
+    obj_r1_s2_strike2_phase02_m1.announce()
+    enc_dolphin_dome_c_dlc03.begin_majors()
+    sleep_until(enc_dolphin_dome_c_dlc03.majors_cleared())
+    obj_r1_s2_strike2_phase02_m1.finish()

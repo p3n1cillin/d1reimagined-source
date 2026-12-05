@@ -33,7 +33,8 @@ export class World {
     this.j = load(world);
   }
   bundle(name) {
-    const id = fnv1(name);
+    // a name (its FNV-1 is the group id) or, for a bundle no name was found for, the group id itself
+    const id = typeof name === "number" ? name >>> 0 : fnv1(name);
     const b = this.j.bundles.find((x) => (x.bundle >>> 0) === id);
     if (!b) throw new Error(`no bundle ${name}`);
     return b;

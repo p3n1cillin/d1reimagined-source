@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_oyster\strike_oyster\strike_oyster_mission2.esp
+#
+# Phase 2, phase_moonthrone_main: the moon throne. One goto objective (the ketch, done at its
+# volume) and the throne's player trigger (pt_to_moonthrone, tv_to_moonthrone, the way in). The
+# captain, the vandals, snipers, sword vandals and majors fight from the start volume, the ships'
+# crews (melee, captains, snipers) from the advanced volume, and the boss stands once the party is
+# at the teleport entry. Which of these is before the ketch and which after is not in the rows and
+# is ours. The non-combat boss, the teleporter objects, the turret prefab, the dropship's path and
+# the boss-flee performance are not written.
+
+strike_oyster_goto ketch_trigger_volume_objective
+encounter_handle bundle_cc212d95
+trigger_volume tv_to_moonthrone
+player_trigger pt_to_moonthrone bind(tv_to_moonthrone)
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(pt_to_moonthrone.is_triggered())
+    ketch_trigger_volume_objective.announce()
+    bundle_cc212d95.begin_guard()
+    sleep_until(bundle_cc212d95.guard_cleared())
+    sleep_until(ketch_trigger_volume_objective.reached())
+    ketch_trigger_volume_objective.finish()
+    bundle_cc212d95.begin_boss()
+    sleep_until(bundle_cc212d95.boss_cleared())

@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_lobster\strike_lobster\strike_lobster_mission5.esp
+#
+# Phase 5, end_phase: the end of the strike. The phase row holds nothing but its utilities row;
+# when the ultra hydra is down the strike is complete and the lifetime ends the game after the
+# results (30 follows the #506 scripts' usage, e.g. cosmo_portal_2, which this folder follows,
+# unverified; the restored scripts were not read for this folder).
+
+
+
+script init(): pass
+
+script complete():
+    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)  # the #506 scripts' usage (e.g. cosmo_portal_2), unverified; the restored scripts were not read
+
+script main():
+    sleep(3)
+    set_activity_complete()

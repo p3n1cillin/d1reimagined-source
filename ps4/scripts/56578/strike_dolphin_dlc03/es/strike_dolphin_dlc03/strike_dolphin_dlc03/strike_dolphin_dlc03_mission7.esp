@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_dolphin_dlc03\strike_dolphin_dlc03\strike_dolphin_dlc03_mission7.esp
+#
+# Phase 7, phase05: the Hive dome. Two goto objectives, both done at their volumes: the first with
+# the ground Hive (three squads and their reinforcements) and the second with the hillside (Hive,
+# wizards, six exploder thralls, a boomer, cleavers) and the Fallen of the hill (initial, hall
+# ambush, ledge, skirmish, two ogres, Hive and a skiff), which come at the encounter's volumes.
+# The skiff's commands, the flame sequences and the reinforcement timer are not written.
+
+strike_dolphin_dlc03_goto obj_r1_s2_strike2_phase05_m1
+strike_dolphin_dlc03_goto obj_r1_s2_strike2_phase05_m1_1
+encounter_handle enc_dolphin_dome_hive_dlc03
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    obj_r1_s2_strike2_phase05_m1.announce()
+    enc_dolphin_dome_hive_dlc03.begin_ground()
+    sleep_until(obj_r1_s2_strike2_phase05_m1.reached())
+    obj_r1_s2_strike2_phase05_m1.finish()
+    obj_r1_s2_strike2_phase05_m1_1.announce()
+    enc_dolphin_dome_hive_dlc03.begin_hillside()
+    sleep_until(obj_r1_s2_strike2_phase05_m1_1.reached())
+    obj_r1_s2_strike2_phase05_m1_1.finish()
+    sleep_until(enc_dolphin_dome_hive_dlc03.hillside_cleared())

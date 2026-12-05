@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_oyster\strike_oyster\strike_oyster_mission3.esp
+#
+# Phase 3, phase_moonbay_eye: the moon bay, the eye. One goto objective (the eye, done at its
+# volume). The eye's squads (sword vandals, the bouncer captain, snipers, shock vandals, shanks,
+# dagger dregs and the bait) fight from the eye start volume (pt_eye_start), then the exit dregs,
+# then the eye's boss must fall. The eye's _alt squads are not written. The phase row holds no
+# location row; its region is the moon bay's (inferred).
+
+strike_oyster_goto eye_trigger_volume_objective
+encounter_handle bundle_f35bc347
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    eye_trigger_volume_objective.announce()
+    bundle_f35bc347.begin_eye()
+    sleep_until(eye_trigger_volume_objective.reached())
+    eye_trigger_volume_objective.finish()
+    sleep_until(bundle_f35bc347.eye_cleared())
