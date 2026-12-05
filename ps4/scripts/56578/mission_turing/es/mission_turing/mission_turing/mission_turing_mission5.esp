@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_turing\mission_turing\mission_turing_mission5.esp
+#
+# Phase 5, clear_taken_mind_a_phase: clearing the Taken. One objective, clear_taken (no trigger of
+# its own). Ours: it is done once the entry's two snipers one run of the live capture serves
+# (entry_upper_sniper_squad, entry_lower_sniper_squad) are dead; which squads it counts is not
+# observed. The phase's volume (clear_taken_volume) is not written.
+
+mission_turing_objective clear_taken
+encounter_handle bundle_5e50029c
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    clear_taken.announce()
+    sleep_until(bundle_5e50029c.entry_cleared())
+    clear_taken.finish()

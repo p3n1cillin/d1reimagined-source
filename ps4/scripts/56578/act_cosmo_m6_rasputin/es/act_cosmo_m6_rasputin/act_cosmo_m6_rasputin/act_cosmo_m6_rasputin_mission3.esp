@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_cosmo_m6_rasputin\act_cosmo_m6_rasputin\act_cosmo_m6_rasputin_mission3.esp
+#
+# Phase 3, phase_rasputin_boss: the boss. One objective, kill (no trigger rows; sparse frames in
+# the capture, which shows slice 136 for it). The boss is the two wizards one run of the live
+# capture serves (squads sq_omnigul and sq_omnigul_watch of the boss bundle): the objective is
+# done once both are dead (ours; what else counts is not observed). The invulnerability hop-on and
+# filter (ho_invulnerable, of_omnigul_invulnerable), the minion waves and the enforcers are not
+# written.
+
+act_cosmo_m6_rasputin_objective sp_objective_kill
+location rasputin
+encounter_handle enc_rasputin_m6
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sp_objective_kill.announce()
+    enc_rasputin_m6.begin_boss()
+    sleep_until(enc_rasputin_m6.boss_cleared())
+    sp_objective_kill.finish()

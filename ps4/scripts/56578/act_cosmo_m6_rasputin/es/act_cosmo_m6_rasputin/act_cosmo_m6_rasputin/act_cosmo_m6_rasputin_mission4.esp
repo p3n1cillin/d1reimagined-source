@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_cosmo_m6_rasputin\act_cosmo_m6_rasputin\act_cosmo_m6_rasputin_mission4.esp
+#
+# Phase 4, phase_rasputin_final: the end of the mission. Inferred: the bundle has this fourth
+# phase row with a goto objective (sp_objective_goto_terminal, trigger pt_end) that the capture
+# NEVER shows; the activity completes after the boss phase in that run with no such objective. The
+# script therefore announces no objective here: the phase starts after the boss, waits a short
+# time and completes the activity. Whether the objective exists in play, and what it needs, is
+# open. The lifetime then ends the game after the results (30 follows the #506 scripts' usage,
+# unverified; the restored scripts were not read for this folder).
+
+
+
+script init(): pass
+
+script complete():
+    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)  # the #506 scripts' usage (e.g. cosmo_portal_2), unverified; the restored scripts were not read
+
+script main():
+    sleep(3)  # ours
+    set_activity_complete()

@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_turing\mission_turing\mission_turing_mission4.esp
+#
+# Phase 4, chase_echo_checkpoint_mind_a_phase: the checkpoint of the chase. One objective, goto
+# the door charge (a volume with its own trigger), in the order one run of the live capture shows.
+# The checkpoint itself is not written.
+
+mission_turing_goto goto_door_charge
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    goto_door_charge.announce()
+    sleep_until(goto_door_charge.reached())
+    goto_door_charge.finish()

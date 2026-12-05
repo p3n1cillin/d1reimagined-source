@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_turing\mission_turing\mission_turing_mission6.esp
+#
+# Phase 6, open_door_mind_a_phase: opening the door. One objective of the phase is seen in the
+# capture, goto the elevator (a volume with its own trigger); the activity completes after it. The
+# phase's goto_door and malice objectives (and the vault trigger, the ghost links and the door
+# device) are NEVER seen in that run and are not scripted (open). The script waits a short time
+# after the elevator objective and completes the activity. The lifetime then ends the game after
+# the results (30 follows the #506 scripts' usage, unverified; the restored scripts were not read
+# for this folder).
+
+mission_turing_goto goto_elevator
+
+script init(): pass
+
+script complete():
+    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)  # the #506 scripts' usage (e.g. cosmo_portal_2), unverified; the restored scripts were not read
+
+script main():
+    goto_elevator.announce()
+    sleep_until(goto_elevator.reached())
+    goto_elevator.finish()
+    sleep(3)  # ours
+    set_activity_complete()
