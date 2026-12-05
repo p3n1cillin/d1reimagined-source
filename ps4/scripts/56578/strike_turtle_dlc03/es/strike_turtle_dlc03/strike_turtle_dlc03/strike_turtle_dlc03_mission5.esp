@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_turtle_dlc03\strike_turtle_dlc03\strike_turtle_dlc03_mission5.esp
+#
+# Phase 5, phase04: the ogre. One objective ("go ogre"): announced on the way; the boss fight
+# starts at the chamber's boss-load volume (pt_loadboss01) after the chamber entrance
+# (pt_chamber_entrance01): the ogre (squad sq_bossbattle_boss01, member __ogre) with the Hive,
+# snipers, ground squads, shriekers and the sword knights, and the reinforcement waves. The
+# ogre-roar volume (pt_ogreroar03) and the wormway trigger (pt_wormway) are not used.
+
+strike_turtle_dlc03_objective pf_go_ogre
+encounter_handle enc_turtle_wormway_dlc03
+trigger_volume tv_chamber_entrance01
+player_trigger pt_chamber_entrance01 bind(tv_chamber_entrance01)
+trigger_volume tv_loadboss01
+player_trigger pt_loadboss01 bind(tv_loadboss01)
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_go_ogre.announce()
+    sleep_until(pt_chamber_entrance01.is_triggered())
+    sleep_until(pt_loadboss01.is_triggered())
+    enc_turtle_wormway_dlc03.begin_boss()
+    sleep_until(enc_turtle_wormway_dlc03.boss_cleared())
+    pf_go_ogre.finish()

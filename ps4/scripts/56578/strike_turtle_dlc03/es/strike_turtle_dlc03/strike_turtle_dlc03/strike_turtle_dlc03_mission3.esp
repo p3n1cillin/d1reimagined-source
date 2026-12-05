@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_turtle_dlc03\strike_turtle_dlc03\strike_turtle_dlc03_mission3.esp
+#
+# Phase 3, phase02: the lower citadel. One goto objective (to the lower citadel's entrance), done
+# at its volume; the hall, the floor, the balcony, the skiff ambush and the blockers fight on the
+# way and the phase waits for them to be down. The two ogre-roar lines (moon_portal2_ogreroar01
+# and 02) are not used.
+
+strike_turtle_dlc03_goto pf_tv_lowercitadel_entrance
+encounter_handle enc_turtle_lowercitadel_dlc03
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_tv_lowercitadel_entrance.announce()
+    enc_turtle_lowercitadel_dlc03.begin_hall()
+    sleep_until(pf_tv_lowercitadel_entrance.reached())
+    pf_tv_lowercitadel_entrance.finish()
+    sleep_until(enc_turtle_lowercitadel_dlc03.lower_cleared())

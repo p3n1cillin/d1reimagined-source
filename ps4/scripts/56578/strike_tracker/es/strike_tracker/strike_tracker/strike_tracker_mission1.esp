@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_tracker\strike_tracker\strike_tracker_mission1.esp
+#
+# Phase 1, fallen_northerntides_phase: to and through the Northern Tides. Once the party is ready
+# the activity goes live and the first objective points at the Northern Tides (its trigger has no
+# volume row: it is bound to the phase's location row, northern_tides). The Vex, the cyclops, the
+# Taken and the cave stand on the way and are driven by the encounter's own triggers. The second
+# objective (the tracker door, rows with no trigger of their own) is done when the party reaches
+# the gate (pt_gate). The order is ours (row names only).
+
+strike_tracker_goto_area pf_obj_goto_northerntides
+strike_tracker_objective pf_tracker_door_obj
+location northern_tides
+encounter_handle strike_tracker_northerntides
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    pf_obj_goto_northerntides.bind_area(northern_tides)
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    pf_obj_goto_northerntides.announce()
+    strike_tracker_northerntides.begin_approach()
+    sleep_until(pf_obj_goto_northerntides.reached())
+    pf_obj_goto_northerntides.finish()
+    pf_tracker_door_obj.announce()
+    sleep_until(strike_tracker_northerntides.approach_cleared())
+    sleep_until(strike_tracker_northerntides.at_gate())
+    pf_tracker_door_obj.finish()

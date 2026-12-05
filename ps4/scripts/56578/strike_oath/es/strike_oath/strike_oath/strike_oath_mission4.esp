@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_oath\strike_oath\strike_oath_mission4.esp
+#
+# Phase 4, phase_gotosilo: to the silo. One goto objective (the Fallen variant,
+# pobj_gotosilo_fallen), done when a player is in the phase's silo monitor (pm_silo). The Hive
+# variant (pobj_gotosilo_hive) is not written.
+
+player_objective pobj_gotosilo_fallen
+player_monitor pm_silo
+
+script init(): pass
+
+script complete(): pass
+
+def show(o):
+    o.set_incoming()
+    o.set_active()
+
+def done(o):
+    o.set_complete()
+    o.clear()
+
+script main():
+    show(pobj_gotosilo_fallen)
+    sleep_until(pm_silo.test_any_inside())
+    done(pobj_gotosilo_fallen)

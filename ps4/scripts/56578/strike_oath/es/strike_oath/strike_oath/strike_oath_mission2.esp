@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_oath\strike_oath\strike_oath_mission2.esp
+#
+# Phase 2, phase_hubbunker: the bunker. Two objectives: the bunker itself (the Fallen outside,
+# then inside, with the two ambushes at the side halls) and then the way to the mid-boss, which is
+# done when the party is at the inner door (the encounter's pm_inner_door). The outer and inner
+# lock triggers of the phase (the doors' messages) and the fake door action point are not written.
+
+player_objective pobj_hubbunker
+player_objective pobj_gotomidboss
+encounter_handle enc_oath_bunker
+
+script init(): pass
+
+script complete(): pass
+
+def show(o):
+    o.set_incoming()
+    o.set_active()
+
+def done(o):
+    o.set_complete()
+    o.clear()
+
+script main():
+    show(pobj_hubbunker)
+    enc_oath_bunker.begin_outside()
+    sleep_until(enc_oath_bunker.outside_cleared())
+    enc_oath_bunker.begin_inside()
+    sleep_until(enc_oath_bunker.inside_cleared())
+    done(pobj_hubbunker)
+    show(pobj_gotomidboss)
+    sleep_until(enc_oath_bunker.at_inner_door())
+    done(pobj_gotomidboss)

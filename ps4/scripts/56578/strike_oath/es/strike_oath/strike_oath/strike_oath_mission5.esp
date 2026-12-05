@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_oath\strike_oath\strike_oath_mission5.esp
+#
+# Phase 5, phase_hubsilo: the silo. One kill objective: the four silo stages and their rooms, each
+# opened by the next volume (pt_silo2 to pt_silo4); the phase ends when the party reaches the boss
+# door's lock (pt_oath_locked_boss). The getting-hivey trigger (pt_oath_getting_hivey) is a
+# message and is not written.
+
+player_objective pobj_hubsilo
+encounter_handle enc_oath_silo
+trigger_volume tv_oath_locked_boss
+player_trigger pt_oath_locked_boss bind(tv_oath_locked_boss)
+
+script init(): pass
+
+script complete(): pass
+
+def show(o):
+    o.set_incoming()
+    o.set_active()
+
+def done(o):
+    o.set_complete()
+    o.clear()
+
+script main():
+    show(pobj_hubsilo)
+    enc_oath_silo.begin_silo()
+    sleep_until(enc_oath_silo.silo_cleared())
+    sleep_until(pt_oath_locked_boss.is_triggered())
+    done(pobj_hubsilo)

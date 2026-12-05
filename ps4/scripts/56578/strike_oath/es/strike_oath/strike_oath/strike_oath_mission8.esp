@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_oath\strike_oath\strike_oath_mission8.esp
+#
+# Phase 8, phase_outro: the end of the strike. The phase row carries nothing; when the boss is
+# down the strike is complete and the lifetime ends the game after the results (30 follows the
+# restored scripts' usage, unverified).
+
+
+
+script init(): pass
+
+script complete():
+    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)  # convention from the restored scripts, unverified
+
+script main():
+    sleep(3)
+    set_activity_complete()

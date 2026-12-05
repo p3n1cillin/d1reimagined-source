@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_oath\strike_oath\strike_oath_mission3.esp
+#
+# Phase 3, phase_midboss: the mid-boss. One kill objective (the Fallen variant,
+# pobj_midboss_fallen): the captain and his adds. The Hive variant (pobj_midboss_hive, the _b
+# squads with a wizard) is not written.
+
+player_objective pobj_midboss_fallen
+encounter_handle enc_oath_bunker
+
+script init(): pass
+
+script complete(): pass
+
+def show(o):
+    o.set_incoming()
+    o.set_active()
+
+def done(o):
+    o.set_complete()
+    o.clear()
+
+script main():
+    show(pobj_midboss_fallen)
+    enc_oath_bunker.begin_midboss()
+    sleep_until(enc_oath_bunker.midboss_cleared())
+    done(pobj_midboss_fallen)
