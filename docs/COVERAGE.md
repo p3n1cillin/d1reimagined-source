@@ -110,19 +110,19 @@ exists but stream K's replay did not cover the world.
 | Scourge of Winter | 191, 192, 525, 583 | story | `act_venus_m06_ketch` | cross-checked | stub | – | none |
 | Eye of a Gate Lord | 193, 194, 526, 584 | story | `act_venus_m07_northern_tides` | cross-checked | written | 1/5, no end | none |
 | A Key Awaits | 195 | cinematic | `act_cinematic_queen_102` | cross-checked | stub | – | none |
-| Exclusion Zone | 196, 197, 618 | story | `act_mars_m01_valley` | cross-checked | written | 3/6, no end | none |
+| Exclusion Zone | 196, 197, 618 | story | `act_mars_m01_valley` | cross-checked | written | 3/6, no end | whole in game with the lab assist, 18 releases (mw196h, 5 Dec) |
 | The Buried City | 198, 199, 527, 585 | story | `act_mars_m03_penthouse` | cross-checked | stub | – | none |
 | The Garden's Spire | 200, 201, 528, 586 | story | `act_mars_m05_warbase` | cross-checked | written | 3/9, no end | none |
-| A Rising Tide | 202, 203, 529, 587 | story | `act_mars_m06_subway` | cross-checked | written | 2/8, no end | none |
+| A Rising Tide | 202, 203, 529, 587 | story | `act_mars_m06_subway` | cross-checked | written | 2/8, no end | whole in game with the lab assist, 21 releases (mw202h, 5 Dec) |
 | The Black Garden | 204, 205, 530, 588 | story | `act_mars_m07_lowergarden` | cross-checked | written | 4/10, no end | whole in game with the lab assist (mw204, 4 Dec) |
 | A Hero's Return | 206 | cinematic | `cine_end` | cross-checked | stub | – | none |
-| Fist of Crota | 207, 208, 611 | story | `quest_bonzo_dlc01` | cross-checked | written | 2/2, no end | none |
+| Fist of Crota | 207, 208, 611 | story | `quest_bonzo_dlc01` | cross-checked | written | 2/2, no end | whole in game with the lab assist (mw207h45, mw207h150, and mw207fix, mw207fix2 from #504 with no lab hold, 5 Dec) |
 | Siege of the Warmind | 209, 210, 531, 589 | story | `act_cosmo_m6_rasputin` | cross-checked | stub | – | none |
 | The Wakening | 211, 212, 532, 590 | story | `act_moon_m7_selection` | cross-checked | stub | – | none |
 | Ritual of Sacrifice | 213, 612 | quest | `quest_screw_dlc01` | generated | none (start-only stub) | – | none |
 | A Kell Rising | 214, 215, 613 | story | `mission_pursuit` | cross-checked | written | 5/5, ends | none |
 | The Ruling House | 216, 217, 533, 591 | story | `mission_pact` | cross-checked | written | 5/5, ends (one thread failure: a BullShcript hash collision) | none |
-| Queen's Ransom | 218, 219, 534, 592 | story | `mission_traitor` | cross-checked | written | 2/6, no end | none |
+| Queen's Ransom | 218, 219, 534, 592 | story | `mission_traitor` | cross-checked | written | 2/6, no end | whole in game with the lab assist, 32 releases (mw218h, 5 Dec) |
 | The Silent Fang | 220, 221, 614 | story | `quest_infidel` | cross-checked | written | 3/4, no end | none |
 | The Archon-Slayer | 222 | quest | `quest_nightcrawler` | generated | none (start-only stub) | – | none |
 | Wolves' Gambit | 223, 224, 615 | story | `quest_safari` | cross-checked | written | 3/5, no end | whole in game with the lab assist (mw223d, 4 Dec) |
@@ -212,7 +212,7 @@ one unnamed cinematic (233). They play a video or launch another activity.
 | Vault of Glass | partial | world generated (the client's table and the 2014 table agree, start 120); script a start-only stub; encounters community | as above | #313, #314 | none | No capture. |
 | Crota's End | partial | capture (encounter sequence; world cross-checked); encounters community | as above | #313, #314 | none | Which segment is which encounter is our reading. |
 | King's Fall | partial | world verified (the client's table: `raid_epiphany`); encounters community | as above | #313, stream Q | none | No script (a start-only stub on content) and no capture; the start is a stand-in (slice set 0). |
-| Wrath of the Machine | partial | world verified (the client's table: `raid_promise`); encounters community | as above | #313, stream Q | none | No script (a start-only stub on content) and no capture; the start is a stand-in (slice set 0). |
+| Wrath of the Machine | partial | world verified (the client's table: `raid_promise`); encounters community | as above | #313, stream Q | native with the lab assist (synthetic, nobody played it): whole, phases 0 to 9, 77 releases (wotmh1, 5 Dec) | The script follows the content rows. No capture; the start is a stand-in (slice set 0). Seven phases ran in another bubble than the client's slice and it still completed. |
 | Raid loot | partial | community (Cryptarch loot tables, item hashes only) | `D1_REWARDS=1` | #311, #313 | unit | – |
 | Difficulties and Age of Triumph challenges | no | – | – | – | none | Needs evidence. |
 
@@ -404,10 +404,10 @@ Each row names `bungie_architecture` (who owned it in live D1), `source` (the re
 | Id | System | State | Evidence | Next step | Bungie architecture | Source | Module |
 |---|---|---|---|---|---|---|---|
 | sys-signon | Platform sign-on and content manifest | works in game | every lab run (docs/COVERAGE.md section 1) | none | unknown (a Bungie-side service; the GDC note names only a world server for characters and progression) | unknown | ps4/d1-server/crates/d1-responder/src/main.rs |
-| sys-story | Story missions | partial | fourteen whole with the lab assist by 5 Dec (mw168, mw174, mw180, mw204, mw223d, me214y, mw184, mw200, mw170, mw216c, mw193b, mw220b, mw172b, mw176b), Cayde's Stash too (cs1); Fist of Crota's whole run crashed in slice loading (mw207); cinematics 165, 167, 186 play; others offline or stub | replace the assist with played runs; author missing scripts (see activity rows) | Mission activity host (one per fireteam, in Bungie's data centre) | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-activity-host/src/script_bridge.rs, tools/script-host |
+| sys-story | Story missions | partial | eighteen whole with the lab assist by 5 Dec (mw168, mw174, mw180, mw204, mw223d, me214y, mw184, mw200, mw170, mw216c, mw193b, mw220b, mw172b, mw176b, mw218h, mw202h, mw196h, mw207fix), Cayde's Stash too (cs1); cinematics 165, 167, 186 play; others offline or stub | replace the assist with played runs; author missing scripts (see activity rows) | Mission activity host (one per fireteam, in Bungie's data centre) | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-activity-host/src/script_bridge.rs, tools/script-host |
 | sys-cine | Cinematics | partial | 165, 167 and 186 play start to finish; others unrun | bind and run the remaining cinematic rows | Mission activity host (one per fireteam, in Bungie's data centre) | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-activity-host/src/script_bridge.rs |
-| sys-strikes | Strikes (incl. Nightfall and Heroic playlists) | partial | two whole with the assist: The Summoning Pits (me83b), The Shadow Thief (mw84b); Devils' Lair ending only; playlists offline only | whole runs of the other strikes; Nightfall modifiers | Mission activity host (one per fireteam, in Bungie's data centre); the Bungie service side: unknown | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-activity-host/src/encounter_framework.rs, activity_driver.rs |
-| sys-raids | Raids (Vault of Glass, Crota's End, King's Fall, Wrath of the Machine) | partial | Crota's End whole (ce1); King's Fall past the permission gate (pg160d1), kf3 loaded; Vault of Glass refused by the gate (vog1); WotM unrun | solve the permission gates; finish the raids | Mission activity host (one per fireteam, in Bungie's data centre) | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-activity-host/src/encounter_framework.rs, checkpoints.rs |
+| sys-strikes | Strikes (incl. Nightfall and Heroic playlists) | partial | three whole with the assist: The Summoning Pits (me83b), The Shadow Thief (mw84b), The Devils' Lair (mw78h, 5 Dec); The Undying Mind crashes in world even with the hold (mw82h); playlists offline only | whole runs of the other strikes; Nightfall modifiers | Mission activity host (one per fireteam, in Bungie's data centre); the Bungie service side: unknown | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-activity-host/src/encounter_framework.rs, activity_driver.rs |
+| sys-raids | Raids (Vault of Glass, Crota's End, King's Fall, Wrath of the Machine) | partial | two whole with the assist: Crota's End (ce1) and Wrath of the Machine (wotmh1, 5 Dec); King's Fall and Vault of Glass ran every phase in earlier runs, but their whole runs with the hold ended in a silent emulator exit (kfh1, vogh1) | solve the permission gates; finish the raids | Mission activity host (one per fireteam, in Bungie's data centre) | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-activity-host/src/encounter_framework.rs, checkpoints.rs |
 | sys-raid-hard | Raid Normal and Hard difficulties | stub | the Hard rows (13, 14, 16, 161, 381, 619 to 626) are separate indices; no difficulty-specific content served | read the Hard modifiers from content; wire them in the framework | unknown (a Bungie-side service; the GDC note names only a world server for characters and progression) | unknown | ps4/d1-server/crates/d1-activity-host/src/encounter_framework.rs |
 | sys-aot | Age of Triumph (raid challenges, Triumph rows) | missing | Age of Triumph credits rows (571, 572) name no world; challenges not built | needs evidence of the challenge rules; unknown owner | unknown (a Bungie-side service; the GDC note names only a world server for characters and progression) | unknown | ps4/d1-server/crates/d1-activity-host/src/encounter_framework.rs |
 | sys-patrol | Patrol per destination (Cosmodrome, Moon, Venus, Mars, Dreadnaught, Plaguelands) | offline only | public host and instances unit-tested; Restoration public start seen natively | enter each patrol natively; Taken spawn cycles; chests | Bubble activity host (one per public bubble instance) | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-activity-host/src/public_host.rs, open_world.rs |
@@ -479,8 +479,8 @@ Every index is grouped by kind and state. Per-index evidence, next step and arch
 | patrol / offline only | 9 | 9-11, 93-97, 424 |
 | patrol / missing | 1 | 8 |
 | quest / stub | 38 | 213, 222, 225-228, 237, 243-253, 256-258, 261-267, 339, 457-460, 535, 539, 541, 543-544 |
-| raid / partial | 2 | 15, 160 |
-| raid / offline only | 15 | 12-14, 16, 161, 380-381, 619-626 |
+| raid / partial | 3 | 15, 160, 380 |
+| raid / offline only | 14 | 12-14, 16, 161, 381, 619-626 |
 | social / offline only | 20 | 0-7, 39-40, 162, 383, 397-399, 550-554 |
 | story / partial | 22 | 164, 166, 168, 170, 172, 174, 176, 180, 184, 193, 196, 200, 202, 204, 207, 214, 216, 218, 220, 223, 241, 606 |
 | story / offline only | 85 | 169, 171, 173, 175, 177-179, 181-183, 185, 187-192, 194, 197-199, 201, 203, 205, 208-212, 215, 217, 219, 221, 224, 235-236, 242, 276, 520-534, 536, 538, 548, 578-593, 595, 599, 607-611, 613-618 |
@@ -492,7 +492,7 @@ Every index is grouped by kind and state. Per-index evidence, next step and arch
 | strike / missing | 6 | 71, 425, 461, 483, 505, 627 |
 | strike-playlist / offline only | 33 | 280-287, 298-299, 301, 311-331, 342 |
 
-Activity counts: works in game 3, partial 28, offline only 304, stub 205, missing 113. Total 653.
+Activity counts: works in game 3, partial 29, offline only 303, stub 205, missing 113. Total 653.
 
 
 ## Summary counts
