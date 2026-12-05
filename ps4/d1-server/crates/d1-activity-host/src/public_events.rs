@@ -111,6 +111,70 @@ pub fn schedule_for(bundle: u32) -> Option<&'static EventSchedule> {
     PLACEHOLDER_SCHEDULE.iter().find(|s| s.bundle == bundle)
 }
 
+/// The Court of Oryx's own rows in the 56578 export of `hiveship_patrols_1` (activity 94, Patrol the
+/// Dreadnaught): one bundle, whose groups are named `ring_of_blood_*` (the encounter variants, with
+/// `court_t1_t2_music` / `court_t3_music` sequences and `thrall_t1_squad` / `ogre_t1..t3_squad`
+/// rows), `statue_a`..`statue_d` (each with a `rune_object`) and `gateway`. Read from the export's
+/// row names only: that these are the Court is the names' reading (court / rune / tier), and what
+/// the scripts do is not read here.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CourtOfOryxStub {
+    /// The world the bundle is in.
+    pub world: &'static str,
+    /// The bundle's hash, as the export gives it.
+    pub bundle: u32,
+    /// The group names holding the encounter variants, as the export gives them.
+    pub encounter_groups: &'static [&'static str],
+    /// The group names holding the rune statues.
+    pub rune_groups: &'static [&'static str],
+}
+
+pub const COURT_OF_ORYX_STUB: CourtOfOryxStub = CourtOfOryxStub {
+    world: "hiveship_patrols_1",
+    bundle: 3_233_183_187,
+    encounter_groups: &[
+        "ring_of_blood_core", "ring_of_blood_general", "ring_of_blood_3wizards", "ring_of_blood_taken_friends",
+        "ring_of_blood_taken_shields", "ring_of_blood_teleporter", "ring_of_blood_teleporter_general",
+        "ring_of_blood_teleporter_taken_friends", "ring_of_blood_tough_ogre", "ring_of_blood_turret_ogre",
+        "ring_of_blood_ogre_3wizards", "ring_of_blood_ogre_general", "ring_of_blood_ogre_taken_friends",
+        "ring_of_blood_shields_3wizards", "ring_of_blood_shields_general", "ring_of_blood_shields_taken_friends",
+        "ring_of_blood_mini_crota", "ring_of_blood_vestige", "ring_of_blood_aod_floor",
+    ],
+    rune_groups: &["statue_a", "statue_b", "statue_c", "statue_ab", "statue_abc", "statue_d"],
+};
+
+/// `D1_AH_COURT_OF_ORYX_STUB=1`: the host recognises the Court of Oryx bundle and says what is not
+/// built. Off by default; with it off [`court_of_oryx_stub_for`] finds nothing and no schedule or
+/// event changes.
+pub fn court_of_oryx_stub_enabled() -> bool {
+    std::env::var("D1_AH_COURT_OF_ORYX_STUB").is_ok_and(|v| v == "1")
+}
+
+/// The stub entry for a bundle, only while the knob is on.
+pub fn court_of_oryx_stub_for(bundle: u32) -> Option<&'static CourtOfOryxStub> {
+    (court_of_oryx_stub_enabled() && bundle == COURT_OF_ORYX_STUB.bundle).then_some(&COURT_OF_ORYX_STUB)
+}
+
+/// The `stub:` line for the entry.
+pub fn court_of_oryx_stub_line(s: &CourtOfOryxStub) -> String {
+    format!(
+        "stub: Court of Oryx bundle {:#010x} of world {} ({} encounter groups, {} rune groups) - rune summons and tier bosses not built",
+        s.bundle, s.world, s.encounter_groups.len(), s.rune_groups.len()
+    )
+}
+
+/// Log the stub line if `bundle` is the Court's and the knob is on. For the host to call where it
+/// starts a public instance's bundles.
+pub fn note_court_of_oryx_stub(bundle: u32) -> bool {
+    match court_of_oryx_stub_for(bundle) {
+        Some(s) => {
+            tracing::warn!("{}", court_of_oryx_stub_line(s));
+            true
+        }
+        None => false,
+    }
+}
+
 /// ⭐ **The interface to the mission-script bridge (stream A2).** A bubble host asks the bridge to
 /// run its bundles' scripts and to start or stop an event; the bridge reports back through
 /// [`PublicEventRunner::on_script_finished`] and [`PublicEventRunner::on_engagement`]. Kept here as
@@ -391,6 +455,22 @@ mod tests {
     }
 
     const HOST: u64 = 0xD1A0_0000_0000_0002;
+
+    #[test]
+    fn the_court_of_oryx_stub_is_named_and_only_found_with_its_knob() {
+        // The knob is read from the environment: this test only runs the off case in-process.
+        let line = court_of_oryx_stub_line(&COURT_OF_ORYX_STUB);
+        assert!(line.starts_with("stub: Court of Oryx"), "{line}");
+        assert!(line.contains("rune summons and tier bosses not built"), "{line}");
+        assert!(line.contains("0xc0b675d3") && line.contains("hiveship_patrols_1"), "{line}");
+        assert!(COURT_OF_ORYX_STUB.encounter_groups.iter().all(|g| g.starts_with("ring_of_blood")));
+        assert!(COURT_OF_ORYX_STUB.rune_groups.iter().all(|g| g.starts_with("statue_")));
+        if std::env::var_os("D1_AH_COURT_OF_ORYX_STUB").is_none() {
+            assert!(court_of_oryx_stub_for(COURT_OF_ORYX_STUB.bundle).is_none(), "default off");
+            assert!(!note_court_of_oryx_stub(COURT_OF_ORYX_STUB.bundle));
+        }
+        assert!(schedule_for(COURT_OF_ORYX_STUB.bundle).is_none(), "the stub adds no schedule: nothing runs");
+    }
 
     #[test]
     fn the_placeholder_schedule_covers_the_captured_event_bundles() {
