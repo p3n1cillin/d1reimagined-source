@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_starfish\strike_starfish\strike_starfish_mission5.esp
+#
+# Phase 5, phase04: the blast furnace. One kill objective ("eliminate fallen"): the ground Fallen,
+# the shanks, the anti-cheese squad and the tank with its dropship. The door object is placed
+# while they stand and removed when they are down; the phase ends when the party reaches the
+# ship's entry volume (pt_d9_ship_entry). The dialogue trigger (pt_play_s01_x100_s01_x110) is not
+# used.
+
+strike_starfish_objective obj_s1_phase04_m1
+object o_cosmo_strike01_door01
+encounter_handle enc_blast_starfish
+trigger_volume tv_d9_ship_entry
+player_trigger pt_d9_ship_entry bind(tv_d9_ship_entry)
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    o_cosmo_strike01_door01.create()
+    obj_s1_phase04_m1.announce()
+    enc_blast_starfish.begin_blast()
+    sleep_until(enc_blast_starfish.blast_cleared())
+    o_cosmo_strike01_door01.delete_object()
+    obj_s1_phase04_m1.finish()
+    sleep_until(pt_d9_ship_entry.is_triggered())

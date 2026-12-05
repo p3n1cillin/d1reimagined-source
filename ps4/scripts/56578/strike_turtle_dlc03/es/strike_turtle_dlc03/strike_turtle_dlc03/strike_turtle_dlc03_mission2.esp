@@ -1,0 +1,50 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_turtle_dlc03\strike_turtle_dlc03\strike_turtle_dlc03_mission2.esp
+#
+# Phase 2, phase01: the upper citadel. The overlook and the lower hall's Hive squads stand first
+# (at their skirmish volumes); then the countdown objective (survive) runs three rounds of waves
+# from the left, the right and the rear, each announced by its line (moon_portal2_wave_announce1
+# to 3); then the player objective po_kill_reinforcements shows and the wave boss (an ogre with
+# two more) must fall. The countdown's encounter binding (a timer row) is not used: how long the
+# countdown runs is not in the rows. The Fallen variant of the waves (_fallen squads) is not
+# written.
+
+strike_turtle_dlc03_objective pf_countdown_survive
+player_objective po_kill_reinforcements
+encounter_handle enc_turtle_uppercitadel_dlc03
+sequence moon_portal2_wave_announce1
+sequence moon_portal2_wave_announce2
+sequence moon_portal2_wave_announce3
+
+script init(): pass
+
+script complete(): pass
+
+def show(o):
+    o.set_incoming()
+    o.set_active()
+
+def done(o):
+    o.set_complete()
+    o.clear()
+
+script main():
+    pf_countdown_survive.announce()
+    enc_turtle_uppercitadel_dlc03.begin_hall()
+    sleep_until(enc_turtle_uppercitadel_dlc03.hall_cleared())
+    moon_portal2_wave_announce1.start()
+    enc_turtle_uppercitadel_dlc03.begin_round1()
+    sleep_until(enc_turtle_uppercitadel_dlc03.round1_cleared())
+    moon_portal2_wave_announce2.start()
+    enc_turtle_uppercitadel_dlc03.begin_round2()
+    sleep_until(enc_turtle_uppercitadel_dlc03.round2_cleared())
+    moon_portal2_wave_announce3.start()
+    enc_turtle_uppercitadel_dlc03.begin_round3()
+    sleep_until(enc_turtle_uppercitadel_dlc03.round3_cleared())
+    pf_countdown_survive.finish()
+    show(po_kill_reinforcements)
+    enc_turtle_uppercitadel_dlc03.begin_boss()
+    sleep_until(enc_turtle_uppercitadel_dlc03.boss_cleared())
+    done(po_kill_reinforcements)

@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_oath\strike_oath\strike_oath_mission7.esp
+#
+# Phase 7, phase_boss: the boss. Two objectives in the order their names give: scan the ogre (the
+# Ghost's scan: the encounter's scan object, used once) and kill the boss (Korvik and the blind
+# ogre, with the adds and shanks).
+
+player_objective pobj_scanogre
+player_objective pobj_killboss
+encounter_handle enc_oath_silo
+
+script init(): pass
+
+script complete(): pass
+
+def show(o):
+    o.set_incoming()
+    o.set_active()
+
+def done(o):
+    o.set_complete()
+    o.clear()
+
+script main():
+    show(pobj_scanogre)
+    enc_oath_silo.arm_scan()
+    sleep_until(enc_oath_silo.scanned())
+    done(pobj_scanogre)
+    show(pobj_killboss)
+    enc_oath_silo.begin_boss()
+    sleep_until(enc_oath_silo.boss_cleared())
+    done(pobj_killboss)

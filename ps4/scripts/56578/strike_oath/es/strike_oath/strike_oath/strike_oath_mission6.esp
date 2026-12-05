@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_oath\strike_oath\strike_oath_mission6.esp
+#
+# Phase 6, phase_gotoboss: to the boss room: one goto objective, done at the boss door's trigger
+# (pt_bossdoor). The boss room's volume and monitor (tvol_bossroom, pm_bossroom) are not used.
+
+player_objective pobj_gotoboss
+trigger_volume tv_bossdoor
+player_trigger pt_bossdoor bind(tv_bossdoor)
+
+script init(): pass
+
+script complete(): pass
+
+def show(o):
+    o.set_incoming()
+    o.set_active()
+
+def done(o):
+    o.set_complete()
+    o.clear()
+
+script main():
+    show(pobj_gotoboss)
+    sleep_until(pt_bossdoor.is_triggered())
+    done(pobj_gotoboss)

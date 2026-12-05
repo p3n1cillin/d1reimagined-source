@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_oath\strike_oath\strike_oath_mission1.esp
+#
+# Phase 1, phase_gotobunker: from the bridge to the bunker. Once the party is ready the activity
+# goes live and the first objective points at the bunker. The Fallen hold the bridge (defenders,
+# attackers and a landing squad) and a reinforcement drop comes when the party reaches the
+# reinforcement volume (pt_reinforce); the objective ends at the dialogue trigger by the bunker
+# (pt_talkytalky). The Hive set of the bridge (sq_oath_h_*) is the same fight with the other
+# faction and is not written: which one a run gets is not in the rows.
+
+player_objective pobj_gotobunker
+encounter_handle enc_oath_bridge
+trigger_volume tv_talkytalky
+player_trigger pt_talkytalky bind(tv_talkytalky)
+
+script init(): pass
+
+script complete(): pass
+
+def show(o):
+    o.set_incoming()
+    o.set_active()
+
+def done(o):
+    o.set_complete()
+    o.clear()
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    show(pobj_gotobunker)
+    enc_oath_bridge.begin_bridge()
+    sleep_until(enc_oath_bridge.bridge_cleared())
+    sleep_until(pt_talkytalky.is_triggered())
+    done(pobj_gotobunker)
