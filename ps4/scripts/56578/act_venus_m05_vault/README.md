@@ -4,7 +4,7 @@
 
 BullShcript source for the story mission The Archive (world `act_venus_m05_vault`; activity 189 and the activities that name the same world). It is **ours**: written for this
 project from the rows of the content export, with its start slice, objective order and slice sequence taken from the live capture (Xbox 360, build 51539) of this same world. It is not
-Bungie's script and nothing here is copied from the restored scripts (none exists for this world in any build we hold; the restored scripts were not read). The activity
+Bungie's script and nothing here is copied from the restored scripts (the restored sets hold only a start-only stub for this world; they were not read for this folder). The activity
 host starts it with its own start-only stub otherwise. It is the mission's own folder: load it with `D1_SCRIPTS_DIR_FOR=act_venus_m05_vault=<this folder>`. It is written the way the strikes were (#506, `tools/script-host/tools/strike-gen`); the generator is `tools/script-host/tools/story-gen`.
 
 Offline results only: the replay below is a unit test (`tools/script-host/test/story_oryx_archive.test.mjs`) on the content export, with no emulator, no
@@ -33,7 +33,7 @@ Labels: **row** = a row of the 56578 content export (a name, a type, an index); 
 
 **The start slice is `capture`: slice set 24**, agreeing with the activity table (a public slice of Venus whose region name was not found, so the script writes its region hash `0x8E80D8BE`).
 
-**The slice sequence is `capture`:** 24, 160, 64, 120 (a public walk across Venus), 0 (the interior, `archive`) and 208 (`vault`). The objective order is `capture`: the enter-the-bubble goto completes on the entry to slice 0, by its trigger (`phase_goto_archive.pf_po_enter_bubble._player_trigger`); the Fallen of the interior (group `419dfb5d`: `sq_downstairs*`, `sq_upper_sniper`, `sq_anchor_vault*`) are live during the kill objective; the vault door object and the open-door interaction change at the open-door objective; the vault core objective is on the vault slice; the five objectives of the vault phase follow, with the vault's waves, `sq_int*` and `sq_follow*` (group `c627cf0b`) served from the vault slice on.
+**The slice sequence is `capture`:** one run of the live capture (and its identical replay) shows 24, 160, 64, 120 (a public walk across Venus), 0 (the interior, `archive`) and 208 (`vault`). The objective order in that run is `capture`: the enter-the-bubble goto completes on the entry to slice 0, by its trigger (`phase_goto_archive.pf_po_enter_bubble._player_trigger`); the Fallen of the interior (group `419dfb5d`: `sq_downstairs*`, `sq_upper_sniper`, `sq_anchor_vault*`) are live during the kill objective; the vault door object and the open-door interaction change at the open-door objective; the vault core objective is on the vault slice; the five objectives of the vault phase follow, with the vault's waves, `sq_int*` and `sq_follow*` (group `c627cf0b`) served from the vault slice on.
 
 **The last phase is inferred.** `phase_vault_outro` carries no objective row; the outro music sequence (`seq_act_venus_m5_outro_music`) suggests the end, so it is placed last. The four others are in the capture's order. The bundle lists the phases in no order.
 

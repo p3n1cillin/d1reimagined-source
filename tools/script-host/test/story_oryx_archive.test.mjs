@@ -27,12 +27,9 @@ import { NATIVE_ROW_TYPE, STAND_IN_ROW_TYPE, types56578 } from "../src/types5657
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SCRIPTS = resolve(HERE, "../../../ps4/scripts/56578");
 
-// For each strike: its world, the bundle that holds its phase rows, the phase rows in the
-// order the strike plays them with the region each plays in, the encounter bundles (the
-// file name of each is its bundle name) and the slice set each region name must be. There is
-// capture of these reworked worlds themselves: the order is read from the phase rows' own names and, for strike_lobster, taken
-// from the live capture (Xbox 360, build 51539) of the original world venus_portal_1 by analogy; the order of oyster and
-// dolphin agrees with the captures of their original worlds (analogy only).
+// For each mission: its world, the bundle that holds its phase rows, the phase rows in the order the mission plays
+// them with the region each plays in, the encounter bundles (the file name of each is its bundle name) and the
+// slice set each region name must be. The captures show these very worlds (one run each, build 51539).
 // The phase rows in the order the mission plays them (the capture's, the first of Shrine of Oryx and the last of
 // The Archive inferred, see each README), each with the region it plays in, the objectives each phase runs in order
 // (capture) and the slice sets the region names must be.
@@ -78,7 +75,7 @@ const STRIKES = [
   },
 ];
 
-const ASSIST_SECONDS = 20; // the lab's usual delay (D1_AH_SCRIPTS_ASSIST), ours
+const ASSIST_SECONDS = 20; // this test's replay value: the lab assist's delay used in these offline replays, ours
 const LIMIT_SECONDS = 7200; // ours: a generous replay budget in script seconds
 
 const skipCompile = findBullshcript() ? false : "no built BullShcript checkout (set D1_BULLSHCRIPT_DIR)";
