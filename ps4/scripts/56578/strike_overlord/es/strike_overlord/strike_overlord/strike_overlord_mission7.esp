@@ -4,7 +4,7 @@
 # es\strike_overlord\strike_overlord\strike_overlord_mission7.esp
 #
 # Phase 7 of 7, overlord_crux_post_boss_phase: the end of the strike. The phase row carries
-# nothing but its utilities: when the controls are used the strike is complete and the lifetime
+# nothing but its utilities: when the bosses are down the strike is complete and the lifetime
 # ends the game after the results (30 follows the restored scripts' usage, unverified).
 
 

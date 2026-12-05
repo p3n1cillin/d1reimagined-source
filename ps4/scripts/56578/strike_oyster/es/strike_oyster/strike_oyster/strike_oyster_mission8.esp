@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_oyster\strike_oyster\strike_oyster_mission8.esp
+#
+# Phase 8, phase_moonbay_end: the end of the strike. The phase row holds no other row; the last
+# dregs of the bay (sq_end_dregs) fight, and when they are down the strike is complete and the
+# lifetime ends the game after the results (30 follows the #506 scripts' usage, e.g.
+# cosmo_portal_2, which this folder follows, unverified; the restored scripts were not read for
+# this folder).
+
+encounter_handle bundle_f35bc347
+
+script init(): pass
+
+script complete():
+    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)  # the #506 scripts' usage (e.g. cosmo_portal_2), unverified; the restored scripts were not read
+
+script main():
+    bundle_f35bc347.begin_end()
+    sleep_until(bundle_f35bc347.end_cleared())
+    sleep(3)
+    set_activity_complete()

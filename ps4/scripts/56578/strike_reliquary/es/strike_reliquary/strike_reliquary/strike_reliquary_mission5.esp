@@ -3,9 +3,11 @@
 #
 # es\strike_reliquary\strike_reliquary\strike_reliquary_mission5.esp
 #
-# Phase 5 of 7, fodder_crypt_phase: the crypt's fodder. The objective ends in its volume; the
-# party fights the three stages of Fallen fodder (enc_crypt_reliquary) and crosses the catwalk
-# (pt_catwalkentry) first. The ghost scan prefab (ghost_scan_crypt) is not written.
+# Phase 5 of 7, fodder_crypt_phase: the crypt's fodder. The phase plays in Mind A (slice set
+# 128) and the objective ends in its volume on entering the crypt (slice set 40; capture, Xbox
+# 360, build 51539, for the slices; the placement of the phase in 128 is read from the goto
+# rule); the party fights the three stages of Fallen fodder (enc_crypt_reliquary) and crosses
+# the catwalk (pt_catwalkentry) first. The ghost scan prefab (ghost_scan_crypt) is not written.
 
 strike_reliquary_goto trigger_volume_objective_crypt
 encounter_handle enc_crypt_reliquary

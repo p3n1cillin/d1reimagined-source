@@ -136,21 +136,21 @@ def boss_dead():
 }
 
 const phases = [
-  ["goto_drysea_phase", "ball"],
+  ["goto_drysea_phase", "dry_sea"],
   ["warsat_hiveshore_phase", "hive_shore"],
   ["goto_hiveshore_phase_reliquary", "hive_shore"],
   ["access_minda_phase", "mind_a"],
-  ["fodder_crypt_phase", "crypt"],
+  ["fodder_crypt_phase", "mind_a"],
   ["kill_crypt_phase", "crypt"],
   ["cleanup_crypt_phase", "crypt"],
 ];
 root(W, {
   bundle: "strike_reliquary", title: "Fallen S.A.B.E.R.", activityNote: "activity 72 and the strike activities that name the same world",
-  orderNote: "# ball is slice set 8 (the activity table's start), hive_shore 120, mind_a 128 and crypt 40. The first phase plays in the start slice, each later one in the slice set of the place it works in.",
-  start: ["ball", phases[0][0]], phases,
+  orderNote: "# The order, the start and the slices are capture (Xbox 360, build 51539, this same world; one run): the party starts in the dry sea (slice set 88; the activity table's own start, ball 8, is not where it starts) and moves 88, 120 (hive_shore), 128 (mind_a), 40 (crypt). A goto objective is active in the slice before its destination and is done by a trigger volume in the destination, so the crypt's fodder goto plays in mind_a (128), read from that rule and not seen as such; the other phases play in the slice their names carry.",
+  start: ["dry_sea", phases[0][0]], phases,
   descs: ["through the Dry Sea to the Hive shore", "the war satellite's waves at the Hive shore", "the pod door, then to Mind A", "into Mind A: fodder, blight, the carry", "the crypt's fodder, to the catwalk", "the crypt's boss", "the end of the strike"],
 });
-mission(W, 1, 7, phases[0][0], "through the Dry Sea. Once the party is ready the activity goes live. The first objective ends in its volume; the second (the bubble to the Hive shore) has no volume row and is bound to the phase's location row (hive_shore).",
+mission(W, 1, 7, phases[0][0], "through the Dry Sea. Once the party is ready the activity goes live. The phase plays in the dry sea, slice set 88, where the party starts (capture, Xbox 360, build 51539). The first objective ends in its volume; the second (the bubble to the Hive shore) has no volume row and is bound to the phase's location row (hive_shore).",
   `strike_reliquary_goto goto_drysea
 strike_reliquary_goto_area trigger_bubble_objective_hive_shore
 location hive_shore`, `
@@ -165,7 +165,7 @@ ${LIVE}    goto_drysea.announce()
 def user_import():
     trigger_bubble_objective_hive_shore.bind_area(hive_shore)
 `);
-mission(W, 2, 7, phases[1][0], "the war satellite at the Hive shore: three waves (enc_hive_shore_reliquary). That this phase comes before the pod door (the next one) and not after it is our reading of the names (ap_hiveshore_warsat is the phase's one nav point).",
+mission(W, 2, 7, phases[1][0], "the war satellite at the Hive shore: three waves (enc_hive_shore_reliquary). That this phase comes before the pod door (the next one) is capture (Xbox 360, build 51539; ap_hiveshore_warsat is the phase's one nav point).",
   `strike_reliquary_objective generic_objective_hive_shore
 encounter_handle enc_hive_shore_reliquary`, `
 script main():
@@ -192,7 +192,7 @@ script main():
 def user_import():
     trigger_bubble_objective_mind_a.bind_area(mind_a)
 `);
-mission(W, 4, 7, phases[3][0], "Mind A. A goto into the place, then (once the party is in the room, pt_dialog_roomentry) three objectives of the bundle's names: contain the fodder (generic_objective_contain1), the destructible (blight squads; its object row is an encounter binding and is not used) and the carry to the exit, which ends in its volume. What each objective asks is our reading of its name; the action points ap_contain_first and ap_contain_second and pt_bubble are not used.",
+mission(W, 4, 7, phases[3][0], "Mind A. Four objectives in the order the capture shows them going active (Xbox 360, build 51539): the destructible (blight squads; its object row is an encounter binding and is not used), the carry to the exit (which ends in its volume), the containing of the fodder (generic_objective_contain1) and last a goto into the place (goto_mind_a). The order is capture, which puts the goto last where its name reads as first: whether it is a goto into the room or a marker of the end of the phase is open. What each objective asks is our reading of its name; the room-entry volume (pt_dialog_roomentry) is waited on before the fodder; the action points ap_contain_first and ap_contain_second and pt_bubble are not used.",
   `strike_reliquary_goto goto_mind_a
 strike_reliquary_objective generic_objective_contain1
 strike_reliquary_objective destructible_objective_mind_a
@@ -201,14 +201,6 @@ trigger_volume tv_dialog_roomentry
 player_trigger pt_dialog_roomentry bind(tv_dialog_roomentry)
 encounter_handle enc_mind_a_reliquary`, `
 script main():
-    goto_mind_a.announce()
-    sleep_until(goto_mind_a.reached())
-    goto_mind_a.finish()
-    sleep_until(pt_dialog_roomentry.is_triggered())
-    generic_objective_contain1.announce()
-    enc_mind_a_reliquary.begin_fodder()
-    sleep_until(enc_mind_a_reliquary.fodder_cleared())
-    generic_objective_contain1.finish()
     destructible_objective_mind_a.announce()
     enc_mind_a_reliquary.begin_blight()
     sleep_until(enc_mind_a_reliquary.blight_cleared())
@@ -218,8 +210,16 @@ script main():
     sleep_until(enc_mind_a_reliquary.fallen_cleared())
     sleep_until(goto_carry_mind_a.reached())
     goto_carry_mind_a.finish()
+    sleep_until(pt_dialog_roomentry.is_triggered())
+    generic_objective_contain1.announce()
+    enc_mind_a_reliquary.begin_fodder()
+    sleep_until(enc_mind_a_reliquary.fodder_cleared())
+    generic_objective_contain1.finish()
+    goto_mind_a.announce()
+    sleep_until(goto_mind_a.reached())
+    goto_mind_a.finish()
 `);
-mission(W, 5, 7, phases[4][0], "the crypt's fodder. The objective ends in its volume; the party fights the three stages of Fallen fodder (enc_crypt_reliquary) and crosses the catwalk (pt_catwalkentry) first. The ghost scan prefab (ghost_scan_crypt) is not written.",
+mission(W, 5, 7, phases[4][0], "the crypt's fodder. The phase plays in Mind A (slice set 128) and the objective ends in its volume on entering the crypt (slice set 40; capture, Xbox 360, build 51539, for the slices; the placement of the phase in 128 is read from the goto rule); the party fights the three stages of Fallen fodder (enc_crypt_reliquary) and crosses the catwalk (pt_catwalkentry) first. The ghost scan prefab (ghost_scan_crypt) is not written.",
   `strike_reliquary_goto trigger_volume_objective_crypt
 encounter_handle enc_crypt_reliquary
 trigger_volume tv_catwalkentry
@@ -232,7 +232,7 @@ script main():
     sleep_until(trigger_volume_objective_crypt.reached())
     trigger_volume_objective_crypt.finish()
 `);
-mission(W, 6, 7, phases[5][0], "the crypt's boss. The intro objective holds the two servitors; the second is the boss fight (the Fallen, then the anchor squad with its ultra).",
+mission(W, 6, 7, phases[5][0], "the crypt's boss. The intro objective (generic_objective_crypt_intro) holds the two servitors and goes active before the second (generic_objective_crypt; capture, Xbox 360, build 51539), which is the boss fight (the Fallen, then the anchor squad with its ultra).",
   `strike_reliquary_objective generic_objective_crypt_intro
 strike_reliquary_objective generic_objective_crypt
 encounter_handle enc_crypt_reliquary`, `

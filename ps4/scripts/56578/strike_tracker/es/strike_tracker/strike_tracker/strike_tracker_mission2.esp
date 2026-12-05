@@ -3,20 +3,35 @@
 #
 # es\strike_tracker\strike_tracker\strike_tracker_mission2.esp
 #
-# Phase 2, goto_southerntides_phase: to the Southern Tides. One goto objective whose trigger has
-# no volume row and is bound to the phase's location row (southern_tides).
+# Phase 2, gates_southerntides_phase: the Southern Tides' gates. Three objectives in the order
+# their names give: find the charge (a volume with its own trigger), get it and bring it (no
+# trigger rows). The campus squads stand while the party looks for the charge; the charge zone's
+# guards and Fallen come when it is found; the party uses the charge's pickup and then the two
+# sets of four delivery points. The phase's own player objective po_left_behind (a bare objective
+# with no lines) and the monitors are not written.
 
-strike_tracker_goto_area pf_obj_goto_southerntides
-location southern_tides
+strike_tracker_goto pf_find_charge
+strike_tracker_objective pf_get_charge
+strike_tracker_objective pf_bring_charge
+encounter_handle strike_tracker_southerntides
 
 script init(): pass
 
 script complete(): pass
 
-def user_import():
-    pf_obj_goto_southerntides.bind_area(southern_tides)
-
 script main():
-    pf_obj_goto_southerntides.announce()
-    sleep_until(pf_obj_goto_southerntides.reached())
-    pf_obj_goto_southerntides.finish()
+    pf_find_charge.announce()
+    strike_tracker_southerntides.begin_campus()
+    sleep_until(pf_find_charge.reached())
+    pf_find_charge.finish()
+    pf_get_charge.announce()
+    strike_tracker_southerntides.arm_charge()
+    strike_tracker_southerntides.begin_charge()
+    sleep_until(strike_tracker_southerntides.charge_taken())
+    pf_get_charge.finish()
+    pf_bring_charge.announce()
+    strike_tracker_southerntides.arm_deliver()
+    strike_tracker_southerntides.begin_timotaurs()
+    sleep_until(strike_tracker_southerntides.delivered())
+    sleep_until(strike_tracker_southerntides.timotaurs_cleared())
+    pf_bring_charge.finish()

@@ -3,35 +3,31 @@
 #
 # es\strike_tracker\strike_tracker\strike_tracker_mission3.esp
 #
-# Phase 3, gates_southerntides_phase: the Southern Tides' gates. Three objectives in the order
-# their names give: find the charge (a volume with its own trigger), get it and bring it (no
-# trigger rows). The campus squads stand while the party looks for the charge; the charge zone's
-# guards and Fallen come when it is found; the party uses the charge's pickup and then the two
-# sets of four delivery points. The phase's own player objective po_left_behind (a bare objective
-# with no lines) and the monitors are not written.
+# Phase 3, fallen_northerntides_phase: to and through the Northern Tides. The first objective
+# points at the Northern Tides (its trigger has no volume row: it is bound to the phase's location
+# row, northern_tides). The Vex, the cyclops, the Taken and the cave stand on the way and are
+# driven by the encounter's own triggers. The second objective (the tracker door, rows with no
+# trigger of their own) is done when the party reaches the gate (pt_gate). The order is the
+# capture's (Xbox 360, build 51539); the flow inside is ours (row names only).
 
-strike_tracker_goto pf_find_charge
-strike_tracker_objective pf_get_charge
-strike_tracker_objective pf_bring_charge
-encounter_handle strike_tracker_southerntides
+strike_tracker_goto_area pf_obj_goto_northerntides
+strike_tracker_objective pf_tracker_door_obj
+location northern_tides
+encounter_handle strike_tracker_northerntides
 
 script init(): pass
 
 script complete(): pass
 
+def user_import():
+    pf_obj_goto_northerntides.bind_area(northern_tides)
+
 script main():
-    pf_find_charge.announce()
-    strike_tracker_southerntides.begin_campus()
-    sleep_until(pf_find_charge.reached())
-    pf_find_charge.finish()
-    pf_get_charge.announce()
-    strike_tracker_southerntides.arm_charge()
-    strike_tracker_southerntides.begin_charge()
-    sleep_until(strike_tracker_southerntides.charge_taken())
-    pf_get_charge.finish()
-    pf_bring_charge.announce()
-    strike_tracker_southerntides.arm_deliver()
-    strike_tracker_southerntides.begin_timotaurs()
-    sleep_until(strike_tracker_southerntides.delivered())
-    sleep_until(strike_tracker_southerntides.timotaurs_cleared())
-    pf_bring_charge.finish()
+    pf_obj_goto_northerntides.announce()
+    strike_tracker_northerntides.begin_approach()
+    sleep_until(pf_obj_goto_northerntides.reached())
+    pf_obj_goto_northerntides.finish()
+    pf_tracker_door_obj.announce()
+    sleep_until(strike_tracker_northerntides.approach_cleared())
+    sleep_until(strike_tracker_northerntides.at_gate())
+    pf_tracker_door_obj.finish()
