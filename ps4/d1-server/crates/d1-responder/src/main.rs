@@ -78,6 +78,7 @@ mod tables;
 #[allow(dead_code)]
 mod vendors;
 mod social_hooks;
+mod age_of_triumph; // D1_AOT_STUB: logs the record-book progression rows (Age of Triumph is data only)
 mod mp; // MP(H): multiplayer services, D1_MP=1
 mod players; // stream O3: which player each connection and op is for (D1_MP=1)
 mod investment; // ⭐ stream P: 402 turn-in, 406, 801/802, 804, 904, 1801-1803 (investment/mod.rs)
@@ -2384,6 +2385,8 @@ const KNOBS: &[(&str, &str, &str)] = &[
     ("D1_PROFILE_PUSH_FILE", "<unset>", "on-demand family-4 profile delta: write this file (plus optional .item/.soid) to push it"),
     ("D1_ACCOUNT_PUSH_FILE", "<unset>", "on-demand family-4 account delta: write this file (a client-encoded account) to push it"),
     ("D1_SOCIAL", "0", "1: stream I's social services on 901-905 and 402-405 (vendor rules, vault, Postmaster, refunds, bounties, Armsday, Cryptarch); social_hooks.rs"),
+    ("D1_AOT_STUB", "0", "1: at startup log `stub: Age of Triumph record book <row>` for the record-book progressions in the rewards tables (data only, challenge rules not built); age_of_triumph.rs"),
+    ("D1_CLAN_STUB", "0", "1: log `stub: clan request` for BAP clan messages (44/45); recognition only, no clan service, replies unchanged; social_hooks.rs"),
     ("D1_SOCIAL_STOCK", "0", "1 (with D1_SOCIAL): refuse sales outside the vendor's current stock (the placeholder rotation)"),
     ("D1_DISMANTLE_YIELDS", "<unset>", "a sourced dismantle yields table (content<TAB>content:quantity:bucket, ...); its rows win over the placeholder ones (integration review, finding 32)"),
     ("D1_DISMANTLE_PLACEHOLDER", "0", "1 (with D1_SOCIAL): dismantles give the labelled PLACEHOLDER yields of inventory_ops::PLACEHOLDER_YIELDS"),
@@ -2432,6 +2435,7 @@ fn print_knobs() {
             Err(_) => info!("  {name:<24} = {default:<40}  [default] - {meaning}"),
         }
     }
+    age_of_triumph::log_startup(); // D1_AOT_STUB=1
     // The per-id escape hatch is not a fixed name, so it cannot be tabulated; report the ones set.
     let per_id: Vec<String> = std::env::vars()
         .filter(|(k, _)| k.starts_with("D1_INV_BODY_"))
@@ -3196,6 +3200,9 @@ async fn main() -> Result<()> {
                                                                 }
                                                             }
                                                             let inner_type = inner.as_ref().ok().map(|i| i.msg_type);
+                                                            if let Some(t) = inner_type {
+                                                                social_hooks::note_clan_stub(t); // D1_CLAN_STUB=1: log only, the reply path is untouched
+                                                            }
                                                             if inner_type == Some(d1_bap::TYPE_QUEUEZ_REGISTER_REQUEST) {
                                                                 let prev = PRIMARY_BAP_CONNECTION.swap(conn_index, Ordering::SeqCst);
                                                                 players::note_register(conn_index); // stream O3: each player's own primary
