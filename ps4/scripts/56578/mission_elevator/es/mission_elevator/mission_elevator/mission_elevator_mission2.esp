@@ -1,0 +1,53 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_elevator\mission_elevator\mission_elevator_mission2.esp
+#
+# Phase 2, gantry_ball_phase: the gantry. Three objectives in the order one run of the live
+# capture shows them: goto_ball (a goto, active in slice 16, then 168, then 8), goto_bridge (a
+# goto, slice 8) and gantry_objective (slice 8). The phase's elevator objective
+# (elevator_objective) never appears in that run and is declared, never announced (open). The
+# first objective places the blast bundle's next squads (the left and right Taken squads, then the
+# centre anchor) and, once they are dead (ours), the ship bundle's (bundle_73410941, served on the
+# entry to slice 168) two psion squads, right then left; it is done once its trigger has fired.
+# The ball's bundle (bundle_9d6d5f70, served on the entry to slice 8) holds the rest, in the order
+# that run shows them: the elevator squad (placed once the bundle's elevator-spawn trigger has
+# fired: inferred from the row name) and the two ambush groups (once the ambush trigger has fired:
+# inferred), placed as the goto-bridge objective starts, which is done once its own trigger has
+# fired; and the mid-section squads (once the mid-section spawn trigger has fired: inferred),
+# placed as the gantry objective starts, which is done once they are dead (ours: nothing observed
+# says what completes it). The phase's skip-gantry trigger (with its volume) and ball monitor are
+# declared; what they gate is not observed. The pipes object, the gantry ghost link, the elevator
+# device and the circuit-box nav point are not written.
+
+mission_elevator_goto goto_ball
+mission_elevator_objective elevator_objective
+mission_elevator_goto goto_bridge
+mission_elevator_objective gantry_objective
+trigger_volume skip_gantry_volume
+player_trigger skip_gantry_trigger bind(skip_gantry_volume)
+encounter_handle bundle_4a0f2dd9
+encounter_handle bundle_73410941
+encounter_handle bundle_9d6d5f70
+player_monitor ball_monitor
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    goto_ball.announce()
+    bundle_4a0f2dd9.begin_second()
+    sleep_until(bundle_4a0f2dd9.second_cleared())
+    bundle_73410941.begin_psions()
+    sleep_until(bundle_73410941.psions_cleared())
+    sleep_until(goto_ball.reached())
+    goto_ball.finish()
+    goto_bridge.announce()
+    bundle_9d6d5f70.begin_bridge()
+    sleep_until(goto_bridge.reached())
+    goto_bridge.finish()
+    gantry_objective.announce()
+    bundle_9d6d5f70.begin_gantry()
+    sleep_until(bundle_9d6d5f70.gantry_cleared())
+    gantry_objective.finish()

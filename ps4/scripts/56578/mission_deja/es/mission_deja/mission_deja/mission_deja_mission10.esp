@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_deja\mission_deja\mission_deja_mission10.esp
+#
+# Phase 10, launchtubes_escape_b_phase: the second launch-tubes ambush. The phase holds no
+# objective. The launch tubes' bundle places the rest of what one run of the live capture shows
+# change, in that order: the D ambush's first-wave snipers, the third wave's Fallen anchor and
+# snipers and the third assault squad, then the E ambush's snipers, skirmishers and turret squad,
+# one step at a time, each once the one before is dead (ours). The phase is done once its
+# destination trigger (destination_trigger, with its volume destination_volume) has fired
+# (inferred from the name).
+
+trigger_volume destination_volume
+player_trigger destination_trigger bind(destination_volume)
+encounter_handle bundle_f3b33635
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    bundle_f3b33635.begin_e()
+    sleep_until(bundle_f3b33635.e_cleared())
+    sleep_until(destination_trigger.is_triggered())

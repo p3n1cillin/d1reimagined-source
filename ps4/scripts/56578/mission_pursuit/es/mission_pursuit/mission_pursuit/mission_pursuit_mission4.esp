@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_pursuit\mission_pursuit\mission_pursuit_mission4.esp
+#
+# Phase 4, phase_thieves_den_boss: the den. Two objectives, kill_mesa_generic_objective and
+# kill_pit_generic_objective. One run of the live capture shows both active together in slice 184
+# and both staying active until the activity completes, the mesa first; here they run one after
+# the other (sequential, in that order: ours; the overlap is not written). The den's bundle holds
+# their squads. The mesa objective places the mesa captain and the two mesa Dregs and is done once
+# they are dead (ours). The pit objective places the pit's three waves in the order that run shows
+# them (the sniper, Dreg, Vandal and captain squads; then the exploder Shanks, the stealth Vandal
+# and the servitor; then the turret Shanks, the major Vandals and the spear captain), each wave
+# once the one before is dead (ours). In that run the pit's squads change before the mesa's; here
+# the mesa's come first, following the objective order (open: which squads each objective counts
+# is ours). The den trigger volume of the phase and its nav points are not written.
+
+mission_pursuit_objective kill_mesa_generic_objective
+mission_pursuit_objective kill_pit_generic_objective
+encounter_handle bundle_a4930efa
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    kill_mesa_generic_objective.announce()
+    bundle_a4930efa.begin_mesa()
+    sleep_until(bundle_a4930efa.mesa_cleared())
+    kill_mesa_generic_objective.finish()
+    kill_pit_generic_objective.announce()
+    bundle_a4930efa.begin_pit()
+    sleep_until(bundle_a4930efa.pit_cleared())
+    kill_pit_generic_objective.finish()
