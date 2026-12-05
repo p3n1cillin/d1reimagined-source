@@ -70,7 +70,7 @@ Order is `capture`. The objectives of a phase are listed in the order one run of
 
 Regions: a phase's region is the slice its first objective is served in in that run.
 
-## Offline replay against the content export (synthetic, the lab assist's 20 s release; script seconds)
+## Offline replay against the content export (synthetic, the offline replay's assist release (20 s, ours, a test value); script seconds)
 
 `gantry_ball_phase` begins at 23 s, `climb_ball_phase` 178, `boss_ball_phase` 201, `get_item_ball_phase` 246, `activity_complete` at 262 s with 17 assists (the first phase begins at 0 s). Most of it is assist waits where a player would be the real wait. This is a unit test on the content export, not a play.
 The test also checks that every declared member (102 of them) is a row of its bundle with the row type of its native type, that the phases begin once each in the order above, that the start region holds the start slice, and that the objectives are announced in the order one run of the live capture shows.
@@ -79,7 +79,7 @@ The test also checks that every declared member (102 of them) is a row of its bu
 
 - 15 s: how long an objective's incoming and completion lines may hold it (`*_objective*.esu`, `*_goto*.esu`). Open value, placeholder of ours.
 - 30 s: how long a boss's `is_alive()` is waited on before its death is (so a boss killed before it is seen standing does not hang a phase). Ours.
-- 10 s: what completes the loot. Nothing in the rows or the live capture says. Open value, placeholder of ours.
+- 10 s: what completes the loot. Nothing in the rows or in one run of the live capture (Xbox 360, build 51539) says. Open value, placeholder of ours.
 - 3 s: the wait before the activity completes. Open value, ours.
 - Which squads each objective counts and which trigger gates which group are ours or inferred.
 
@@ -87,7 +87,7 @@ The test also checks that every declared member (102 of them) is a row of its bu
 
 Sequences, music and cinematic playback, trigger conditions, what causes a transition, counters, the objectives one run of the live capture never shows, failure and retry, checkpoints and rewards are in neither the rows nor the capture.
 Open: the elevator and checkpoint objectives (never appear in that run); what completes the gantry objective and the loot; the conditions of every trigger; the cinematics.
-Everything the scripts do about them is ours and labelled so above.
+A section that waits on an in-game trigger whose condition is inferred from its row name would stall the mission in game if that trigger never fires (open). Everything the scripts do about them is ours and labelled so above.
 
 ## Not written
 

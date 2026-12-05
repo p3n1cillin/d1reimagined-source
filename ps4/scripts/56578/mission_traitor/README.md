@@ -70,7 +70,7 @@ Order is `capture` except the last phase, which is inferred (above). The objecti
 
 Regions: a phase's region is the slice its first objective is served in in that run.
 
-## Offline replay against the content export (synthetic, the lab assist's 20 s release; script seconds)
+## Offline replay against the content export (synthetic, the offline replay's assist release (20 s, ours, a test value); script seconds)
 
 `phase_lower_tower_elevator` begins at 23 s, `phase_tower_cross` 70, `phase_tower_find` 116, `phase_tower_kill` 140, `phase_tower_outro` 309, `activity_complete` at 312 s with 14 assists (the first phase begins at 0 s). Most of it is assist waits where a player would be the real wait. This is a unit test on the content export, not a play.
 The test also checks that every declared member (72 of them) is a row of its bundle with the row type of its native type, that the phases begin once each in the order above, that the start region holds the start slice, and that the objectives are announced in the order one run of the live capture shows.
@@ -86,7 +86,7 @@ The test also checks that every declared member (72 of them) is a row of its bun
 
 Sequences, music and cinematic playback, trigger conditions, what causes a transition, counters, the objectives one run of the live capture never shows, failure and retry, checkpoints and rewards are in neither the rows nor the capture.
 Open: what the elevator objective waits for; what the vanguard is; what the skiff and spawn triggers of the tower gate; the conditions of every trigger; the cinematics; the last phase.
-Everything the scripts do about them is ours and labelled so above.
+A section that waits on an in-game trigger whose condition is inferred from its row name would stall the mission in game if that trigger never fires (open). Everything the scripts do about them is ours and labelled so above.
 
 ## Not written
 

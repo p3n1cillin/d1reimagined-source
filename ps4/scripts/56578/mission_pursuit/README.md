@@ -72,7 +72,7 @@ Order is `capture` except the last phase, which is inferred (above). The objecti
 
 Regions: a phase's region is the slice its first objective is served in in that run.
 
-## Offline replay against the content export (synthetic, the lab assist's 20 s release; script seconds)
+## Offline replay against the content export (synthetic, the offline replay's assist release (20 s, ours, a test value); script seconds)
 
 `phase_dock_main` begins at 194 s, `phase_thieves_den_main` 368, `phase_thieves_den_boss` 471, `phase_thieves_den_end` 557, `activity_complete` at 560 s with 26 assists (the first phase begins at 0 s). Most of it is assist waits where a player would be the real wait. This is a unit test on the content export, not a play.
 The test also checks that every declared member (109 of them) is a row of its bundle with the row type of its native type, that the phases begin once each in the order above, that the start region holds the start slice, and that the objectives are announced in the order one run of the live capture shows.
@@ -88,7 +88,7 @@ The test also checks that every declared member (109 of them) is a row of its bu
 
 Sequences, music and cinematic playback, trigger conditions, what causes a transition, counters, the objectives one run of the live capture never shows, failure and retry, checkpoints and rewards are in neither the rows nor the capture.
 Open: what the kill-tank objective counts (the tank squad never changes in that run); what damages Skolas; the summit squads; the conditions of every trigger; the cinematics; the order of the overlapping mesa and pit objectives against their squads; the last phase.
-Everything the scripts do about them is ours and labelled so above.
+A section that waits on an in-game trigger whose condition is inferred from its row name would stall the mission in game if that trigger never fires (open). Everything the scripts do about them is ours and labelled so above.
 
 ## Not written
 
