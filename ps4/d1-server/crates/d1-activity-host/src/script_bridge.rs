@@ -216,6 +216,13 @@ pub fn ready_on_sense_knob() -> bool {
     std::env::var("D1_AH_SCRIPTS_READY_ON_SENSE").is_ok_and(|v| v.trim() == "1")
 }
 
+/// `D1_AH_SCRIPTS_START_ON_SENSE` (only `1` is on): with `D1_AH_SCRIPTS_READY_ON_SENSE`, the
+/// client's first player-row sense also ends the start cushion (the old behaviour; it arrives
+/// during the initial slice load, so off, the start waits for `D1_AH_SCRIPTS_START_DELAY`).
+pub fn start_on_sense_knob() -> bool {
+    std::env::var("D1_AH_SCRIPTS_START_ON_SENSE").is_ok_and(|v| v.trim() == "1")
+}
+
 /// `D1_AH_SCRIPTS_INTERACTABLE` (only `1` is on), read as the row encoders read it.
 pub fn interactable_knob() -> bool {
     std::env::var("D1_AH_SCRIPTS_INTERACTABLE").is_ok_and(|v| v.trim() == "1")
@@ -1743,6 +1750,8 @@ struct Run {
     /// Its rows are stand-ins (no content export): they never go on the wire.
     stand_in: bool,
     started: bool,
+    /// When the scripts started (the stand-in ready timer counts from it at the earliest).
+    started_at: Option<Instant>,
     halted: Option<String>,
     /// The last 10 Hz stamp sent as a `tick`, and how many ticks have no `tick_done` yet.
     last_tick: Option<u32>,
@@ -1900,9 +1909,12 @@ pub struct ScriptBridge {
     /// `D1_AH_SCRIPTS_INTERACTABLE`: this bridge's place in the process-wide interaction link
     /// (the host id it is registered under, and its queue of hashes public instances deliver).
     interaction_link: Option<(u64, InteractionQueue)>,
-    /// `D1_AH_SCRIPTS_READY_ON_SENSE`: the scripts start at the client's first player-row sense,
-    /// and a player is ready at its second, changed one.
+    /// `D1_AH_SCRIPTS_READY_ON_SENSE`: a player is ready at the client's second, changed
+    /// player-row sense (the scripts still start after the cushion unless `start_on_sense`).
     ready_on_sense: bool,
+    /// `D1_AH_SCRIPTS_START_ON_SENSE` (with `ready_on_sense`): the first player-row sense starts
+    /// the scripts at once, ending the start cushion.
+    start_on_sense: bool,
     /// This bridge's registration for public instances' "player ready" (see [`interaction_links`]).
     ready_link: Option<(u64, ReadyQueue)>,
     pub frames_sent: u64,
@@ -2086,6 +2098,7 @@ impl ScriptBridge {
             host_id: 0,
             interaction_link: None,
             ready_on_sense: ready_on_sense_knob(),
+            start_on_sense: start_on_sense_knob(),
             ready_link: None,
             frames_sent: 0,
             hard_wipe: hard_wipe_knob(),
@@ -2124,10 +2137,16 @@ impl ScriptBridge {
         self.ready_on_sense = on;
     }
 
+    /// Lab/tests: replaces the knob (`D1_AH_SCRIPTS_START_ON_SENSE`).
+    pub fn set_start_on_sense(&mut self, on: bool) {
+        self.start_on_sense = on;
+    }
+
     /// `D1_AH_SCRIPTS_READY_ON_SENSE`: a decoded udt 6 frame from player `key`'s connection to
     /// this (mission) host. Its first sense of its own player row (kind `0xC` in the activity's
-    /// lifetime group) starts the scripts, not ready; its second, whose row image differs from the
-    /// first's, makes the player ready.
+    /// lifetime group) is noted (it starts the scripts only with `D1_AH_SCRIPTS_START_ON_SENSE`;
+    /// otherwise the start cushion does); its second, whose row image differs from the first's,
+    /// makes the player ready.
     pub fn player_row_sense(&mut self, key: &str, rows: &[PlayerRowSense], now: Instant) {
         if !self.ready_on_sense {
             return;
@@ -2139,7 +2158,13 @@ impl ScriptBridge {
                 run.row_first_at.entry(key.to_string()).or_insert(now);
                 if run.row_sense_at.is_none() {
                     run.row_sense_at = Some(now);
-                    tracing::info!("⭐ script bridge: the client's player-row sense #1 (scripts start; not ready)");
+                    if self.start_on_sense {
+                        tracing::info!("⭐ script bridge: the client's player-row sense #1 (scripts start; not ready)");
+                    } else {
+                        tracing::info!(
+                            "⭐ script bridge: the client's player-row sense #1 (not ready; the start waits for the cushion, D1_AH_SCRIPTS_START_DELAY)"
+                        );
+                    }
                 } else {
                     tracing::info!("script bridge: player {key}: the client's player-row sense #1");
                 }
@@ -2216,7 +2241,10 @@ impl ScriptBridge {
             .iter()
             .map(player_key)
             .filter(|k| !run.ready_keys.contains(k))
-            .filter(|k| now >= run.row_first_at.get(k).copied().unwrap_or(any_at) + delay)
+            .filter(|k| {
+                let base = run.row_first_at.get(k).copied().unwrap_or(any_at).max(run.started_at.unwrap_or(any_at));
+                now >= base + delay
+            })
             .collect();
         if late.is_empty() {
             return;
@@ -2674,6 +2702,7 @@ impl ScriptBridge {
             loaded: false,
             stand_in: false,
             started: false,
+            started_at: None,
             halted: None,
             last_tick: None,
             ticks_out: 0,
@@ -3068,7 +3097,7 @@ impl ScriptBridge {
         // never left it). Until then the world's own list stands, lifetime 0, and heartbeats run.
         let delay = self.config.start_delay;
         let anchor = if self.config.list_retry.is_some() { run.sensed_at } else { run.full_at };
-        let cushion_over = anchor.is_some_and(|t| now >= t + delay) || (self.ready_on_sense && run.row_sense_at.is_some());
+        let cushion_over = anchor.is_some_and(|t| now >= t + delay) || (self.start_on_sense && self.ready_on_sense && run.row_sense_at.is_some());
         if !run.started && run.loaded && self.rows.full_delivered() && !cushion_over && !run.start_held_logged {
             run.start_held_logged = true;
             tracing::info!(
@@ -3081,6 +3110,7 @@ impl ScriptBridge {
         }
         if !run.started && run.loaded && self.rows.full_delivered() && cushion_over {
             run.started = true;
+            run.started_at = Some(now);
             run.last_tick = Some(self.rows.tick(now));
             tracing::info!(
                 "⭐ script bridge: {} scripts start (+{:.0} s after the full list, +{:.0} s after the client's first udt 6)",
@@ -6833,6 +6863,7 @@ mod tests {
     fn ready_bridge(shared: &Arc<Mutex<Shared>>, on: bool) -> ScriptBridge {
         let mut b = bridge_delayed(shared, false, false, profile_reveal(true), Duration::from_secs(60));
         b.set_ready_on_sense(on);
+        b.set_start_on_sense(on);
         b
     }
 
@@ -6881,7 +6912,7 @@ mod tests {
     }
 
     #[test]
-    fn the_first_player_row_sense_starts_the_scripts_and_only_a_changed_second_makes_ready() {
+    fn with_start_on_sense_the_first_player_row_sense_starts_the_scripts_and_only_a_changed_second_makes_ready() {
         let shared = Arc::new(Mutex::new(Shared::default()));
         let mut b = ready_bridge(&shared, true);
         let (mut t, mut wire) = (Instant::now(), Vec::new());
@@ -6909,6 +6940,46 @@ mod tests {
         let second = row_sense(&b, 8);
         b.player_row_sense(KEY1, &second, t);
         b.player_row_sense(KEY1, &row_sense(&b, 9), t);
+        run_for(&mut b, &mut t, 0.5, &mut wire);
+        assert_eq!(players_sent(&shared), vec![vec![(KEY1.to_string(), false)], vec![(KEY1.to_string(), true)]]);
+    }
+
+    #[test]
+    fn without_start_on_sense_the_first_sense_waits_for_the_cushion_and_a_changed_second_makes_ready() {
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let mut b = ready_bridge(&shared, true);
+        b.set_start_on_sense(false);
+        let (mut t, mut wire) = (Instant::now(), Vec::new());
+        b.on_client_message(&join(1), 165, HOST, t);
+        run_for(&mut b, &mut t, 1.0, &mut wire);
+        let first = row_sense(&b, 0);
+        b.player_row_sense(KEY1, &first, t);
+        run_for(&mut b, &mut t, 30.0, &mut wire);
+        assert!(!start_sent(&shared), "the first sense does not start the scripts: the cushion still counts");
+        run_for(&mut b, &mut t, 31.0, &mut wire);
+        assert!(start_sent(&shared), "started once the cushion passed");
+        assert_eq!(players_sent(&shared), vec![vec![(KEY1.to_string(), false)]], "not ready at the start");
+        // No second sense: the stand-in ready counts from the start, not from the first sense.
+        let started = t;
+        while t < started + Duration::from_secs(55) {
+            run_for(&mut b, &mut t, 1.0, &mut wire);
+        }
+        assert_eq!(players_sent(&shared).len(), 1, "the stand-in ready waits a cushion after the start");
+        run_for(&mut b, &mut t, 10.0, &mut wire);
+        assert_eq!(players_sent(&shared), vec![vec![(KEY1.to_string(), false)], vec![(KEY1.to_string(), true)]]);
+        // A changed second sense instead (a fresh bridge): ready at once, before any stand-in.
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let mut b = ready_bridge(&shared, true);
+        b.set_start_on_sense(false);
+        let (mut t, mut wire) = (Instant::now(), Vec::new());
+        b.on_client_message(&join(1), 165, HOST, t);
+        run_for(&mut b, &mut t, 1.0, &mut wire);
+        let first = row_sense(&b, 0);
+        b.player_row_sense(KEY1, &first, t);
+        run_for(&mut b, &mut t, 62.0, &mut wire);
+        assert_eq!(players_sent(&shared), vec![vec![(KEY1.to_string(), false)]]);
+        let second = row_sense(&b, 8);
+        b.player_row_sense(KEY1, &second, t);
         run_for(&mut b, &mut t, 0.5, &mut wire);
         assert_eq!(players_sent(&shared), vec![vec![(KEY1.to_string(), false)], vec![(KEY1.to_string(), true)]]);
     }
