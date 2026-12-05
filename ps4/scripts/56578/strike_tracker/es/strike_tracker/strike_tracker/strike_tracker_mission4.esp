@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_tracker\strike_tracker\strike_tracker_mission4.esp
+#
+# Phase 4, goto_tracker_phase: to the Tracker. One goto objective whose trigger has no volume row
+# and is bound to the phase's location row (tracker).
+
+strike_tracker_goto_area pf_obj_goto_tracker
+location tracker
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    pf_obj_goto_tracker.bind_area(tracker)
+
+script main():
+    pf_obj_goto_tracker.announce()
+    sleep_until(pf_obj_goto_tracker.reached())
+    pf_obj_goto_tracker.finish()

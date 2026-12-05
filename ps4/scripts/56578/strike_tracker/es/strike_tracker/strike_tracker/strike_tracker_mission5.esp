@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_tracker\strike_tracker\strike_tracker_mission5.esp
+#
+# Phase 5, boss_tracker_phase: the Tracker. Three objectives in the order their names give: enter
+# the Tracker (done when the party reveals the boss, pt_reveal_boss in the encounter's bundle),
+# disrupt the power (the phase's own initial carry prefab, then the six relay carries of the
+# encounter, with the pickup and delivery adds) and kill the boss (the ultra harpy). The
+# shenanigans monitor and its volume, the filters, the action points and the invulnerability
+# hop-on are not written.
+
+strike_tracker_objective pf_obj_enter_tracker
+strike_tracker_objective pf_obj_disrupt_power
+strike_tracker_objective pf_obj_kill_boss
+strike_tracker_carry pf_carry_initial
+encounter_handle strike_tracker_tracker
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_obj_enter_tracker.announce()
+    sleep_until(strike_tracker_tracker.revealed())
+    pf_obj_enter_tracker.finish()
+    pf_obj_disrupt_power.announce()
+    pf_carry_initial.arm()
+    strike_tracker_tracker.begin_pickup()
+    sleep_until(pf_carry_initial.used())
+    sleep_until(strike_tracker_tracker.pickup_cleared())
+    strike_tracker_tracker.arm_relays()
+    strike_tracker_tracker.begin_deliver()
+    sleep_until(strike_tracker_tracker.relays_used())
+    sleep_until(strike_tracker_tracker.deliver_cleared())
+    pf_obj_disrupt_power.finish()
+    pf_obj_kill_boss.announce()
+    strike_tracker_tracker.begin_boss()
+    sleep_until(strike_tracker_tracker.boss_cleared())
+    pf_obj_kill_boss.finish()

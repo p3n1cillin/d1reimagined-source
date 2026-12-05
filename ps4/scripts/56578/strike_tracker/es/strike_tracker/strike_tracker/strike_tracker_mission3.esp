@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_tracker\strike_tracker\strike_tracker_mission3.esp
+#
+# Phase 3, gates_southerntides_phase: the Southern Tides' gates. Three objectives in the order
+# their names give: find the charge (a volume with its own trigger), get it and bring it (no
+# trigger rows). The campus squads stand while the party looks for the charge; the charge zone's
+# guards and Fallen come when it is found; the party uses the charge's pickup and then the two
+# sets of four delivery points. The phase's own player objective po_left_behind (a bare objective
+# with no lines) and the monitors are not written.
+
+strike_tracker_goto pf_find_charge
+strike_tracker_objective pf_get_charge
+strike_tracker_objective pf_bring_charge
+encounter_handle strike_tracker_southerntides
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_find_charge.announce()
+    strike_tracker_southerntides.begin_campus()
+    sleep_until(pf_find_charge.reached())
+    pf_find_charge.finish()
+    pf_get_charge.announce()
+    strike_tracker_southerntides.arm_charge()
+    strike_tracker_southerntides.begin_charge()
+    sleep_until(strike_tracker_southerntides.charge_taken())
+    pf_get_charge.finish()
+    pf_bring_charge.announce()
+    strike_tracker_southerntides.arm_deliver()
+    strike_tracker_southerntides.begin_timotaurs()
+    sleep_until(strike_tracker_southerntides.delivered())
+    sleep_until(strike_tracker_southerntides.timotaurs_cleared())
+    pf_bring_charge.finish()
