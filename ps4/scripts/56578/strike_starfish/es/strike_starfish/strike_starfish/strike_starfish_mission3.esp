@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_starfish\strike_starfish\strike_starfish_mission3.esp
+#
+# Phase 3, phase02: the refinery's alarm. The alarm line (m02_alarm) plays, the player objective
+# po_repel_fallen01 shows and the objective's kill squads come: three Fallen rounds with a captain
+# major, then the Hive and the suppressors. The objective's encounter binding row (a countdown)
+# and the five dialogue lines (m02_x20 to m02_x60) are not used.
+
+strike_starfish_objective obj_s1_phase02_m1
+player_objective po_repel_fallen01
+encounter_handle enc_refinery_starfish
+sequence m02_alarm
+
+script init(): pass
+
+script complete(): pass
+
+def show(o):
+    o.set_incoming()
+    o.set_active()
+
+def done(o):
+    o.set_complete()
+    o.clear()
+
+script main():
+    m02_alarm.start()
+    show(po_repel_fallen01)
+    obj_s1_phase02_m1.announce()
+    enc_refinery_starfish.begin_objective()
+    sleep_until(enc_refinery_starfish.objective_cleared())
+    done(po_repel_fallen01)
+    obj_s1_phase02_m1.finish()

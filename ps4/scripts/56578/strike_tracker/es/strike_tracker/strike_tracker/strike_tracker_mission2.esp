@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_tracker\strike_tracker\strike_tracker_mission2.esp
+#
+# Phase 2, goto_southerntides_phase: to the Southern Tides. One goto objective whose trigger has
+# no volume row and is bound to the phase's location row (southern_tides).
+
+strike_tracker_goto_area pf_obj_goto_southerntides
+location southern_tides
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    pf_obj_goto_southerntides.bind_area(southern_tides)
+
+script main():
+    pf_obj_goto_southerntides.announce()
+    sleep_until(pf_obj_goto_southerntides.reached())
+    pf_obj_goto_southerntides.finish()

@@ -1,0 +1,17 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_starfish\strike_starfish\strike_starfish_mission4.esp
+#
+# Phase 4, phase03: to the blast furnace. One goto objective, done at its volume.
+
+strike_starfish_goto obj_s1_phase03_m1
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    obj_s1_phase03_m1.announce()
+    sleep_until(obj_s1_phase03_m1.reached())
+    obj_s1_phase03_m1.finish()

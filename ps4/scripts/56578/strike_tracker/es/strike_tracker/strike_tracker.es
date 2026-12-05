@@ -1,0 +1,52 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_tracker\strike_tracker.es
+#
+# Echo Chamber (world strike_tracker; activity 89 and the weekly, nightfall and playlist strike
+# activities that name the same world). The root starts nothing of its own: it declares the six
+# phase rows of its bundle (named strike_tracker: the FNV-1 of that name is the bundle's group id)
+# in the order they are played, and each phase is the mission file beside it. Authored for this
+# project from the row names of the content export alone: there is no live capture of this strike,
+# so the order below is read from the phase rows' own names (what each phase is called and what it
+# holds) and is ours or inferred wherever it says so, never captured. It is not Bungie's script
+# (see the README beside the scripts). The bundle lists the phases in no order.
+#
+#   strike_tracker_mission1.esp  fallen_northerntides_phase     to the Northern Tides, the Vex and the Taken there, the tracker door
+#   strike_tracker_mission2.esp  goto_southerntides_phase       to the Southern Tides
+#   strike_tracker_mission3.esp  gates_southerntides_phase      find, get and bring the charge through the campus
+#   strike_tracker_mission4.esp  goto_tracker_phase             to the Tracker
+#   strike_tracker_mission5.esp  boss_tracker_phase             enter, disrupt the power, kill the harpy
+#   strike_tracker_mission6.esp  end_tracker_phase              the end of the strike
+#
+# The encounters are the strike's own bundles, each in the file named for its bundle (the FNV-1 of
+# the file name is the bundle's group id; the export's bundle names were recovered that way).
+
+@activity_bundle("strike_tracker")
+# The regions are the slice sets' own (FNV-1 of the names equals the region hashes: northern_tides
+# is slice set 104, southern_tides 168, tracker 200). Each phase plays in the slice of the region
+# its own name carries, and the strike's three encounter bundles are each in the slice set of the
+# region their names carry. The start is a reading of ours: the compiler wants the start slice to
+# be the slice of the first phase, and the first phase is the one that goes to and fights in the
+# Northern Tides. The activity table's own start (warp_ruins, set 224) is not a slice this script
+# uses.
+@activity("strike_tracker")
+@start_slice("northern_tides", "fallen_northerntides_phase")
+@phase("fallen_northerntides_phase", "northern_tides")
+@phase("goto_southerntides_phase", "southern_tides")
+@phase("gates_southerntides_phase", "southern_tides")
+@phase("goto_tracker_phase", "tracker")
+@phase("boss_tracker_phase", "tracker")
+@phase("end_tracker_phase", "tracker")
+
+strike_tracker_mission1 fallen_northerntides_phase
+strike_tracker_mission2 goto_southerntides_phase
+strike_tracker_mission3 gates_southerntides_phase
+strike_tracker_mission4 goto_tracker_phase
+strike_tracker_mission5 boss_tracker_phase
+strike_tracker_mission6 end_tracker_phase
+
+@startup()
+script ss_strike_tracker():
+    print("script startup")
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.pregame)
