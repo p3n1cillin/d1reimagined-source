@@ -78,7 +78,7 @@ of it assist waits (20 s each) where a player would be the real wait.
 - 15 s: how long an objective's incoming and completion lines may hold it (\`*_objective*.esu\`, \`*_goto*.esu\`). Open value, placeholder of ours.
 - 30 s: how long a boss's \`is_alive()\` is waited on before its death is (so a boss killed before it is seen standing does not hang a phase). Ours.
 - 3 s: the pause before the last phase completes the activity. Ours.
-- \`end_game(30)\`: follows the restored scripts' usage, unverified.
+- \`end_game(30)\`: follows the restored scripts' usage, unverified (the label of the #506 scripts, e.g. cosmo_portal_2, which this folder follows; the restored scripts were not read for this folder).
 - Test budgets (assist 20 s, 7200 s limit) are ours.
 - The order of the squads within a phase and which squads belong to which phase: ours (the rows say neither).
 - No hard wipe is armed (\`@hard_wipe()\` appears nowhere): retail's flags for this strike are unknown, and a
