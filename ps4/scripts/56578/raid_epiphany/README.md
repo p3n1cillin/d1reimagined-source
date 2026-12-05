@@ -25,7 +25,8 @@ A project-authored BullShcript script for Destiny 1's King's Fall raid (activiti
   `activity_complete` in the sidecar against the content export with the lab assist releasing player-only
   waits. In game it ran whole once on 5 December (kfh3, run 20261205-094522Z): all nine phases in order to
   the results screen and CONTINUE, with the lab assist doing the encounter mechanics (synthetic: nobody
-  played it), on a save with the unlock flags the client's permission gate asks for (+435, -3390, -307). The mechanics are the community's description, level-matched to the rows; where a
+  played it), on a save with the unlock flags the client's permission gate asks for (+435, -3390, -307).
+- The mechanics are the community's description, level-matched to the rows; where a
   number is not a content row it carries a `community (Destinypedia), unverified` comment.
 
 ## How the names were found
