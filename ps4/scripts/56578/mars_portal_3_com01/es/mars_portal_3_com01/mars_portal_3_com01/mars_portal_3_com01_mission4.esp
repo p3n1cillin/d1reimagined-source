@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Phase 4, phase_upper_uppergarden: four objectives. The kill (pf_objective_kill, with
+# an encounter binding row, _squad) is the exterior's Taken, Vex and blight; the
+# cyclops (pf_objective_cyclops) is the turret's cyclops; the Taken interior
+# (pf_objective_taken_int) is a walk to its own volume; the necromancer
+# (pf_objective_taken_necro, with a _squad) is the interior's Taken fight. The order
+# is that of the names and the flow of the upper garden's squads (ext before int).
+mars_portal_3_com01_objective pf_objective_kill
+mars_portal_3_com01_objective pf_objective_cyclops
+mars_portal_3_com01_goto pf_objective_taken_int
+mars_portal_3_com01_objective pf_objective_taken_necro
+encounter_handle enc_uppergarden_portal3_com01
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_objective_kill.announce()
+    enc_uppergarden_portal3_com01.begin_exterior()
+    sleep_until(enc_uppergarden_portal3_com01.exterior_cleared())
+    pf_objective_kill.finish()
+    pf_objective_cyclops.announce()
+    enc_uppergarden_portal3_com01.begin_cyclops()
+    sleep_until(enc_uppergarden_portal3_com01.cyclops_dead())
+    pf_objective_cyclops.finish()
+    pf_objective_taken_int.announce()
+    sleep_until(pf_objective_taken_int.reached())
+    pf_objective_taken_int.finish()
+    pf_objective_taken_necro.announce()
+    enc_uppergarden_portal3_com01.begin_interior()
+    sleep_until(enc_uppergarden_portal3_com01.interior_cleared())
+    pf_objective_taken_necro.finish()

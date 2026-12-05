@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mars_portal_2_com01\mars_portal_2_com01_objective_short.esu
+#
+# The last phase's objective, which the bundle keeps without a completion line (rows
+# <phase>.<objective>._player_objective and ._incoming_sequence only). Our name;
+# the 15 s line limit is the open value of mars_portal_2_com01_objective.esu.
+
+player_objective _player_objective
+sequence _incoming_sequence
+
+def announce():
+    _incoming_sequence.start()
+    _player_objective.set_incoming()
+    sleep_until_timeout(_incoming_sequence.is_done(), 15)  # open value (see mars_portal_2_com01_objective.esu)
+    _player_objective.set_active()
+
+def finish():
+    _player_objective.set_complete()
+    _player_objective.clear()

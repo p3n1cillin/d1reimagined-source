@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Phase 3, phase_uppergarden: the way to the upper garden's gate. The phase's one
+# objective (pf_objective_gate) ends in its own volume; the upper garden's first
+# squads (the Taken and Vex at the entry, the ledge, the pit, the annex and the
+# stairs) ride with the walk, as in phase 1 (ours).
+mars_portal_3_com01_goto pf_objective_gate
+encounter_handle enc_uppergarden_portal3_com01
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_objective_gate.announce()
+    enc_uppergarden_portal3_com01.begin_climb()
+    sleep_until(enc_uppergarden_portal3_com01.climb_cleared())
+    sleep_until(pf_objective_gate.reached())
+    pf_objective_gate.finish()

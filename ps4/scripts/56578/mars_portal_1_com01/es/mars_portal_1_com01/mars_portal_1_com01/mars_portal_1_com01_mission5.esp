@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Phase 5, phase04: the penthouse door. The party arrives at the penthouse (pt_penthouse_entrance01,
+# a volume of the phase), reaches the door
+# (pt_penthouse_door_hack03) and uses it; the phase ends at the dialogue volume
+# (pt_mars_portal1_dialogue11). The order of the door volume against the
+# dialogue volume is our reading of the names.
+
+mars_portal_1_com01_objective pf_io_door3
+encounter_handle enc_penthouse_portal1_com01
+
+script init(): pass
+
+script complete(): pass
+
+trigger_volume tv_penthouse_entrance01
+player_trigger pt_penthouse_entrance01 bind(tv_penthouse_entrance01)
+trigger_volume tv_penthouse_door_hack03
+player_trigger pt_penthouse_door_hack03 bind(tv_penthouse_door_hack03)
+trigger_volume tv_mars_portal1_dialogue11
+player_trigger pt_mars_portal1_dialogue11 bind(tv_mars_portal1_dialogue11)
+script main():
+    sleep_until(pt_penthouse_entrance01.is_triggered())
+    sleep_until(pt_penthouse_door_hack03.is_triggered())
+    pf_io_door3.announce()
+    enc_penthouse_portal1_com01.arm_door3()
+    sleep_until(enc_penthouse_portal1_com01.door3_used())
+    enc_penthouse_portal1_com01.open_door3()
+    pf_io_door3.finish()
+    sleep_until(pt_mars_portal1_dialogue11.is_triggered())

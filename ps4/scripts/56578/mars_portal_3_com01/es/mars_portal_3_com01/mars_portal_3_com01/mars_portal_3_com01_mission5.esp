@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Phase 5, phase_boss: the Hypogeum's boss (pf_objective_kill_a). The phase holds the
+# location hypogeum and a nav point (np_kill); neither is used beyond being declared
+# (the location is not bound to anything the rows show).
+mars_portal_3_com01_objective pf_objective_kill_a
+location hypogeum
+encounter_handle enc_hypogeum_portal3_com01
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_objective_kill_a.announce()
+    enc_hypogeum_portal3_com01.begin_boss()
+    sleep_until(enc_hypogeum_portal3_com01.boss_dead())
+    pf_objective_kill_a.finish()

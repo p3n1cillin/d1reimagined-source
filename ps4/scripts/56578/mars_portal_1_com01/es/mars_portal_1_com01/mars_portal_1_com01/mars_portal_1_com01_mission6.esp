@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Phase 6, phase05: the penthouse. One kill objective: the foyer's psions and Cabal,
+# then the third gate's Cabal, psions and mini-boss.
+
+mars_portal_1_com01_objective pf_killsquads_penthouse1
+mars_portal_1_com01_objective pf_kill_taken_penthouse
+mars_portal_1_com01_objective pf_kill_vex_penthouse
+encounter_handle enc_penthouse_portal1_com01
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_killsquads_penthouse1.announce()
+    enc_penthouse_portal1_com01.begin_penthouse()
+    sleep_until(enc_penthouse_portal1_com01.penthouse_cleared())
+    pf_killsquads_penthouse1.finish()
+    pf_kill_taken_penthouse.announce()
+    enc_penthouse_portal1_com01.begin_taken()
+    sleep_until(enc_penthouse_portal1_com01.taken_cleared())
+    pf_kill_taken_penthouse.finish()
+    pf_kill_vex_penthouse.announce()
+    enc_penthouse_portal1_com01.begin_vex()
+    sleep_until(enc_penthouse_portal1_com01.vex_cleared())
+    pf_kill_vex_penthouse.finish()
