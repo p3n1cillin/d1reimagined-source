@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="770" viewBox="0 0 880 770" role="img" aria-label="Block map: one square per activity, by kind and state" font-family='system-ui, -apple-system, "Segoe UI", sans-serif'>
 <title>Block map: one square per activity, by kind and state</title>
-<desc>One square per activity row (653), grouped by kind, ordered by activity index. States: works in game 3, partial 32, offline only 292, stub 213, missing 113.</desc>
+<desc>One square per activity row (653), grouped by kind, ordered by activity index. States: works in game 3, partial 36, offline only 288, stub 213, missing 113.</desc>
 <style>
 :root{--surface:#fcfcfb;--ink:#0b0b0b;--ink2:#52514e;--muted:#898781;--base:#c3c2b7;--grid:#e1e0d9;--stroke:#c3c2b7;--s0:#104281;--t0:#ffffff;--s1:#256abf;--t1:#ffffff;--s2:#5598e7;--t2:#0b0b0b;--s3:#86b6ef;--t3:#0b0b0b;--s4:#e1e0d9;--t4:#0b0b0b}
 @media (prefers-color-scheme: dark){:root{--surface:#1a1a19;--ink:#f0efec;--ink2:#c3c2b7;--muted:#898781;--base:#383835;--grid:#2c2c2a;--stroke:#383835;--s0:#cde2fb;--t0:#0b0b0b;--s1:#86b6ef;--t1:#0b0b0b;--s2:#3987e5;--t2:#0b0b0b;--s3:#1c5cab;--t3:#ffffff;--s4:#2c2c2a;--t4:#ffffff}}
@@ -184,7 +184,7 @@
 <rect class="f2" x="510" y="144" width="12" height="12" rx="2" data-state="offline only" data-id="616"><title>616 A Stranger's Call: offline only</title></rect>
 <rect class="f2" x="524" y="144" width="12" height="12" rx="2" data-state="offline only" data-id="617"><title>617 Ishtar Collective: offline only</title></rect>
 <rect class="f2" x="538" y="144" width="12" height="12" rx="2" data-state="offline only" data-id="618"><title>618 Exclusion Zone: offline only</title></rect>
-<text x="20" y="186" class="ink" font-size="12" font-weight="bold">Strikes (215): 5 partial, 86 offline only, 118 stub, 6 missing</text>
+<text x="20" y="186" class="ink" font-size="12" font-weight="bold">Strikes (215): 9 partial, 82 offline only, 118 stub, 6 missing</text>
 <rect class="f2" x="20" y="196" width="12" height="12" rx="2" data-state="offline only" data-id="17"><title>17 Weekly Nightfall Strike: offline only</title></rect>
 <rect class="f2" x="34" y="196" width="12" height="12" rx="2" data-state="offline only" data-id="18"><title>18 Weekly Nightfall Strike: offline only</title></rect>
 <rect class="f2" x="48" y="196" width="12" height="12" rx="2" data-state="offline only" data-id="19"><title>19 Weekly Nightfall Strike: offline only</title></rect>
@@ -233,14 +233,14 @@
 <rect class="f3" x="650" y="196" width="12" height="12" rx="2" data-state="stub" data-id="76"><title>76 Cerberus Vae III: stub</title></rect>
 <rect class="f3" x="664" y="196" width="12" height="12" rx="2" data-state="stub" data-id="77"><title>77 The Undying Mind: stub</title></rect>
 <rect class="f1" x="678" y="196" width="12" height="12" rx="2" data-state="partial" data-id="78"><title>78 The Devils' Lair: partial</title></rect>
-<rect class="f2" x="692" y="196" width="12" height="12" rx="2" data-state="offline only" data-id="79"><title>79 The Will of Crota: offline only</title></rect>
-<rect class="f2" x="706" y="196" width="12" height="12" rx="2" data-state="offline only" data-id="80"><title>80 Dust Palace: offline only</title></rect>
-<rect class="f2" x="720" y="196" width="12" height="12" rx="2" data-state="offline only" data-id="81"><title>81 Cerberus Vae III: offline only</title></rect>
+<rect class="f1" x="692" y="196" width="12" height="12" rx="2" data-state="partial" data-id="79"><title>79 The Will of Crota: partial</title></rect>
+<rect class="f1" x="706" y="196" width="12" height="12" rx="2" data-state="partial" data-id="80"><title>80 Dust Palace: partial</title></rect>
+<rect class="f1" x="720" y="196" width="12" height="12" rx="2" data-state="partial" data-id="81"><title>81 Cerberus Vae III: partial</title></rect>
 <rect class="f1" x="734" y="196" width="12" height="12" rx="2" data-state="partial" data-id="82"><title>82 The Undying Mind: partial</title></rect>
 <rect class="f1" x="748" y="196" width="12" height="12" rx="2" data-state="partial" data-id="83"><title>83 The Summoning Pits: partial</title></rect>
 <rect class="f1" x="762" y="196" width="12" height="12" rx="2" data-state="partial" data-id="84"><title>84 The Shadow Thief: partial</title></rect>
 <rect class="f1" x="776" y="196" width="12" height="12" rx="2" data-state="partial" data-id="85"><title>85 The Nexus: partial</title></rect>
-<rect class="f2" x="790" y="196" width="12" height="12" rx="2" data-state="offline only" data-id="86"><title>86 Winter's Run: offline only</title></rect>
+<rect class="f1" x="790" y="196" width="12" height="12" rx="2" data-state="partial" data-id="86"><title>86 Winter's Run: partial</title></rect>
 <rect class="f3" x="804" y="196" width="12" height="12" rx="2" data-state="stub" data-id="87"><title>87 Blighted Chalice: stub</title></rect>
 <rect class="f3" x="818" y="196" width="12" height="12" rx="2" data-state="stub" data-id="88"><title>88 Winter's Run: stub</title></rect>
 <rect class="f3" x="832" y="196" width="12" height="12" rx="2" data-state="stub" data-id="89"><title>89 Echo Chamber: stub</title></rect>
