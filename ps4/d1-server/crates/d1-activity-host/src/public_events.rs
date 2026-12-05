@@ -143,9 +143,10 @@ pub const COURT_OF_ORYX_STUB: CourtOfOryxStub = CourtOfOryxStub {
     rune_groups: &["statue_a", "statue_b", "statue_c", "statue_ab", "statue_abc", "statue_d"],
 };
 
-/// `D1_AH_COURT_OF_ORYX_STUB=1`: the host recognises the Court of Oryx bundle and says what is not
-/// built. Off by default; with it off [`court_of_oryx_stub_for`] finds nothing and no schedule or
-/// event changes.
+/// `D1_AH_COURT_OF_ORYX_STUB=1`: declared, not wired. Nothing calls [`note_court_of_oryx_stub`] yet;
+/// once the host calls it where a public instance's bundles start, it will recognise the Court of
+/// Oryx bundle and say what is not built. Off by default; with it off [`court_of_oryx_stub_for`]
+/// finds nothing and no schedule or event changes.
 pub fn court_of_oryx_stub_enabled() -> bool {
     std::env::var("D1_AH_COURT_OF_ORYX_STUB").is_ok_and(|v| v == "1")
 }
