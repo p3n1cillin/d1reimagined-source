@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_moon_m4_uppercitadel\act_moon_m4_uppercitadel_relic.esu
+#
+# The sword's own prefab as the bundle keeps it (rows pf_sword_relic.o_sword, .of_relic and
+# .of_relic_waypoint, with a shatter hop-on): the sword object and the two object filters that go
+# with it. The script places the sword; picking it up, the filters' use and the hop-on are not
+# written. Our name for the class.
+
+object o_sword
+object_filter of_relic
+object_filter of_relic_waypoint
+
+def arm():
+    o_sword.create()

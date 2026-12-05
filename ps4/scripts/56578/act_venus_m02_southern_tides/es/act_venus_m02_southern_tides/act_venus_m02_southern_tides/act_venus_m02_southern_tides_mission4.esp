@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_venus_m02_southern_tides\act_venus_m02_southern_tides\act_venus_m02_southern_tides_mission4.esp
+#
+# Phase 4, phase02: the dome. Three objectives in the capture's order: analyze (the dome's
+# trigger, then the analyze interaction, an object with an interactable bound to it; that the
+# objective is done by using it is inferred from the rows), defend (the encounter's four waves,
+# ours) and return (a volume with its own trigger). The terminal cage object
+# (o_m02_terminal_cage), the objectives' phase-side objects (row type 61) and the nav points are
+# not written.
+
+act_venus_m02_southern_tides_objective pf_po_analyze
+act_venus_m02_southern_tides_objective pf_po_defend
+act_venus_m02_southern_tides_goto pf_po_return
+act_venus_m02_southern_tides_interact pf_ia_analyze
+encounter_handle enc_southern_tides_m02
+trigger_volume tv_dome
+player_trigger pt_dome bind(tv_dome)
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_po_analyze.announce()
+    sleep_until(pt_dome.is_triggered())
+    pf_ia_analyze.arm()
+    sleep_until(pf_ia_analyze.used())
+    pf_po_analyze.finish()
+    pf_po_defend.announce()
+    enc_southern_tides_m02.begin_defend()
+    sleep_until(enc_southern_tides_m02.defended())
+    pf_po_defend.finish()
+    pf_po_return.announce()
+    sleep_until(pf_po_return.reached())
+    pf_po_return.finish()

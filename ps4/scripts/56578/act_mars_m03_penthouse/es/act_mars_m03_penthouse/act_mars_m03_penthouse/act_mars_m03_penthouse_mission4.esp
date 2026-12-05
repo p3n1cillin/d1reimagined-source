@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_mars_m03_penthouse\act_mars_m03_penthouse\act_mars_m03_penthouse_mission4.esp
+#
+# Phase 4, phase_m03_atrium: the atrium. One objective, trigger (a volume with its own trigger);
+# the atrium's squads of the encounter are placed meanwhile (ours). The penthouse bubble monitor
+# and the phase's location row (penthouse) are not written.
+
+act_mars_m03_penthouse_goto pf_objective_atrium_trigger
+encounter_handle enc_atrium_m03
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_objective_atrium_trigger.announce()
+    enc_atrium_m03.begin_atrium()
+    sleep_until(pf_objective_atrium_trigger.reached())
+    pf_objective_atrium_trigger.finish()

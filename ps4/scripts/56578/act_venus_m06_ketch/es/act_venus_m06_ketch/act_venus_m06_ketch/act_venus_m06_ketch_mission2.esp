@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_venus_m06_ketch\act_venus_m06_ketch\act_venus_m06_ketch_mission2.esp
+#
+# Phase 2, phase_ketch_infiltrate: the dock and the ketch's hull. Two objectives in the capture's
+# order: goto the dock (done by the phase's goto volume, active in slice 184 and done on entering
+# 48) and infiltrate the ketch (the dock's squads, ours, then the party in the ketch's location
+# row, slice 88: the phase's pt_ketch is bound to it). The door object (o_door) and the phase's
+# action points are not written.
+
+act_venus_m06_ketch_objective pf_goto_dock
+act_venus_m06_ketch_objective pf_infiltrate_ketch
+location ketch
+player_trigger pt_ketch
+encounter_handle bundle_3a9ab084
+trigger_volume tv_goto_dock
+player_trigger pt_goto_dock bind(tv_goto_dock)
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    pt_ketch.import_only_bind(ketch)
+
+script main():
+    pf_goto_dock.announce()
+    sleep_until(pt_goto_dock.is_triggered())
+    pf_goto_dock.finish()
+    pf_infiltrate_ketch.announce()
+    bundle_3a9ab084.begin_fight()
+    sleep_until(bundle_3a9ab084.cleared())
+    sleep_until(pt_ketch.is_triggered())
+    pf_infiltrate_ketch.finish()

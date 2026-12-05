@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_mars_m03_penthouse\act_mars_m03_penthouse\act_mars_m03_penthouse_mission7.esp
+#
+# Phase 7, phase_m03_penthouse_darkness: the last room. One objective, generic: the room's three
+# waves, then the major once the party is at the phase's major spawn volume (ours). The major's
+# action point is not written.
+
+act_mars_m03_penthouse_objective pf_objective_penthouse_generic
+encounter_handle enc_penthouse_m03
+trigger_volume tv_penthouse_major_spawn
+player_trigger pt_penthouse_major_spawn bind(tv_penthouse_major_spawn)
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_objective_penthouse_generic.announce()
+    enc_penthouse_m03.begin_room3()
+    sleep_until(enc_penthouse_m03.waves_cleared())
+    sleep_until(pt_penthouse_major_spawn.is_triggered())
+    enc_penthouse_m03.begin_major()
+    sleep_until(enc_penthouse_m03.major_dead())
+    pf_objective_penthouse_generic.finish()

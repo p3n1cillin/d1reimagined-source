@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_venus_m02_southern_tides\act_venus_m02_southern_tides\act_venus_m02_southern_tides_mission3.esp
+#
+# Phase 3, phase01: the first phase in Southern Tides. Two objectives in the capture's order:
+# objective01 (a volume with its own trigger; the Vex cloud squads of the encounter are placed
+# with it, ours) and secure (the Fallen of the encounter and their two dropships, ours). The
+# phase's elimination volume (tv_eliminate) and action point are not written.
+
+act_venus_m02_southern_tides_goto southern_tides_objective01
+act_venus_m02_southern_tides_objective pf_po_secure
+encounter_handle enc_southern_tides_m02
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    southern_tides_objective01.announce()
+    enc_southern_tides_m02.begin_follow()
+    sleep_until(southern_tides_objective01.reached())
+    southern_tides_objective01.finish()
+    pf_po_secure.announce()
+    enc_southern_tides_m02.begin_secure()
+    sleep_until(enc_southern_tides_m02.secured())
+    pf_po_secure.finish()
