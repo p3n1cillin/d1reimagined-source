@@ -11,9 +11,9 @@
 # The known Destiny 1 PS4 titles: title id -> region label. This is the one place to extend (setup, d1-find-game and
 # d1-dump-id read it; the launcher keeps a short-label copy in tools/launcher/src/setup.cpp, keep the ids in step).
 # A known title is not a support claim: the dump's executable (the eboot pin) decides that. From the public
-# PlayStation Store listings: UP0002-CUSA00219 (US; the Asia English edition uses it too), EP0002-CUSA00568 (Europe).
-# The Japan title id is not known yet; add it here when a dump names it.
-$script:D1KnownTitles = [ordered]@{ 'CUSA00219' = 'US'; 'CUSA00568' = 'Europe/Germany' }
+# PlayStation Store listings: UP0002-CUSA00219 (US; the Asia English edition uses it too), EP0002-CUSA00568 (Europe) and
+# JP9200-CUSA01000 (Japan, from the public ORBISPatches and SerialStation listings; its executable is not yet compared).
+$script:D1KnownTitles = [ordered]@{ 'CUSA00219' = 'US'; 'CUSA00568' = 'Europe/Germany'; 'CUSA01000' = 'Japan' }
 
 # Returns [pscustomobject]@{ Ok; Error; TitleId; Version; AppVer; Category; Values } (Values: key -> string or int).
 function Read-D1Sfo([string]$Path) {
