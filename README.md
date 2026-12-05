@@ -38,22 +38,32 @@ The [PS4 source tree](ps4/README.md) now includes the Rust services, protocol
 libraries, diagnostic tools, canonical harness and generators from aknumbers'
 [Destiny 1 Preservation Project](CREDITS.md#aknumbers-the-destiny-1-preservation-project), with the latest preparation and content-reader fixes.
 The retained PlayStation 3 implementation targets version 01.24 with RPCS3.
-See [current results and contribution priorities](docs/STATUS.md) and [the full-game coverage matrix](docs/COVERAGE.md). The first
-mission, A Guardian Rises, now runs from the Cosmodrome through the Divide and
-Dock 13 to its outro and post-game screens, with the project's services driving
-its steps. The Breach's Fallen come on the mission script's own triggers and play their authored
-entrances ([Breach notes](notes/ps4-56578-breach-sequences-2026-10-31.md)). △ CONTINUE launches the
-next story activity and arrives in a populated Tower North, with its civilians, Patches and Xûr
-([29 October notes](notes/ps4-56578-continue-tower-2026-10-29.md)). Since 8 November the story cinematic
-after the mission hands over to Tower North by itself, and the Guardian spawns there with the HUD
-([reveal notes](notes/ps4-56578-reveal-tower-2026-11-08.md)); a new Guardian can be created and starts
-A Guardian Rises in its class's starter gear
-([character creation notes](notes/ps4-56578-character-creation-2026-11-07.md)). Vendor screens open and a
-purchase is applied end to end, and equipping gear works
-([purchase notes](notes/ps4-56578-vendor-purchase-2026-10-30.md),
-[equip notes](notes/ps4-56578-equip-2026-11-01.md)). Dismantling, selling and marks prices are still
-open, and the next mission's own world is a stand-in. Native stability, progression beyond the first
-mission and multiplayer remain unproven.
+See [current results and contribution priorities](docs/STATUS.md), [the roadmap](ps4/status/ROADMAP.md)
+and [the full-game coverage register](docs/COVERAGE.md), which gives every activity a state. Where it
+stands in December 2026, from lab runs on build 56578:
+
+- **A Guardian Rises:** each part has run in game, from the Cosmodrome through The Breach, the Divide
+  and Dock 13 to its own completion, the rewards screen and △ CONTINUE. The Breach's Fallen come on the
+  mission script's own triggers ([Breach notes](notes/ps4-56578-breach-sequences-2026-10-31.md)). The
+  reveal cinematic then hands over to a populated Tower North
+  ([reveal notes](notes/ps4-56578-reveal-tower-2026-11-08.md)). No single run has yet played it from
+  start to completion: the hangar fight needs a person.
+- **New Guardians:** a Titan, a Hunter or a Warlock can be created and starts the mission in its class's
+  starter gear ([character creation notes](notes/ps4-56578-character-creation-2026-11-07.md)).
+- **Missions, strikes and raids from their scripts:** the server's script host runs each activity's
+  mission scripts. Eighteen story missions, four strikes and all four raids (Crota's End, Wrath of the
+  Machine, King's Fall, Vault of Glass) have run whole, from their first phase to the rewards screen and
+  CONTINUE
+  ([whole runs](notes/ps4-56578-whole-runs-2026-12-05.md)). In these runs a lab assist stands in for the
+  player in each encounter: nobody has played them by hand.
+- **Vendors and gear:** a purchase is applied end to end and equipping works
+  ([purchase notes](notes/ps4-56578-vendor-purchase-2026-10-30.md),
+  [equip notes](notes/ps4-56578-equip-2026-11-01.md)). Dismantling removes the item in game; its
+  yields, from live captures, are unit-tested only ([dismantle notes](notes/ps4-56578-dismantle-2026-11-02.md)).
+  Selling and marks prices are open.
+- **Still open:** native stability (a few activities still crash in world, among them the strike The
+  Undying Mind), progression (XP and Light), the Crucible and multiplayer. The runs use a high-level
+  lab Guardian and skip some cutscenes.
 
 This is a research repository, not a ready-to-play installer. The `data/` directory contains material derived from the historical PS3 research snapshot: schemas, logs, update diffs and a checksum manifest. Game packages, executables, firmware, third-party runtimes, account databases, private keys and current runtime captures are not included; supply your own authorised copies and check them against `data/SHA256SUMS.txt`. Use only inputs you are authorised to use. No public service, console, account or third-party system is a testing target.
 
@@ -103,9 +113,11 @@ Destiny 1 on PS4 ran at 30 frames a second in 1080p. In the lab it can run faste
   [shadPS4 fork](https://github.com/p3n1cillin/d1reimagined-shadps4) (branch `d1`).
 - The fork also holds a rate while the game runs (`D1_FPS=N`, or `D1_FPS=0` for uncapped) and keeps
   the game's per-tick rules (rate of fire, the jump) the same at every rate.
-- Choosing them in the game's own settings menu is the goal; it is not there yet.
+- The game's own Settings → Display menu chooses them too: 30, 60, 100, 144, 240 or uncapped, live,
+  and 1080p, 1440p or 4K for the next start (the new labels are in English only so far).
 
-Details and measurements: [frame rate](notes/ps4-56578-frame-rate-2026-11-02.md),
+Details and measurements: [native settings](notes/ps4-56578-native-video-settings-2026-11-03.md),
+[frame rate](notes/ps4-56578-frame-rate-2026-11-02.md),
 [resolution](notes/ps4-56578-resolution-2026-11-03.md).
 
 ## Contributing
