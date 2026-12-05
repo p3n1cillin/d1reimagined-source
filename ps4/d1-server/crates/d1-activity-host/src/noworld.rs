@@ -10,6 +10,12 @@
 //! `ps4/fixtures/56578/activities/matchmaking-playlists.tsv`). Every world-less row logs one
 //! `noworld:` line naming its class and what the host did. These are stubs, not content.
 //!
+//! Limits, chosen on purpose for an explicit opt-in: the hook sits in the activity-follow block, so
+//! without `D1_AH_ACTIVITY_FOLLOW_FILE` and `D1_AH_ACTIVITY_TABLE` the knob does nothing and logs
+//! nothing. With the knob on, a missing `D1_AH_WORLDS` or an unreadable playlist table stops the host
+//! at startup rather than serving a half-resolved table. The default playlist path is relative to the
+//! host's working directory (the repo root in the lab); set `D1_AH_PLAYLISTS` when starting elsewhere.
+//!
 //! The classes, tried in this order ([`classify`]):
 //!
 //! 1. **playlist** - the row's own hash is a playlist's `hash` in the matchmaking table. The first
