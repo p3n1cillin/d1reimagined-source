@@ -1,0 +1,49 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_souvenir\mission_souvenir\mission_souvenir_mission1.esp
+#
+# Phase 1, lens_bridge_phase: the start, so once the party is ready the activity goes live here.
+# Three objectives in the order one run of the live capture shows them: goto_lens_objective (shown
+# active), lens_get_key_objective and lens_summon_bridge_objective (each announced in that run,
+# never shown active; scripted as reached, labelled so). Their rows carry no phase prefix, so they
+# belong to no phase by name: placing them here is ours. The sentry group (the bundle
+# bundle_b6cb0732, served on the entry to slice 32) places its ten squads in the order that run
+# shows them change, as the first objective starts (ours: which objective they belong to is not
+# observed). That the first objective is done when the party reaches the phase's interior trigger,
+# the second when the carry prefab's interact object has been used (the key) and the third when
+# its bridge trigger has fired is inferred from the row names; trigger firing is never on the
+# wire. The phase then ends when its end trigger has fired (inferred). The bridge and door
+# devices, the door trigger and the bundle's AI objective are not written.
+
+trigger_volume interior_volume
+player_trigger interior_trigger bind(interior_volume)
+trigger_volume bridge_volume
+player_trigger bridge_trigger bind(bridge_volume)
+trigger_volume end_volume
+player_trigger end_trigger bind(end_volume)
+mission_souvenir_objective goto_lens_objective
+mission_souvenir_objective lens_get_key_objective
+mission_souvenir_objective lens_summon_bridge_objective
+mission_souvenir_carry carry_hive
+encounter_handle bundle_b6cb0732
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    goto_lens_objective.announce()
+    bundle_b6cb0732.place_sentries()
+    sleep_until(interior_trigger.is_triggered())
+    goto_lens_objective.finish()
+    lens_get_key_objective.announce()
+    carry_hive.arm()
+    sleep_until(carry_hive.used())
+    lens_get_key_objective.finish()
+    lens_summon_bridge_objective.announce()
+    sleep_until(bridge_trigger.is_triggered())
+    lens_summon_bridge_objective.finish()
+    sleep_until(end_trigger.is_triggered())

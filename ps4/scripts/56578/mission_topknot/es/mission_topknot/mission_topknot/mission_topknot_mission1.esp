@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_topknot\mission_topknot\mission_topknot_mission1.esp
+#
+# Phase 1, phase_topknot_goto_wall: the start, so once the party is ready the activity goes live
+# here. One objective, goto_volume_wall (a volume with its own trigger), active in slice 8 and
+# then in 152: that it is done when the party is in the volume is inferred from the row names. The
+# patrol bundle (bundle_4e8d6ed0, served on the entry to slice 8) places its squads in the order
+# one run of the live capture shows them change, as the objective starts (ours: which objective
+# they belong to is not observed; they are not waited on). The phase's navigation point is not
+# written.
+
+mission_topknot_goto goto_volume_wall
+encounter_handle bundle_4e8d6ed0
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    goto_volume_wall.announce()
+    bundle_4e8d6ed0.place_patrols()
+    sleep_until(goto_volume_wall.reached())
+    goto_volume_wall.finish()

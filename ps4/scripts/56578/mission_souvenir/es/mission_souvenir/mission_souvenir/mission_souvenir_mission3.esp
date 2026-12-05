@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_souvenir\mission_souvenir\mission_souvenir_mission3.esp
+#
+# Phase 3, lens_funeral_phase: the funeral. One objective, coffin_ghost_link_objective (its row
+# carries no phase prefix; placing it here is ours), in the order one run of the live capture
+# shows it. The sarcophagus object is placed as it starts, and so are the four deathsinger chants
+# objects (ours). The funeral's squads (the bundle bundle_04c4619a, served with the sentry group
+# on the entry to slice 32; the wizard, then the catwalk, tower and pit patrols, in the order that
+# run shows them change) are placed as it starts (ours) and the objective is done once they are
+# dead (ours: nothing observed says what counts). The phase's Crota ghost link and nav point are
+# not written.
+
+object sarcophagus_object
+mission_souvenir_objective coffin_ghost_link_objective
+encounter_handle bundle_04c4619a
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    coffin_ghost_link_objective.announce()
+    sarcophagus_object.create()
+    bundle_04c4619a.arm_chants()
+    bundle_04c4619a.begin_funeral()
+    sleep_until(bundle_04c4619a.funeral_cleared())
+    coffin_ghost_link_objective.finish()

@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_souvenir\mission_souvenir_carry.esu
+#
+# A carry prefab as the bundle keeps it (rows <name>.carry_object, .o_receptacle_start,
+# .o_receptacle_end, .interact_object and .carry_holder_filter): the object the party carries, its
+# two receptacles and the object the party uses to pick it up. Used by the bridge phase's one
+# carry prefab (carry_hive). The script places the objects and is done once a player has used the
+# interact object (the interactable is bound to it). The carrying itself, the holder filter and
+# the receptacles' effects are not written. Our name for the class.
+
+object carry_object
+object o_receptacle_start
+object o_receptacle_end
+object interact_object
+object_filter carry_holder_filter
+interactable _use
+
+def user_import():
+    _use.import_only_bind(interact_object)
+
+def arm():
+    carry_object.create()
+    o_receptacle_start.create()
+    o_receptacle_end.create()
+    interact_object.create()
+    _use.enable_all_players()
+
+def used():
+    return _use.is_active()

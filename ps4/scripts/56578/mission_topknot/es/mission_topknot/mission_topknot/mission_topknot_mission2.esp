@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_topknot\mission_topknot\mission_topknot_mission2.esp
+#
+# Phase 2, phase_topknot_assault_wall: the wall. Two objectives in the order one run of the live
+# capture shows them, both active in slice 152: assault_gateway (no trigger of its own) and
+# enter_gateway (a volume with its own trigger; done when the party is in the volume is inferred
+# from the row names). The wall's bundle (bundle_71a2d9c5, served on the entry to slice 152)
+# places its squads in the eight steps that run shows them change (Cabal and Hive minions and
+# anchor, three more Hive minions, then the Taken minion, anchor, turrets and summoner), each once
+# the one before is dead (ours: that the steps are sequential is not observed), as the first
+# objective starts; it is done once the last is dead (ours). The phase's rapture hop-on (no verb
+# writes it) and filter, the wall monitor, the gateway trigger and look trigger and the gateway
+# prefab are not written.
+
+mission_topknot_objective assault_gateway
+mission_topknot_goto enter_gateway
+encounter_handle bundle_71a2d9c5
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    assault_gateway.announce()
+    bundle_71a2d9c5.begin_assault()
+    sleep_until(bundle_71a2d9c5.assault_cleared())
+    assault_gateway.finish()
+    enter_gateway.announce()
+    sleep_until(enter_gateway.reached())
+    enter_gateway.finish()

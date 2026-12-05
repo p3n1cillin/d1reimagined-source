@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_topknot\mission_topknot\mission_topknot_mission9.esp
+#
+# Phase 9, phase_topknot_deadking_closing_orb: the orb, second half. One objective, closing_stage
+# (no trigger of its own), active in slice 104 and then in 105. The orb's second to fourth stage
+# squads (the second stage's minion and anchor, the third stage's two minions and anchor and three
+# fourth-stage nodes, in the order one run of the live capture shows them change) are placed in
+# six steps, each once the one before is dead (ours), and the objective is done once the Dead
+# King's squad is dead (ours: what counts is not observed). The mass state change that run shows
+# on entering slice 105 is not an activation and is not written. The phase's encounter and veil
+# quarantine volumes and orb point are not written.
+
+mission_topknot_objective closing_stage
+encounter_handle bundle_d07a6888
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    closing_stage.announce()
+    bundle_d07a6888.begin_closing()
+    sleep_until(bundle_d07a6888.closing_cleared())
+    closing_stage.finish()

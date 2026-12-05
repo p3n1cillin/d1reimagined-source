@@ -18,11 +18,12 @@ import { batch4 } from "./batch4.mjs";
 import { batch5 } from "./batch5.mjs";
 import { batch6 } from "./batch6.mjs";
 import { batch7 } from "./batch7.mjs";
+import { batch8 } from "./batch8.mjs";
 import { spec as sword } from "./sword.mjs";
 import { readmes } from "./readme.mjs";
 
 const stats = { act_moon_m6_reactor: build(oryx), act_venus_m05_vault: build(archive) };
 for (const s of [sword, ishtar, ketch, buried]) stats[s.world] = build(s);
 readmes();
-Object.assign(stats, batch2(), batch3(), batch4(), batch5(), batch6(), batch7());
+Object.assign(stats, batch2(), batch3(), batch4(), batch5(), batch6(), batch7(), batch8());
 console.log(JSON.stringify(stats));
