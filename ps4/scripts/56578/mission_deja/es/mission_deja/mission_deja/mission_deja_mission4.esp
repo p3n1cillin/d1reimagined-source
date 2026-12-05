@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_deja\mission_deja\mission_deja_mission4.esp
+#
+# Phase 4, selection_crystal_phase: the crystal. One objective, dummy_objective (the only
+# objective row that carries its phase's prefix; it has no incoming or completion sequence), shown
+# announced only in slice 80 in one run of the live capture, after the shard. It is announced,
+# held for a short time and completed (ours: nothing observed says what it waits for; the wait is
+# an open value of ours). The phase's third-door volume (no phase prefix) is not written.
+
+player_objective dummy_objective
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    dummy_objective.set_incoming()
+    dummy_objective.set_active()
+    sleep(10)  # open value: ours, nothing observed says what the dummy objective waits for
+    dummy_objective.set_complete()
+    dummy_objective.clear()

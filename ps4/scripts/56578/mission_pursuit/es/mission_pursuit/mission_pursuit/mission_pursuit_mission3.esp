@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_pursuit\mission_pursuit\mission_pursuit_mission3.esp
+#
+# Phase 3, phase_thieves_den_main: the ledge. One objective, ledge_trigger_volume_objective (a
+# goto), active in slice 48 and then 184. The den's bundle (bundle_a4930efa, served on the entry
+# to slice 184) holds the ledge squads, in the order that run shows them: Skolas's squad, the
+# ledge skiff and the first ledge Dreg. They are placed once the bundle's intro-spawn trigger has
+# fired (inferred from the row name); the phase waits for the skiff and the Dreg to be dead
+# (ours), then for the bundle's ledge trigger and Skolas's flee trigger (inferred from the row
+# names; trigger firing is never on the wire). Skolas's squad is not waited on: Skolas flees
+# (inferred from the trigger's name). The flee performance and the skiff's entry and exit points
+# are not written.
+
+mission_pursuit_goto ledge_trigger_volume_objective
+encounter_handle bundle_a4930efa
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    ledge_trigger_volume_objective.announce()
+    sleep_until(ledge_trigger_volume_objective.reached())
+    ledge_trigger_volume_objective.finish()
+    bundle_a4930efa.begin_ledge()
+    sleep_until(bundle_a4930efa.ledge_cleared())

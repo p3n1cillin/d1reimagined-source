@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_deja\mission_deja\mission_deja_mission2.esp
+#
+# Phase 2, selection_entrance_phase: the entrance. The goto objective is announced again, as one
+# run of the live capture shows it re-announced in slice 80 (the mapping of this phase to it is
+# inferred from the names). The selection's bundle (bundle_72133705, served on the entry to slice
+# 80) places its ambient squads in the order that run shows them change (the first, the second,
+# the third and fourth together, the fifth, the sixth), as the objective starts, not waited on
+# (ours). The phase is done once its destination trigger (destination_trigger, with its volume
+# destination_volume) has fired (inferred from the name; trigger firing is never on the wire).
+
+trigger_volume destination_volume
+player_trigger destination_trigger bind(destination_volume)
+mission_deja_objective goto_selection_objective
+encounter_handle bundle_72133705
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    goto_selection_objective.announce()
+    bundle_72133705.begin_ambient()
+    sleep_until(destination_trigger.is_triggered())
+    goto_selection_objective.finish()

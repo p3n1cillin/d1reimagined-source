@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_elevator\mission_elevator\mission_elevator_mission4.esp
+#
+# Phase 4, boss_ball_phase: the boss. One objective, pf_gen_obj_boss (no trigger of its own),
+# active in slice 8. The ball's bundle's last squads in the order one run of the live capture
+# shows them change (the boss squad, the three psion boss squads, the three boss snipers) are
+# placed once the bundle's boss trigger has fired (inferred from the row name) and the objective
+# is done once the boss squad is dead (ours: that this is what it counts is inferred from the row
+# names). The boss's shade performance is declared; what it does is not in the rows.
+
+mission_elevator_objective pf_gen_obj_boss
+encounter_handle bundle_9d6d5f70
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_gen_obj_boss.announce()
+    bundle_9d6d5f70.begin_boss()
+    sleep_until(bundle_9d6d5f70.boss_cleared())
+    pf_gen_obj_boss.finish()

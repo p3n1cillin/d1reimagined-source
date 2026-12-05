@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_deja\mission_deja\mission_deja_mission11.esp
+#
+# Phase 11, moonbay_phase: the end. The phase's own location (moonbay) and trigger
+# (moonbay_trigger, bound to it) are declared; the trigger is not waited on, because one run of
+# the live capture shows the activity complete in slice 24 and the moon bay is slice set 56, which
+# it does not visit (open). The launch tubes' bundle places the F ambush's wizard and hunter
+# squads and the phase waits for them to be dead (ours); the escape objective is then finished and
+# the activity completed after a short wait (an open value of ours). The lifetime then ends the
+# game after the results (30 follows the #506 scripts' usage, unverified; the restored scripts
+# were not read for this folder).
+
+location moonbay
+player_trigger moonbay_trigger
+mission_deja_objective escape_objective
+encounter_handle bundle_f3b33635
+
+script init(): pass
+
+script complete():
+    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)  # the #506 scripts' usage (e.g. cosmo_portal_2), unverified; the restored scripts were not read
+
+def user_import():
+    moonbay_trigger.import_only_bind(moonbay)
+
+script main():
+    bundle_f3b33635.begin_f()
+    sleep_until(bundle_f3b33635.f_cleared())
+    escape_objective.finish()
+    sleep(3)  # open value: ours
+    set_activity_complete()

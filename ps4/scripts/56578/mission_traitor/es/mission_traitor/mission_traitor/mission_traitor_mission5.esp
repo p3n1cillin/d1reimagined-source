@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_traitor\mission_traitor\mission_traitor_mission5.esp
+#
+# Phase 5, phase_tower_kill: the boss. One objective, pf_kill_boss (no trigger of its own), active
+# in slice 192. The tower's remaining squads, in the order one run of the live capture shows them
+# change (the servitors with the boss skiffs, the boss's adds, the top Shanks, the mid Shanks with
+# the mid cloud squad, the captain's reinforcement, the captain with his Vandals, the bottom
+# Shanks), are placed one step at a time, each once the one before is dead (ours: that the steps
+# are sequential is not observed); the objective is done once the boss squad is dead (ours: that
+# this is what it counts is inferred from the row names). The phase's defend-ghost action point is
+# not written. The skiff triggers and the third spawn trigger of the bundle (pt_skiff01 to
+# pt_skiff03, pt_spawn03) are declared; what they gate is not observed.
+
+mission_traitor_objective pf_kill_boss
+encounter_handle bundle_8a595800
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_kill_boss.announce()
+    bundle_8a595800.begin_kill()
+    sleep_until(bundle_8a595800.kill_cleared())
+    pf_kill_boss.finish()
