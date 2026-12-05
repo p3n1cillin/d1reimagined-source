@@ -85,7 +85,7 @@ The test also checks that every declared member (48 of them) is a row of its bun
 ## Not observable (open)
 
 Sequences, music and cinematic playback, trigger conditions, what causes a transition, counters, the objectives one run of the live capture never shows, failure and retry, checkpoints and rewards are in neither the rows nor the capture.
-Open: what a sensor needs; what the Vex block asks of the party; the objectives' own overlap; the squads that run does not show change.
+Here kill the Vex (phase 4) and resist the Vex (phase 5) run one after the other, not overlapping as in that run. Open: what a sensor needs; what the Vex block asks of the party; the objectives' own overlap; the squads that run does not show change.
 Everything the scripts do about them is ours and labelled so above.
 
 ## Not written
