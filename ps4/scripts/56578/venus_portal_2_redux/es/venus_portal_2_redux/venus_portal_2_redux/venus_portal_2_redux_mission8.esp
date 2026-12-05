@@ -2,13 +2,13 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
 # Phase 8, phase_technogod_outro: the end of the strike. The phase row carries nothing; the
-# strike is complete and the lifetime ends the game after the results (30 follows the
-# restored scripts' usage, unverified).
+# strike is complete and the lifetime ends the game after the results (30 is the #506 scripts' label,
+# e.g. cosmo_portal_2, unverified).
 
 script init(): pass
 
 script complete():
-    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)  # convention from the restored scripts, unverified
+    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)  # convention of the #506 scripts (cosmo_portal_2), unverified
 
 script main():
     sleep(3)
