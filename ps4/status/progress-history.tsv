@@ -5,4 +5,4 @@
 # After editing the register run: python tools/progress/d1-progress.py --record --source '#PR'
 date	source	a_works	a_partial	a_offline	a_stub	a_missing	s_works	s_partial	s_offline	s_stub	s_missing
 2026-12-04	#493	3	26	305	206	113	3	25	12	9	5
-2026-12-05	#507	3	32	292	213	113	3	25	12	9	5
+2026-12-05	#510	3	36	288	213	113	3	25	12	9	5
