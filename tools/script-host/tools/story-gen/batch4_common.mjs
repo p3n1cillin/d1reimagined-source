@@ -7,7 +7,7 @@ import { HDR, comment } from "../strike-gen/lib.mjs";
 
 export const CUTSCENE_CLASS = (world) => `${HDR.trim()}
 #
-# es\${world}\${world}_cutscene.esu
+# es\\${world}\\${world}_cutscene.esu
 #
 ${comment(`A cutscene as the bundle keeps it (row <group>._cinematic). Plays for the party and is done once every player has watched or skipped it. Our name for the class.`)}
 
@@ -22,7 +22,7 @@ def done():
 
 export const OBJECT_PAIR_CLASS = (world, what) => `${HDR.trim()}
 #
-# es\${world}\${world}_block.esu
+# es\\${world}\\${world}_block.esu
 #
 ${comment(`An object and its object filter as the bundle keeps them (rows <name>._object and <name>._object_filter). ${what} The script places the object; what the filter does is not written. Our name for the class.`)}
 
