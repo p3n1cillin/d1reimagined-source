@@ -59,6 +59,15 @@ script main():
     sleep_until(not node.is_alive())
     sq_after.place()
 `,
+  // a collect_loot_objective's shape: a native Loot row's count, read by a threshold wait
+  assist_loot: `loot obj
+squad sq_after
+${common}
+script main():
+    obj.create()
+    sleep_until(obj.get_count() >= 2)
+    sq_after.place()
+`,
   // a writer only another script of its file wakes, and that one is the thread the host never ran
   // (the writer, its starter and the variable live in the bundle's own file, below)
   assist_chain: `encounter_handle assist_chain
@@ -176,6 +185,25 @@ const placed = (msgs) =>
     .flatMap((m) => m.changes)
     .filter((c) => c.kind === "squad" && c.state.placedAt !== undefined);
 const seconds5 = () => assistFromEnv({ D1_AH_SCRIPTS_ASSIST: "5" }).assist;
+
+describe("assist: a Loot row's get_count", { skip }, () => {
+  it("classifyRead takes a Loot row's get_count as an interactable count", () => {
+    const types = { Loot: 21, PlayerMonitor: 3 };
+    assert.deepEqual(classifyRead({ path: "obj._loot", row: { typeId: 21 }, types }, "get_count"), {
+      count: true,
+      kind: "interactable",
+    });
+    assert.equal(classifyRead({ path: "x", row: { typeId: 22 }, types }, "get_count"), undefined);
+  });
+
+  it("a wait on obj.get_count() >= 2 is released by the assist", async () => {
+    const s = await started("assist_loot", seconds5());
+    const out = run(s, 40);
+    assert.ok(assistLines(out).length >= 1, JSON.stringify(logs(out).slice(-5)));
+    assert.ok(placed(out).length > 0, "the script went past the wait");
+    assert.ok(s.assistList().every((a) => a.kinds.includes("interactable")));
+  });
+});
 
 describe("classifyRead: get_active and is_bound", () => {
   const types = { Actor: 11, EncounterBinding: 61, Object: 1, PlayerMonitor: 3 };
