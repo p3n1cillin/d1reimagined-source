@@ -6,6 +6,8 @@ import { CARRY_CLASS, Enc, HDR, HELPERS, OUT, Phase, World, classKey, classSuffi
 
 const ind = (text, n = 4) => text.split("\n").map((l) => (l ? " ".repeat(n) + l : l)).join("\n");
 
+const rg = (r) => (/^0x/i.test(r) ? r : `"${r}"`); // a region whose name was not found is its hash
+
 // spec: see the world files
 export function build(spec) {
   const world = new World(spec.world);
@@ -17,10 +19,10 @@ export function build(spec) {
 
   // encounters first (their decls are registered while their text is built)
   for (const e of spec.encounters) {
-    const enc = new Enc(world, e.bundle);
+    const enc = new Enc(world, e.id ?? e.bundle);
     const body = e.body(enc);
     const header = `${HDR.trim()}\n#\n# es\\${spec.world}\\${spec.world}\\${e.bundle}.es\n#\n${comment(e.header)}\n`;
-    const text = `${header}\n@activity_bundle("${e.bundle}")\n${enc.emitDecls(e.extraDecls ?? [])}\n\n${HELPERS}\n\n${body.trim()}\n`;
+    const text = `${header}\n@activity_bundle(${e.id === undefined ? `"${e.bundle}"` : `0x${(e.id >>> 0).toString(16).padStart(8, "0")}`})\n${enc.emitDecls(e.extraDecls ?? [])}\n\n${HELPERS}\n\n${body.trim()}\n`;
     write(path.join(sub, `${e.bundle}.es`), text);
     stats.rows[e.bundle] = enc.rows.rows.length;
     stats.decls ??= {};
@@ -93,8 +95,8 @@ ${comment(`The encounters are the strike's own bundles, each in the file named f
 @activity_bundle("${spec.phaseBundle}")
 ${comment(spec.regionsComment)}
 @activity("${spec.world}")
-@start_slice("${spec.start[0]}", "${spec.start[1]}")
-${spec.phases.map((p) => `@phase("${p.name}", "${p.region}")`).join("\n")}
+@start_slice(${rg(spec.start[0])}, "${spec.start[1]}")
+${spec.phases.map((p) => `@phase("${p.name}", ${rg(p.region)})`).join("\n")}
 
 ${spec.phases.map((p, i) => `${spec.world}_mission${i + 1} ${p.name}`).join("\n")}
 

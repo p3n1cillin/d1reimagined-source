@@ -13,8 +13,11 @@ the four strikes of `cosmo_portal_2`, `mars_portal_1`, `mars_portal_2` and `venu
 Offline results only: the replay below is a unit test on the content export, with no emulator, no client and
 no player. Nothing here says the strike works in game.
 
-**There is no live capture of this strike.** The order comes from row names only, and is labelled
-**inferred** wherever it is used.
+**The phase order, the start slice and the slice of each phase are from a live capture** (Xbox 360, build 51539) of
+this same world, label `capture`; it is one run, so it gives an order and the slices the party moved through, not
+timings or constants. Everything else (the flow inside a phase, which squads belong to which phase) is read from row
+names and is labelled **ours** or **inferred**. An earlier version of this folder had the order from row names only;
+where the capture disagreed, the capture won.
 
 ## Layout
 
@@ -35,8 +38,9 @@ host writes the binder in memory from the rows (`synthesiseLifetimeBinders` in
 
 ## Provenance of each thing
 
-Labels: **row** = a row of the 56578 content export (a name, a type, a count); **capture** = none: no live
-capture of this strike exists, so the label is never used; **ours** = an arrangement we chose; **inferred**
+Labels: **row** = a row of the 56578 content export (a name, a type, a count); **capture** = the live capture
+(Xbox 360, build 51539) of this same world, one run: it is used for the phase order, the start slice and the
+slice of each phase, and for nothing else (no timing is taken from it); **ours** = an arrangement we chose; **inferred**
 = a reading of ours with the way to confirm it; **open value** = a number that no row or source gives, a
 placeholder of ours.
 
@@ -71,36 +75,33 @@ Hellmouth and the Moon base (`pf_event_*`, 304 to 376 rows), and one is the laun
 
 ## Phase order
 
-The bundle lists the phases in no order and their names carry no numbers. The order below is **inferred**
-from names:
-
-- the activity starts in slice set 24 (the launch tubes); the two twin phases `goto_lowercitadel_phase` and
-  `goto_wisdom_phase` (each a goto followed by a "fight Taken" objective) come first, in that order, with
-  the lower citadel before the Hall of Wisdom;
-- the wormway: `scan_wormway_phase` (its beacon, scan, Cabal and goliath objectives) before
-  `locked_wormway_phase` (the objective that goes to the wormway's exit);
-- the reactor: goto, outer, boss and end.
-
-Whether the Hall of Wisdom comes before or after the wormway is the weakest part of that reading (the wisdom
-bundle holds a volume named `pt_center_reactor`).
+The bundle lists the phases in no order and their names carry no numbers. The order and the slices are `capture`
+(Xbox 360, build 51539, this same world) except the order of the two wormway phases: the party starts in the wormway, slice set
+112 (a private slice set with no public host) and moves 112, 40 (`lowercitadel`), 104 (`wisdom`), 72 (`reactor`); slice set
+24, the launch tubes, is not visited. The earlier version of this folder started in the launch tubes with the wormway in
+the middle, from row names. In the wormway the only objective seen going active is `pf_obj_goto_wormway_exit`
+(`locked_wormway_phase`, first), so `scan_wormway_phase` is placed second: that order of the two is **inferred**, the
+capture does not settle it. Then `goto_lowercitadel` with `pf_obj_fight_taken` in 40, `goto_wisdom` with
+`pf_obj_fight_taken` in 104, `goto_reactor` and `pf_obj_goto_boss` in 72, and `pf_destroy_blight` then `pf_kill_boss`.
 
 | # | Phase row | Region (slice set) | Encounter bundle | The phase |
 |---|---|---|---|---|
-| 1 | `goto_lowercitadel_phase` | `launchtubes` (24) | `strike_kingpin_lowercitadel` | a goto bound to the `lowercitadel` location, then the fight with the Taken, ending in its volume |
-| 2 | `goto_wisdom_phase` | `wisdom` (104) | `strike_kingpin_wisdom` | a goto bound to the `wisdom` location, then the fight (three volumes), ending in its volume |
-| 3 | `scan_wormway_phase` | `wormway` (112) | `strike_kingpin_wormway` | the beacon, the scan, the Cabal, the goliath |
-| 4 | `locked_wormway_phase` | `wormway` (112) | `strike_kingpin_wormway` | the knight boss, then a goto ending in its volume |
+| 1 | `locked_wormway_phase` | `wormway` (112) | `strike_kingpin_wormway` | the knight boss, then a goto ending in its volume |
+| 2 | `scan_wormway_phase` | `wormway` (112) | `strike_kingpin_wormway` | the beacon, the scan, the Cabal, the goliath |
+| 3 | `goto_lowercitadel_phase` | `lowercitadel` (40) | `strike_kingpin_lowercitadel` | a goto bound to the `lowercitadel` location, then the fight with the Taken, ending in its volume |
+| 4 | `goto_wisdom_phase` | `wisdom` (104) | `strike_kingpin_wisdom` | a goto bound to the `wisdom` location, then the fight (three volumes), ending in its volume |
 | 5 | `goto_reactor_phase` | `reactor` (72) | none | a goto bound to the `reactor` location |
 | 6 | `outer_reactor_phase` | `reactor` (72) | `strike_kingpin_reactor` | the outer beasts, rings and trolls; a goto ending in its volume |
 | 7 | `boss_reactor_phase` | `reactor` (72) | `strike_kingpin_reactor` | the worshipers (destroy the blight), then the boss and his skivers |
 | 8 | `end_reactor_phase` | `reactor` (72) | none | `set_activity_complete()`; the lifetime's `end_game(30)` |
 
-Regions: the first phase plays in the start slice (`launchtubes`, slice set 24, as the activity table says),
-each later phase in the slice set of the place it goes to or works in. No slice change of a run is known, so
-this is **ours**, and whether the first phase should play in the start slice is open.
+Regions: the start (`wormway`, 112) and the slice sequence are `capture`. Open: which fights of the wormway belong to
+which of its two phases. With the exit phase first, the knight boss (which the earlier reading put in the exit phase
+because the boss belongs near the exit) is now fought before the beacon, scan, Cabal and goliath of the other phase; that
+arrangement is ours and nothing confirms it.
 
-Replay (script seconds, from the test): `goto_wisdom_phase` begins at 129 s, `scan_wormway_phase` 300,
-`locked_wormway_phase` 533, `goto_reactor_phase` 597, `outer_reactor_phase` 620, `boss_reactor_phase` 723,
+Replay (script seconds, from the test): `scan_wormway_phase` begins at 65 s, `goto_lowercitadel_phase` 307,
+`goto_wisdom_phase` 432, `goto_reactor_phase` 597, `outer_reactor_phase` 620, `boss_reactor_phase` 723,
 `end_reactor_phase` 790, `activity_complete` at about 793 s with 38 assists; nearly all of it assist waits
 (20 s each) where a player would be the real wait. 162 declared members, every one a row of its bundle with
 the row's type; no member is "not a row".

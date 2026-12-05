@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_oyster\strike_oyster\strike_oyster_mission7.esp
+#
+# Phase 7, phase_moonbay_boss: the boss fight. One player objective (kill the bay,
+# kill_bay_generic_objective) with no volume. The boss's escorts (right and left squads, the
+# snipers, the expedition shanks and dregs, the shanks' rain, the shriekers) are placed at the
+# boss volume (pt_boss_trigger); the boss's tank (squad sq_boss_tank, member __boss) must fall,
+# then the final boss (sq_boss_final, member __boss). The door, the depot volume, the anti-cheese
+# objects and monitors, the teleports and the damage hop-ons are not written.
+
+strike_oyster_objective kill_bay_generic_objective
+encounter_handle bundle_f35bc347
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    kill_bay_generic_objective.announce()
+    bundle_f35bc347.begin_boss()
+    sleep_until(bundle_f35bc347.boss_cleared())
+    kill_bay_generic_objective.finish()

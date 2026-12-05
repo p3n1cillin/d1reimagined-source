@@ -13,8 +13,11 @@ the four strikes of `cosmo_portal_2`, `mars_portal_1`, `mars_portal_2` and `venu
 Offline results only: the replay below is a unit test on the content export, with no emulator, no client and
 no player. Nothing here says the strike works in game.
 
-**There is no live capture of this strike.** The order comes from row names only, and is labelled
-**inferred** wherever it is used.
+**The phase order, the start slice and the slice of each phase are from a live capture** (Xbox 360, build 51539) of
+this same world, label `capture`; it is one run, so it gives an order and the slices the party moved through, not
+timings or constants. Everything else (the flow inside a phase, which squads belong to which phase) is read from row
+names and is labelled **ours** or **inferred**. An earlier version of this folder had the order from row names only;
+where the capture disagreed, the capture won.
 
 ## Layout
 
@@ -35,8 +38,9 @@ lifetime binder for bundle 0xf29221f5`. No restored file is needed to load this 
 
 ## Provenance of each thing
 
-Labels: **row** = a row of the 56578 content export (a name, a type, a count); **capture** = none: no live
-capture of this strike exists, so the label is never used; **ours** = an arrangement we chose; **inferred**
+Labels: **row** = a row of the 56578 content export (a name, a type, a count); **capture** = the live capture
+(Xbox 360, build 51539) of this same world, one run: it is used for the phase order, the start slice and the
+slice of each phase, and for nothing else (no timing is taken from it); **ours** = an arrangement we chose; **inferred**
 = a reading of ours with the way to confirm it; **open value** = a number that no row or source gives, a
 placeholder of ours.
 
@@ -70,36 +74,31 @@ binder; they are the public or ambient layers other scripts own and are not scri
 
 ## Phase order
 
-The bundle lists the phases in no order and their names carry no numbers. The order below is **inferred**
-from the names alone:
-
-- `goto_drysea_phase` first: its bubble objective goes to the `hive_shore` location row, and the activity
-  starts in slice set 8, not in the Hive shore;
-- the Hive shore's phases next (`warsat_hiveshore_phase`, `goto_hiveshore_phase_reliquary`), the second
-  holding the way out (an interaction, then the bubble to the `mind_a` location);
-- `access_minda_phase`, then the three crypt phases (`fodder_`, `kill_`, `cleanup_crypt_phase`), the
-  cleanup being the phase row with nothing in it.
-
-Whether the war satellite (`warsat_hiveshore_phase`) comes before or after the pod door
-(`goto_hiveshore_phase_reliquary`) is the weakest part of that reading.
+The bundle lists the phases in no order and their names carry no numbers. The order is `capture` (Xbox 360, build 51539, this same
+world; the row-name reading of the earlier version agreed with it): the party starts in the dry sea, slice set 88 (not
+the activity table's start, `ball`, 8) and moves 88, 120 (`hive_shore`), 128 (`mind_a`), 40 (`crypt`). The objectives seen
+going active, in order: `goto_drysea`, the war satellite's, the pod door and then the bubble to Mind A, then in Mind A the
+destructible, `goto_carry_mind_a`, the contain objective and `goto_mind_a` (the earlier version had the goto first and
+the contain objective before the destructible), then the crypt's fodder objective, `generic_objective_crypt_intro` and
+`generic_objective_crypt`. A goto objective is active in the slice before its destination and is done by a trigger volume in the destination, so a goto phase plays in the slice it leaves.
 
 | # | Phase row | Region (slice set) | Encounter bundle | The phase |
 |---|---|---|---|---|
-| 1 | `goto_drysea_phase` | `ball` (8) | none | a goto ending in its volume, then the bubble bound to the `hive_shore` location |
+| 1 | `goto_drysea_phase` | `dry_sea` (88) | none | a goto ending in its volume, then the bubble bound to the `hive_shore` location |
 | 2 | `warsat_hiveshore_phase` | `hive_shore` (120) | `enc_hive_shore_reliquary` | the war satellite's three waves |
 | 3 | `goto_hiveshore_phase_reliquary` | `hive_shore` (120) | `enc_hive_shore_reliquary` | the pod door (an interaction), then the bubble bound to the `mind_a` location |
-| 4 | `access_minda_phase` | `mind_a` (128) | `enc_mind_a_reliquary` | a goto, then contain (fodder), the destructible (blight squads) and the carry (Fallen squads, a goto) |
-| 5 | `fodder_crypt_phase` | `crypt` (40) | `enc_crypt_reliquary` | three stages of Fallen fodder, the catwalk volume, a goto |
+| 4 | `access_minda_phase` | `mind_a` (128) | `enc_mind_a_reliquary` | the destructible (blight squads), the carry (Fallen squads, a goto), contain (fodder), then a goto |
+| 5 | `fodder_crypt_phase` | `mind_a` (128) | `enc_crypt_reliquary` | three stages of Fallen fodder, the catwalk volume, a goto ending on entering the crypt |
 | 6 | `kill_crypt_phase` | `crypt` (40) | `enc_crypt_reliquary` | the intro servitors, then the Fallen and the boss squad |
 | 7 | `cleanup_crypt_phase` | `crypt` (40) | none | `set_activity_complete()`; the lifetime's `end_game(30)` |
 
-Regions: the first phase plays in the start slice (`ball`, slice set 8, as the activity table says), each
-later phase in the slice set of the place it works in. No slice change of a run is known, so this is
-**ours**, and whether the first phase should play in the start slice is open.
+Regions: the order, the start and the slice sequence are `capture`; that `fodder_crypt_phase` plays in 128 and ends on
+entering 40 follows from the goto rule and is **inferred** (the capture shows the fodder objective and then slice 40).
+Open: whether the last objective of Mind A, a goto into the place, is a goto or a marker of the end of that phase.
 
 Replay (script seconds, from the test): `warsat_hiveshore_phase` begins at 45 s,
-`goto_hiveshore_phase_reliquary` 111, `access_minda_phase` 178, `fodder_crypt_phase` 372, `kill_crypt_phase`
-476, `cleanup_crypt_phase` 543, `activity_complete` at about 546 s with 25 assists; nearly all of it assist
+`goto_hiveshore_phase_reliquary` 111, `access_minda_phase` 178, `fodder_crypt_phase` 373, `kill_crypt_phase`
+477, `cleanup_crypt_phase` 544, `activity_complete` at about 547 s with 25 assists; nearly all of it assist
 waits (20 s each) where a player would be the real wait. 154 declared members, every one a row of its bundle
 with the row's type; no member is "not a row".
 

@@ -97,24 +97,25 @@ def finish():
     _player_objective.clear()
 `);
 }
+const rg = (r) => (/^0x/i.test(r) ? r : `"${r}"`);
 export function root(W, { bundle, title, activityNote, orderNote, start, phases, descs }) {
   const dir = `${OUT}/${W}/es/${W}`;
   const list = phases.map(([row], i) => `#   ${W}_mission${i + 1}.esp  ${row.padEnd(Math.max(...phases.map((p) => p[0].length)))}  ${descs[i]}`).join("\n");
   const body = HDR + `#
 # es${BS}${W}${BS}${W}.es
 #
-` + wrapComment(`${title} (world ${W}; ${activityNote}). The root starts nothing of its own: it declares the ${phases.length} phase rows of its bundle (named ${bundle}: the FNV-1 of that name is the bundle's group id) in the order they are played, and each phase is the mission file beside it. Authored for this project from the row names of the content export; it is not Bungie's script and there is no live capture of this strike (see the README beside the scripts). The bundle lists the phases in no order and their names carry no numbers: the order below is read from the phase rows' own names and from the names of the objectives and triggers the encounter bundles hold (README, "Phase order"), and is labelled inferred.`) + `#
+` + wrapComment(`${title} (world ${W}; ${activityNote}). The root starts nothing of its own: it declares the ${phases.length} phase rows of its bundle (named ${bundle}: the FNV-1 of that name is the bundle's group id) in the order they are played, and each phase is the mission file beside it. Authored for this project from the row names of the content export; it is not Bungie's script (see the README beside the scripts). The bundle lists the phases in no order and their names carry no numbers: the order, the start slice and the slice of each phase come from the live capture (Xbox 360, build 51539) of this same world (label capture; README, "Phase order"), read for the objectives it shows going active and the slices the party moves through; the flow inside a phase is read from row names and is ours.`) + `#
 ${list}
 #
 # The encounters are in the folder beside this file, each in the bundle whose group id its
 # @activity_bundle names (README, "Bundle names").
 
 @activity_bundle("${bundle}")
-# The regions are the slice sets' own (FNV-1 of the names equals the region hashes).
-${wrapComment((orderNote + ' Open: whether the first phase should play in the start slice, as here, is not known.').split(String.fromCharCode(10)).map((l) => l.replace(/^# ?/, '')).join(' ')).trimEnd()}
+# The regions are the slice sets' own (FNV-1 of the names equals the region hashes; a public slice set whose name was not found is written as its region hash).
+${wrapComment((orderNote).split(String.fromCharCode(10)).map((l) => l.replace(/^# ?/, '')).join(' ')).trimEnd()}
 @activity("${W}")
-@start_slice("${start[0]}", "${start[1]}")
-${phases.map(([row, region]) => `@phase("${row}", "${region}")`).join("\n")}
+@start_slice(${rg(start[0])}, "${start[1]}")
+${phases.map(([row, region]) => `@phase("${row}", ${rg(region)})`).join("\n")}
 
 ${phases.map(([row], i) => `${W}_mission${i + 1} ${row}`).join("\n")}
 

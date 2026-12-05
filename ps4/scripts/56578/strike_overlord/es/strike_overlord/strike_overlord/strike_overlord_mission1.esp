@@ -5,8 +5,9 @@
 #
 # Phase 1 of 7, overlord_hold_goto_phase: to the hold. Once the party is ready the activity goes
 # live. The objective's trigger has no volume row and is bound to the phase's location row
-# (hold); the engine bay squads (enc_hold_overlord) are fought while it is shown. The strike
-# starts in the block (slice set 0), which has no phase of its own.
+# (hold); the engine bay squads (enc_hold_overlord) are fought while it is shown. The phase
+# plays in the public slice set 152 and ends on entering the hold, slice set 96 (capture, Xbox
+# 360, build 51539); slice set 0, the block, is never visited.
 
 strike_overlord_goto_area pf_enter_hold
 location hold

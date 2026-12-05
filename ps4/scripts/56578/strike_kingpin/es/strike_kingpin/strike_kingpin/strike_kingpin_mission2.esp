@@ -3,28 +3,39 @@
 #
 # es\strike_kingpin\strike_kingpin\strike_kingpin_mission2.esp
 #
-# Phase 2 of 8, goto_wisdom_phase: to the Hall of Wisdom. The first objective's trigger has no
-# volume row and is bound to the phase's location row (wisdom); the second (pf_obj_fight_taken)
-# is the fight (strike_kingpin_wisdom) and ends in its volume.
+# Phase 2 of 8, scan_wormway_phase: the wormway, after the exit phase (inferred, see the root).
+# Four objectives in the order the rows name them: the beacon (pf_beacon_interact, an
+# interaction with the phase's beacon prefab while the thralls come), the scan (pf_obj_scan),
+# the Cabal (pf_obj_cabal) and the goliath (pf_obj_destroy_goliath). What each asks is our
+# reading of its name; ap_plant_beacon is the phase's one nav point and is not used.
 
-strike_kingpin_goto_area pf_obj_goto_wisdom
-strike_kingpin_goto pf_obj_fight_taken
-location wisdom
-encounter_handle strike_kingpin_wisdom
+strike_kingpin_objective pf_beacon_interact
+strike_kingpin_objective pf_obj_scan
+strike_kingpin_objective pf_obj_cabal
+strike_kingpin_objective pf_obj_destroy_goliath
+strike_kingpin_beacon pf_fotc_turret
+encounter_handle strike_kingpin_wormway
 
 script init(): pass
 
 script complete(): pass
 
-def user_import():
-    pf_obj_goto_wisdom.bind_area(wisdom)
-
 script main():
-    pf_obj_goto_wisdom.announce()
-    sleep_until(pf_obj_goto_wisdom.reached())
-    pf_obj_goto_wisdom.finish()
-    pf_obj_fight_taken.announce()
-    strike_kingpin_wisdom.begin_fight()
-    sleep_until(strike_kingpin_wisdom.fight_cleared())
-    sleep_until(pf_obj_fight_taken.reached())
-    pf_obj_fight_taken.finish()
+    pf_beacon_interact.announce()
+    strike_kingpin_wormway.begin_floor()
+    pf_fotc_turret.arm()
+    sleep_until(pf_fotc_turret.used())
+    sleep_until(strike_kingpin_wormway.floor_cleared())
+    pf_beacon_interact.finish()
+    pf_obj_scan.announce()
+    strike_kingpin_wormway.begin_scan()
+    sleep_until(strike_kingpin_wormway.scan_cleared())
+    pf_obj_scan.finish()
+    pf_obj_cabal.announce()
+    strike_kingpin_wormway.begin_cabal()
+    sleep_until(strike_kingpin_wormway.cabal_cleared())
+    pf_obj_cabal.finish()
+    pf_obj_destroy_goliath.announce()
+    strike_kingpin_wormway.begin_goliath()
+    sleep_until(strike_kingpin_wormway.goliath_dead())
+    pf_obj_destroy_goliath.finish()

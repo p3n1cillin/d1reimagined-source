@@ -3,32 +3,25 @@
 #
 # es\strike_kingpin\strike_kingpin\strike_kingpin_mission1.esp
 #
-# Phase 1 of 8, goto_lowercitadel_phase: to the lower citadel. Once the party is ready the
-# activity goes live. The first objective's trigger has no volume row and is bound to the
-# phase's location row (lowercitadel); the second (pf_obj_fight_taken) is the fight with the
-# Taken (enc: strike_kingpin_lowercitadel) and ends in its volume. The strike starts in the
-# launch tubes (slice set 24).
+# Phase 1 of 8, locked_wormway_phase: the wormway's exit, the first phase: once the party is
+# ready the activity goes live. The objective (pf_obj_goto_wormway_exit) is the only wormway
+# objective the capture (Xbox 360, build 51539) shows going active, and the first thing seen; it
+# ends in its volume; the knight of the bundle's boss volume (pt_boss_intro) is fought first.
+# That the boss belongs here and not to the scan phase is our reading, and with this phase first
+# the fights of the two wormway phases are in an order of ours that nothing confirms.
 
-strike_kingpin_goto_area pf_obj_goto_lowercitadel
-strike_kingpin_goto pf_obj_fight_taken
-location lowercitadel
-encounter_handle strike_kingpin_lowercitadel
+strike_kingpin_goto pf_obj_goto_wormway_exit
+encounter_handle strike_kingpin_wormway
 
 script init(): pass
 
 script complete(): pass
 
-def user_import():
-    pf_obj_goto_lowercitadel.bind_area(lowercitadel)
-
 script main():
     sleep_until(c_player_script_utilities.all_players_are_ready())
     c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
-    pf_obj_goto_lowercitadel.announce()
-    sleep_until(pf_obj_goto_lowercitadel.reached())
-    pf_obj_goto_lowercitadel.finish()
-    pf_obj_fight_taken.announce()
-    strike_kingpin_lowercitadel.begin_fight()
-    sleep_until(strike_kingpin_lowercitadel.fight_cleared())
-    sleep_until(pf_obj_fight_taken.reached())
-    pf_obj_fight_taken.finish()
+    pf_obj_goto_wormway_exit.announce()
+    strike_kingpin_wormway.begin_boss()
+    sleep_until(strike_kingpin_wormway.boss_dead())
+    sleep_until(pf_obj_goto_wormway_exit.reached())
+    pf_obj_goto_wormway_exit.finish()

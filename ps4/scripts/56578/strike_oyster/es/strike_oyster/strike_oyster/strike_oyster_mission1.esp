@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_oyster\strike_oyster\strike_oyster_mission1.esp
+#
+# Phase 1, phase_launchtubes_main: the launch tubes. Once the party is ready the activity goes
+# live. The gateway's Hive set (the drop, the turret, the ranged squad, the thralls, the melee
+# squad) stands at the start volume and the court at its volume; then the player objective "kill
+# the bowl" (kill_bowl_generic_objective) runs the tube squads (Fallen and Hive), the pods
+# (boomers and acolytes, knights, wizard) and the tube objective squads, and is done when they are
+# down; the phase ends at the volume that leaves the launch tubes. The _alt squads, the siva
+# turrets and tendril clouds, the bone traps, the gate doors and the waypoint monitor are not
+# written.
+
+strike_oyster_objective kill_bowl_generic_objective
+encounter_handle bundle_6e792092
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    kill_bowl_generic_objective.announce()
+    bundle_6e792092.begin_gateway()
+    bundle_6e792092.begin_bowl()
+    sleep_until(bundle_6e792092.bowl_cleared())
+    kill_bowl_generic_objective.finish()
+    sleep_until(bundle_6e792092.exit_reached())

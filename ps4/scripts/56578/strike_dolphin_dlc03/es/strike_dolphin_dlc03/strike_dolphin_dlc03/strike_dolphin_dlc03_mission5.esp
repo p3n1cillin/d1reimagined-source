@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_dolphin_dlc03\strike_dolphin_dlc03\strike_dolphin_dlc03_mission5.esp
+#
+# Phase 5, phase03_trans: the transition of phase03, at the array. The phase holds a player
+# trigger with no volume row (pt_array, bound to the phase's own location row, array: our reading)
+# and the location row itself, and the array's own encounter (slice set 0): two Fallen overwatch
+# squads, two Hive brawl squads and the Hive interior, spawned at the array's spawn volume
+# (pt_spawn_enemies). Whether this phase comes after phase03, as it is placed here, or before it
+# is not in the rows and is inferred from its name; the phase plays in the array's slice because
+# its location row is the array (inferred).
+
+player_trigger pt_array
+location array
+encounter_handle enc_dolphin_array_dlc03
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    pt_array.import_only_bind(array)
+
+script main():
+    enc_dolphin_array_dlc03.begin_array()
+    sleep_until(pt_array.is_triggered())
+    sleep_until(enc_dolphin_array_dlc03.array_cleared())

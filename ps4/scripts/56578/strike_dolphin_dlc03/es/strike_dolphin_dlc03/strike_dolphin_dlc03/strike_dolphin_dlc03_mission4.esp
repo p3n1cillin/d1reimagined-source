@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_dolphin_dlc03\strike_dolphin_dlc03\strike_dolphin_dlc03_mission4.esp
+#
+# Phase 4, phase03: dome C to the array. The first objective is the Fallen drops (three dropships
+# with their drop squads) and the Hive of the array (at the array volume, pt_hive_array); the
+# second is a goto whose player trigger has no volume row of its own: it is bound to the phase's
+# own location row, array (our reading), and sends the party on. The dropships' flight (their
+# pilots and control-point sets), the array's pheromone clouds and tendril clouds, and the array's
+# action point are not written.
+
+strike_dolphin_dlc03_objective obj_r1_s2_strike2_phase03_m1
+strike_dolphin_dlc03_goto_area obj_r1_s2_strike2_phase03_m2
+location array
+encounter_handle enc_dolphin_dome_c_dlc03
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    obj_r1_s2_strike2_phase03_m2.bind_area(array)
+
+script main():
+    obj_r1_s2_strike2_phase03_m1.announce()
+    enc_dolphin_dome_c_dlc03.begin_array()
+    sleep_until(enc_dolphin_dome_c_dlc03.array_cleared())
+    obj_r1_s2_strike2_phase03_m1.finish()
+    obj_r1_s2_strike2_phase03_m2.announce()
+    sleep_until(obj_r1_s2_strike2_phase03_m2.reached())
+    obj_r1_s2_strike2_phase03_m2.finish()

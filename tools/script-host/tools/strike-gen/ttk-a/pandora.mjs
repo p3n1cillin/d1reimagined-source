@@ -175,23 +175,24 @@ def boss_dead():
 }
 
 // ---- phases
+const PUBLIC = "0x7DB16DB9"; // the region hash of the public slice set 152 (its name was not found)
 const phases = [
-  ["pandora_block_goto_phase", "block"],
-  ["pandora_tower_goto_phase", "tower"],
-  ["pandora_tower_defeat_taken_phase", "tower"],
+  ["pandora_block_goto_phase", PUBLIC],
+  ["pandora_tower_goto_phase", "block"],
   ["pandora_tower_open_cell_phase", "tower"],
-  ["pandora_cell_goto_phase", "cell"],
+  ["pandora_tower_defeat_taken_phase", "tower"],
+  ["pandora_cell_goto_phase", "tower"],
   ["pandora_cell_intro_phase", "cell"],
   ["pandora_cell_boss_phase", "cell"],
   ["pandora_cell_post_boss_phase", "cell"],
 ];
 root(W, {
   bundle: "strike_pandora", title: "The Sunless Cell", activityNote: "activity 73 and the weekly and nightfall strike activities that name the same world",
-  orderNote: "# block is slice set 0 (the activity table's start), tower 136 and cell 24. Each phase is placed in the slice set of the region it ends in (the goto phases in the place they go to);\n# the first plays in the start slice.",
-  start: ["block", "pandora_block_goto_phase"], phases,
-  descs: ["to the block, the Hive at the start", "to the tower", "the tower's Hive, the objective's \"defeat\" part", "the two-part interaction, the door, the clean-up", "to the cell", "the guards and the bridge", "the pit and the boss", "the end of the strike"],
+  orderNote: "# Order, start and slices are capture (Xbox 360, build 51539, this same world; one run): the party starts in the public slice set 152 (name not found, so its region hash is written) and moves 152, 0 (block), 136 (tower), 24 (cell). The tower's open-the-cell phase comes before its defeat-the-Taken phase (earlier versions of this folder had them the other way round, from row names). A goto objective is active in the slice before its destination and is done by a trigger volume in the destination, so the three goto phases play in 152, 0 and 136; the other phases play in the slice their names carry.",
+  start: [PUBLIC, "pandora_block_goto_phase"], phases,
+  descs: ["to the block, the Hive at the start", "to the tower", "the two-part interaction, the door, the clean-up", "the tower's Hive, the objective's \"defeat\" part", "to the cell", "the guards and the bridge", "the pit and the boss", "the end of the strike"],
 });
-mission(W, 1, 8, phases[0][0], "to the block. Once the party is ready the activity goes live. The first objective's trigger has no volume row and is bound to the phase's location row (block); the squads of the start (enc_block_pandora) are fought while it is shown, and the phase ends once they are dead and the party is at the block.",
+mission(W, 1, 8, phases[0][0], "to the block. Once the party is ready the activity goes live. The phase plays in the public slice set 152 and is done by a trigger volume on entering the block, slice set 0 (capture, Xbox 360, build 51539). The first objective's trigger has no volume row and is bound to the phase's location row (block); the squads of the start (enc_block_pandora, a bundle of slice set 0) are fought while it is shown, and the phase ends once they are dead and the party is at the block. Whether those squads are fought before the party leaves the public slice is open: the capture does not say.",
   `strike_pandora_goto_area pf_objective_block
 location block
 encounter_handle enc_block_pandora`, `
@@ -216,16 +217,7 @@ script main():
 def user_import():
     pf_goto_tower.bind_area(tower)
 `);
-mission(W, 3, 8, phases[2][0], "the Hive of the tower (the objective's rows are named pf_obj_crypt_keepers; the tower bundle lists its objectives as obj_pandora_tower, obj_pandora_taken and obj_pandora_tower_to_cell, which puts this phase before the opening of the cell (our reading)). The phase ends when the tower's first squads are dead.",
-  `strike_pandora_objective pf_obj_crypt_keepers
-encounter_handle enc_tower_pandora`, `
-script main():
-    pf_obj_crypt_keepers.announce()
-    enc_tower_pandora.begin_taken()
-    sleep_until(enc_tower_pandora.taken_cleared())
-    pf_obj_crypt_keepers.finish()
-`);
-mission(W, 4, 8, phases[3][0], "open the cell. The two-part interaction of the tower (pf_multi_interact_tower) opens the door (pf_obj_open_door, the door's guards are fought meanwhile); after it the after-door squads and the sweepers are the clean-up (pf_obj_cleanup).",
+mission(W, 3, 8, phases[2][0], "open the cell, the first phase in the tower (capture, Xbox 360, build 51539: the objective seen going active first is pf_obj_open_door, then pf_obj_cleanup). The two-part interaction of the tower (pf_multi_interact_tower) opens the door (pf_obj_open_door, the door's guards are fought meanwhile); after it the after-door squads and the sweepers are the clean-up (pf_obj_cleanup).",
   `strike_pandora_multi_interact pf_multi_interact_tower
 strike_pandora_objective pf_obj_open_door
 strike_pandora_objective pf_obj_cleanup
@@ -241,6 +233,15 @@ script main():
     enc_tower_pandora.begin_cleanup()
     sleep_until(enc_tower_pandora.cleanup_cleared())
     pf_obj_cleanup.finish()
+`);
+mission(W, 4, 8, phases[3][0], "the Hive of the tower (the objective's rows are named pf_obj_crypt_keepers). Its place after the opening of the cell is capture (Xbox 360, build 51539, this same world). The phase ends when the tower's first squads are dead.",
+  `strike_pandora_objective pf_obj_crypt_keepers
+encounter_handle enc_tower_pandora`, `
+script main():
+    pf_obj_crypt_keepers.announce()
+    enc_tower_pandora.begin_taken()
+    sleep_until(enc_tower_pandora.taken_cleared())
+    pf_obj_crypt_keepers.finish()
 `);
 mission(W, 5, 8, phases[4][0], "to the cell. A goto whose trigger has no volume row: it is bound to the phase's location row (cell).",
   `strike_pandora_goto_area pf_goto_cell
@@ -270,7 +271,7 @@ script main():
     sleep_until(pt_enter_bosspit.is_triggered())
     pf_generic_cell_intro.finish()
 `);
-mission(W, 7, 8, phases[6][0], "the pit and the boss. The first objective (pf_generic_pandora_boss) is the descent (pt_descended_into_pit01); the second (pf_generic_kill_watcher) is the boss itself and its adds. That the first is the descent and the second the kill is our reading of the names. sv_spawn_override_cell_boss is a volume with no use here.",
+mission(W, 7, 8, phases[6][0], "the pit and the boss. The first objective (pf_generic_pandora_boss) is the descent (pt_descended_into_pit01); the second (pf_generic_kill_watcher) is the boss itself and its adds. That the boss objective comes first and the kill-watcher one second is capture (Xbox 360, build 51539); that the first is the descent and the second the kill is our reading of the names. sv_spawn_override_cell_boss is a volume with no use here.",
   `strike_pandora_objective pf_generic_pandora_boss
 strike_pandora_objective pf_generic_kill_watcher
 encounter_handle enc_cell_pandora

@@ -208,10 +208,10 @@ def boss_dead():
 }
 
 const phases = [
-  ["goto_lowercitadel_phase", "launchtubes"],
-  ["goto_wisdom_phase", "wisdom"],
-  ["scan_wormway_phase", "wormway"],
   ["locked_wormway_phase", "wormway"],
+  ["scan_wormway_phase", "wormway"],
+  ["goto_lowercitadel_phase", "lowercitadel"],
+  ["goto_wisdom_phase", "wisdom"],
   ["goto_reactor_phase", "reactor"],
   ["outer_reactor_phase", "reactor"],
   ["boss_reactor_phase", "reactor"],
@@ -219,47 +219,21 @@ const phases = [
 ];
 root(W, {
   bundle: "strike_kingpin", title: "Blighted Chalice", activityNote: "activity 87 and the strike activities that name the same world",
-  orderNote: "# launchtubes is slice set 24 (the activity table's start), wisdom 104, wormway 112 and reactor 72. The first phase plays in the start slice, each later one in the slice set of the place it works in.",
-  start: ["launchtubes", phases[0][0]], phases,
-  descs: ["to the lower citadel, the Taken there", "to the Hall of Wisdom, the Taken there", "the wormway's beacon and its three fights", "the wormway's boss, to its exit", "to the reactor", "the outer reactor", "the blight and the boss", "the end of the strike"],
+  orderNote: "# The order, the start and the slices are capture (Xbox 360, build 51539, this same world; one run), except the order of the two wormway phases: the party starts in the wormway (slice set 112, a private slice set with no public host) and moves 112, 40 (lowercitadel), 104 (wisdom), 72 (reactor); slice set 24, the launch tubes, is not visited. Earlier versions of this folder started in the launch tubes with the wormway in the middle, from row names. In the wormway the only objective seen going active is pf_obj_goto_wormway_exit (locked_wormway_phase), so that phase is placed first and scan_wormway_phase second: that order is inferred, the capture does not settle it. Each phase plays in the slice its capture shows it in.",
+  start: ["wormway", phases[0][0]], phases,
+  descs: ["the wormway's boss, to its exit", "the wormway's beacon and its three fights", "to the lower citadel, the Taken there", "to the Hall of Wisdom, the Taken there", "to the reactor", "the outer reactor", "the blight and the boss", "the end of the strike"],
 });
-mission(W, 1, 8, phases[0][0], "to the lower citadel. Once the party is ready the activity goes live. The first objective's trigger has no volume row and is bound to the phase's location row (lowercitadel); the second (pf_obj_fight_taken) is the fight with the Taken (enc: strike_kingpin_lowercitadel) and ends in its volume. The strike starts in the launch tubes (slice set 24).",
-  `strike_kingpin_goto_area pf_obj_goto_lowercitadel
-strike_kingpin_goto pf_obj_fight_taken
-location lowercitadel
-encounter_handle strike_kingpin_lowercitadel`, `
+mission(W, 1, 8, phases[0][0], "the wormway's exit, the first phase: once the party is ready the activity goes live. The objective (pf_obj_goto_wormway_exit) is the only wormway objective the capture (Xbox 360, build 51539) shows going active, and the first thing seen; it ends in its volume; the knight of the bundle's boss volume (pt_boss_intro) is fought first. That the boss belongs here and not to the scan phase is our reading, and with this phase first the fights of the two wormway phases are in an order of ours that nothing confirms.",
+  `strike_kingpin_goto pf_obj_goto_wormway_exit
+encounter_handle strike_kingpin_wormway`, `
 script main():
-${LIVE}    pf_obj_goto_lowercitadel.announce()
-    sleep_until(pf_obj_goto_lowercitadel.reached())
-    pf_obj_goto_lowercitadel.finish()
-    pf_obj_fight_taken.announce()
-    strike_kingpin_lowercitadel.begin_fight()
-    sleep_until(strike_kingpin_lowercitadel.fight_cleared())
-    sleep_until(pf_obj_fight_taken.reached())
-    pf_obj_fight_taken.finish()
-`, `
-def user_import():
-    pf_obj_goto_lowercitadel.bind_area(lowercitadel)
+${LIVE}    pf_obj_goto_wormway_exit.announce()
+    strike_kingpin_wormway.begin_boss()
+    sleep_until(strike_kingpin_wormway.boss_dead())
+    sleep_until(pf_obj_goto_wormway_exit.reached())
+    pf_obj_goto_wormway_exit.finish()
 `);
-mission(W, 2, 8, phases[1][0], "to the Hall of Wisdom. The first objective's trigger has no volume row and is bound to the phase's location row (wisdom); the second (pf_obj_fight_taken) is the fight (strike_kingpin_wisdom) and ends in its volume.",
-  `strike_kingpin_goto_area pf_obj_goto_wisdom
-strike_kingpin_goto pf_obj_fight_taken
-location wisdom
-encounter_handle strike_kingpin_wisdom`, `
-script main():
-    pf_obj_goto_wisdom.announce()
-    sleep_until(pf_obj_goto_wisdom.reached())
-    pf_obj_goto_wisdom.finish()
-    pf_obj_fight_taken.announce()
-    strike_kingpin_wisdom.begin_fight()
-    sleep_until(strike_kingpin_wisdom.fight_cleared())
-    sleep_until(pf_obj_fight_taken.reached())
-    pf_obj_fight_taken.finish()
-`, `
-def user_import():
-    pf_obj_goto_wisdom.bind_area(wisdom)
-`);
-mission(W, 3, 8, phases[2][0], "the wormway. Four objectives in the order the rows name them: the beacon (pf_beacon_interact, an interaction with the phase's beacon prefab while the thralls come), the scan (pf_obj_scan), the Cabal (pf_obj_cabal) and the goliath (pf_obj_destroy_goliath). What each asks is our reading of its name; ap_plant_beacon is the phase's one nav point and is not used.",
+mission(W, 2, 8, phases[1][0], "the wormway, after the exit phase (inferred, see the root). Four objectives in the order the rows name them: the beacon (pf_beacon_interact, an interaction with the phase's beacon prefab while the thralls come), the scan (pf_obj_scan), the Cabal (pf_obj_cabal) and the goliath (pf_obj_destroy_goliath). What each asks is our reading of its name; ap_plant_beacon is the phase's one nav point and is not used.",
   `strike_kingpin_objective pf_beacon_interact
 strike_kingpin_objective pf_obj_scan
 strike_kingpin_objective pf_obj_cabal
@@ -286,15 +260,41 @@ script main():
     sleep_until(strike_kingpin_wormway.goliath_dead())
     pf_obj_destroy_goliath.finish()
 `);
-mission(W, 4, 8, phases[3][0], "the wormway's exit. The objective ends in its volume; the knight of the bundle's boss volume (pt_boss_intro) is fought first. That the boss belongs here and not to the scan phase is our reading.",
-  `strike_kingpin_goto pf_obj_goto_wormway_exit
-encounter_handle strike_kingpin_wormway`, `
+mission(W, 3, 8, phases[2][0], "to the lower citadel. The first objective's trigger has no volume row and is bound to the phase's location row (lowercitadel); the second (pf_obj_fight_taken) is the fight with the Taken (enc: strike_kingpin_lowercitadel) and ends in its volume. The phase plays in slice set 40 (capture, Xbox 360, build 51539).",
+  `strike_kingpin_goto_area pf_obj_goto_lowercitadel
+strike_kingpin_goto pf_obj_fight_taken
+location lowercitadel
+encounter_handle strike_kingpin_lowercitadel`, `
 script main():
-    pf_obj_goto_wormway_exit.announce()
-    strike_kingpin_wormway.begin_boss()
-    sleep_until(strike_kingpin_wormway.boss_dead())
-    sleep_until(pf_obj_goto_wormway_exit.reached())
-    pf_obj_goto_wormway_exit.finish()
+    pf_obj_goto_lowercitadel.announce()
+    sleep_until(pf_obj_goto_lowercitadel.reached())
+    pf_obj_goto_lowercitadel.finish()
+    pf_obj_fight_taken.announce()
+    strike_kingpin_lowercitadel.begin_fight()
+    sleep_until(strike_kingpin_lowercitadel.fight_cleared())
+    sleep_until(pf_obj_fight_taken.reached())
+    pf_obj_fight_taken.finish()
+`, `
+def user_import():
+    pf_obj_goto_lowercitadel.bind_area(lowercitadel)
+`);
+mission(W, 4, 8, phases[3][0], "to the Hall of Wisdom. The first objective's trigger has no volume row and is bound to the phase's location row (wisdom); the second (pf_obj_fight_taken) is the fight (strike_kingpin_wisdom) and ends in its volume.",
+  `strike_kingpin_goto_area pf_obj_goto_wisdom
+strike_kingpin_goto pf_obj_fight_taken
+location wisdom
+encounter_handle strike_kingpin_wisdom`, `
+script main():
+    pf_obj_goto_wisdom.announce()
+    sleep_until(pf_obj_goto_wisdom.reached())
+    pf_obj_goto_wisdom.finish()
+    pf_obj_fight_taken.announce()
+    strike_kingpin_wisdom.begin_fight()
+    sleep_until(strike_kingpin_wisdom.fight_cleared())
+    sleep_until(pf_obj_fight_taken.reached())
+    pf_obj_fight_taken.finish()
+`, `
+def user_import():
+    pf_obj_goto_wisdom.bind_area(wisdom)
 `);
 mission(W, 5, 8, phases[4][0], "to the reactor. The objective's trigger has no volume row and is bound to the phase's location row (reactor).",
   `strike_kingpin_goto_area pf_obj_goto_reactor
