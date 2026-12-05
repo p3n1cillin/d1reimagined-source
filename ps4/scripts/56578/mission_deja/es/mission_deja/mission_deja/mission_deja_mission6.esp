@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_deja\mission_deja\mission_deja_mission6.esp
+#
+# Phase 6, strength_escape_a_phase: the return to slice 88. One objective, pick_up_key_objective
+# (its row carries no phase prefix; no trigger of its own), active in slice 88 in one run of the
+# live capture. Which phase holds it is not observed: the escape phases are listed in an order the
+# type-60 rows give and this one is where the return to 88 fits (ours). The strength bundle places
+# the three ambush groups the export holds (a, b and c) together as it starts, as that run shows
+# them change on the return to slice 88, and the objective is done once the phase's quarantine
+# trigger (quarantine_trigger, with its volume quarantine_volume) has fired (inferred from the
+# name; trigger firing is never on the wire). The door devices, the locks and keys and the
+# first-door monitor of the bundle are not written.
+
+trigger_volume quarantine_volume
+player_trigger quarantine_trigger bind(quarantine_volume)
+mission_deja_objective pick_up_key_objective
+encounter_handle bundle_63e75cfa
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pick_up_key_objective.announce()
+    bundle_63e75cfa.begin_ambush()
+    sleep_until(quarantine_trigger.is_triggered())
+    pick_up_key_objective.finish()

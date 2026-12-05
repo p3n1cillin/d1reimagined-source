@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_deja\mission_deja\mission_deja_mission7.esp
+#
+# Phase 7, strength_escape_b_phase: the second escape. The escape objective is announced again in
+# slice 88 and stays active through the phases after this one until the last phase finishes it
+# (one run of the live capture shows it announced again in 88 and then active until the activity
+# completes; one escape objective across the phases is inferred, and which phase announces it
+# again is ours). The phase is done once its destination trigger (destination_trigger, with its
+# volume destination_volume) has fired (inferred from the name; trigger firing is never on the
+# wire).
+
+trigger_volume destination_volume
+player_trigger destination_trigger bind(destination_volume)
+mission_deja_objective escape_objective
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    escape_objective.announce()
+    sleep_until(destination_trigger.is_triggered())

@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_traitor\mission_traitor\mission_traitor_mission3.esp
+#
+# Phase 3, phase_tower_cross: the ascent. Two objectives in the order one run of the live capture
+# shows them: pf_ascend_tower (a goto, active in slice 96 and then 192) and pf_cross_chasm (a
+# goto, active in slice 192). The lower tower's last squad (the major Vandal blade squad) is
+# placed as the first objective starts. The tower's bundle (bundle_8a595800, served on the entry
+# to slice 192) holds the squads of the chasm, in the order that run shows them: the top front
+# squad with the bridge cloud squad, the top side squad with the neck cloud squad, the top anchor,
+# and the back platform squad with the bend cloud squad. They are placed as the second objective
+# starts (ours: that they belong to the chasm is read from the cloud squads' names). The phase's
+# lower-tower location and its monitor are declared; the monitor's use is not observed.
+
+mission_traitor_goto pf_ascend_tower
+mission_traitor_goto pf_cross_chasm
+location lower_tower
+encounter_handle bundle_253d3c66
+encounter_handle bundle_8a595800
+player_monitor pm_lower_tower
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_ascend_tower.announce()
+    bundle_253d3c66.begin_ascend()
+    sleep_until(pf_ascend_tower.reached())
+    pf_ascend_tower.finish()
+    pf_cross_chasm.announce()
+    bundle_8a595800.begin_chasm()
+    sleep_until(pf_cross_chasm.reached())
+    pf_cross_chasm.finish()

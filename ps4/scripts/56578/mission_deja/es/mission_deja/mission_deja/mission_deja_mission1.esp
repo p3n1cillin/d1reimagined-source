@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_deja\mission_deja\mission_deja_mission1.esp
+#
+# Phase 1, goto_selection_phase: the start, so once the party is ready the activity goes live
+# here. One objective, goto_selection_objective (its row carries no phase prefix, so placing it
+# here is ours; no trigger of its own), active in slice 40 and then 88. The citadel's bundle
+# (bundle_f9ce1750, served on the entry to slice 40) places its ambient squads, in the order one
+# run of the live capture shows them change (the third, the second, the first); the strength
+# bundle's (bundle_63e75cfa, served on the entry to 88) first ambient squads (the skirmisher, the
+# hunter and the wizard) follow. They are placed as the objective starts and not waited on
+# (ambient: ours). The phase is done once its trigger (selection_trigger, bound to the phase's
+# location selection: inferred from the names) has fired.
+
+location selection
+player_trigger selection_trigger
+mission_deja_objective goto_selection_objective
+encounter_handle bundle_f9ce1750
+encounter_handle bundle_63e75cfa
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    selection_trigger.import_only_bind(selection)
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    goto_selection_objective.announce()
+    bundle_f9ce1750.begin_ambient()
+    bundle_63e75cfa.begin_ambient()
+    sleep_until(selection_trigger.is_triggered())
+    goto_selection_objective.finish()

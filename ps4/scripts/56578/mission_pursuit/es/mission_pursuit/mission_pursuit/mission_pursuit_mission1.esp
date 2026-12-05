@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_pursuit\mission_pursuit\mission_pursuit_mission1.esp
+#
+# Phase 1, phase_baby_dock_main: the start, so once the party is ready the activity goes live
+# here. Three objectives in the order one run of the live capture shows them, all active in the
+# start slice: pike_trigger_volume_objective and pool_trigger_volume_objective (goto objectives:
+# each is done once its own trigger has fired; trigger firing is never on the wire) and
+# kill_tank_generic_objective. The baby dock's bundle (bundle_6d57825c, served on the entry to
+# slice 8) holds the fight: the squads in the order that run shows them change (the pool skiff,
+# the two first-wave Dreg pairs, the two second-wave Shank pairs, the deck servitor and the two
+# deck Shanks) are placed one step at a time as the kill-tank objective starts, each step once the
+# one before is dead (ours: that the steps are sequential, and that this is what the objective
+# counts, is not observed; the spider tank squad, the tunnel Dregs and the third pool wave never
+# change in that run and are not written). The phase's other rows (the dialogue and music
+# sequences, the block, tank, cove and baby-exit volumes, the nav points) are not written.
+
+mission_pursuit_goto pike_trigger_volume_objective
+mission_pursuit_goto pool_trigger_volume_objective
+mission_pursuit_objective kill_tank_generic_objective
+encounter_handle bundle_6d57825c
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    pike_trigger_volume_objective.announce()
+    sleep_until(pike_trigger_volume_objective.reached())
+    pike_trigger_volume_objective.finish()
+    pool_trigger_volume_objective.announce()
+    sleep_until(pool_trigger_volume_objective.reached())
+    pool_trigger_volume_objective.finish()
+    kill_tank_generic_objective.announce()
+    bundle_6d57825c.begin_pool()
+    sleep_until(bundle_6d57825c.pool_cleared())
+    kill_tank_generic_objective.finish()
