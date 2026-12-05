@@ -61,7 +61,7 @@ ${m.regionNote}
 
 ## Replay
 
-Against the content export, with the lab assist (20 s) releasing the player-only waits: ${m.replay}. Most of it is assist waits where a player would be the real wait.
+${m.replayLead ?? "Against the content export, with the lab assist (20 s) releasing the player-only waits:"} ${m.replay}. Most of it is assist waits where a player would be the real wait.
 The test also checks that every declared member (${m.members} of them) is a row of its bundle with the row type of its native type, and that the objectives are announced in the capture's order.
 
 ## Values that are not content rows
@@ -183,6 +183,7 @@ const ARCHIVE = {
 
 const B1 = {
   test: "story_batch1.test.mjs",
+  replayLead: "Offline replay against the content export (synthetic, the lab assist's 20 s release; script seconds):",
   restored: "the repo holds no script for this world; the restored sets were not read for this folder",
   regen: "regenerates this folder and its five siblings, byte for byte",
   siblingLabel: "The sibling missions are",
@@ -289,10 +290,10 @@ const KETCH = {
   title: "Scourge of Winter",
   activity: 191,
   extraClass: "",
-  captureRuns: "(two captures show the same order)",
+  captureRuns: "(another run agrees)",
   provenance: `**The start slice is \`capture\`: slice set 24**, agreeing with the activity table (a public slice of Venus whose region name was not found, so the script writes its region hash \`0x8E80D8BE\`).
 
-**The slice sequence is \`capture\`:** one run of the live capture (a second capture shows the same order) shows 24, 72 (a transit slice), 184 (\`thieves_den\`), 48 (\`dock\`) and 88 (\`ketch\`). The objectives in that order are: the goto to the thieves' den (24, completed on entering 184), kill Kell (184), the goto to the dock (184), infiltrate the ketch (48), the goto to the throne (88) and kill the captain (88). Which phase an objective belongs to is read from the row-name prefixes. The encounter groups by slice are \`993ee7f8\` (\`sq_caldera_ent01\`, \`sq_den_bottom01\`) in 184, \`3a9ab084\` (\`sq_den_entrance\`, \`sq_dock01\`; no name found, its file is named for its group id) in 48 and \`74ad1531\` (\`sq_equipment01\`, \`sq_equipment02\`) in 88.
+**The slice sequence is \`capture\`:** one run of the live capture (another run agrees) shows 24, 72 (a transit slice), 184 (\`thieves_den\`), 48 (\`dock\`) and 88 (\`ketch\`). The objectives in that order are: the goto to the thieves' den (24, completed on entering 184), kill Kell (184), the goto to the dock (184), infiltrate the ketch (48), the goto to the throne (88) and kill the captain (88). Which phase an objective belongs to is read from the row-name prefixes. The encounter groups by slice are \`993ee7f8\` (\`sq_caldera_ent01\`, \`sq_den_bottom01\`) in 184, \`3a9ab084\` (\`sq_den_entrance\`, \`sq_dock01\`; no name found, its file is named for its group id) in 48 and \`74ad1531\` (\`sq_equipment01\`, \`sq_equipment02\`) in 88.
 
 **The last phase is inferred.** \`phase_ketch_outro\` carries no objective row and the capture never shows it; it is placed last from its name. The four others are in the capture's order.
 

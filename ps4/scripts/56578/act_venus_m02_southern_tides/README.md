@@ -70,7 +70,7 @@ Regions: the first phase plays in the start slice (its goto is done on entering 
 
 ## Replay
 
-Against the content export, with the lab assist (20 s) releasing the player-only waits: `phase00` begins at 0 s, `phase_goto_tides` 35, `phase01` 58, `phase02` 188, `phase_southern_tides_outro` 338, `activity_complete` at about 342 s with 15 assists. Most of it is assist waits where a player would be the real wait.
+Offline replay against the content export (synthetic, the lab assist's 20 s release; script seconds): `phase00` begins at 0 s, `phase_goto_tides` 35, `phase01` 58, `phase02` 188, `phase_southern_tides_outro` 338, `activity_complete` at about 342 s with 15 assists. Most of it is assist waits where a player would be the real wait.
 The test also checks that every declared member (86 of them) is a row of its bundle with the row type of its native type, and that the objectives are announced in the capture's order.
 
 ## Values that are not content rows

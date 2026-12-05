@@ -24,5 +24,5 @@ script main():
     pf_placement_penthouse_interact.arm()
     sleep_until(pf_placement_penthouse_interact.used())
     pf_objective_penthouse_interact.finish()
-    sleep(3)
+    sleep(3)  # open value: ours
     set_activity_complete()

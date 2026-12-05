@@ -28,12 +28,12 @@ not in this folder. The script host writes the binder in memory from the rows (`
 ## Provenance of each thing
 
 Labels: **row** = a row of the 56578 content export (a name, a type, an index); **capture** = the live capture (Xbox 360, build 51539) of this same world, one run
-(two captures show the same order): its values are test targets, not constants, and no timing is taken from it; **ours** = an arrangement we chose; **inferred** = a reading of ours with the way to confirm it;
+(another run agrees): its values are test targets, not constants, and no timing is taken from it; **ours** = an arrangement we chose; **inferred** = a reading of ours with the way to confirm it;
 **open value** = a number that no row or source gives, a placeholder of ours.
 
 **The start slice is `capture`: slice set 24**, agreeing with the activity table (a public slice of Venus whose region name was not found, so the script writes its region hash `0x8E80D8BE`).
 
-**The slice sequence is `capture`:** one run of the live capture (a second capture shows the same order) shows 24, 72 (a transit slice), 184 (`thieves_den`), 48 (`dock`) and 88 (`ketch`). The objectives in that order are: the goto to the thieves' den (24, completed on entering 184), kill Kell (184), the goto to the dock (184), infiltrate the ketch (48), the goto to the throne (88) and kill the captain (88). Which phase an objective belongs to is read from the row-name prefixes. The encounter groups by slice are `993ee7f8` (`sq_caldera_ent01`, `sq_den_bottom01`) in 184, `3a9ab084` (`sq_den_entrance`, `sq_dock01`; no name found, its file is named for its group id) in 48 and `74ad1531` (`sq_equipment01`, `sq_equipment02`) in 88.
+**The slice sequence is `capture`:** one run of the live capture (another run agrees) shows 24, 72 (a transit slice), 184 (`thieves_den`), 48 (`dock`) and 88 (`ketch`). The objectives in that order are: the goto to the thieves' den (24, completed on entering 184), kill Kell (184), the goto to the dock (184), infiltrate the ketch (48), the goto to the throne (88) and kill the captain (88). Which phase an objective belongs to is read from the row-name prefixes. The encounter groups by slice are `993ee7f8` (`sq_caldera_ent01`, `sq_den_bottom01`) in 184, `3a9ab084` (`sq_den_entrance`, `sq_dock01`; no name found, its file is named for its group id) in 48 and `74ad1531` (`sq_equipment01`, `sq_equipment02`) in 88.
 
 **The last phase is inferred.** `phase_ketch_outro` carries no objective row and the capture never shows it; it is placed last from its name. The four others are in the capture's order.
 
@@ -72,7 +72,7 @@ Regions: the first phase plays in the start slice (its goto is done on entering 
 
 ## Replay
 
-Against the content export, with the lab assist (20 s) releasing the player-only waits: `phase_thieves_den_hunt_kell` begins at 0 s, `phase_ketch_infiltrate` 150, `phase_ketch_goto_throne` 420, `phase_ketch_kill_captain` 442, `phase_ketch_outro` 546, `activity_complete` at about 549 s with 33 assists. Most of it is assist waits where a player would be the real wait.
+Offline replay against the content export (synthetic, the lab assist's 20 s release; script seconds): `phase_thieves_den_hunt_kell` begins at 0 s, `phase_ketch_infiltrate` 150, `phase_ketch_goto_throne` 420, `phase_ketch_kill_captain` 442, `phase_ketch_outro` 546, `activity_complete` at about 549 s with 33 assists. Most of it is assist waits where a player would be the real wait.
 The test also checks that every declared member (104 of them) is a row of its bundle with the row type of its native type, and that the objectives are announced in the capture's order.
 
 ## Values that are not content rows

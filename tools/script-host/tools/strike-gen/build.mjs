@@ -95,7 +95,7 @@ ${comment(spec.encountersComment ?? `The encounters are the strike's own bundles
 
 @activity_bundle("${spec.phaseBundle}")
 ${comment(spec.regionsComment)}
-@activity("${spec.world}")
+${spec.sliceNote ? `${spec.sliceNote}\n` : ""}@activity("${spec.world}")
 @start_slice(${rg(spec.start[0])}, "${spec.start[1]}")
 ${spec.phases.map((p) => `@phase("${p.name}", ${rg(p.region)})`).join("\n")}
 

@@ -37,6 +37,7 @@
 # enc_atrium_m03 being in it) and 136. A phase's region here is the slice its own name carries,
 # the first phase the start slice. The capture is of one run: it gives the order and the slices,
 # not timings, and no timing is taken from it.
+# slices: one run of the live capture (Xbox 360, build 51539); test targets, not constants
 @activity("act_mars_m03_penthouse")
 @start_slice("plains", "phase_m03_downtown_goto")
 @phase("phase_m03_downtown_goto", "plains")

@@ -74,7 +74,7 @@ Regions: a phase's `@phase` region is the slice its name carries, `plains` for t
 
 ## Replay
 
-Against the content export, with the lab assist (20 s) releasing the player-only waits: `phase_m03_downtown_goto` begins at 0 s, `phase_m03_downtown` 23, `phase_m03_atrium_goto` 58, `phase_m03_atrium` 80, `phase_m03_penthouse_goto` 103, `phase_m03_penthouse` 127, `phase_m03_penthouse_darkness` 150, `phase_m03_penthouse_close` 280, `activity_complete` at about 305 s with 31 assists. Most of it is assist waits where a player would be the real wait.
+Offline replay against the content export (synthetic, the lab assist's 20 s release; script seconds): `phase_m03_downtown_goto` begins at 0 s, `phase_m03_downtown` 23, `phase_m03_atrium_goto` 58, `phase_m03_atrium` 80, `phase_m03_penthouse_goto` 103, `phase_m03_penthouse` 127, `phase_m03_penthouse_darkness` 150, `phase_m03_penthouse_close` 280, `activity_complete` at about 305 s with 31 assists. Most of it is assist waits where a player would be the real wait.
 The test also checks that every declared member (103 of them) is a row of its bundle with the row type of its native type, and that the objectives are announced in the capture's order.
 
 ## Values that are not content rows

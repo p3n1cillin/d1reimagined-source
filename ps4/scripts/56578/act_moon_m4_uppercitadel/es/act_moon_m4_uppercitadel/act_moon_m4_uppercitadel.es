@@ -33,6 +33,7 @@
 # phase the start slice; the first goto is active in 8 and the Upper Citadel goto in 16 (done
 # after the party enters 96). The capture is of one run: it gives the order and the slices, not
 # timings, and no timing is taken from it.
+# slices: one run of the live capture (Xbox 360, build 51539); test targets, not constants
 @activity("act_moon_m4_uppercitadel")
 @start_slice("accelerator", "phase_m4_hellmouth_goto")
 @phase("phase_m4_hellmouth_goto", "accelerator")
