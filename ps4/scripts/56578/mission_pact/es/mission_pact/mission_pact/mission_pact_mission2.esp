@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_pact\mission_pact\mission_pact_mission2.esp
+#
+# Phase 2, phase_refinery: the refinery. One objective, obj_m7_o2b (no trigger of its own), active
+# in slice 152; the phase's other objective, obj_m7_o2a, never activates in that run and is not
+# scripted (open). The refinery's bundle (bundle_61b048de, served on the entry to slice 152) holds
+# the fight: its squads in the order that run shows them change (the Fallen strike, the two Hive
+# strikes, the Hive pod, the Hive runners, the Fallen pod, the Hive guards and the Fallen guards)
+# are placed as the objective starts and it is done once they are dead (ours: what counts is not
+# observed). The phase's monitors (pm_refinery, pm_refinery_transition1 and 2) are declared; the
+# refinery's volumes and action point are not written.
+
+mission_pact_objective obj_m7_o2b
+encounter_handle bundle_61b048de
+player_monitor pm_refinery
+player_monitor pm_refinery_transition1
+player_monitor pm_refinery_transition2
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    obj_m7_o2b.announce()
+    bundle_61b048de.begin_fight()
+    sleep_until(bundle_61b048de.fight_cleared())
+    obj_m7_o2b.finish()

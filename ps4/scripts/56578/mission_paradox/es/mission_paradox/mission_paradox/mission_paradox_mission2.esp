@@ -1,0 +1,19 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_paradox\mission_paradox\mission_paradox_mission2.esp
+#
+# Phase 2, goto_bridge_phase: the walk to the bridge. The phase row holds no objective: it ends
+# when its destination trigger (destination_trigger, with its volume destination_volume) has
+# fired, which one run of the live capture shows around the entry to slice 128 (trigger firing is
+# never on the wire; inferred from that and the name). The phase's nav point is not written.
+
+trigger_volume destination_volume
+player_trigger destination_trigger bind(destination_volume)
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(destination_trigger.is_triggered())
