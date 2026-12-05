@@ -72,7 +72,7 @@ export function build(spec) {
     }
     const head = `${HDR.trim()}\n#\n# es\\${spec.world}\\${spec.world}\\${spec.world}_mission${i + 1}.esp\n#\n${comment(`Phase ${i + 1}, ${p.name}: ${p.comment}`)}\n`;
     const ui = p.userImport?.length ? `\ndef user_import():\n${ind(p.userImport.join("\n"))}\n` : "";
-    const text = `${head}\n${[...lines, ...trigLines].join("\n")}\n\nscript init(): pass\n\n${p.outro ? "script complete():\n    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)  # convention from the restored scripts, unverified" : "script complete(): pass"}\n${ui}${p.defs ? `\n${p.defs.trim()}\n` : ""}\nscript main():\n${ind(p.body.trim())}\n`;
+    const text = `${head}\n${[...lines, ...trigLines].join("\n")}\n\nscript init(): pass\n\n${p.outro ? "script complete():\n    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)  # the #506 scripts' usage (e.g. cosmo_portal_2), unverified; the restored scripts were not read" : "script complete(): pass"}\n${ui}${p.defs ? `\n${p.defs.trim()}\n` : ""}\nscript main():\n${ind(p.body.trim())}\n`;
     write(path.join(sub, `${spec.world}_mission${i + 1}.esp`), text);
   });
 

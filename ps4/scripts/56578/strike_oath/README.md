@@ -4,8 +4,8 @@
 
 BullShcript source for the strike The Wretched Eye (world `strike_oath`; activity 90 and the weekly, nightfall and playlist strike activities that name the same world). It is **ours**: written for this
 project from the rows of the content export, with no live capture of this strike behind it (there is none). It is not
-Bungie's script and nothing here is copied from the restored scripts (their `strike_oath` is a start-only
-stub that names the world and its start slice and nothing else). It is the strike's own folder: load it
+Bungie's script and nothing here is copied from the restored scripts. There is no restored script for this world: the
+activity host starts it with its own start-only stub (the 'start-only stub; the scripts do not drive the lifetime' path in `tools/script-host`). It is the strike's own folder: load it
 with `D1_SCRIPTS_DIR_FOR=strike_oath=<this folder>`.
 
 Offline results only: the replay below is a unit test on the content export, with no emulator, no
@@ -55,7 +55,7 @@ export's 50 bundle hashes; 10 match a name (the patterns tried and the hit rate 
 | `enc_oath_silo` | `0xfa12681a` | the silo: four stages and their rooms, the boss (Korvik and the blind ogre), adds and the scan object (299 rows) |
 | `strike_oath_audio` | `0x128a5b29` | dialogue and audio sequences (24 rows, not scripted) |
 
-Here the encounters are named `enc_<strike suffix>_<region>` (`enc_oath_bridge`), not `<region>_<strike>` and not with a `_portalN` suffix, and the phase and audio bundles are `strike_<suffix>` and `strike_<suffix>_audio` (hit rate for the strike's own bundles: 5 of 5; the restored scripts' `<world>_activity` pattern hit none). Candidate patterns tried: `<prefix><region>_<suffix><tail>`, `<prefix><suffix>_<region><tail>`, `<prefix><region><suffix>`, with prefix in {none, `enc_`, `strike_`, `act_`, `amb_`, `encounter_`} and tail in {none, `_activity`, `_audio`, `_amb1`, `_loot`, `_materials`, ...}; only the strike's own five, the world binder `story_common` and the shared names (a graveyard loot and materials bundle, `enc_foundry_amb1`, `public_common`) hit, 10 of 50 in all. The other 40 hold no phase row and no squad of the strike's three regions as far as the slice sets show (the strike's own regions bridge, bunker and silo each list one encounter bundle, all found), and are read as the public-space bundles of the slice sets this world shares with other strikes; that reading is not checked bundle by bundle. Each encounter bundle sits in the slice set of the region its name carries, which is the check that the match is not a hash coincidence.
+Here the encounters are named `enc_<strike suffix>_<region>` (`enc_oath_bridge`), not `<region>_<strike>` and not with a `_portalN` suffix, and the phase and audio bundles are `strike_<suffix>` and `strike_<suffix>_audio` (hit rate for the strike's own bundles: 5 of 5; the #506 scripts' `<world>_activity` pattern hit none). Candidate patterns tried: `<prefix><region>_<suffix><tail>`, `<prefix><suffix>_<region><tail>`, `<prefix><region><suffix>`, with prefix in {none, `enc_`, `strike_`, `act_`, `amb_`, `encounter_`} and tail in {none, `_activity`, `_audio`, `_amb1`, `_loot`, `_materials`, ...}; only the strike's own five, the world binder `story_common` and the shared names (a graveyard loot and materials bundle, `enc_foundry_amb1`, `public_common`) hit, 10 of 50 in all. The other 40 hold no phase row and no squad of the strike's three regions as far as the slice sets show (the strike's own regions bridge, bunker and silo each list one encounter bundle, all found), and are read as the public-space bundles of the slice sets this world shares with other strikes; that reading is not checked bundle by bundle. Each encounter bundle sits in the slice set of the region its name carries, which is the check that the match is not a hash coincidence.
 
 ## Phase to encounter mapping
 

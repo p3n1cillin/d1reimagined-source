@@ -4,8 +4,8 @@
 
 BullShcript source for the strike Echo Chamber (world `strike_tracker`; activity 89 and the weekly, nightfall and playlist strike activities that name the same world). It is **ours**: written for this
 project from the rows of the content export, with no live capture of this strike behind it (there is none). It is not
-Bungie's script and nothing here is copied from the restored scripts (their `strike_tracker` is a start-only
-stub that names the world and its start slice and nothing else). It is the strike's own folder: load it
+Bungie's script and nothing here is copied from the restored scripts. There is no restored script for this world: the
+activity host starts it with its own start-only stub (the 'start-only stub; the scripts do not drive the lifetime' path in `tools/script-host`). It is the strike's own folder: load it
 with `D1_SCRIPTS_DIR_FOR=strike_tracker=<this folder>`.
 
 Offline results only: the replay below is a unit test on the content export, with no emulator, no
@@ -55,7 +55,7 @@ export's 57 bundle hashes; 30 (and 27 hold nothing the strike needs) match a nam
 | `strike_tracker_tracker` | `0x9a907e17` | the Tracker: the harpies, the adds, the six relay carries and the boss (299 rows) |
 | `strike_tracker_audio` | `0xde6a20d5` | dialogue and audio sequences (12 rows, not scripted) |
 
-The names follow the pattern `strike_<world suffix>` for the phase bundle (the world's own name), `strike_<suffix>_audio` and `strike_<suffix>_<region without underscores>` for the encounters (`northern_tides` becomes `northerntides`): the restored scripts' `<world>_activity` and `enc_<region>_<name>` patterns, tried first, hit none of the strike's own bundles here. The other 25 matches are ambient and shared bundles that follow `enc_<region>_amb1`, `<region>_loot` and `<region>_materials`, and the region names (25 of the 27 slice sets' region hashes) were cracked from words of the row names. Each encounter bundle sits in the slice set of the region its name carries, which is the check that the match is not a hash coincidence (a hit on a name list this size can be one). Hit rate for the strike's own bundles: 5 of 5 (the phase bundle, the audio bundle and three encounters); the restored scripts' `<world>_activity` pattern was tried and hit none; 30 of 57 bundles in all.
+The names follow the pattern `strike_<world suffix>` for the phase bundle (the world's own name), `strike_<suffix>_audio` and `strike_<suffix>_<region without underscores>` for the encounters (`northern_tides` becomes `northerntides`): the #506 scripts' `<world>_activity` and `enc_<region>_<name>` patterns, tried first, hit none of the strike's own bundles here. The other 25 matches are ambient and shared bundles that follow `enc_<region>_amb1`, `<region>_loot` and `<region>_materials`, and the region names (25 of the 27 slice sets' region hashes) were cracked from words of the row names. Each encounter bundle sits in the slice set of the region its name carries, which is the check that the match is not a hash coincidence (a hit on a name list this size can be one). Hit rate for the strike's own bundles: 5 of 5 (the phase bundle, the audio bundle and three encounters); the #506 scripts' `<world>_activity` pattern was tried and hit none; 30 of 57 bundles in all.
 
 ## Phase to encounter mapping
 

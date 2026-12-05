@@ -4,8 +4,8 @@
 
 BullShcript source for the strike The Abomination Heist (world `strike_turtle_dlc03`; activity 92 and the weekly, nightfall and playlist strike activities that name the same world). It is **ours**: written for this
 project from the rows of the content export, with no live capture of this strike behind it (there is none). It is not
-Bungie's script and nothing here is copied from the restored scripts (their `strike_turtle_dlc03` is a start-only
-stub that names the world and its start slice and nothing else). It is the strike's own folder: load it
+Bungie's script and nothing here is copied from the restored scripts. There is no restored script for this world: the
+activity host starts it with its own start-only stub (the 'start-only stub; the scripts do not drive the lifetime' path in `tools/script-host`). It is the strike's own folder: load it
 with `D1_SCRIPTS_DIR_FOR=strike_turtle_dlc03=<this folder>`.
 
 Offline results only: the replay below is a unit test on the content export, with no emulator, no
@@ -55,7 +55,7 @@ export's 29 bundle hashes; 16 match a name (the patterns tried and the hit rate 
 | `enc_turtle_wormway_dlc03` | `0xf6337af2` | the wormway: the Fallen start and reinforcements and the ogre boss fight (234 rows) |
 | `strike_turtle_audio` | `0x8fe8b05f` | dialogue and audio sequences (42 rows, not scripted; note `turtle`, not `turtle_dlc03`) |
 
-The encounters are named `enc_turtle_<region>_dlc03` (the strike's short name, then the region, then the DLC tag), the phase bundle is the world's own name `strike_turtle_dlc03` and the audio bundle is `strike_turtle_audio` (short name only). The restored scripts' `<world>_activity` pattern hit none. Hit rate: 3 encounters found by a search over joins of the pieces `enc`, `turtle`, the region names and `dlc03` (the standard pattern list missed them because of the infix); the launch tubes' bundle was not found by the same search (spellings of launch tubes, tunnel, gate and bay were tried); all names tried hit 16 of 29 bundles. Each encounter bundle sits in the slice set of the region its name carries (upper citadel 96, lower citadel 40, wormway 112), which is the check that the match is not a hash coincidence.
+The encounters are named `enc_turtle_<region>_dlc03` (the strike's short name, then the region, then the DLC tag), the phase bundle is the world's own name `strike_turtle_dlc03` and the audio bundle is `strike_turtle_audio` (short name only). The #506 scripts' `<world>_activity` pattern hit none. Hit rate: 3 encounters found by a search over joins of the pieces `enc`, `turtle`, the region names and `dlc03` (the standard pattern list missed them because of the infix); the launch tubes' bundle was not found by the same search (spellings of launch tubes, tunnel, gate and bay were tried); all names tried hit 16 of 29 bundles. Each encounter bundle sits in the slice set of the region its name carries (upper citadel 96, lower citadel 40, wormway 112), which is the check that the match is not a hash coincidence.
 
 ## Phase to encounter mapping
 

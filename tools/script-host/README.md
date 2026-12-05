@@ -99,8 +99,14 @@ objective classes, the phase files, the encounter files and the READMEs. Each of
 or `D1_BUNDLES_DIR`; only row names go into the output, and the files land in `ps4/scripts/56578`.
 
 ```sh
-D1_BUNDLES_DIR=<export> node tools/strike-gen/oath.mjs    # regenerates strike_oath's scripts; the same for the others
+D1_BUNDLES_DIR=<export> node tools/strike-gen/gen.mjs      # all four worlds, then the four READMEs
+D1_BUNDLES_DIR=<export> node tools/strike-gen/oath.mjs    # one world (its scripts only; readme.mjs writes the READMEs)
 ```
 
 Running it on the committed export reproduces the committed files byte for byte (checked for all four worlds
 and the READMEs). A hand edit to a generated file is lost on the next run: change the spec instead.
+
+`readme.mjs` does not compute its numbers: the bundle counts, hit rates, phase start times, assist counts and
+member counts in it are literals copied from the export and the test output when the specs were written. After
+a change to a spec or the export, rerun `gen.mjs`, run `node --test test/strikes_ttk_b.test.mjs` (it prints
+each world's phase times, assists and member count) and update the literals in `readme.mjs` by hand.

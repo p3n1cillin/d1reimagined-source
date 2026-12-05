@@ -121,7 +121,7 @@ pf_go_ogre.finish()`,
       region: "wormway",
       short: "the end of the strike",
       outro: true,
-      comment: `the end of the strike. The phase row carries nothing but a location row (wormway); when the ogre is down the strike is complete and the lifetime ends the game after the results (30 follows the restored scripts' usage, unverified).`,
+      comment: `the end of the strike. The phase row carries nothing but a location row (wormway); when the ogre is down the strike is complete and the lifetime ends the game after the results (30 follows the restored scripts' usage, unverified: the label of the #506 scripts, e.g. cosmo_portal_2, which this folder follows; the restored scripts were not read for this folder).`,
       objectives: [],
       body: `sleep(3)
 set_activity_complete()`,
