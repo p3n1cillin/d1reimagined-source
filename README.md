@@ -62,7 +62,7 @@ stands in December 2026, from lab runs on build 56578:
 - **New Guardians:** a Titan, a Hunter or a Warlock can be created and starts the mission in its class's
   starter gear ([character creation notes](notes/ps4-56578-character-creation-2026-11-07.md)).
 - **Missions, strikes and raids from their scripts:** the server's script host runs each activity's
-  mission scripts. Eighteen story missions, four strikes and all four raids (Crota's End, Wrath of the
+  mission scripts. Eighteen story missions, eight strikes and all four raids (Crota's End, Wrath of the
   Machine, King's Fall, Vault of Glass) have run whole, from their first phase to the rewards screen and
   CONTINUE
   ([whole runs](notes/ps4-56578-whole-runs-2026-12-05.md)). In these runs a lab assist stands in for the

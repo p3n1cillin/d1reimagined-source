@@ -13,7 +13,7 @@ a local boot acceptance result.
 > crashes at eboot+0x4cd7ea. Twelve activities have only a 9-line start-only stub in the restored 56578 set
 > (coverage register, [`coverage.tsv`](coverage.tsv)); offline replay of a locally used third-party
 > restoration of the July 2014 live scripts reaches completion for five of them.
-> - [ ] Run the four authored strikes (79, 80, 81, 86) whole in game.
+> - [x] Run the four authored strikes (79, 80, 81, 86) whole in game (done 5 December with the lab assist, synthetic: st79, st80, st81, st86).
 > - [ ] Run 178, 187, 191, 198 and 209 whole in game on the locally loaded restored scripts.
 > - [ ] Rerun The Coming War whole with flag 435; root-cause the eboot+0x4cd7ea crash.
 

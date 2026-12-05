@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="484" viewBox="0 0 880 484" role="img" aria-label="Activities by kind, split by state" font-family='system-ui, -apple-system, "Segoe UI", sans-serif'>
 <title>Activities by kind, split by state</title>
-<desc>Activities by kind, one stacked bar each: Story missions (158): works in game 0, partial 23, offline only 76, stub 54, missing 5; Strikes (215): works in game 0, partial 5, offline only 86, stub 118, missing 6; Raids (17): works in game 0, partial 4, offline only 13, stub 0, missing 0; Crucible (123): works in game 0, partial 0, offline only 35, stub 0, missing 88; Patrols (10): works in game 0, partial 0, offline only 9, stub 0, missing 1; Social spaces (20): works in game 0, partial 0, offline only 20, stub 0, missing 0; Cinematics (12): works in game 3, partial 0, offline only 3, stub 3, missing 3; Quests (38): works in game 0, partial 0, offline only 0, stub 38, missing 0; Strike playlists (33): works in game 0, partial 0, offline only 33, stub 0, missing 0; Arenas (19): works in game 0, partial 0, offline only 16, stub 0, missing 3; Credits (8): works in game 0, partial 0, offline only 1, stub 0, missing 7.</desc>
+<desc>Activities by kind, one stacked bar each: Story missions (158): works in game 0, partial 23, offline only 76, stub 54, missing 5; Strikes (215): works in game 0, partial 9, offline only 82, stub 118, missing 6; Raids (17): works in game 0, partial 4, offline only 13, stub 0, missing 0; Crucible (123): works in game 0, partial 0, offline only 35, stub 0, missing 88; Patrols (10): works in game 0, partial 0, offline only 9, stub 0, missing 1; Social spaces (20): works in game 0, partial 0, offline only 20, stub 0, missing 0; Cinematics (12): works in game 3, partial 0, offline only 3, stub 3, missing 3; Quests (38): works in game 0, partial 0, offline only 0, stub 38, missing 0; Strike playlists (33): works in game 0, partial 0, offline only 33, stub 0, missing 0; Arenas (19): works in game 0, partial 0, offline only 16, stub 0, missing 3; Credits (8): works in game 0, partial 0, offline only 1, stub 0, missing 7.</desc>
 <style>
 :root{--surface:#fcfcfb;--ink:#0b0b0b;--ink2:#52514e;--muted:#898781;--base:#c3c2b7;--grid:#e1e0d9;--stroke:#c3c2b7;--s0:#104281;--t0:#ffffff;--s1:#256abf;--t1:#ffffff;--s2:#5598e7;--t2:#0b0b0b;--s3:#86b6ef;--t3:#0b0b0b;--s4:#e1e0d9;--t4:#0b0b0b}
 @media (prefers-color-scheme: dark){:root{--surface:#1a1a19;--ink:#f0efec;--ink2:#c3c2b7;--muted:#898781;--base:#383835;--grid:#2c2c2a;--stroke:#383835;--s0:#cde2fb;--t0:#0b0b0b;--s1:#86b6ef;--t1:#0b0b0b;--s2:#3987e5;--t2:#0b0b0b;--s3:#1c5cab;--t3:#ffffff;--s4:#2c2c2a;--t4:#ffffff}}
@@ -25,9 +25,10 @@
 <path class="f4" d="M839.9,66 H856 A4,4 0 0 1 860,70 V84 A4,4 0 0 1 856,88 H839.9 V66 Z"><title>missing: 5 of 158 activities (3.2%)</title></path>
 <text x="850" y="81" class="t4" font-size="12" text-anchor="middle" pointer-events="none">5</text>
 <text x="20" y="116" class="ink" font-size="13">Strikes (215)</text>
-<path class="f1" d="M224,100 H234.7 V122 H224 A4,4 0 0 1 220,118 V104 A4,4 0 0 1 224,100 Z"><title>partial: 5 of 215 activities (2.3%)</title></path>
-<path class="f2" d="M236.7,100 H490.3 V122 H236.7 V100 Z"><title>offline only: 86 of 215 activities (40%)</title></path>
-<text x="363.5" y="115" class="t2" font-size="12" text-anchor="middle" pointer-events="none">86</text>
+<path class="f1" d="M224,100 H246.5 V122 H224 A4,4 0 0 1 220,118 V104 A4,4 0 0 1 224,100 Z"><title>partial: 9 of 215 activities (4.2%)</title></path>
+<text x="233.3" y="115" class="t1" font-size="12" text-anchor="middle" pointer-events="none">9</text>
+<path class="f2" d="M248.5,100 H490.3 V122 H248.5 V100 Z"><title>offline only: 82 of 215 activities (38.1%)</title></path>
+<text x="369.4" y="115" class="t2" font-size="12" text-anchor="middle" pointer-events="none">82</text>
 <path class="f3" d="M492.3,100 H840.3 V122 H492.3 V100 Z"><title>stub: 118 of 215 activities (54.9%)</title></path>
 <text x="666.3" y="115" class="t3" font-size="12" text-anchor="middle" pointer-events="none">118</text>
 <path class="f4" d="M842.3,100 H856 A4,4 0 0 1 860,104 V118 A4,4 0 0 1 856,122 H842.3 V100 Z"><title>missing: 6 of 215 activities (2.8%)</title></path>
