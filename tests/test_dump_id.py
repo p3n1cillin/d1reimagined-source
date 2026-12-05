@@ -162,6 +162,46 @@ class DumpId(unittest.TestCase):
         self.assertIn('<dump>', r.stdout)
         self.assertIn('2 files, 15 bytes', r.stdout)
 
+    def split(self, base_elf, update_elf, update_name='-UPDATE'):
+        """A parent holding CUSA00568 (base, category gd, VERSION 01.01) and an update folder (category gp, APP_VER 01.33)."""
+        parent = self.tmp / 'split dump'
+        base_sfo = make_sfo([('APP_VER', '01.00'), ('CATEGORY', 'gd'), ('CONTENT_ID', 'EP0002-CUSA00568_00-DESTINYTHEGAME01'),
+                             ('TITLE_ID', 'CUSA00568'), ('VERSION', '01.01')])
+        upd_sfo = make_sfo([('APP_VER', '01.33'), ('CATEGORY', 'gp'), ('CONTENT_ID', 'EP0002-CUSA00568_00-DESTINYTHEGAME01'),
+                            ('TITLE_ID', 'CUSA00568'), ('VERSION', '01.00')])
+        for name, elf, sfo in (('CUSA00568', base_elf, base_sfo), ('CUSA00568' + update_name, update_elf, upd_sfo)):
+            (parent / name / 'sce_sys').mkdir(parents=True)
+            (parent / name / 'eboot.bin').write_bytes(make_self(elf))
+            (parent / name / 'sce_sys' / 'param.sfo').write_bytes(sfo)
+        return parent
+
+    def test_base_and_update_get_a_combined_verdict(self):
+        old, new = elf_with(b'41375.14.07.03.1501.live', b'B'), elf_with(LABEL)
+        for folder in ('', 'CUSA00568', 'CUSA00568-UPDATE'):
+            parent = self.split(old, new)
+            r = self.run_tool(parent / folder if folder else parent, self.registry(new), '-Json')
+            self.assertEqual(r.returncode, 0, r.stderr)
+            j = json.loads(r.stdout)
+            self.assertEqual(j['pair']['text'], 'base build 41375.14.07.03.1501.live + update build %s: the update is the supported build' % LABEL.decode())
+            self.assertTrue(j['pair']['update_is_supported_build'])
+            self.assertTrue(j['pair']['named_for_the_emulator'])
+            self.assertNotIn('fix', j['pair'])
+            self.assertNotIn(str(self.tmp), r.stdout)
+            shutil.rmtree(parent)
+
+    def test_a_pair_whose_update_is_not_the_supported_build_says_so(self):
+        old, new = elf_with(b'41375.14.07.03.1501.live', b'B'), elf_with(LABEL)
+        parent = self.split(old, old, update_name='-x')
+        r = self.run_tool(parent, self.registry(new))
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('the update is not the supported build', r.stdout)
+        self.assertIn("pair fix:   Rename the update folder 'CUSA00568-x' to 'CUSA00568-UPDATE'", r.stdout)
+
+    def test_a_merged_dump_has_no_pair_line(self):
+        elf = elf_with(LABEL)
+        j, r = self.report(make_self(elf), elf)
+        self.assertNotIn('pair', j)
+
     def test_same_label_different_binary(self):
         j, _ = self.report(make_self(elf_with(LABEL, b'B')), elf_with(LABEL, b'A'))
         self.assertEqual(j['comparison']['result'], 'same-label')

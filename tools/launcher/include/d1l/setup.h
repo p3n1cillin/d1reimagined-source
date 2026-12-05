@@ -42,7 +42,14 @@ struct DumpPick {
     bool ok = false;
     std::string folder;
     std::string error;
+    // A dump that came as a base folder and an update (patch) folder: `folder` is the base (the emulator overlays the update
+    // when it is named <base>-UPDATE or <base>-patch), `update` the update folder ("" when the dump is one folder).
+    // `note` says how to rename an update folder named otherwise (nothing is renamed for the tester; "" when fine).
+    std::string update;
+    std::string note;
 };
+// Also accepted (split dumps, category read from sce_sys/param.sfo: gd base, gp update): a base folder with its update beside it,
+// the update folder itself (its base is found beside it), and a parent holding exactly one base and one update of one known title.
 // A relative path is refused. A known title folder without eboot.bin that holds a single known title child (D:\CUSA00219\CUSA00219) is descended.
 DumpPick pickDumpFolder(const std::filesystem::path& chosen);
 // The same for text typed or pasted into a box (UTF-8): blanks and surrounding double quotes ("Copy as path") are removed first.
