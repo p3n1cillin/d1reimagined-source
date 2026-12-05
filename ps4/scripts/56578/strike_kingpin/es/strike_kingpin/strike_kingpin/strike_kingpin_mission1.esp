@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_kingpin\strike_kingpin\strike_kingpin_mission1.esp
+#
+# Phase 1 of 8, goto_lowercitadel_phase: to the lower citadel. Once the party is ready the
+# activity goes live. The first objective's trigger has no volume row and is bound to the
+# phase's location row (lowercitadel); the second (pf_obj_fight_taken) is the fight with the
+# Taken (enc: strike_kingpin_lowercitadel) and ends in its volume. The strike starts in the
+# launch tubes (slice set 24).
+
+strike_kingpin_goto_area pf_obj_goto_lowercitadel
+strike_kingpin_goto pf_obj_fight_taken
+location lowercitadel
+encounter_handle strike_kingpin_lowercitadel
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    pf_obj_goto_lowercitadel.bind_area(lowercitadel)
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    pf_obj_goto_lowercitadel.announce()
+    sleep_until(pf_obj_goto_lowercitadel.reached())
+    pf_obj_goto_lowercitadel.finish()
+    pf_obj_fight_taken.announce()
+    strike_kingpin_lowercitadel.begin_fight()
+    sleep_until(strike_kingpin_lowercitadel.fight_cleared())
+    sleep_until(pf_obj_fight_taken.reached())
+    pf_obj_fight_taken.finish()

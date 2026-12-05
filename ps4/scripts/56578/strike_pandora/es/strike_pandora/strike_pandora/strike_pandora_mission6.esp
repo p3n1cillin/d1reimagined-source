@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_pandora\strike_pandora\strike_pandora_mission6.esp
+#
+# Phase 6 of 8, pandora_cell_intro_phase: the cell's guards and bridge. The objective is shown
+# as the party goes in; the guards come in three rounds (enc_cell_pandora), the party walks the
+# bridge (pt_bridge01), the bridge squads and the blademasters follow, and the phase ends at the
+# boss pit (pt_enter_bosspit).
+
+strike_pandora_objective pf_generic_cell_intro
+encounter_handle enc_cell_pandora
+trigger_volume tv_enter_bosspit
+player_trigger pt_enter_bosspit bind(tv_enter_bosspit)
+trigger_volume tv_bridge01
+player_trigger pt_bridge01 bind(tv_bridge01)
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_generic_cell_intro.announce()
+    enc_cell_pandora.begin_guard()
+    sleep_until(enc_cell_pandora.guard_cleared())
+    sleep_until(pt_bridge01.is_triggered())
+    enc_cell_pandora.begin_bridge()
+    sleep_until(enc_cell_pandora.bridge_cleared())
+    sleep_until(pt_enter_bosspit.is_triggered())
+    pf_generic_cell_intro.finish()

@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_kingpin\strike_kingpin\strike_kingpin_mission5.esp
+#
+# Phase 5 of 8, goto_reactor_phase: to the reactor. The objective's trigger has no volume row
+# and is bound to the phase's location row (reactor).
+
+strike_kingpin_goto_area pf_obj_goto_reactor
+location reactor
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    pf_obj_goto_reactor.bind_area(reactor)
+
+script main():
+    pf_obj_goto_reactor.announce()
+    sleep_until(pf_obj_goto_reactor.reached())
+    pf_obj_goto_reactor.finish()

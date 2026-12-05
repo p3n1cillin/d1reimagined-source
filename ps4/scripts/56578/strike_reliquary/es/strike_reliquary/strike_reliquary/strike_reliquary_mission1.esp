@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_reliquary\strike_reliquary\strike_reliquary_mission1.esp
+#
+# Phase 1 of 7, goto_drysea_phase: through the Dry Sea. Once the party is ready the activity
+# goes live. The first objective ends in its volume; the second (the bubble to the Hive shore)
+# has no volume row and is bound to the phase's location row (hive_shore).
+
+strike_reliquary_goto goto_drysea
+strike_reliquary_goto_area trigger_bubble_objective_hive_shore
+location hive_shore
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    trigger_bubble_objective_hive_shore.bind_area(hive_shore)
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    goto_drysea.announce()
+    sleep_until(goto_drysea.reached())
+    goto_drysea.finish()
+    trigger_bubble_objective_hive_shore.announce()
+    sleep_until(trigger_bubble_objective_hive_shore.reached())
+    trigger_bubble_objective_hive_shore.finish()

@@ -1,0 +1,42 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_reliquary\strike_reliquary\strike_reliquary_mission4.esp
+#
+# Phase 4 of 7, access_minda_phase: Mind A. A goto into the place, then (once the party is in
+# the room, pt_dialog_roomentry) three objectives of the bundle's names: contain the fodder
+# (generic_objective_contain1), the destructible (blight squads; its object row is an encounter
+# binding and is not used) and the carry to the exit, which ends in its volume. What each
+# objective asks is our reading of its name; the action points ap_contain_first and
+# ap_contain_second and pt_bubble are not used.
+
+strike_reliquary_goto goto_mind_a
+strike_reliquary_objective generic_objective_contain1
+strike_reliquary_objective destructible_objective_mind_a
+strike_reliquary_goto goto_carry_mind_a
+trigger_volume tv_dialog_roomentry
+player_trigger pt_dialog_roomentry bind(tv_dialog_roomentry)
+encounter_handle enc_mind_a_reliquary
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    goto_mind_a.announce()
+    sleep_until(goto_mind_a.reached())
+    goto_mind_a.finish()
+    sleep_until(pt_dialog_roomentry.is_triggered())
+    generic_objective_contain1.announce()
+    enc_mind_a_reliquary.begin_fodder()
+    sleep_until(enc_mind_a_reliquary.fodder_cleared())
+    generic_objective_contain1.finish()
+    destructible_objective_mind_a.announce()
+    enc_mind_a_reliquary.begin_blight()
+    sleep_until(enc_mind_a_reliquary.blight_cleared())
+    destructible_objective_mind_a.finish()
+    goto_carry_mind_a.announce()
+    enc_mind_a_reliquary.begin_fallen()
+    sleep_until(enc_mind_a_reliquary.fallen_cleared())
+    sleep_until(goto_carry_mind_a.reached())
+    goto_carry_mind_a.finish()
