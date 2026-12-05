@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Phase 4, phase03: the array. Two objectives: the first holds the party at the
+# array (the ground squads and the drop squads of the encounter), the second
+# sends it on (its player trigger has no volume row; it is bound to the phase's
+# own location row, array). The capture shows no trigger of this phase.
+
+cosmo_portal_2_objective obj_r1_s2_strike2_phase03_m1
+cosmo_portal_2_goto_area obj_r1_s2_strike2_phase03_m2
+location array
+encounter_handle enc_dome_c_portal2
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    obj_r1_s2_strike2_phase03_m2.bind_area(array)
+
+script main():
+    obj_r1_s2_strike2_phase03_m1.announce()
+    enc_dome_c_portal2.begin_array()
+    sleep_until(enc_dome_c_portal2.array_cleared())
+    obj_r1_s2_strike2_phase03_m1.finish()
+    obj_r1_s2_strike2_phase03_m2.announce()
+    sleep_until(obj_r1_s2_strike2_phase03_m2.reached())
+    obj_r1_s2_strike2_phase03_m2.finish()

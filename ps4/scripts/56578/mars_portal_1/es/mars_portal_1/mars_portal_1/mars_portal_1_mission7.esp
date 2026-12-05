@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Phase 7, phase06: the courtyard entrance. The party arrives (pt_courtyard_entrance01,
+# 715 s in the capture, right after the slice change) and walks to the objectives
+# (pt_courtyard_objectives, 718 s). The kill objective is the first courtyard Cabal and
+# the fourth gate's first squads; then the fourth door.
+
+mars_portal_1_objective pf_killsquads_preboss
+mars_portal_1_objective pf_io_door4
+encounter_handle enc_courtyard_portal1
+
+script init(): pass
+
+script complete(): pass
+
+trigger_volume tv_courtyard_entrance01
+player_trigger pt_courtyard_entrance01 bind(tv_courtyard_entrance01)
+trigger_volume tv_courtyard_objectives
+player_trigger pt_courtyard_objectives bind(tv_courtyard_objectives)
+script main():
+    sleep_until(pt_courtyard_entrance01.is_triggered())
+    sleep_until(pt_courtyard_objectives.is_triggered())
+    pf_killsquads_preboss.announce()
+    enc_courtyard_portal1.begin_preboss()
+    sleep_until(enc_courtyard_portal1.preboss_cleared())
+    pf_killsquads_preboss.finish()
+    pf_io_door4.announce()
+    enc_courtyard_portal1.arm_door4()
+    sleep_until(enc_courtyard_portal1.door4_used())
+    enc_courtyard_portal1.open_door4()
+    pf_io_door4.finish()

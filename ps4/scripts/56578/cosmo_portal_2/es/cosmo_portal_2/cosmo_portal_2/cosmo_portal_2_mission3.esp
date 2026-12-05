@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Phase 3, phase02: the majors. The party reads the scan codes
+# (pt_temp_scan_codes01), the door opens (o_auto_door02), and when the party
+# reaches the dialogue volume (pt_dialog_70, the capture has it at 452 s) the
+# two majors and the phase's own squads come; the objective ends when they are
+# down. Our reading of the rows: the phase has two kill points
+# (ap_kill_major01 and ap_kill_major02) and the encounter two major squads.
+
+cosmo_portal_2_objective obj_r1_s2_strike2_phase02_m1
+encounter_handle enc_dome_c_portal2
+
+script init(): pass
+
+script complete(): pass
+
+trigger_volume tv_temp_scan_codes01
+player_trigger pt_temp_scan_codes01 bind(tv_temp_scan_codes01)
+object o_auto_door02
+trigger_volume tv_dialog_70
+player_trigger pt_dialog_70 bind(tv_dialog_70)
+script main():
+    sleep_until(pt_temp_scan_codes01.is_triggered())
+    o_auto_door02.set_device_position(1)
+    sleep_until(pt_dialog_70.is_triggered())
+    obj_r1_s2_strike2_phase02_m1.announce()
+    enc_dome_c_portal2.begin_majors()
+    sleep_until(enc_dome_c_portal2.majors_cleared())
+    obj_r1_s2_strike2_phase02_m1.finish()

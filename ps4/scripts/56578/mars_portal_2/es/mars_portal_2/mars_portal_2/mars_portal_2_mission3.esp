@@ -1,0 +1,42 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Phase 3, phase02_gatehouse_outer_outpost: the outpost. Three objectives in the order
+# the bundle lists them: use the object the outpost places (interact), pick up
+# the loot (a pickup count above zero; how many the rows want is not in them),
+# and kill the phalanx squad. The phalanx volume (pt_phalanx_objective, 493 s in the
+# capture) comes before the outpost volume (pt_cabal_outpost, 571 s); we wait for
+# the first before the interact objective and the second before the loot. The
+# phalanx filter (of_phalanx) is not used.
+
+mars_portal_2_objective pf_obj_gatehouse_outer_outpost_interact
+mars_portal_2_loot_objective pf_obj_gatehouse_outer_loot
+mars_portal_2_objective pf_obj_gatehouse_outer_kill_squad
+encounter_handle enc_gatehouse_outer_portal2
+
+script init(): pass
+
+script complete(): pass
+
+trigger_volume tv_phalanx_objective
+player_trigger pt_phalanx_objective bind(tv_phalanx_objective)
+trigger_volume tv_cabal_outpost
+player_trigger pt_cabal_outpost bind(tv_cabal_outpost)
+script main():
+    sleep_until(pt_phalanx_objective.is_triggered())
+    pf_obj_gatehouse_outer_outpost_interact.announce()
+    enc_gatehouse_outer_portal2.begin_outpost()
+    sleep_until(enc_gatehouse_outer_portal2.outpost_cleared())
+    enc_gatehouse_outer_portal2.arm_placement()
+    sleep_until(enc_gatehouse_outer_portal2.placement_used())
+    pf_obj_gatehouse_outer_outpost_interact.finish()
+    sleep_until(pt_cabal_outpost.is_triggered())
+    pf_obj_gatehouse_outer_loot.announce()
+    enc_gatehouse_outer_portal2.begin_drop()
+    sleep_until(pf_obj_gatehouse_outer_loot.collected())
+    pf_obj_gatehouse_outer_loot.finish()
+    sleep_until(enc_gatehouse_outer_portal2.drop_cleared())
+    pf_obj_gatehouse_outer_kill_squad.announce()
+    enc_gatehouse_outer_portal2.begin_push()
+    sleep_until(enc_gatehouse_outer_portal2.push_cleared())
+    pf_obj_gatehouse_outer_kill_squad.finish()

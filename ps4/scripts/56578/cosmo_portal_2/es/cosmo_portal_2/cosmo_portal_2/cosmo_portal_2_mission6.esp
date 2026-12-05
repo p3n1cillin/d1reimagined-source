@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Phase 6, phase05: the Hive dome. The objective (secure the dome, ap_secure_dome_hive01)
+# ends at the boss arena (the encounter's pt_boss_fight, 1052 s in the capture);
+# the party reaches the objective's own volume at 857 s, a second after the first
+# attack volume. The ground Hive, the hillside and the reinforcements come at the
+# encounter's volumes in the capture's order (init 825 s, attack01 856 s, hill01
+# 872 s, attack02 1022 s, final hillside 1043 s).
+
+cosmo_portal_2_goto obj_r1_s2_strike2_phase05_m1
+encounter_handle enc_dome_hive_portal2
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    obj_r1_s2_strike2_phase05_m1.announce()
+    sleep_until(enc_dome_hive_portal2.arrived())
+    enc_dome_hive_portal2.begin_ground()
+    sleep_until(obj_r1_s2_strike2_phase05_m1.reached())
+    enc_dome_hive_portal2.begin_hillside()
+    sleep_until(enc_dome_hive_portal2.hillside_cleared())
+    sleep_until(enc_dome_hive_portal2.in_boss_arena())
+    obj_r1_s2_strike2_phase05_m1.finish()

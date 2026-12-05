@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\cosmo_portal_2\cosmo_portal_2\cosmo_portal_2_mission1.esp
+#
+# Phase 1, phase00: the walk from the Dry Sea. Once the party is ready the
+# activity goes live and the first objective points at Dome C; the phase ends
+# when the party walks into the objective's volume. The live capture has the
+# client in the Dry Sea (slice set 88) for 39 s before it enters Dome C.
+
+cosmo_portal_2_goto obj_r1_s2_strike2_phase00_m1
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    obj_r1_s2_strike2_phase00_m1.announce()
+    sleep_until(obj_r1_s2_strike2_phase00_m1.reached())
+    obj_r1_s2_strike2_phase00_m1.finish()
