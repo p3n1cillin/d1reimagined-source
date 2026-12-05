@@ -51,16 +51,18 @@ stands in December 2026, from lab runs on build 56578:
 - **New Guardians:** a Titan, a Hunter or a Warlock can be created and starts the mission in its class's
   starter gear ([character creation notes](notes/ps4-56578-character-creation-2026-11-07.md)).
 - **Missions, strikes and raids from their scripts:** the server's script host runs each activity's
-  mission scripts. Eighteen story missions, three strikes and all four raids (Crota's End, Wrath of the
+  mission scripts. Eighteen story missions, four strikes and all four raids (Crota's End, Wrath of the
   Machine, King's Fall, Vault of Glass) have run whole, from their first phase to the rewards screen and
   CONTINUE
   ([whole runs](notes/ps4-56578-whole-runs-2026-12-05.md)). In these runs a lab assist stands in for the
   player in each encounter: nobody has played them by hand.
 - **Vendors and gear:** a purchase is applied end to end and equipping works
   ([purchase notes](notes/ps4-56578-vendor-purchase-2026-10-30.md),
-  [equip notes](notes/ps4-56578-equip-2026-11-01.md)). Dismantling, selling and marks prices are open.
-- **Still open:** native stability (one crash family still stops some missions), progression (XP and
-  Light), the Crucible and multiplayer.
+  [equip notes](notes/ps4-56578-equip-2026-11-01.md)). Dismantling removes the item but gives nothing back
+  yet ([dismantle notes](notes/ps4-56578-dismantle-2026-11-02.md)); selling and marks prices are open.
+- **Still open:** native stability (a few activities still crash in world, among them the strike The
+  Undying Mind), progression (XP and Light), the Crucible and multiplayer. The runs use a high-level
+  lab Guardian and skip some cutscenes.
 
 This is a research repository, not a ready-to-play installer. The `data/` directory contains material derived from the historical PS3 research snapshot: schemas, logs, update diffs and a checksum manifest. Game packages, executables, firmware, third-party runtimes, account databases, private keys and current runtime captures are not included; supply your own authorised copies and check them against `data/SHA256SUMS.txt`. Use only inputs you are authorised to use. No public service, console, account or third-party system is a testing target.
 
