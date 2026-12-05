@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="770" viewBox="0 0 880 770" role="img" aria-label="Block map: one square per activity, by kind and state" font-family='system-ui, -apple-system, "Segoe UI", sans-serif'>
 <title>Block map: one square per activity, by kind and state</title>
-<desc>One square per activity row (653), grouped by kind, ordered by activity index. States: works in game 3, partial 43, offline only 403, stub 204, missing 0.</desc>
+<desc>One square per activity row (653), grouped by kind, ordered by activity index. States: works in game 3, partial 43, offline only 405, stub 202, missing 0.</desc>
 <style>
 :root{--surface:#fcfcfb;--ink:#0b0b0b;--ink2:#52514e;--muted:#898781;--base:#c3c2b7;--grid:#e1e0d9;--stroke:#c3c2b7;--s0:#104281;--t0:#ffffff;--s1:#256abf;--t1:#ffffff;--s2:#5598e7;--t2:#0b0b0b;--s3:#86b6ef;--t3:#0b0b0b;--s4:#e1e0d9;--t4:#0b0b0b}
 @media (prefers-color-scheme: dark){:root{--surface:#1a1a19;--ink:#f0efec;--ink2:#c3c2b7;--muted:#898781;--base:#383835;--grid:#2c2c2a;--stroke:#383835;--s0:#cde2fb;--t0:#0b0b0b;--s1:#86b6ef;--t1:#0b0b0b;--s2:#3987e5;--t2:#0b0b0b;--s3:#1c5cab;--t3:#ffffff;--s4:#2c2c2a;--t4:#ffffff}}
@@ -25,7 +25,7 @@
 <text x="488" y="64" class="ink2" font-size="12">stub</text>
 <rect class="f4" x="620" y="54" width="12" height="12" rx="2"/>
 <text x="638" y="64" class="ink2" font-size="12">missing</text>
-<text x="20" y="106" class="ink" font-size="12" font-weight="bold">Story missions (158): 27 partial, 76 offline only, 55 stub</text>
+<text x="20" y="106" class="ink" font-size="12" font-weight="bold">Story missions (158): 27 partial, 78 offline only, 53 stub</text>
 <rect class="f1" x="20" y="116" width="12" height="12" rx="2" data-state="partial" data-id="164"><title>164 A Guardian Rises: partial</title></rect>
 <rect class="f1" x="34" y="116" width="12" height="12" rx="2" data-state="partial" data-id="166"><title>166 Restoration: partial</title></rect>
 <rect class="f1" x="48" y="116" width="12" height="12" rx="2" data-state="partial" data-id="168"><title>168 The Dark Within: partial</title></rect>
@@ -42,13 +42,13 @@
 <rect class="f2" x="202" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="179"><title>179 The Sword of Crota: offline only</title></rect>
 <rect class="f1" x="216" y="116" width="12" height="12" rx="2" data-state="partial" data-id="180"><title>180 Chamber of Night: partial</title></rect>
 <rect class="f2" x="230" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="181"><title>181 Chamber of Night: offline only</title></rect>
-<rect class="f3" x="244" y="116" width="12" height="12" rx="2" data-state="stub" data-id="182"><title>182 Shrine of Oryx: stub</title></rect>
+<rect class="f2" x="244" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="182"><title>182 Shrine of Oryx: offline only</title></rect>
 <rect class="f2" x="258" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="183"><title>183 Shrine of Oryx: offline only</title></rect>
 <rect class="f1" x="272" y="116" width="12" height="12" rx="2" data-state="partial" data-id="184"><title>184 A Stranger's Call: partial</title></rect>
 <rect class="f2" x="286" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="185"><title>185 A Stranger's Call: offline only</title></rect>
 <rect class="f1" x="300" y="116" width="12" height="12" rx="2" data-state="partial" data-id="187"><title>187 Ishtar Collective: partial</title></rect>
 <rect class="f2" x="314" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="188"><title>188 Ishtar Collective: offline only</title></rect>
-<rect class="f3" x="328" y="116" width="12" height="12" rx="2" data-state="stub" data-id="189"><title>189 The Archive: stub</title></rect>
+<rect class="f2" x="328" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="189"><title>189 The Archive: offline only</title></rect>
 <rect class="f2" x="342" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="190"><title>190 The Archive: offline only</title></rect>
 <rect class="f1" x="356" y="116" width="12" height="12" rx="2" data-state="partial" data-id="191"><title>191 Scourge of Winter: partial</title></rect>
 <rect class="f2" x="370" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="192"><title>192 Scourge of Winter: offline only</title></rect>

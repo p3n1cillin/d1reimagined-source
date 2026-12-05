@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="484" viewBox="0 0 880 484" role="img" aria-label="Activities by kind, split by state" font-family='system-ui, -apple-system, "Segoe UI", sans-serif'>
 <title>Activities by kind, split by state</title>
-<desc>Activities by kind, one stacked bar each: Story missions (158): works in game 0, partial 27, offline only 76, stub 55, missing 0; Strikes (215): works in game 0, partial 12, offline only 197, stub 6, missing 0; Raids (17): works in game 0, partial 4, offline only 13, stub 0, missing 0; Crucible (123): works in game 0, partial 0, offline only 35, stub 88, missing 0; Patrols (10): works in game 0, partial 0, offline only 9, stub 1, missing 0; Social spaces (20): works in game 0, partial 0, offline only 20, stub 0, missing 0; Cinematics (12): works in game 3, partial 0, offline only 3, stub 6, missing 0; Quests (38): works in game 0, partial 0, offline only 0, stub 38, missing 0; Strike playlists (33): works in game 0, partial 0, offline only 33, stub 0, missing 0; Arenas (19): works in game 0, partial 0, offline only 16, stub 3, missing 0; Credits (8): works in game 0, partial 0, offline only 1, stub 7, missing 0.</desc>
+<desc>Activities by kind, one stacked bar each: Story missions (158): works in game 0, partial 27, offline only 78, stub 53, missing 0; Strikes (215): works in game 0, partial 12, offline only 197, stub 6, missing 0; Raids (17): works in game 0, partial 4, offline only 13, stub 0, missing 0; Crucible (123): works in game 0, partial 0, offline only 35, stub 88, missing 0; Patrols (10): works in game 0, partial 0, offline only 9, stub 1, missing 0; Social spaces (20): works in game 0, partial 0, offline only 20, stub 0, missing 0; Cinematics (12): works in game 3, partial 0, offline only 3, stub 6, missing 0; Quests (38): works in game 0, partial 0, offline only 0, stub 38, missing 0; Strike playlists (33): works in game 0, partial 0, offline only 33, stub 0, missing 0; Arenas (19): works in game 0, partial 0, offline only 16, stub 3, missing 0; Credits (8): works in game 0, partial 0, offline only 1, stub 7, missing 0.</desc>
 <style>
 :root{--surface:#fcfcfb;--ink:#0b0b0b;--ink2:#52514e;--muted:#898781;--base:#c3c2b7;--grid:#e1e0d9;--stroke:#c3c2b7;--s0:#104281;--t0:#ffffff;--s1:#256abf;--t1:#ffffff;--s2:#5598e7;--t2:#0b0b0b;--s3:#86b6ef;--t3:#0b0b0b;--s4:#e1e0d9;--t4:#0b0b0b}
 @media (prefers-color-scheme: dark){:root{--surface:#1a1a19;--ink:#f0efec;--ink2:#c3c2b7;--muted:#898781;--base:#383835;--grid:#2c2c2a;--stroke:#383835;--s0:#cde2fb;--t0:#0b0b0b;--s1:#86b6ef;--t1:#0b0b0b;--s2:#3987e5;--t2:#0b0b0b;--s3:#1c5cab;--t3:#ffffff;--s4:#2c2c2a;--t4:#ffffff}}
@@ -18,10 +18,10 @@
 <text x="20" y="82" class="ink" font-size="13">Story missions (158)</text>
 <path class="f1" d="M224,66 H328.7 V88 H224 A4,4 0 0 1 220,84 V70 A4,4 0 0 1 224,66 Z"><title>partial: 27 of 158 activities (17.1%)</title></path>
 <text x="274.3" y="81" class="t1" font-size="12" text-anchor="middle" pointer-events="none">27</text>
-<path class="f2" d="M330.7,66 H636.6 V88 H330.7 V66 Z"><title>offline only: 76 of 158 activities (48.1%)</title></path>
-<text x="483.6" y="81" class="t2" font-size="12" text-anchor="middle" pointer-events="none">76</text>
-<path class="f3" d="M638.6,66 H856 A4,4 0 0 1 860,70 V84 A4,4 0 0 1 856,88 H638.6 V66 Z"><title>stub: 55 of 158 activities (34.8%)</title></path>
-<text x="749.3" y="81" class="t3" font-size="12" text-anchor="middle" pointer-events="none">55</text>
+<path class="f2" d="M330.7,66 H644.7 V88 H330.7 V66 Z"><title>offline only: 78 of 158 activities (49.4%)</title></path>
+<text x="487.7" y="81" class="t2" font-size="12" text-anchor="middle" pointer-events="none">78</text>
+<path class="f3" d="M646.7,66 H856 A4,4 0 0 1 860,70 V84 A4,4 0 0 1 856,88 H646.7 V66 Z"><title>stub: 53 of 158 activities (33.5%)</title></path>
+<text x="753.3" y="81" class="t3" font-size="12" text-anchor="middle" pointer-events="none">53</text>
 <text x="20" y="116" class="ink" font-size="13">Strikes (215)</text>
 <path class="f1" d="M224,100 H255.5 V122 H224 A4,4 0 0 1 220,118 V104 A4,4 0 0 1 224,100 Z"><title>partial: 12 of 215 activities (5.6%)</title></path>
 <text x="237.7" y="115" class="t1" font-size="12" text-anchor="middle" pointer-events="none">12</text>
