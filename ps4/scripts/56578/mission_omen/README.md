@@ -78,7 +78,7 @@ The test also checks that every declared member (119 of them) is a row of its bu
 
 - 15 s: how long an objective's incoming and completion lines may hold it (`*_objective*.esu`, `*_goto*.esu`). Open value, placeholder of ours.
 - 30 s: how long a boss's `is_alive()` is waited on before its death is (so a boss killed before it is seen standing does not hang a phase). Ours.
-- 10 s: what completes the scan of the other statues. Nothing in the rows or the capture says. Open value, placeholder of ours.
+- 10 s: what completes the scan of the other statues. Nothing in the rows or the live capture says. Open value, placeholder of ours.
 - 3 s: the wait before the activity completes. Open value, ours.
 - Which squads each objective counts, which trigger ends which objective (read from the row names) and that the echo is the gatekeeper are ours.
 

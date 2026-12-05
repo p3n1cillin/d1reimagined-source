@@ -246,15 +246,15 @@ for (const strike of STRIKES) {
       const activity = scripts.activity(world);
       assert.ok(activity, `a script starts ${world}`);
       assert.deepEqual(activity.phases.map((p) => [p.name, p.slice]), strike.phases);
-      assert.equal(activity.start.startSlice, strike.start[0], "the mission starts in the region the capture shows");
+      assert.equal(activity.start.startSlice, strike.start[0], "the mission starts in the region one run of the live capture shows");
       assert.equal(activity.missions.length, strike.phases.length);
-      // the objectives each phase runs, in the order the capture shows them: the announce() calls of the phase files, in file order
+      // the objectives each phase runs, in the order one run of the live capture shows them: the announce() calls of the phase files, in file order
       const announced = [];
       strike.phases.forEach(([phase], i) => {
         const text = readFileSync(join(FOLDER, `es/${world}/${world}/${world}_mission${i + 1}.esp`), "utf8");
         for (const m of text.matchAll(/^\s+(\w+)\.announce\(\)$/gm)) announced.push(`${phase}.${m[1]}`);
       });
-      assert.deepEqual(announced, strike.objectives, "the objectives, in the capture's order");
+      assert.deepEqual(announced, strike.objectives, "the objectives, in the order one run of the live capture shows");
       const errors = [...scripts.errorsByPath].flatMap(([path, list]) => list.map((e) => `${path}:${e}`));
       assert.deepEqual(errors, []);
       for (const [name, group] of Object.entries(strike.encounters)) {
