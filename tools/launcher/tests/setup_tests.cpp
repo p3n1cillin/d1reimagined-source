@@ -90,6 +90,7 @@ int main() {
     EXPECT(std::string(knownTitleRegion("CUSA00568")) == "EU" && std::string(knownTitleRegion("cusa00219")) == "US");
     EXPECT(knownTitleRegion("CUSA99999") == nullptr && knownTitleRegion("") == nullptr);
     EXPECT(titleIdFromParamSfoDetail("D:/g/CUSA00568/sce_sys/param.sfo (CUSA00568, update 01.33)") == "CUSA00568");
+    EXPECT(titleIdFromParamSfoDetail("f (CUSA00568, update 01.33); split dump: ... Rename the update folder 'b' to 'a-UPDATE' (next to 'a'); nothing was renamed for you.") == "CUSA00568");
     EXPECT(titleIdFromParamSfoDetail("x (CUSA99999, update 01.33)").empty() && titleIdFromParamSfoDetail("no parens").empty());
     // Parent with none, with two, and an incomplete one.
     fs::create_directories(tmp / "empty");
