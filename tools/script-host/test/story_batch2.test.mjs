@@ -90,7 +90,7 @@ const STRIKES = [
       `${P}disable_core.goto_core`, `${P}disable_core.goto_core_fallback`, `${P}disable_core.disable_shroud`,
       `${P}goto_breech.investigate_cabal`, `${P}goto_breech.deploy_link`, `${P}secure_breech.eliminate_cabal`,
     ],
-    encounters: {},
+    encounters: { bundle_9405a5b0: 0x9405a5b0, bundle_9e35e180: 0x9e35e180, bundle_45de78dc: 0x45de78dc, bundle_9e7d3c02: 0x9e7d3c02, bundle_0c6ea3a4: 0x0c6ea3a4 },
     regions: { shroud: 129, core: 72, breech: 8 },
     minMembers: 15,
   },
