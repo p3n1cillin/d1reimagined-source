@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_touchdown\mission_touchdown\mission_touchdown_mission4.esp
+#
+# Phase 4, phase_touchdown_goto_breech: the breech. Two objectives in the capture's order:
+# investigate_cabal (a volume with its own trigger, active in slice 8) and deploy_link (no trigger
+# of its own). What deploys the link is not observed: the 10 s wait is an open value, a
+# placeholder of ours (the phase's placement object and its filter are not written).
+
+mission_touchdown_goto investigate_cabal
+mission_touchdown_objective deploy_link
+location breech
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    investigate_cabal.announce()
+    sleep_until(investigate_cabal.reached())
+    investigate_cabal.finish()
+    deploy_link.announce()
+    sleep(10)  # open value: ours, nothing observed says what deploys the link
+    deploy_link.finish()

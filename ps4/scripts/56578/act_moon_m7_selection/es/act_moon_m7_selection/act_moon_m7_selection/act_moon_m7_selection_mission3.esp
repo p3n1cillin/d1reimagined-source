@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_moon_m7_selection\act_moon_m7_selection\act_moon_m7_selection_mission3.esp
+#
+# Phase 3, moon_m7_phase_selection_hall: the hall of the selection. One objective, goto (a volume
+# with its own trigger), active in slice 80 (capture). The left and right twist troopers of the
+# selection bundle (sq_twist_left_trooper and sq_twist_right_trooper), the squads the capture
+# serves, are placed as the objective starts (ours; which slice load they came with, and whether
+# they must die, is not observed).
+
+act_moon_m7_selection_goto sp_objective_goto
+encounter_handle enc_selection_m7
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sp_objective_goto.announce()
+    enc_selection_m7.place_twist()
+    sleep_until(sp_objective_goto.reached())
+    sp_objective_goto.finish()

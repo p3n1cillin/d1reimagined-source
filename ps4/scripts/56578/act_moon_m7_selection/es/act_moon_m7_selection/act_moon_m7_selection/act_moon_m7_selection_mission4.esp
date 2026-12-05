@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_moon_m7_selection\act_moon_m7_selection\act_moon_m7_selection_mission4.esp
+#
+# Phase 4, moon_m7_phase_selection_boss: the boss. One objective, kill (no trigger of its own),
+# active in slice 80 (capture). The phase's Crota trigger (pt_crota, volume tv_crota) is declared
+# and is what the script waits on: the objective is done a short time after the party has entered
+# it. The 10 s wait is an open value, a placeholder of ours: the boss is not a squad of the bundle
+# the capture serves and nothing in the rows or the capture says what kills it. The arena volume
+# and its nav point are not written.
+
+act_moon_m7_selection_objective sp_objective_kill
+trigger_volume tv_crota
+player_trigger pt_crota bind(tv_crota)
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sp_objective_kill.announce()
+    sleep_until(pt_crota.is_triggered())
+    sleep(10)  # open value: ours, nothing observed says what kills the boss
+    sp_objective_kill.finish()

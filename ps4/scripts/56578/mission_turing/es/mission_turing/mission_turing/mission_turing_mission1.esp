@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_turing\mission_turing\mission_turing_mission1.esp
+#
+# Phase 1, goto_rasputin_phase: the start, so once the party is ready the activity goes live here.
+# One objective, goto the vendor (a volume with its own trigger): active from the start slice 88
+# and done around the entry to slice 136, rasputin (capture). The vendor's squad
+# (sq_rasputin_vendor, member __vendor) and the repairing Fallen (sq_fotc_repairing), the two
+# squads the capture serves briefly at the load of slice 144, are placed as the objective starts
+# (ours; the vendor's machine, doors and performance sensors are not written).
+
+mission_turing_goto goto_rasputin_vendor
+encounter_handle bundle_a21381dc
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    goto_rasputin_vendor.announce()
+    bundle_a21381dc.place_vendor()
+    sleep_until(goto_rasputin_vendor.reached())
+    goto_rasputin_vendor.finish()

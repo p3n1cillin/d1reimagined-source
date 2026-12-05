@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_cosmo_m6_rasputin\act_cosmo_m6_rasputin\act_cosmo_m6_rasputin_mission2.esp
+#
+# Phase 2, phase_rasputin_intro: the way to the hall. One objective (goto the terminal: a volume
+# with its own trigger, active in slice 144 and then 136, capture). The two hall troopers (the
+# hall bundle's sq_hall_trooper_a and sq_hall_trooper_b) are the squads the capture serves; they
+# are placed as the objective starts (ours; whether they must die is not observed). The phase's
+# own hive volume and trigger (pt_hive) are declared; the nav point and the rest of the hall
+# bundle (knights, thralls, the control room squads, the core door) are not written.
+
+act_cosmo_m6_rasputin_goto sp_objective_goto_terminal
+encounter_handle enc_rasputin_m6_hall
+trigger_volume tv_hive
+player_trigger pt_hive bind(tv_hive)
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sp_objective_goto_terminal.announce()
+    enc_rasputin_m6_hall.place_hall()
+    sleep_until(sp_objective_goto_terminal.reached())
+    sp_objective_goto_terminal.finish()

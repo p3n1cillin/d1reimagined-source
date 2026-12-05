@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_moon_m7_selection\act_moon_m7_selection\act_moon_m7_selection_mission1.esp
+#
+# Phase 1, moon_m7_phase_launchtubes: the start, so once the party is ready the activity goes live
+# here. One objective, goto (a volume with its own trigger): active from the start slice 8 and
+# done after the party enters slice 24, the launch tubes (capture). The phase's monitor
+# pm_launchtubes is declared.
+
+act_moon_m7_selection_goto sp_objective_goto
+location launchtubes
+player_monitor pm_launchtubes
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    sp_objective_goto.announce()
+    sleep_until(sp_objective_goto.reached())
+    sp_objective_goto.finish()
