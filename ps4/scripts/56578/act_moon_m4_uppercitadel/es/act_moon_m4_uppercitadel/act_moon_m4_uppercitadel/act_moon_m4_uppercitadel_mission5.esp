@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_moon_m4_uppercitadel\act_moon_m4_uppercitadel\act_moon_m4_uppercitadel_mission5.esp
+#
+# Phase 5, phase_m4_uppercitadel_darkness: the chain room. One objective, kill (the phase's own
+# squad row, type 61, is not written): the chain room's anchor, melee and support squads and its
+# four waves, from the encounter bundle (the order is ours).
+
+act_moon_m4_uppercitadel_objective pf_objective_uppercitadel_kill
+encounter_handle enc_uppercitadel_m4
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_objective_uppercitadel_kill.announce()
+    enc_uppercitadel_m4.begin_chainroom()
+    sleep_until(enc_uppercitadel_m4.chainroom_cleared())
+    pf_objective_uppercitadel_kill.finish()
