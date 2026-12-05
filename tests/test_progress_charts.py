@@ -49,7 +49,7 @@ class ProgressCharts(unittest.TestCase):
 
     def test_systems_tile_count(self):
         root = ET.parse(SVG_DIR / "systems.svg").getroot()
-        tiles = [e for e in root.iter(NS + "rect") if e.get("width") == "206"]
+        tiles = [e for e in root.iter(NS + "rect") if e.get("width") == "280"]
         self.assertEqual(len(tiles), len(self.syss))
 
 
