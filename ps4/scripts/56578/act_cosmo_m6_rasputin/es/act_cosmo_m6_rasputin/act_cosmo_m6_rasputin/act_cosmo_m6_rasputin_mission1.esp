@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_cosmo_m6_rasputin\act_cosmo_m6_rasputin\act_cosmo_m6_rasputin_mission1.esp
+#
+# Phase 1, phase_rasputin_vendor_main: the start, so once the party is ready the activity goes
+# live here. One objective (goto, a volume with its own trigger, active in the start slice 48 and
+# done around the entry to slice 144, capture). The tank and the dropship tank of the road bundle
+# and the Fallen and Hive squads of the second road bundle are served by the capture until slice
+# 136 loads: the script places them as the objective starts (ours; which one comes where, and
+# whether they must die, is not observed).
+
+act_cosmo_m6_rasputin_goto sp_objective_goto
+encounter_handle bundle_51f665ba
+encounter_handle bundle_6071a5f0
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    sp_objective_goto.announce()
+    bundle_51f665ba.place_tank()
+    bundle_6071a5f0.place_road()
+    sleep_until(sp_objective_goto.reached())
+    sp_objective_goto.finish()

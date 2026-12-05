@@ -1,0 +1,43 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_touchdown\mission_touchdown\mission_touchdown_mission3.esp
+#
+# Phase 3, phase_touchdown_disable_core: the core. Three objectives in the capture's order:
+# goto_core, goto_core_fallback and disable_shroud. None of the three has a trigger of its own
+# (the rows hold none), so what completes them is ours, read from the phase's own trigger names:
+# the view trigger (the party has the core in view) completes goto_core; the capture shows the
+# fallback following after about a minute (the 60 s is an open value, ours), done at the view
+# trigger or at the fallback trigger; disable_shroud is done once the shroud's three nodes
+# (breech, passage, wall) have each had their capture trigger fire (inferred from the row names;
+# the capture shows none of them). The phase's devices, ghost links, turret squads, shells, stun
+# hop-on and look triggers are not written.
+
+mission_touchdown_objective goto_core
+mission_touchdown_objective goto_core_fallback
+mission_touchdown_objective disable_shroud
+trigger_volume view_volume
+trigger_volume fallback_volume
+trigger_volume breech_node_capture_volume
+trigger_volume passage_node_capture_volume
+trigger_volume wall_node_capture_volume
+player_trigger view_trigger bind(view_volume)
+player_trigger fallback_trigger bind(fallback_volume)
+player_trigger breech_node_capture_trigger bind(breech_node_capture_volume)
+player_trigger passage_node_capture_trigger bind(passage_node_capture_volume)
+player_trigger wall_node_capture_trigger bind(wall_node_capture_volume)
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    goto_core.announce()
+    sleep_until_timeout(view_trigger.is_triggered(), 60)  # open value: ours
+    goto_core_fallback.announce()
+    sleep_until(view_trigger.is_triggered() or fallback_trigger.is_triggered())
+    goto_core.finish()
+    goto_core_fallback.finish()
+    disable_shroud.announce()
+    sleep_until(breech_node_capture_trigger.is_triggered() and passage_node_capture_trigger.is_triggered() and wall_node_capture_trigger.is_triggered())
+    disable_shroud.finish()

@@ -7,8 +7,10 @@
 import { build } from "../strike-gen/build.mjs";
 import { spec as archive } from "./archive.mjs";
 import { spec as oryx } from "./oryx.mjs";
+import { batch2 } from "./batch2.mjs";
 import { readmes } from "./readme.mjs";
 
 const stats = { act_moon_m6_reactor: build(oryx), act_venus_m05_vault: build(archive) };
 readmes();
+Object.assign(stats, batch2());
 console.log(JSON.stringify(stats));

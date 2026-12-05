@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_moon_m7_selection\act_moon_m7_selection\act_moon_m7_selection_mission2.esp
+#
+# Phase 2, moon_m7_phase_selection: the way to the selection chamber. One objective, goto (a
+# volume with its own trigger): active in slice 24 and then 88, strength (capture). The two
+# exploders of the strength bundle (sq_m7_exploder1 and sq_m7_exploder2), the squads the capture
+# serves on the load of slice 88, are placed as the objective starts (ours; whether they must die
+# is not observed). The phase's monitor pm_selection is declared; its dialogue trigger
+# (pt_selection_phase_dialog_a) is not written.
+
+act_moon_m7_selection_goto sp_objective_goto
+location selection
+encounter_handle enc_strength_m7
+player_monitor pm_selection
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sp_objective_goto.announce()
+    enc_strength_m7.place_exploders()
+    sleep_until(sp_objective_goto.reached())
+    sp_objective_goto.finish()
