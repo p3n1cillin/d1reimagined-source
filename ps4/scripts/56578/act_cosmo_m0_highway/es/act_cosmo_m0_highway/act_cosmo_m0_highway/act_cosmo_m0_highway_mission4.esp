@@ -7,10 +7,10 @@
 # its own trigger), active in slice 24 and in 96 in that run: done when its trigger has fired
 # (inferred; in game this wait would stall if the trigger never fires). The breach bundle
 # (bundle_fc0e45a3, served on the entry to slice 24) places its 16 squads that one run of the live
-# capture shows change while this objective is active, in the order that run shows them (the first
-# Vandal, the bounce-down, wall, drop-down, floor and garage squads, among them), one after the
-# other, not waited on (ours: which objective they belong to is read from when that run shows them
-# change).
+# capture (Xbox 360, build 51539) shows change while this objective is active, in the order that
+# run shows them (the first Vandal, the bounce-down, wall, drop-down, floor and garage squads,
+# among them), one after the other, not waited on (ours: which objective they belong to is read
+# from when that run shows them change).
 
 act_cosmo_m0_highway_goto obj_goto_graveyard
 encounter_handle bundle_fc0e45a3

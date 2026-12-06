@@ -54,7 +54,7 @@ ${m.provenance}
 
 ${NOT_PUBLIC}
 
-**No community source was consulted.** Every flow below is read from row names${m.capture ? " and the capture" : ""} and is labelled ours or inferred.
+**No community source was consulted.** Every flow below is read from row names${m.capture ? " and one run of the live capture (Xbox 360, build 51539)" : ""} and is labelled ours or inferred.
 
 ## Bundle names
 
@@ -65,7 +65,7 @@ ${m.regionCheck}
 
 ## Phases and objectives
 
-Order is ${m.orderLabel}. The objectives of a phase are listed in the order of the phase files${m.capture ? " (the order one run of the live capture shows them, where it shows them)" : ""}.
+Order is ${m.orderLabel}. The objectives of a phase are listed in the order of the phase files${m.capture ? " (the order one run of the live capture (Xbox 360, build 51539) shows them, where it shows them)" : ""}.
 
 ${TABLE(["#", "Phase row", "Region (slice set)", "Objectives (row group)", "Encounter", "The phase"], m.phases)}
 ${m.regionNote}
@@ -80,7 +80,7 @@ The test also checks that every declared member (${m.members} of them) is a row 
 ${VALUES_COMMON}${m.openValues}
 ## Not observable (open)
 
-Sequences, music and cinematic playback, trigger conditions, what causes a transition, counters, the objectives${m.capture ? " one run of the live capture never shows" : " (nothing shows any of them)"}, failure and retry, checkpoints and rewards are in neither the rows nor ${m.capture ? "the capture" : "any capture"}.
+Sequences, music and cinematic playback, trigger conditions, what causes a transition, counters, the objectives${m.capture ? " one run of the live capture (Xbox 360, build 51539) never shows" : " (nothing shows any of them)"}, failure and retry, checkpoints and rewards are in neither the rows nor ${m.capture ? "the live capture (Xbox 360, build 51539)" : "any capture"}.
 ${m.openList}
 Everything the scripts do about them is ours and labelled so above. Where a section waits on a trigger whose condition is inferred, it would stall in game if the trigger never fires.
 

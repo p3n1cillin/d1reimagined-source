@@ -33,6 +33,10 @@ const SCRIPTS = resolve(HERE, "../../../ps4/scripts/56578");
 // each is its bundle name) and the slice sets each region name must be. The start slices, slice sets and regions below are inferred from
 // the row names, except A Guardian Rises', which are the values of one run of the live capture (Xbox 360, build 51539): test targets, not
 // constants.
+// What the start region, start slice and order of a world rest on: A Guardian Rises has one run of the live capture (Xbox 360, build 51539);
+// the other six have none and their values are inferred from the row names.
+const SOURCE = (world, what) => (world === "act_cosmo_m0_highway" ? `the ${what} one run of the live capture (Xbox 360, build 51539) shows` : `the ${what} inferred from the row names (no capture)`);
+
 const STRIKES = [
   {
     world: "act_cosmo_m0_highway",
@@ -360,9 +364,9 @@ for (const strike of STRIKES) {
       const activity = scripts.activity(world);
       assert.ok(activity, `a script starts ${world}`);
       assert.deepEqual(activity.phases.map((p) => [p.name, p.slice]), strike.phases);
-      assert.equal(activity.start.startSlice, strike.start[0], "the mission starts in the region one run of the live capture shows");
+      assert.equal(activity.start.startSlice, strike.start[0], `the mission starts in ${SOURCE(world, "region")}`);
       assert.equal(activity.missions.length, strike.phases.length);
-      // the objectives each phase runs, in the order one run of the live capture shows them: the announce() calls of the phase files, in file order
+      // the objectives each phase runs, in the order of the phase files (a world with a capture: the order one run of the live capture shows; the others: inferred): the announce() calls of the phase files, in file order
       const announced = [];
       strike.phases.forEach(([phase], i) => {
         const text = readFileSync(join(FOLDER, `es/${world}/${world}/${world}_mission${i + 1}.esp`), "utf8");
@@ -405,7 +409,7 @@ for (const strike of STRIKES) {
       for (const [name, sets] of Object.entries(strike.regions)) {
         assert.deepEqual(setsOf.get(hashOfName(name)), sets, `${name} is the region of slice set(s) ${sets}`);
       }
-      assert.ok(setsOf.get(hashOfName(strike.start[0]))?.includes(strike.startSlice), "the start region holds the slice one run of the live capture starts in");
+      assert.ok(setsOf.get(hashOfName(strike.start[0]))?.includes(strike.startSlice), `the start region holds the ${SOURCE(world, "start slice")}`);
       const synth = synthesiseLifetimeBinders(ScriptSet.fromDir(bs.api, FOLDER), bundles);
       assert.deepEqual(synth.notes, [`synthesised a lifetime binder for bundle 0x${strike.binder.toString(16)}`], "only the world's group needs one");
       const session = await ActivitySession.create({
@@ -465,10 +469,14 @@ for (const strike of STRIKES) {
       let phaseDeclared = 0;
       strike.phases.forEach(([phase], i) => {
         const text = readFileSync(join(FOLDER, `es/${world}/${world}/${world}_mission${i + 1}.esp`), "utf8");
-        for (const m of text.matchAll(/^(?:squad|object) (\w+)$/gm)) {
-          const row = phaseRows.find((r) => r.name === `${phase}.${m[1]}`);
-          assert.ok(row, `${phase}.${m[1]} is a row of the phase bundle`);
-          assert.ok(phaseChanged.has(row.typeIndex), `${phase}: ${m[1]} is placed`);
+        const declared = [];
+        for (const m of text.matchAll(/^(?:squad|object) (\w+)$/gm)) declared.push(m[1]);
+        // an array is placed whole: every element changes
+        for (const m of text.matchAll(/^static_array<(?:squad|object), (\d+)> (\w+)$/gm)) for (let n = 0; n < Number(m[1]); n++) declared.push(`${m[2]}[${n}]`);
+        for (const name of declared) {
+          const row = phaseRows.find((r) => r.name === `${phase}.${name}`);
+          assert.ok(row, `${phase}.${name} is a row of the phase bundle`);
+          assert.ok(phaseChanged.has(row.typeIndex), `${phase}: ${name} is placed`);
           phaseDeclared += 1;
         }
       });
@@ -494,8 +502,7 @@ for (const strike of STRIKES) {
           const many = /^static_array<(?:squad|object), (\d+)> (\S+)$/.exec(line);
           const prefab = new RegExp(`^${world}_(\\w+) (\\S+)$`).exec(line);
           if (one) assert.ok(rows.includes(one[1]), `${name}: ${one[1]} is placed`);
-          // an array is placed whole: every element changes (a prefab instance is checked by any of its rows: the patrol prefabs
-          // hold rows the script does not place on purpose)
+          // an array is placed whole: every element changes (a class instance is checked member by member below)
           else if (many) for (let i = 0; i < Number(many[1]); i++) assert.ok(rows.includes(`${many[2]}[${i}]`), `${name}: ${many[2]}[${i}] is placed`);
           else if (prefab) {
             // an instance of a class of ours: every squad or object the class declares (every array element) changes as <instance>.<member>
