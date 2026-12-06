@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "bug_report.h"
+#include "ui_controls.h"
 #include "d1l/json.h"
 #include "d1l/setup.h"
 #include "ui_draw.h"
@@ -42,7 +43,7 @@ using d1lw::exists;
 using d1lw::narrow;
 using d1lw::widen;
 
-enum class Job { Check, Prepare, Network, Find };
+enum class Job { Check, Prepare, Network, Find, InstallPwsh };
 enum class View { Checks, Found };  // what the right-hand panel lists
 
 // What one worker produces. Owned by shared_ptr so a worker never touches memory the screen has dropped.
@@ -58,6 +59,7 @@ struct JobState {
     std::wstring note;  // a problem that stopped the job (script missing, UAC declined...)
     bool networkLeftRunning = false;  // the elevated network setup outlived the wait
     Summary::Problem problem = Summary::Problem::None;
+    std::wstring newPwsh;  // Job::InstallPwsh: where pwsh.exe is after the install ("" when it still is not found)
 };
 
 constexpr size_t kBox = 2048;
@@ -82,8 +84,17 @@ struct Wizard {
     d1l::FindResult found;
     bool haveFound = false;
     bool pendingClose = false;  // the Close button: handled after the frame (it may show a message box)
+    // "Set up everything": which jobs this run has already done, and where it stopped for the tester.
+    bool guided = false;
+    d1l::GuidedProgress prog;
+    int needStep = -1;           // the step the tester must act on (0..3), -1 none
+    bool celebrate = false;      // everything passed at the end of a guided run: Home opens with Play focused
+    double celebrateAt = 0.0;
+    bool playRequest = false;    // main: close Setup and focus Play
+    std::vector<std::string> openDetails;  // check ids whose Details are open
     bool preview = false;        // snapshot mode: sample data, no disk access
     bool previewUsable = true;
+    Job previewJob = Job::Check;
 } w;
 
 // The outcome of the last check, whoever ran it (guarded: workers write it).
@@ -393,6 +404,40 @@ void workNetwork(JobState& j) {
     if (com) CoUninitialize();
 }
 
+// Installs PowerShell 7 with winget in a console the tester can see (it may ask a question), and waits for it. Without winget the
+// download page opens instead. Nothing here elevates anything: winget asks Windows itself if it needs to.
+void workInstallPwsh(JobState& j) {
+    wchar_t winget[MAX_PATH * 2];
+    if (!SearchPathW(nullptr, L"winget.exe", nullptr, static_cast<DWORD>(std::size(winget)), winget, nullptr)) {
+        ShellExecuteW(nullptr, L"open", widen(d1l::kPwshDownloadUrl).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        j.note = L"winget is not available on this PC, so the PowerShell download page was opened in your browser. Install PowerShell 7 from "
+                 L"there, then press Check again.";
+        return;
+    }
+    // The console runs winget; a failure keeps it open so the message can be read, a success closes it by itself.
+    std::wstring line = L"cmd.exe /d /c \"title Install PowerShell 7 & echo Installing PowerShell 7 with winget. & echo If it asks a question, type Y and press Enter. & echo. & " +
+                        widen(d1l::kInstallPwshWingetCommand) +
+                        L" & if errorlevel 1 (echo. & echo The install did not finish. Read the message above, then close this window. & pause) else (echo. & echo Done. This window closes by itself. & timeout /t 4 >nul)\"";
+    STARTUPINFOW si{};
+    si.cb = sizeof si;
+    PROCESS_INFORMATION pi{};
+    if (!CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, CREATE_NEW_CONSOLE, nullptr, nullptr, &si, &pi)) {
+        j.note = L"The PowerShell installer could not be started (Windows error " + std::to_wstring(GetLastError()) + L").";
+        return;
+    }
+    CloseHandle(pi.hThread);
+    const DWORD waited = WaitForSingleObject(pi.hProcess, 30 * 60 * 1000);
+    CloseHandle(pi.hProcess);
+    if (waited != WAIT_OBJECT_0) {
+        j.note = L"The PowerShell install is still running after half an hour. When its window has finished, press Check again.";
+        return;
+    }
+    j.newPwsh = d1lw::findPwsh();
+    if (j.newPwsh.empty()) {
+        j.note = L"PowerShell 7 is not installed yet. If the install window reported a problem, try Install PowerShell 7 again; otherwise press Check again.";
+    }
+}
+
 void run(Job job, const std::wstring& status) {
     if (w.busy) return;
     auto st = std::make_shared<JobState>();
@@ -402,6 +447,12 @@ void run(Job job, const std::wstring& status) {
     st->dataRoot = widen(d1l::cleanPathInput(narrow(boxText(w.data))));
     w.state = st;
     w.busy = true;
+    if (w.guided) {
+        if (job == Job::Find) w.prog.findTried = true;
+        if (job == Job::Check) w.prog.checked = true;
+        if (job == Job::Prepare) w.prog.prepareTried = true;
+        if (job == Job::Network) w.prog.networkTried = true;
+    }
     setStatus(status);
     HWND hwnd = w.notify;
     std::thread([job, hwnd, st] {
@@ -409,6 +460,7 @@ void run(Job job, const std::wstring& status) {
         if (job == Job::Prepare) workPrepare(*st);
         if (job == Job::Network) workNetwork(*st);
         if (job == Job::Find) workFind(*st);
+        if (job == Job::InstallPwsh) workInstallPwsh(*st);
         PostMessageW(hwnd, kMsgDone, 0, 0);
     }).detach();
 }
@@ -452,16 +504,77 @@ void useGame(const std::wstring& path) {
 // Whether the Game dump box names a usable dump (a snapshot says so without looking at the disk).
 bool dumpUsable() { return w.preview ? w.previewUsable : d1l::pickDumpFolderText(narrow(boxText(w.game))).ok; }
 
-void showPwshHelp(HWND parent) {
-    const std::wstring text = L"Destiny needs PowerShell 7 (pwsh) for its checks.\n\nIn a terminal, run:\n\n    " + widen(d1l::kInstallPwshCommand) +
-                              L"\n\nor download it from " + widen(d1l::kPwshDownloadUrl) +
-                              L"\n\nWhen it is installed, restart Destiny.\n\nOpen the download page now?";
-    if (MessageBoxW(parent, text.c_str(), L"Install PowerShell 7", MB_YESNO | MB_ICONINFORMATION) == IDYES) {
-        ShellExecuteW(parent, L"open", widen(d1l::kPwshDownloadUrl).c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+// --- "Set up everything" ------------------------------------------------------------------------------------------
+
+void stopGuided(int step, const wchar_t* status) {
+    w.guided = false;
+    w.needStep = step;
+    setStatus(status);
+}
+
+// Does the next thing the guided run needs (see d1l::guidedNext), or stops and says what the tester has to do.
+void advanceGuided() {
+    if (!w.guided || w.busy) return;
+    switch (d1l::guidedNext(w.checks, !w.pwsh.empty(), dumpUsable(), w.prog)) {
+    case d1l::GuidedDo::Find:
+        startFind();
+        break;
+    case d1l::GuidedDo::Check:
+        checkNow();
+        if (!w.busy) stopGuided(0, L"Fix the folder named above, then press Set up everything again.");
+        break;
+    case d1l::GuidedDo::Prepare:
+        startPrepare(L"Preparing the game data: this can take a while. Keep this window open\x2026");
+        if (!w.busy) stopGuided(1, L"Fix the folder named above, then press Set up everything again.");
+        break;
+    case d1l::GuidedDo::Network:
+        run(Job::Network, L"Waiting for the administrator network setup to finish\x2026");
+        break;
+    case d1l::GuidedDo::Done:
+        w.guided = false;
+        w.needStep = -1;
+        w.celebrate = true;
+        w.celebrateAt = ImGui::GetTime();
+        setStatus(L"Everything is ready. Taking you to Play\x2026");
+        break;
+    case d1l::GuidedDo::NeedsPowerShell:
+        stopGuided(0, L"PowerShell 7 is needed first. Press Install PowerShell 7.");
+        break;
+    case d1l::GuidedDo::NeedsGame:
+        stopGuided(0, L"Destiny could not find your game by itself. Press Browse and choose your dump folder, or pick one from the list.");
+        break;
+    case d1l::GuidedDo::NeedsData:
+        stopGuided(1, L"Preparing the game data did not work. Open Details on the rows that failed, or save a bug report.");
+        break;
+    case d1l::GuidedDo::NeedsNetwork:
+        stopGuided(2, L"The network was not set up. Press Set up network to try again. Windows asks for permission once.");
+        break;
+    case d1l::GuidedDo::NeedsRelease:
+        stopGuided(3, L"Something that should come with this release is missing. Download the release again, or save a bug report.");
+        break;
     }
 }
 
+void startGuided() {
+    if (w.busy) return;
+    w.guided = true;
+    w.prog = {};
+    w.needStep = -1;
+    w.celebrate = false;
+    w.message.clear();
+    w.view = View::Checks;
+    advanceGuided();
+}
+
 }  // namespace
+
+bool takePlayRequest() {
+    const bool asked = w.playRequest;
+    w.playRequest = false;
+    return asked;
+}
+
+std::wstring pwshPath() { return w.pwsh; }
 
 bool testerMode() {
     static const bool tester = d1l::testerModeAt(std::filesystem::path(exeDir()));
@@ -525,20 +638,19 @@ std::vector<std::wstring> runFolderRoots() {
     return roots;
 }
 
-void bugReport(HWND parent, const std::wstring& root) {
+void bugReport(HWND, const std::wstring& root) {
     std::wstring zip;
     const std::wstring problem = d1_report::write(root, releaseLabelText, lastChecks(), d1_report::launcherLogFolder() + L"\\destiny-launcher.log",
                                                   runFolderRoots(), zip);
     if (!problem.empty()) {
-        MessageBoxW(parent, problem.c_str(), L"Destiny bug report", MB_OK | MB_ICONERROR);
+        d1ui::modalShow("Destiny bug report", narrow(problem), {{"OK", 1, true}}, d1ui::ModalKind::Problem, true);
         return;
     }
-    MessageBoxW(parent,
-                (L"The report is on your Desktop:\n\n" + zip +
-                 L"\n\nIt holds the setup check results and the logs of the last run (errors first), with your home folder replaced by "
-                 L"%USERPROFILE%. It never holds game files, screenshots, the manifest or ELF, config.json or paths.json. "
-                 L"Look through it, then attach it to your report.").c_str(),
-                L"Destiny bug report", MB_OK | MB_ICONINFORMATION);
+    d1ui::modalShow("Your bug report is on the Desktop",
+                    narrow(zip + L"\n\nIt holds the setup check results and the logs of the last run (errors first), with your home folder replaced by "
+                                 L"%USERPROFILE%. It never holds game files, screenshots, the manifest or ELF, config.json or paths.json. "
+                                 L"Look through it, then attach it to your report."),
+                    {{"OK", 1, true}});
 }
 
 void startBackgroundCheck(HWND notify, const std::wstring& root, const std::wstring& pwsh) {
@@ -575,6 +687,12 @@ void preview(const Preview& p) {
     w.found = p.found;
     w.haveFound = !p.found.candidates.empty();
     w.view = p.showFound ? View::Found : View::Checks;
+    const Job jobs[] = {Job::Find, Job::Prepare, Job::Network, Job::Check, Job::InstallPwsh};
+    if (p.job >= 0 && p.job < 5) w.previewJob = jobs[p.job];
+    w.needStep = p.needStep;
+    w.guided = p.guided;
+    w.celebrate = p.celebrate;
+    w.openDetails = p.openDetails;
 }
 
 bool isOpen() { return w.open; }
@@ -634,6 +752,24 @@ void onWorkerDone() {
     w.scroll = 0.0f;
     if (j.job == Job::Find) {
         handleFound(j);
+        if (w.guided && !w.busy) advanceGuided();  // not found, or several: it stops there and says what the tester does
+        return;
+    }
+    if (j.job == Job::InstallPwsh) {
+        if (!j.newPwsh.empty()) w.pwsh = j.newPwsh;
+        if (w.pwsh.empty()) {
+            setStatus(L"PowerShell 7 is not installed yet.");
+        } else if (dumpUsable()) {
+            setStatus(L"PowerShell 7 is installed. Checking everything\x2026");
+            w.message.clear();
+            checkNow();  // replaces the job state: j is not used after this
+            return;
+        } else {
+            setStatus(L"PowerShell 7 is installed. Now press Find my game.");
+            w.message.clear();
+        }
+        if (w.guided && !w.pwsh.empty()) advanceGuided();
+        else w.guided = false;
         return;
     }
     w.checks = j.checks;
@@ -644,7 +780,7 @@ void onWorkerDone() {
                              d1l::nextStepFor(j.checks, !w.pwsh.empty()) == d1l::NextStep::PrepareData;
     w.autoPrepare = false;
     if (d1l::allChecksPassed(j.checks, j.exitCode) && j.note.empty()) {
-        setStatus(L"Everything is ready. Close this screen and press Play.");
+        setStatus(L"Everything is ready.");
     } else if (j.note.empty()) {
         setStatus(L"Some checks failed. Follow the fix under each, then press Check again.");
     } else {
@@ -652,12 +788,13 @@ void onWorkerDone() {
     }
     // Last, because it replaces the job state j refers to.
     if (prepareNext) startPrepare(L"Preparing the game data for you: this can take a while. Keep this window open\x2026");
+    else if (w.guided) advanceGuided();
 }
 
-bool requestClose(HWND parent) {
+bool requestClose(HWND) {
     if (!w.open) return true;
     if (w.busy) {
-        MessageBoxW(parent, L"A step is still running. Wait for it to finish.", L"Destiny setup", MB_OK | MB_ICONINFORMATION);
+        d1ui::modalShow("A step is still running", "Setup is working on something. Wait for it to finish, then close this screen.", {{"OK", 1, true}});
         return false;
     }
     w.open = false;
@@ -678,6 +815,12 @@ void open(HWND notify, const std::wstring& root, const std::wstring& pwsh, bool 
     w.pendingBrowse = 0;
     w.pendingAct = 0;
     w.autoPrepare = false;
+    w.guided = false;
+    w.prog = {};
+    w.needStep = -1;
+    w.celebrate = false;
+    w.playRequest = false;
+    w.openDetails.clear();
     w.view = View::Checks;
     w.haveFound = false;
     w.found = {};
@@ -694,8 +837,7 @@ void open(HWND notify, const std::wstring& root, const std::wstring& pwsh, bool 
     } else if (action == d1l::NextStep::SetupNetwork && usable) {
         run(Job::Network, L"Waiting for the administrator network setup to finish\x2026");
     } else if (action == d1l::NextStep::InstallPowerShell) {
-        w.pendingAct = 1;
-        setStatus(L"PowerShell 7 is needed first.");
+        setStatus(L"PowerShell 7 is needed first. Press Install PowerShell 7.");
     } else if (runChecks) {
         // The paths may be unset or wrong (that is why we are here): check when the boxes hold usable folders, else look for the dump.
         if (usable) checkNow();
@@ -716,7 +858,6 @@ bool afterFrame(HWND parent) {
     const int act = w.pendingAct;
     w.pendingAct = 0;
     if (act != 0 && w.open) {
-        if (act == 1) showPwshHelp(parent);
         if (act == 2) bugReport(parent, w.root);
         if (act == 3) {
             const std::wstring run = d1_report::lastRunFolder(d1_report::launcherLogFolder() + L"\\destiny-launcher.log");
@@ -725,7 +866,7 @@ bool afterFrame(HWND parent) {
         if (act == 4) {
             const std::wstring data = widen(d1l::cleanPathInput(narrow(boxText(w.data))));
             if (dirExists(data)) d1_report::openFolder(data);
-            else MessageBoxW(parent, L"The data folder does not exist yet. Press Check again to create it.", L"Destiny setup", MB_OK | MB_ICONINFORMATION);
+            else d1ui::modalShow("The data folder does not exist yet", "Press Check again, or Set up everything, and it is created.", {{"OK", 1, true}});
         }
         ImGui::GetIO().ClearInputKeys();
         ImGui::GetIO().ClearInputMouse();
@@ -747,197 +888,310 @@ bool afterFrame(HWND parent) {
     return true;
 }
 
+
 // --- the screen --------------------------------------------------------------------------------------------
 
 namespace {
 
 using namespace d1ui;
 
-// One labelled input: a caption above, a 48 px rounded box and a Browse button to its right.
-void labelledInput(const char* caption, const char* id, char* buffer, float x, float& y, float width, int browseId, bool enabled) {
+Job currentJob() { return w.preview ? w.previewJob : (w.state ? w.state->job : Job::Check); }
+int stepOfJob(Job j) {
+    switch (j) {
+    case Job::Find:
+    case Job::InstallPwsh: return 0;
+    case Job::Prepare: return 1;
+    case Job::Network: return 2;
+    case Job::Check: return 3;
+    }
+    return 3;
+}
+
+bool detailsOpen(const std::string& id) { return std::find(w.openDetails.begin(), w.openDetails.end(), id) != w.openDetails.end(); }
+void toggleDetails(const std::string& id) {
+    const auto it = std::find(w.openDetails.begin(), w.openDetails.end(), id);
+    if (it == w.openDetails.end()) w.openDetails.push_back(id);
+    else w.openDetails.erase(it);
+}
+
+// A text-only link (muted, brighter on hover); true when pressed. `x`,`cy` is the left edge and centre line.
+bool link(const char* id, float x, float cy, const char* label, bool enabled = true) {
+    const float tw = textWidth(fonts.inter600, 12.5f, label), h = S(24);
+    ImGui::SetCursorScreenPos(ImVec2(x - S(4), cy - h * 0.5f));
+    const bool clicked = ImGui::InvisibleButton(id, ImVec2(tw + S(8), h));
+    const bool hovered = ImGui::IsItemHovered() && enabled;
+    if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    drawText(dl, fonts.inter600, 13, ImVec2(x, y), colour::secondary, caption);
+    drawTextMid(dl, fonts.inter600, 12.5f, x, cy, hovered ? colour::text : colour::gold, label);
+    if (hovered) dl->AddLine(ImVec2(x, cy + S(9)), ImVec2(x + tw, cy + S(9)), colour::text, S(1));
+    if (enabled && keyboardFocused()) drawFocusRing(dl, ImVec2(x - S(4), cy - h * 0.5f), ImVec2(x + tw + S(4), cy + h * 0.5f), S(8));
+    return clicked && enabled;
+}
+
+// One labelled input: the caption above, the field, and a Browse button to its right. Returns the y under it.
+float labelledInput(const char* caption, const char* id, char* buffer, float x, float y, float width, int browseId, bool enabled, const char* hint) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    drawText(dl, fonts.inter600, ds::caption, ImVec2(x, y), colour::secondary, caption);
     y += S(22);
-    const float browseW = S(104), gap = S(12), h = S(48);
-    ImGui::SetCursorScreenPos(ImVec2(x, y));
-    ImGui::PushFont(fonts.inter400, S(16));
-    ImGuiStyle& st = ImGui::GetStyle();
-    st.FramePadding = ImVec2(S(18), (h - S(16) * 1.2f) * 0.5f);
-    st.FrameRounding = S(14);
-    st.FrameBorderSize = S(1);
-    ImGui::PushStyleColor(ImGuiCol_FrameBg, rgba(255, 255, 255, 0.07f));
-    ImGui::PushStyleColor(ImGuiCol_Border, rgba(255, 255, 255, 0.18f));
-    ImGui::PushStyleColor(ImGuiCol_Text, colour::text);
-    ImGui::PushStyleColor(ImGuiCol_TextSelectedBg, rgba(219, 183, 104, 0.35f));
-    ImGui::SetNextItemWidth(width - browseW - gap);
-    ImGui::BeginDisabled(!enabled);
-    ImGui::InputText(id, buffer, kBox);
-    ImGui::EndDisabled();
-    ImGui::PopStyleColor(4);
-    ImGui::PopFont();
+    const float browseW = S(112), gap = S(12), h = S(ds::medium);
+    textField(id, ImVec2(x, y), width - browseW - gap, buffer, kBox, enabled, false, hint);
     if (button((std::string("Browse##") + id).c_str(), ImVec2(x + width - browseW, y), ImVec2(browseW, h), "Browse...", ButtonKind::Outline, enabled).pressed) {
         w.pendingBrowse = browseId;
     }
-    y += h + S(18);
+    return y + h;
 }
 
-void spinner(ImDrawList* dl, ImVec2 c, float r, ImU32 col) {
-    const float t = static_cast<float>(ImGui::GetTime()) * 5.0f;
-    for (int i = 0; i < 10; ++i) {
-        const float a = t - static_cast<float>(i) * 0.22f;
-        dl->PathLineTo(ImVec2(c.x + std::cos(a) * r, c.y + std::sin(a) * r));
+// The four steps of "Set up everything", as one row of marks with their names under them.
+void stepper(ImDrawList* dl, float x, float y, float width) {
+    static const char* const kNames[4] = {"Find your game", "Prepare game data", "Set up the network", "Check everything"};
+    static const d1l::GuidedStep kSteps[4] = {d1l::GuidedStep::FindGame, d1l::GuidedStep::PrepareData, d1l::GuidedStep::Network, d1l::GuidedStep::Verify};
+    const float col = width / 4.0f, r = S(14), cy = y + r;
+    const int running = w.busy ? stepOfJob(currentJob()) : -1;
+    Badge badge[4];
+    for (int i = 0; i < 4; ++i) {
+        const bool done = i != running && d1l::guidedStepDone(w.checks, kSteps[i]);
+        badge[i] = i == running ? Badge::Running : done ? Badge::Ok : w.needStep == i ? Badge::Warn : Badge::Pending;
     }
-    dl->PathStroke(col, ImDrawFlags_None, S(2.2f));
+    for (int i = 0; i < 4; ++i) {
+        const float cx = x + col * (static_cast<float>(i) + 0.5f);
+        if (i + 1 < 4) {  // the connector to the next mark: lit once this step is done
+            const float nx = x + col * (static_cast<float>(i) + 1.5f);
+            dl->AddLine(ImVec2(cx + r + S(8), cy), ImVec2(nx - r - S(8), cy), badge[i] == Badge::Ok ? rgba(110, 231, 183, 0.5f) : colour::divider, S(2));
+        }
+        drawBadge(dl, ImVec2(cx, cy), r, badge[i]);
+        const ImU32 text = badge[i] == Badge::Pending ? colour::muted : badge[i] == Badge::Warn ? colour::warnText : colour::text;
+        drawTextCentre(dl, fonts.inter500, ds::caption, ImVec2(cx, cy + r + S(18)), text, kNames[i]);
+    }
+}
+
+// What each failed row offers, and what it does.
+void runFix(d1l::FixAction a) {
+    switch (a) {
+    case d1l::FixAction::InstallPowerShell: run(Job::InstallPwsh, L"Installing PowerShell 7 in the window that opened\x2026"); break;
+    case d1l::FixAction::FindGame: w.view = View::Checks; startFind(); break;
+    case d1l::FixAction::ChooseFolder: w.pendingBrowse = 2; break;
+    case d1l::FixAction::PrepareData: startPrepare(L"Preparing the game data: this can take a while. Keep this window open\x2026"); break;
+    case d1l::FixAction::SetupNetwork: run(Job::Network, L"Waiting for the administrator network setup to finish\x2026"); break;
+    case d1l::FixAction::None: break;
+    }
 }
 
 // The games the search found: supported ones with a "Use this" button, the others with why they cannot be used.
 void foundPanel(ImDrawList* dl, ImVec2 min, ImVec2 max, float top, float bottom) {
-    const float pad = S(26), btnW = S(104), textW = max.x - min.x - 2 * pad - btnW - S(12);
+    const float pad = S(ds::sp5 + 2), btnW = S(112), textW = max.x - min.x - 2 * pad - btnW - S(16);
     float y = top;
     int shown = 0;
     for (size_t i = 0; i < w.found.candidates.size(); ++i) {
         const d1l::GameCandidate& c = w.found.candidates[i];
         const std::string ident = (c.titleId.empty() ? std::string("unknown title") : c.titleId) + "  \xC2\xB7  update " +
                                   (c.version.empty() ? std::string("?") : c.version) + "  \xC2\xB7  " + c.region;
-        float h = S(12) + textHeight(fonts.inter600, 14, c.path.c_str(), textW) + S(3) + textHeight(fonts.inter400, 12.5f, ident.c_str(), textW);
-        if (!c.supported && !c.reason.empty()) h += S(3) + textHeight(fonts.inter400, 12.5f, c.reason.c_str(), textW);
-        h += S(12);
-        if (y + std::max(h, S(60)) > bottom) break;
-        float ty = y + S(12);
-        ty += drawText(dl, fonts.inter600, 14, ImVec2(min.x + pad, ty), colour::text, c.path.c_str(), textW) + S(3);
-        ty += drawText(dl, fonts.inter400, 12.5f, ImVec2(min.x + pad, ty), c.usable() ? colour::successText : colour::muted, ident.c_str(), textW);
-        if (!c.reason.empty() && !c.supported) drawText(dl, fonts.inter400, 12.5f, ImVec2(min.x + pad, ty + S(3)), c.unverified ? colour::muted : colour::warnText, c.reason.c_str(), textW);
-        if (c.usable() &&
-            button(("Use##found" + std::to_string(i)).c_str(), ImVec2(max.x - pad - btnW, y + S(10)), ImVec2(btnW, S(40)), "Use this", ButtonKind::Primary, !w.busy).pressed) {
+        const float pathH = paragraphHeight(fonts.inter600, ds::bodySm, c.path.c_str(), textW, 1.35f);
+        float h = S(14) + pathH + S(4) + S(ds::caption) * 1.4f;
+        const bool showReason = !c.supported && !c.reason.empty();
+        const float reasonH = showReason ? paragraphHeight(fonts.inter400, ds::caption, c.reason.c_str(), textW, 1.4f) : 0.0f;
+        if (showReason) h += S(4) + reasonH;
+        h = std::max(h + S(14), S(64));
+        if (y + h > bottom) break;
+        float ty = y + S(14);
+        ty += drawParagraph(dl, fonts.inter600, ds::bodySm, ImVec2(min.x + pad, ty), colour::text, c.path.c_str(), textW, Align::Left, 1.35f) + S(4);
+        ty += drawParagraph(dl, fonts.inter400, ds::caption, ImVec2(min.x + pad, ty), c.usable() ? colour::successText : colour::muted, ident.c_str(), textW, Align::Left, 1.4f);
+        if (showReason) drawParagraph(dl, fonts.inter400, ds::caption, ImVec2(min.x + pad, ty + S(4)), c.unverified ? colour::muted : colour::warnText, c.reason.c_str(), textW, Align::Left, 1.4f);
+        if (c.usable() && button(("Use##found" + std::to_string(i)).c_str(), ImVec2(max.x - pad - btnW, y + (h - S(ds::compact)) * 0.5f),
+                                 ImVec2(btnW, S(ds::compact)), "Use this", ButtonKind::Primary, !w.busy).pressed) {
             useGame(widen(c.path));
         }
-        y += std::max(h, S(60));
-        dl->AddLine(ImVec2(min.x + pad, y), ImVec2(max.x - pad, y), rgba(255, 255, 255, 0.06f), S(1));
+        y += h;
+        drawDivider(dl, min.x + pad, max.x - pad, y);
         ++shown;
     }
     const size_t more = w.found.candidates.size() - static_cast<size_t>(shown);
     if (more > 0) {
         const std::string t = "and " + std::to_string(more) + " more. Press Browse to choose one yourself.";
-        drawText(dl, fonts.inter400, 12.5f, ImVec2(min.x + pad, y + S(8)), colour::muted, t.c_str(), max.x - min.x - 2 * pad);
+        y += S(10) + drawParagraph(dl, fonts.inter400, ds::caption, ImVec2(min.x + pad, y + S(10)), colour::muted, t.c_str(), max.x - min.x - 2 * pad);
     }
     if (w.found.timedOut) {
-        drawText(dl, fonts.inter400, 12.5f, ImVec2(min.x + pad, std::min(bottom - S(20), y + S(30))), colour::warnText,
-                 "The search stopped at its time limit; there may be more.", max.x - min.x - 2 * pad);
+        drawParagraph(dl, fonts.inter400, ds::caption, ImVec2(min.x + pad, std::min(bottom - S(20), y + S(10))), colour::warnText,
+                      "The search stopped at its time limit; there may be more.", max.x - min.x - 2 * pad);
     }
 }
 
+// One failed row's layout, shared by the height pass and the drawing pass.
+struct RowLayout {
+    const d1l::CheckResult* c = nullptr;
+    std::string sentence, detailText;
+    d1l::FixAction action = d1l::FixAction::None;
+    float h = 0, sentenceH = 0, detailH = 0;
+    bool open = false;
+};
+
 void checksPanel(ImDrawList* dl, ImVec2 min, ImVec2 max) {
-    const float rounding = S(26);
-    dl->AddRectFilled(min, max, rgba(255, 255, 255, 0.05f), rounding);
-    dl->AddRect(min, max, rgba(255, 255, 255, 0.12f), rounding, 0, S(1));
-    const float pad = S(26);
+    drawPanel(dl, min, max, S(ds::rPanel));
+    const float pad = S(ds::sp5 + 2), innerW = max.x - min.x - 2 * pad;
     const bool foundView = w.view == View::Found && !w.found.candidates.empty();
-    const char* title = foundView ? "Games found" : "Checks";
-    drawText(dl, fonts.sg600, 22, ImVec2(min.x + pad, min.y + S(22)), colour::text, title);
+    const float headCy = min.y + S(40);
+    drawTextMid(dl, fonts.sg600, ds::heading, min.x + pad, headCy, colour::text, foundView ? "Games found" : "Checks");
+    // The right of the header: the toggle between the two lists (when there is a list of games to go back to) and the count.
+    float hx = max.x - pad;
     const int total = static_cast<int>(w.checks.size());
-    const std::string count = std::to_string(d1l::passedCount(w.checks)) + " of " + std::to_string(total) + " passed";
+    const size_t passed = d1l::passedCount(w.checks);
     if (total > 0 && !foundView) {
-        drawText(dl, fonts.inter500, 13, ImVec2(min.x + pad + textWidth(fonts.sg600, 22, title) + S(14), min.y + S(29)), colour::muted, count.c_str());
+        const std::string count = std::to_string(passed) + " of " + std::to_string(total) + " passed";
+        const float pw = pillWidth(count.c_str(), Icon::None, 12.5f), ph = S(28);
+        drawPill(dl, ImVec2(hx - pw, headCy - ph * 0.5f), ph, count.c_str(), Icon::None, static_cast<int>(passed) == total ? pill::success() : pill::warn(), 12.5f);
+        hx -= pw + S(10);
     }
-    // Header toggle between the two lists, when there is a list of games to go back to.
     if (w.haveFound && !w.found.candidates.empty()) {
         const char* label = foundView ? "Show checks" : "Games found";
-        const float bw = textWidth(fonts.inter600, 13, label) + S(32);
-        if (button("##toggleview", ImVec2(max.x - pad - bw, min.y + S(16)), ImVec2(bw, S(34)), label, ButtonKind::Outline, true).pressed) {
+        const float bw = buttonWidth(label, S(ds::compact));
+        if (button("##toggleview", ImVec2(hx - bw, headCy - S(ds::compact) * 0.5f), ImVec2(bw, S(ds::compact)), label, ButtonKind::Outline, true).pressed) {
             w.view = foundView ? View::Checks : View::Found;
         }
     }
+    drawDivider(dl, min.x + pad, max.x - pad, min.y + S(70));
+
     // The utility row at the bottom of the panel: the logs, the data folder and the bug report.
     {
-        const float rowH = S(36), y = max.y - S(14) - rowH;
+        const float rowH = S(ds::compact), y = max.y - S(16) - rowH;
+        drawDivider(dl, min.x + pad, max.x - pad, y - S(10));
         const char* labels[3] = {"Logs folder", "Data folder", "Save bug report"};
-        float widths[3], sum = 0;
+        const int acts[3] = {3, 4, 2};
+        float x = min.x + pad;
         for (int i = 0; i < 3; ++i) {
-            widths[i] = textWidth(fonts.inter600, 12.5f, labels[i]) + S(28);
-            sum += widths[i] + (i ? S(8) : 0.0f);
-        }
-        float x = std::max(min.x + pad, max.x - pad - sum);
-        for (int i = 0; i < 3; ++i) {
-            if (button((std::string("##util") + std::to_string(i)).c_str(), ImVec2(x, y), ImVec2(widths[i], rowH), labels[i], ButtonKind::Outline, !w.busy).pressed) {
-                w.pendingAct = 3 + (i == 0 ? 0 : i == 1 ? 1 : -1);  // 3 logs, 4 data, 2 report
+            const float bw = buttonWidth(labels[i], rowH);
+            if (button((std::string("##util") + std::to_string(i)).c_str(), ImVec2(x, y), ImVec2(bw, rowH), labels[i], ButtonKind::Ghost, !w.busy).pressed) {
+                w.pendingAct = acts[i];
             }
-            x += widths[i] + S(8);
+            x += bw + S(4);
         }
     }
-    const float top = min.y + S(66), bottom = max.y - S(14) - S(36) - S(10);
+    const float top = min.y + S(78), bottom = max.y - S(16) - S(ds::compact) - S(18);
     if (foundView) {
         foundPanel(dl, min, max, top, bottom);
         return;
     }
-    dl->AddLine(ImVec2(min.x + pad, top - S(4)), ImVec2(max.x - pad, top - S(4)), rgba(255, 255, 255, 0.08f), S(1));
-    const float textX = min.x + pad + S(40), textW = max.x - pad - textX;
 
-    // Lay the content out once to know its height (the rows are of different heights), then draw it scrolled.
-    struct Row {
-        const d1l::CheckResult* c;
-        float h;
-    };
-    std::vector<Row> rows;
-    float content = 0;
-    const float msgH = w.message.empty() ? 0.0f : textHeight(fonts.inter400, 13.5f, w.message.c_str(), max.x - min.x - 2 * pad) + S(22);
-    content += msgH;
+    // Failing rows first, then the ones that pass. The rows differ in height: lay them out once, then draw them scrolled.
+    const float textX = min.x + pad + S(38);
+    std::vector<RowLayout> failed;
+    std::vector<const d1l::CheckResult*> okRows;
+    const bool gameMissing = d1l::checkFailed(w.checks, "game");
     for (const d1l::CheckResult& c : w.checks) {
-        float h = S(14) + textHeight(fonts.inter600, 15, d1l::plainCheckLabel(c.id).c_str());
-        if (!c.detail.empty()) h += S(3) + textHeight(fonts.inter400, 12.5f, c.detail.c_str(), textW);
-        if (!c.ok && !c.fix.empty()) h += S(4) + textHeight(fonts.inter400, 12.5f, ("Fix: " + c.fix).c_str(), textW);
-        h += S(14);
-        rows.push_back({&c, h});
-        content += h;
+        if (c.ok) {
+            okRows.push_back(&c);
+            continue;
+        }
+        RowLayout r;
+        r.c = &c;
+        r.sentence = d1l::plainProblem(c.id);
+        if (r.sentence.empty()) r.sentence = !c.fix.empty() ? c.fix : c.detail;
+        r.action = d1l::fixActionFor(c.id);
+        if (gameMissing && (c.id == "eboot_pin" || c.id == "param_sfo" || c.id == "packages")) {
+            r.sentence = "Waiting for your game dump.";
+            r.action = d1l::FixAction::None;
+        }
+        if (r.action == d1l::FixAction::InstallPowerShell && !w.pwsh.empty()) r.action = d1l::FixAction::None;
+        r.detailText = c.detail + (c.fix.empty() ? std::string() : "\nFix: " + c.fix);
+        r.open = detailsOpen(c.id);
+        const float btnW = r.action == d1l::FixAction::None ? 0.0f : buttonWidth(d1l::fixActionLabel(r.action).c_str(), S(ds::compact));
+        const float sentW = innerW - S(38) - (btnW > 0 ? btnW + S(14) : 0.0f);
+        r.sentenceH = paragraphHeight(fonts.inter400, ds::bodySm, r.sentence.c_str(), sentW, 1.4f);
+        r.h = S(14) + S(22) + S(2) + r.sentenceH + S(6) + S(24);
+        if (r.open) {
+            r.detailH = paragraphHeight(fonts.inter400, ds::caption, r.detailText.c_str(), innerW - S(38) - S(24), 1.4f);
+            r.h += S(6) + r.detailH + S(20);
+        }
+        r.h += S(10);
+        failed.push_back(r);
     }
+    const float okH = S(42);
+    const float msgW = innerW;
+    const float msgH = w.message.empty() ? 0.0f : paragraphHeight(fonts.inter400, ds::bodySm, w.message.c_str(), msgW - S(40), 1.4f) + S(28) + S(12);
+    float content = msgH;
+    for (const RowLayout& r : failed) content += r.h;
+    content += okH * static_cast<float>(okRows.size());
     const float view = bottom - top;
     const float maxScroll = std::max(0.0f, content - view);
     ImGuiIO& io = ImGui::GetIO();
     if (io.MousePos.x >= min.x && io.MousePos.x <= max.x && io.MousePos.y >= top && io.MousePos.y <= bottom) w.scroll -= io.MouseWheel * S(48);
     w.scroll = std::clamp(w.scroll, 0.0f, maxScroll);
 
-    dl->PushClipRect(ImVec2(min.x, top), ImVec2(max.x, bottom), true);
+    if (w.checks.empty()) {  // the empty state, centred in the list
+        const float cx = (min.x + max.x) * 0.5f, cy = (top + bottom) * 0.5f - S(10);
+        if (!w.message.empty()) {
+            drawParagraph(dl, fonts.inter400, ds::bodySm, ImVec2(cx, top + S(4)), colour::warnText, w.message.c_str(), msgW - S(40), Align::Centre, 1.4f);
+        }
+        drawIcon(dl, Icon::Checklist, ImVec2(cx, cy - S(36)), S(40), colour::muted2, S(1.8f));
+        drawTextCentre(dl, fonts.sg600, ds::subhead + 3, ImVec2(cx, cy + S(10)), colour::text, "Nothing checked yet");
+        drawParagraph(dl, fonts.inter400, ds::bodySm, ImVec2(cx, cy + S(30)), colour::muted, "Press Set up everything, or Check again.", innerW - S(40), Align::Centre);
+        return;
+    }
+
+    ImGui::PushClipRect(ImVec2(min.x, top), ImVec2(max.x, bottom), true);
     float y = top - w.scroll;
     if (!w.message.empty()) {
-        drawText(dl, fonts.inter400, 13.5f, ImVec2(min.x + pad, y + S(6)), colour::warnText, w.message.c_str(), max.x - min.x - 2 * pad);
+        const float bh = msgH - S(12);
+        dl->AddRectFilled(ImVec2(min.x + pad, y + S(2)), ImVec2(max.x - pad, y + S(2) + bh), rgba(251, 146, 60, 0.10f), S(14));
+        dl->AddRect(ImVec2(min.x + pad, y + S(2)), ImVec2(max.x - pad, y + S(2) + bh), rgba(251, 146, 60, 0.35f), S(14), 0, S(1));
+        drawParagraph(dl, fonts.inter400, ds::bodySm, ImVec2(min.x + pad + S(20), y + S(2) + S(14)), colour::warnText, w.message.c_str(), msgW - S(40), Align::Left, 1.4f);
         y += msgH;
     }
-    if (w.checks.empty() && w.message.empty()) {
-        drawText(dl, fonts.inter400, 14, ImVec2(min.x + pad, y + S(8)), colour::muted, "Nothing checked yet. Press Check again.", textW + S(40));
-    }
-    for (size_t i = 0; i < rows.size(); ++i) {
-        const d1l::CheckResult& c = *rows[i].c;
-        const float h = rows[i].h;
-        if (y + h >= top && y <= bottom) {
-            const ImVec2 bc(min.x + pad + S(11), y + S(14) + S(10));
-            if (c.ok) {
-                dl->AddCircleFilled(bc, S(11), rgba(16, 185, 129, 0.14f));
-                dl->AddCircle(bc, S(11), rgba(110, 231, 183, 0.4f), 0, S(1));
-                drawIcon(dl, Icon::Check, bc, S(13), colour::successText, S(1.8f));
-            } else {
-                dl->AddCircleFilled(bc, S(11), rgba(251, 146, 60, 0.2f));
-                dl->AddCircle(bc, S(11), rgba(251, 146, 60, 0.5f), 0, S(1));
-                drawIcon(dl, Icon::Bang, bc, S(13), colour::warnText, S(1.8f));
+    for (size_t i = 0; i < failed.size(); ++i) {
+        const RowLayout& r = failed[i];
+        if (y + r.h >= top && y <= bottom) {
+            const std::string label = d1l::plainCheckLabel(r.c->id);
+            const float line1 = y + S(14) + S(11);
+            drawBadge(dl, ImVec2(min.x + pad + S(12), line1), S(12), Badge::Warn);
+            drawTextMid(dl, fonts.inter600, ds::body - 1, textX, line1, colour::text, label.c_str());
+            float btnW = 0;
+            if (r.action != d1l::FixAction::None) {
+                const std::string fixLabel = d1l::fixActionLabel(r.action);
+                btnW = buttonWidth(fixLabel.c_str(), S(ds::compact));
+                const bool allowed = !w.busy && !(r.action == d1l::FixAction::SetupNetwork && w.networkLeftRunning);
+                if (button(("##fix" + r.c->id).c_str(), ImVec2(max.x - pad - btnW, line1 - S(ds::compact) * 0.5f), ImVec2(btnW, S(ds::compact)), fixLabel.c_str(),
+                           ButtonKind::GoldOutline, allowed).pressed) {
+                    runFix(r.action);
+                }
             }
-            float ty = y + S(14);
-            const std::string label = d1l::plainCheckLabel(c.id);
-            ty += drawText(dl, fonts.inter600, 15, ImVec2(textX, ty), colour::text, label.c_str());
-            if (!c.detail.empty()) {
-                ty += S(3);
-                ty += drawText(dl, fonts.inter400, 12.5f, ImVec2(textX, ty), colour::muted, c.detail.c_str(), textW);
-            }
-            if (!c.ok && !c.fix.empty()) {
-                ty += S(4);
-                drawText(dl, fonts.inter400, 12.5f, ImVec2(textX, ty), colour::warnText, ("Fix: " + c.fix).c_str(), textW);
+            float ty = y + S(14) + S(22) + S(2);
+            drawParagraph(dl, fonts.inter400, ds::bodySm, ImVec2(textX, ty), colour::warnText, r.sentence.c_str(), innerW - S(38) - (btnW > 0 ? btnW + S(14) : 0.0f), Align::Left, 1.4f);
+            ty += r.sentenceH + S(6);
+            const float linkCy = ty + S(12);
+            if (link((std::string("##details") + r.c->id).c_str(), textX, linkCy, r.open ? "Hide details" : "Details")) toggleDetails(r.c->id);
+            if (r.open) {
+                const float lx = textX + textWidth(fonts.inter600, 12.5f, "Hide details") + S(20);
+                if (link((std::string("##copy") + r.c->id).c_str(), lx, linkCy, "Copy")) {
+                    ImGui::SetClipboardText((label + ": " + r.detailText).c_str());
+                }
+                const float by = ty + S(24) + S(6);
+                dl->AddRectFilled(ImVec2(textX, by), ImVec2(max.x - pad, by + r.detailH + S(20)), rgba(0, 0, 0, 0.28f), S(10));
+                drawParagraph(dl, fonts.inter400, ds::caption, ImVec2(textX + S(12), by + S(10)), colour::muted, r.detailText.c_str(), innerW - S(38) - S(24), Align::Left, 1.4f);
             }
         }
-        y += h;
-        if (i + 1 < rows.size()) dl->AddLine(ImVec2(min.x + pad, y), ImVec2(max.x - pad, y), rgba(255, 255, 255, 0.06f), S(1));
+        y += r.h;
+        drawDivider(dl, min.x + pad, max.x - pad, y);
     }
-    dl->PopClipRect();
+    for (size_t i = 0; i < okRows.size(); ++i) {
+        const d1l::CheckResult& c = *okRows[i];
+        if (y + okH >= top && y <= bottom) {
+            const float cy = y + okH * 0.5f;
+            drawBadge(dl, ImVec2(min.x + pad + S(12), cy), S(12), Badge::Ok);
+            const std::string label = d1l::plainCheckLabel(c.id);
+            drawTextMid(dl, fonts.inter600, ds::body - 1, textX, cy, colour::text, label.c_str());
+            const float lw = textWidth(fonts.inter600, ds::body - 1, label.c_str());
+            const float room = max.x - pad - (textX + lw + S(16));
+            if (room > S(60) && !c.detail.empty()) {
+                const std::string detail = clipText(fonts.inter400, ds::caption, c.detail.c_str(), room);
+                drawTextMidRight(dl, fonts.inter400, ds::caption, max.x - pad, cy, colour::muted, detail.c_str());
+            }
+        }
+        y += okH;
+        if (i + 1 < okRows.size()) drawDivider(dl, min.x + pad, max.x - pad, y);
+    }
+    ImGui::PopClipRect();
     if (maxScroll > 0) {  // a thin scroll thumb
         const float th = std::max(S(24), view * view / content);
         const float ty = top + (view - th) * (w.scroll / maxScroll);
-        dl->AddRectFilled(ImVec2(max.x - S(9), ty), ImVec2(max.x - S(5), ty + th), rgba(255, 255, 255, 0.22f), S(2));
+        dl->AddRectFilled(ImVec2(max.x - S(10), ty), ImVec2(max.x - S(6), ty + th), rgba(255, 255, 255, 0.22f), S(2));
     }
 }
 
@@ -945,95 +1199,99 @@ void checksPanel(ImDrawList* dl, ImVec2 min, ImVec2 max) {
 
 bool draw(ImVec2 size) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
-    const float x0 = S(56), leftW = std::min(S(600), size.x * 0.5f - S(30));
-    float y = S(34);
+    const float x0 = S(ds::margin), gutter = S(44);
+    const float leftW = std::min(S(560), size.x * 0.5f - x0 - gutter * 0.5f);
+    const float top = S(34);
+    float y = top;
 
-    drawMark(dl, ImVec2(x0, y), S(30));
-    drawSpaced(dl, fonts.inter600, 12, ImVec2(x0 + S(30 + 14), y + S(7)), colour::gold, "FIRST-TIME SETUP", 2.4f);
-    y += S(30 + 30);
-    y += drawText(dl, fonts.sg700, 44, ImVec2(x0, y), colour::text, "Let's get your game ready", leftW) + S(10);
-    y += drawText(dl, fonts.inter400, 15.5f, ImVec2(x0, y), colour::secondary,
-                  "Point the launcher at your own dump of Destiny (update 01.33; US or a region whose executable matches). Nothing from your dump ever leaves this PC.",
-                  leftW) + S(26);
+    // Header: the mark and the kicker on one centre line, Close at the right of the column.
+    const float headCy = top + S(15);
+    drawMark(dl, ImVec2(x0, top), S(30));
+    drawSpaced(dl, fonts.inter600, 12, ImVec2(x0 + S(30 + 14), headCy - capMid(fonts.inter600, 12)), colour::gold, "FIRST-TIME SETUP", 2.4f);
+    if (button("Close", ImVec2(x0 + leftW - S(96), headCy - S(ds::compact) * 0.5f), ImVec2(S(96), S(ds::compact)), "Close", ButtonKind::Outline, true).pressed) {
+        w.pendingClose = true;
+    }
+    y += S(30 + 22);
+    y += drawText(dl, fonts.sg700, ds::title, ImVec2(x0, y), colour::text, "Let's get your game ready", leftW) + S(6);
+    y += drawParagraph(dl, fonts.inter400, 15, ImVec2(x0, y), colour::secondary,
+                       "Point the launcher at your own dump of Destiny (update 01.33; US or a region whose executable matches). Nothing from your dump ever leaves this PC.",
+                       leftW, Align::Left, 1.5f) + S(20);
 
-    labelledInput("Game dump", "##game", w.game, x0, y, leftW, 2, !w.busy);
-    labelledInput("Data folder", "##data", w.data, x0, y, leftW, 1, !w.busy);
+    // The one primary path: Set up everything (or what is left to do once it has been done).
+    const bool allPassed = d1l::allChecksPassed(w.checks, 0);
+    const bool needPwsh = w.pwsh.empty();
+    const char* label = w.busy ? (w.guided ? "Setting up\xE2\x80\xA6" : "Working\xE2\x80\xA6") : allPassed ? "Go to Play" : needPwsh ? "Install PowerShell 7" : "Set up everything";
+    const Icon icon = w.busy ? Icon::None : allPassed ? Icon::Play : needPwsh ? Icon::Download : Icon::Shield;
+    if (button("Primary", ImVec2(x0, y), ImVec2(leftW, S(56)), label, ButtonKind::Primary, !w.busy, icon).pressed) {
+        if (allPassed) w.playRequest = true;
+        else if (needPwsh) runFix(d1l::FixAction::InstallPowerShell);
+        else startGuided();
+    }
+    y += S(56) + S(12);
+    y += drawParagraph(dl, fonts.inter400, ds::caption, ImVec2(x0, y), colour::muted,
+                       "Finds your game, prepares its data and sets up the network. Windows asks for your permission once, for the network.",
+                       leftW, Align::Left, 1.45f) + S(16);
+    stepper(dl, x0, y, leftW);
+    y += S(14) * 2 + S(18) + S(14) + S(24);
 
-    // The actions, wrapping onto a second row when they do not fit. The one next step is the filled button.
-    const d1l::Offers offers = d1l::offersFor(w.checks, !w.pwsh.empty());
-    d1l::NextStep step = d1l::nextStepFor(w.checks, !w.pwsh.empty());
-    if (step == d1l::NextStep::Unknown && !dumpUsable()) step = d1l::NextStep::FindGame;
-    float x = x0;
-    const float h = S(48), gap = S(12);
-    const auto place = [&](float width) {
-        if (x > x0 && x + width > x0 + leftW) {
-            x = x0;
-            y += h + gap;
-        }
-        const ImVec2 at(x, y);
-        x += width + gap;
-        return at;
-    };
-    const auto kindFor = [&](d1l::NextStep mine, ButtonKind other) { return step == mine ? ButtonKind::Primary : other; };
-    if (button("Find my game", place(S(172)), ImVec2(S(172), h), "Find my game", kindFor(d1l::NextStep::FindGame, ButtonKind::Outline), !w.busy).pressed) {
-        w.view = View::Checks;
-        startFind();
-    }
-    if (offers.prepareData &&
-        button("Prepare game data", place(S(214)), ImVec2(S(214), h), "Prepare game data", kindFor(d1l::NextStep::PrepareData, ButtonKind::GoldOutline), !w.busy).pressed) {
-        startPrepare(L"Preparing the game data: this can take a while. Keep this window open\x2026");
-    }
-    if (offers.network &&
-        button("Set up network", place(S(372)), ImVec2(S(372), h), "Set up the network (needs admin once)", kindFor(d1l::NextStep::SetupNetwork, ButtonKind::GoldOutline),
-               !w.busy && !w.networkLeftRunning).pressed) {
-        run(Job::Network, L"Waiting for the administrator network setup to finish\x2026");
-    }
-    const bool checkPrimary = step == d1l::NextStep::Unknown || step == d1l::NextStep::Play || step == d1l::NextStep::FixRelease;
-    if (button("Check again", place(S(150)), ImVec2(S(150), h), "Check again", checkPrimary ? ButtonKind::Primary : ButtonKind::Outline, !w.busy).pressed) checkNow();
-    y += h + S(20);
+    const bool usable = dumpUsable();
+    y = labelledInput("Game dump", "##game", w.game, x0, y, leftW, 2, !w.busy, "Choose the CUSA00219 folder of your dump") + S(14);
+    y = labelledInput("Data folder", "##data", w.data, x0, y, leftW, 1, !w.busy, nullptr) + S(14);
 
-    if (offers.installPwsh) {
-        drawText(dl, fonts.inter600, 13, ImVec2(x0, y), colour::warnText, "Install PowerShell 7 (copy this command into a terminal):");
-        y += S(22);
-        ImGui::SetCursorScreenPos(ImVec2(x0, y));
-        ImGui::PushFont(fonts.inter400, S(14));
-        ImGui::GetStyle().FramePadding = ImVec2(S(16), S(10));
-        ImGui::GetStyle().FrameRounding = S(12);
-        ImGui::PushStyleColor(ImGuiCol_FrameBg, rgba(255, 255, 255, 0.05f));
-        ImGui::PushStyleColor(ImGuiCol_Text, colour::secondary);
-        ImGui::SetNextItemWidth(leftW - S(172));
-        char cmd[128];
-        std::snprintf(cmd, sizeof cmd, "%s", d1l::kInstallPwshCommand);
-        ImGui::InputText("##pwsh", cmd, sizeof cmd, ImGuiInputTextFlags_ReadOnly);
-        ImGui::PopStyleColor(2);
-        ImGui::PopFont();
-        if (button("How to install", ImVec2(x0 + leftW - S(160), y - S(4)), ImVec2(S(160), S(46)), "How to install", ButtonKind::Outline, true).pressed) w.pendingAct = 1;
-        y += S(46);
-    }
-
-    // The next step in words, then the status of what is running or just ran.
-    if (!w.busy && step != d1l::NextStep::Unknown && step != d1l::NextStep::None) {
-        const std::string line = "Next: " + d1l::nextStepLabel(step) + ". " + d1l::nextStepHint(step);
-        y += drawText(dl, fonts.inter500, 13.5f, ImVec2(x0, y), colour::gold, line.c_str(), leftW) + S(8);
-    }
-    const bool animating = w.busy;
+    // What is happening, or what happened.
+    const float rowsTop = size.y - S(34) - S(ds::compact);
     if (!w.status.empty()) {
         float tx = x0;
         if (w.busy) {
-            spinner(dl, ImVec2(x0 + S(9), y + S(10)), S(8), colour::gold);
+            drawSpinner(dl, ImVec2(x0 + S(9), y + S(10)), S(8), colour::gold, S(2.2f));
+            tx += S(28);
+        } else if (w.celebrate || allPassed) {
+            drawBadge(dl, ImVec2(x0 + S(9), y + S(10)), S(9), Badge::Ok);
             tx += S(28);
         }
-        drawText(dl, fonts.inter400, 14, ImVec2(tx, y), w.busy ? colour::text : colour::secondary, w.status.c_str(), leftW - (tx - x0));
+        std::vector<std::string> lines = wrapText(fonts.inter400, ds::bodySm, w.status.c_str(), leftW - (tx - x0));
+        if (lines.size() > 2) {
+            lines.resize(2);
+            lines[1] = clipText(fonts.inter400, ds::bodySm, (lines[1] + "...").c_str(), leftW - (tx - x0));
+        }
+        for (size_t i = 0; i < lines.size(); ++i) {
+            drawTextMid(dl, fonts.inter400, ds::bodySm, tx, y + S(10) + S(21) * static_cast<float>(i), w.busy ? colour::text : colour::secondary, lines[i].c_str());
+        }
     }
 
-    const float panelX = x0 + leftW + S(44);
-    checksPanel(dl, ImVec2(panelX, S(34)), ImVec2(size.x - S(56), size.y - S(34)));
-
-    // Close: refused while a step is running, as the window's own close was (Esc does the same).
-    if (button("Close", ImVec2(x0 + leftW - S(104), S(34) - S(3)), ImVec2(S(104), S(40)), "Close", ButtonKind::Outline, true).pressed) {
-        w.pendingClose = true;
+    // The same steps one at a time, along the bottom of the column.
+    {
+        const float h = S(ds::compact);
+        float x = x0;
+        const float ry = std::max(y + S(52), rowsTop);
+        const char* labels[4] = {"Find my game", "Prepare data", "Set up network", "Check again"};
+        const float gap = S(8), bw = (leftW - 3 * gap) / 4.0f;  // four equal buttons across the column
+        for (int i = 0; i < 4; ++i) {
+            bool enabled = !w.busy;
+            if (i == 2 && w.networkLeftRunning) enabled = false;
+            if ((i == 1 || i == 2) && !usable) enabled = false;
+            if (button((std::string("##one") + std::to_string(i)).c_str(), ImVec2(x, ry), ImVec2(bw, h), labels[i], ButtonKind::Outline, enabled).pressed) {
+                if (i == 0) {
+                    w.view = View::Checks;
+                    startFind();
+                } else if (i == 1) {
+                    startPrepare(L"Preparing the game data: this can take a while. Keep this window open\x2026");
+                } else if (i == 2) {
+                    run(Job::Network, L"Waiting for the administrator network setup to finish\x2026");
+                } else {
+                    checkNow();
+                }
+            }
+            x += bw + gap;
+        }
     }
-    return animating;
+
+    const float panelX = x0 + leftW + gutter;
+    checksPanel(dl, ImVec2(panelX, top), ImVec2(size.x - S(ds::margin), size.y - top));
+
+    // A finished guided run hands over to Home with Play focused after a moment (the marks above show everything done).
+    if (w.celebrate && !w.preview && ImGui::GetTime() - w.celebrateAt > 1.6) w.playRequest = true;
+    return w.busy || w.celebrate;
 }
 
 }  // namespace d1l_wizard
