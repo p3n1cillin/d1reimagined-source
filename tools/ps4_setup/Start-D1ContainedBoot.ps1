@@ -347,6 +347,8 @@ if ($NoServers) {
     # With an activity host, the game must not start before it listens: a cold host can finish its codec
     # setup after the client reaches the title screen, and pressing X then gives error Currant. The host
     # gets a longer deadline (a first start can be slow) and a progress line says why the start waits.
+    # 600 s is a judgement, not a measurement: on the lab PC the host listened 6-8 s after the other servers
+    # (runs 20261206-204407 and sa39), and a tester's first start on a slower disk can take minutes.
     $deadline = (Get-Date).AddSeconds($(if ($ActivityHost) { 600 } else { 240 }))
     $ahMessage = "The activity host did not start listening on ${LabIp}:4110; see $(Join-Path $out 'activity-host.log') and activity-host.err.log"
     $ahWaitNoted = $false
@@ -366,7 +368,10 @@ if ($NoServers) {
         if (@($winServers | Where-Object HasExited).Count) { Stop-WinServers; throw 'Windows servers did not become ready' }
         if ((Get-Date) -gt $deadline) {
             Stop-WinServers
-            if ($ActivityHost -and -not $ahListening) { throw $ahMessage }
+            # Blame the activity host only when the other servers were up and it alone was missing.
+            $othersUp = @($listen | Where-Object { $_.LocalAddress -eq $LabIp -and $_.LocalPort -eq 443 }).Count -and
+                        @($listen | Where-Object { $_.LocalAddress -eq '127.0.0.1' -and $_.LocalPort -eq 31313 }).Count
+            if ($ActivityHost -and -not $ahListening -and $othersUp) { throw $ahMessage }
             throw 'Windows servers did not become ready'
         }
     } until ($ready)
