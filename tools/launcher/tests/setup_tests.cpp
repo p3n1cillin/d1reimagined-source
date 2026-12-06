@@ -347,6 +347,48 @@ int main() {
         EXPECT(!nextStepHint(NextStep::FindGame).empty() && !nextStepHint(NextStep::Unknown).empty());
     }
 
+    // What fixes a failed check, and the plain sentence for it.
+    EXPECT(fixActionFor("pwsh") == FixAction::InstallPowerShell && fixActionFor("game") == FixAction::FindGame);
+    EXPECT(fixActionFor("manifest") == FixAction::PrepareData && fixActionFor("eboot_elf") == FixAction::PrepareData);
+    EXPECT(fixActionFor("network") == FixAction::SetupNetwork && fixActionFor("eboot_pin") == FixAction::ChooseFolder);
+    EXPECT(fixActionFor("emulator") == FixAction::None && fixActionFor("future_check") == FixAction::None);
+    EXPECT(!fixActionLabel(FixAction::SetupNetwork).empty() && fixActionLabel(FixAction::None).empty());
+    for (const char* id : {"pwsh", "game", "eboot_pin", "param_sfo", "packages", "manifest", "eboot_elf", "emulator", "emulator_config", "servers", "network"}) {
+        const std::string s = plainProblem(id);
+        EXPECT(!s.empty() && s.back() == '.' && s.find('\n') == std::string::npos);  // one sentence
+    }
+    EXPECT(plainProblem("future_check").empty());
+
+    // The guided run: what it does next, never repeating a job that did not fix its step.
+    {
+        const auto ok = [](const char* id) { return CheckResult{id, true, "", ""}; };
+        const auto bad = [](const char* id) { return CheckResult{id, false, "", ""}; };
+        const std::vector<CheckResult> none;
+        GuidedProgress gp;
+        EXPECT(guidedNext(none, false, true, gp) == GuidedDo::NeedsPowerShell);
+        EXPECT(guidedNext(none, true, false, gp) == GuidedDo::Find);
+        gp.findTried = true;
+        EXPECT(guidedNext(none, true, false, gp) == GuidedDo::NeedsGame);
+        EXPECT(guidedNext(none, true, true, gp) == GuidedDo::Check);
+        gp.checked = true;
+        const std::vector<CheckResult> needData = {ok("pwsh"), ok("game"), bad("manifest"), bad("eboot_elf"), bad("network")};
+        EXPECT(guidedNext(needData, true, true, gp) == GuidedDo::Prepare);
+        gp.prepareTried = true;
+        EXPECT(guidedNext(needData, true, true, gp) == GuidedDo::NeedsData);
+        const std::vector<CheckResult> needNet = {ok("pwsh"), ok("game"), ok("manifest"), ok("eboot_elf"), bad("network")};
+        EXPECT(guidedNext(needNet, true, true, gp) == GuidedDo::Network);
+        gp.networkTried = true;
+        EXPECT(guidedNext(needNet, true, true, gp) == GuidedDo::NeedsNetwork);
+        const std::vector<CheckResult> done = {ok("pwsh"), ok("game"), ok("manifest"), ok("eboot_elf"), ok("network"), bad("emulator_config")};
+        EXPECT(guidedNext(done, true, true, gp) == GuidedDo::Done);  // a session start writes emulator_config
+        EXPECT(guidedNext({bad("emulator")}, true, true, gp) == GuidedDo::NeedsRelease);
+        EXPECT(guidedStepDone(needNet, GuidedStep::FindGame) && guidedStepDone(needNet, GuidedStep::PrepareData));
+        EXPECT(!guidedStepDone(needNet, GuidedStep::Network) && !guidedStepDone(needNet, GuidedStep::Verify));
+        EXPECT(!guidedStepDone(needData, GuidedStep::PrepareData) && guidedStepDone(done, GuidedStep::Verify));
+        EXPECT(!guidedStepDone(none, GuidedStep::FindGame));
+        EXPECT(!guidedStepDone({ok("pwsh")}, GuidedStep::FindGame) && !guidedStepDone({ok("pwsh")}, GuidedStep::Network));  // not in the results: not done
+    }
+
     // Free disk space: a warning below 1 GiB, none at or above.
     EXPECT(lowDiskWarning(kLowDiskBytes, "D:").empty() && lowDiskWarning(5ull << 30, "D:").empty());
     {

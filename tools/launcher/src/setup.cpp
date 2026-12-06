@@ -547,6 +547,90 @@ std::string nextStepHint(NextStep s) {
     return "Setup has not been checked yet.";
 }
 
+FixAction fixActionFor(std::string_view id) {
+    if (id == "pwsh") return FixAction::InstallPowerShell;
+    if (id == "game") return FixAction::FindGame;
+    if (id == "eboot_pin" || id == "param_sfo" || id == "packages") return FixAction::ChooseFolder;
+    if (id == "manifest" || id == "eboot_elf") return FixAction::PrepareData;
+    if (id == "network") return FixAction::SetupNetwork;
+    return FixAction::None;
+}
+
+std::string fixActionLabel(FixAction a) {
+    switch (a) {
+    case FixAction::InstallPowerShell: return "Install PowerShell 7";
+    case FixAction::FindGame: return "Find my game";
+    case FixAction::ChooseFolder: return "Choose folder";
+    case FixAction::PrepareData: return "Prepare";
+    case FixAction::SetupNetwork: return "Set up";
+    case FixAction::None: break;
+    }
+    return {};
+}
+
+std::string plainProblem(std::string_view id) {
+    static const struct {
+        std::string_view id, sentence;
+    } kSentences[] = {
+        {"pwsh", "PowerShell 7 is missing, and Destiny needs it to run its checks."},
+        {"game", "Destiny cannot see your game dump yet."},
+        {"eboot_pin", "This copy of the game is not the supported version (update 01.33)."},
+        {"param_sfo", "The folder you chose does not look like a Destiny dump."},
+        {"packages", "The dump has no packages folder with the game files."},
+        {"manifest", "The game data has not been prepared yet."},
+        {"eboot_elf", "The game's executable has not been prepared yet."},
+        {"emulator", "The emulator that comes with this release is missing."},
+        {"emulator_config", "The emulator's settings file is not ready."},
+        {"servers", "The local game servers that come with this release are missing."},
+        {"network", "The private game network is not set up yet."}};
+    for (const auto& s : kSentences) {
+        if (s.id == id) return std::string(s.sentence);
+    }
+    return {};
+}
+
+bool guidedStepDone(const std::vector<CheckResult>& checks, GuidedStep step) {
+    if (checks.empty()) return false;
+    const auto anyFailed = [&](std::initializer_list<const char*> ids) {
+        for (const char* id : ids) {
+            if (checkFailed(checks, id)) return true;
+        }
+        return false;
+    };
+    const auto has = [&](const char* id) {
+        for (const CheckResult& c : checks) {
+            if (c.id == id) return true;
+        }
+        return false;
+    };
+    // A step is done only when its own checks are in the results and none of them failed.
+    switch (step) {
+    case GuidedStep::FindGame: return has("game") && !anyFailed({"game", "eboot_pin", "param_sfo", "packages"});
+    case GuidedStep::PrepareData:
+        return has("manifest") && has("eboot_elf") && !anyFailed({"game", "eboot_pin", "param_sfo", "packages", "manifest", "eboot_elf"});
+    case GuidedStep::Network: return has("network") && !anyFailed({"network"});
+    case GuidedStep::Verify: return nextStepFor(checks, true) == NextStep::Play;
+    }
+    return false;
+}
+
+GuidedDo guidedNext(const std::vector<CheckResult>& checks, bool pwshFound, bool dumpUsable, const GuidedProgress& tried) {
+    if (!pwshFound) return GuidedDo::NeedsPowerShell;
+    if (!dumpUsable) return tried.findTried ? GuidedDo::NeedsGame : GuidedDo::Find;
+    if (!tried.checked || checks.empty()) return GuidedDo::Check;
+    switch (nextStepFor(checks, true)) {
+    case NextStep::InstallPowerShell: return GuidedDo::NeedsPowerShell;
+    case NextStep::FindGame: return GuidedDo::NeedsGame;
+    case NextStep::PrepareData: return tried.prepareTried ? GuidedDo::NeedsData : GuidedDo::Prepare;
+    case NextStep::SetupNetwork: return tried.networkTried ? GuidedDo::NeedsNetwork : GuidedDo::Network;
+    case NextStep::FixRelease: return GuidedDo::NeedsRelease;
+    case NextStep::Play: return GuidedDo::Done;
+    case NextStep::Unknown:
+    case NextStep::None: break;
+    }
+    return GuidedDo::Check;
+}
+
 std::string lowDiskWarning(unsigned long long freeBytes, std::string_view drive) {
     if (freeBytes >= kLowDiskBytes) return {};
     const unsigned long long mb = freeBytes / (1024ull * 1024ull);
