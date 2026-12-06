@@ -175,6 +175,10 @@ the file if it is missing, and leaves every other setting as it is:
   `shadnet_password` `d1-local`, so the emulator signs in to the local shadNet server. The password only protects
   the bundled local server on your own PC. Other users and keys stay; a missing file is created with the
   emulator's default users.
+- the folders `bin\shadPS4\user\home\1000` to `1003` (with `savedata`, `trophy` and `inputs`) are created if
+  `home\1000` is missing. Without them, a fresh emulator first asks a "Save Migration" question (copy, move or do
+  nothing with saves from an older shadPS4) and waits for an answer before the game starts, sometimes behind other
+  windows. Creating them is the same as answering "Do nothing": saves from another shadPS4 stay where they are.
 
 They are set again at every start, so a different value for one of these that you choose inside the
 emulator does not stay. If `config.json` or `users.json` is not valid JSON, the session stops and says so: delete the file
