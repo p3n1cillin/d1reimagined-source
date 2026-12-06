@@ -188,7 +188,7 @@ $blocks = @(Get-NetFirewallRule -PolicyStore ActiveStore -Direction Outbound -Ac
 if (-not $blocks.Count) { Stop-Run 2 'd1-two-clients: no enabled outbound block for the exact emulator executable' }
 $labAddr = Get-NetIPAddress -IPAddress $labIp -AddressFamily IPv4 -ErrorAction SilentlyContinue
 $nic = if ($labAddr) { Get-NetAdapter -InterfaceIndex $labAddr.InterfaceIndex -IncludeHidden } else { $null }
-if (-not $nic -or $nic.InterfaceDescription -notlike 'Microsoft KM-TEST Loopback Adapter*') { Stop-Run 2 "d1-two-clients: $labIp is not on the virtual lab adapter" }
+if (-not $nic -or -not ($nic.ComponentID -eq '*msloop' -or $nic.InterfaceDescription -like 'Microsoft KM-TEST Loopback Adapter*')) { Stop-Run 2 "d1-two-clients: $labIp is not on the virtual lab adapter" }
 
 $stamp = [DateTime]::UtcNow.ToString('yyyyMMdd-HHmmss')
 $emuProcs = @()

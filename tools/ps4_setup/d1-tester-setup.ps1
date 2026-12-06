@@ -294,7 +294,7 @@ function Get-NetworkProblems {
     if (-not $blocks.Count) { $p.Add('enabled outbound block for the exact emulator, all profiles') }
     $labAddr = Get-NetIPAddress -IPAddress $LabIp -AddressFamily IPv4 -ErrorAction SilentlyContinue
     $nic = if ($labAddr) { Get-NetAdapter -InterfaceIndex $labAddr.InterfaceIndex -IncludeHidden -ErrorAction SilentlyContinue } else { $null }
-    if (-not ($nic -and $nic.InterfaceDescription -like 'Microsoft KM-TEST Loopback Adapter*')) { $p.Add("lab address $LabIp on the virtual KM-TEST adapter") }
+    if (-not ($nic -and ($nic.ComponentID -eq '*msloop' -or $nic.InterfaceDescription -like 'Microsoft KM-TEST Loopback Adapter*'))) { $p.Add("lab address $LabIp on the virtual KM-TEST adapter") }
     if ($labAddr -and @(Get-NetRoute -InterfaceIndex $labAddr.InterfaceIndex -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue).Count) { $p.Add('lab adapter has no default route') }
     if ($blocks.Count) {
         $ranges = @(foreach ($b in $blocks) { ($b | Get-NetFirewallAddressFilter).RemoteAddress }) | Sort-Object -Unique

@@ -185,7 +185,7 @@ $target = if ($LabIp) { $LabIp } else { '127.0.0.1' }
 if ($LabIp) {
     $labAddr = Get-NetIPAddress -IPAddress $LabIp -AddressFamily IPv4 -ErrorAction SilentlyContinue
     $nic = if ($labAddr) { Get-NetAdapter -InterfaceIndex $labAddr.InterfaceIndex -IncludeHidden } else { $null }
-    Check 'lab address on the virtual KM-TEST adapter' ([bool]$nic -and $nic.InterfaceDescription -like 'Microsoft KM-TEST Loopback Adapter*') ([ordered]@{ alias = $labAddr.InterfaceAlias; description = $nic.InterfaceDescription })
+    Check 'lab address on the virtual KM-TEST adapter' ([bool]$nic -and ($nic.ComponentID -eq '*msloop' -or $nic.InterfaceDescription -like 'Microsoft KM-TEST Loopback Adapter*')) ([ordered]@{ alias = $labAddr.InterfaceAlias; description = $nic.InterfaceDescription })
     $labRoutes = @(if ($labAddr) { Get-NetRoute -InterfaceIndex $labAddr.InterfaceIndex -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue })
     Check 'lab adapter has no default route' ($labRoutes.Count -eq 0) $labRoutes.Count
     $blockRanges = @(foreach ($b in $blocks) { ($b | Get-NetFirewallAddressFilter).RemoteAddress }) | Sort-Object -Unique
