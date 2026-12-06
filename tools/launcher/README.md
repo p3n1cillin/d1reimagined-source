@@ -31,8 +31,15 @@ of the game is in the zip.
 
 1. Unzip anywhere and run `Destiny.exe`. With no game dump set, the **Setup** screen opens by itself and looks for the
    dump (it is also the **Setup** tile and the status pill at the top right of the home screen, to run it again).
-   The home screen and Setup show **one** primary button, the next step from the failing checks (`d1l::nextStepFor`):
+   The home screen shows **one** primary button, the next step from the failing checks (`d1l::nextStepFor`):
    **Find your game**, **Prepare game data**, **Set up the network (needs admin once)**, then **Play**.
+   **Set up everything** (the big button at the top of Setup) does those steps in order and stops when one needs the tester:
+   it finds the game (`-FindGame`), runs **Prepare game data** (`-MakeManifest`), then the network setup (`d1-lab-net.cmd`, one
+   Windows administrator prompt), then checks again; a row of four marks (Find your game, Prepare game data, Set up the network,
+   Check everything) shows done, running and needs-you. Each step never repeats in one run (`d1l::guidedNext`), so a step that
+   did not work stops the run with a plain sentence instead of looping. When every check passes, Setup closes by itself and the
+   home screen opens with **Play** focused. Each step also has its own button (**Find my game**, **Prepare data**, **Set up
+   network**, **Check again**) and its own **Fix** button on the failing check.
 2. **Find my game** runs `d1-tester-setup.ps1 -FindGame -Json` (`tools/ps4_setup/d1-find-game.ps1`): the folder above the
    release, the Desktop, Downloads and Documents, then fixed and removable drives, depth about 3, at most about 20 s, never
    a network or CD drive. It returns `{"candidates":[{"path","title_id","version","region","supported","reason"}],"searched":[...],"timed_out":bool}`.
@@ -48,8 +55,11 @@ of the game is in the zip.
    while, the window stays responsive). Before it, the data folder's drive is checked: under 1 GB free shows a warning.
 4. **Set up the network (needs admin once)** appears when the network check fails. It runs `tools\ps4_setup\d1-lab-net.cmd`
    with the Windows administrator prompt (you approve it), waits, then checks again. Destiny.exe never elevates itself; in a tester release the Setup window can start tools\ps4_setup\d1-lab-net.cmd as administrator through Windows' own UAC prompt, only when the tester presses "Set up network (administrator)".
-5. If PowerShell 7 is missing the window shows `winget install --id Microsoft.PowerShell` to copy, and **How to install**
-   shows it in a message with the download page (https://aka.ms/powershell) to open. Install it, restart Destiny. The launcher does not run it for you.
+5. If PowerShell 7 is missing, the primary button becomes **Install PowerShell 7**. With `winget` on the PC it opens a visible console
+   that runs `winget install --id Microsoft.PowerShell -e --source winget` (it may ask a question; a failure keeps the console open
+   to read) and, when that console ends, Setup finds `pwsh.exe` again (also under `%ProgramFiles%\PowerShell\7`, which this
+   process' PATH does not list yet) and checks everything by itself. Without `winget` it opens the download page (https://aka.ms/powershell)
+   and says so. Destiny.exe elevates nothing for this: `winget` asks Windows itself if it needs to.
 6. When every row passes, close the Setup screen (Esc) and press **Play** on **Orbit** or **Mission 1** (the last session you
    started is selected next time; it is kept in `%APPDATA%\d1reimagined\launcher-state.txt`). In tester mode
    **The Tower** is greyed out ("Coming later").
@@ -70,6 +80,12 @@ resizable (960x600 at least; the layout scales with the window), per-monitor DPI
 only when something changes (input, the timer, the clock once a minute; about 30 frames a second while a tile
 grows or a spinner turns).
 
+- **Design system** (`src/ui_draw.h`, namespaces `ds` and `colour`): one 8 px spacing scale, a type scale (display 56,
+  title 40, heading 22, subhead 17, body 16, small 14, caption 13), three control heights (52, 44, 36), three corner radii
+  and the colours (white at low alpha over the gradient, cream for the primary action, gold for kickers and fixes). Text is
+  placed by the middle of its capital letters (`drawTextMid`, `drawTextCentre`, `drawTextIn`), so labels in buttons, pills,
+  tiles, rows and keycaps are optically centred; paragraphs are wrapped and centred by `drawParagraph`. The layout is written for
+  1280x720 and scales with the window (960x600 at least, any size and display scale above it).
 - **Home**: a dark gradient window. Top: the project logo, "D1 Reimagined", a pill ("Tester release <version>",
   read from the release's `RELEASE.txt`; "Developer checkout" otherwise), then on the right a status pill ("Setup
   complete" or "Setup needed", from the last setup check; tester release only), the gear (Settings) and the clock.
@@ -77,14 +93,18 @@ grows or a spinner turns).
   selected tile is larger with a cream border, and below it the hero (kicker, title, text, **Play** and **Options**;
   The Tower shows a disabled "Coming later" in a tester release). The footer shows the build, the Discord status
   (`D1_DISCORD` in `launcher.env`) and the keys. Keys: left/right choose, Enter plays, Tab walks the buttons.
-- **Setup**: two columns. Left: the first-time-setup text, **Game dump** and **Data folder** boxes with Browse
-  buttons, **Check again**, **Prepare game data** and **Set up network (administrator)** when the checks ask for
-  them, the PowerShell 7 hint and a status line. Right: the **Checks** panel, one row per check with a plain label
-  (PowerShell 7, Game dump, Game executable, ...), what was found and the fix. Esc or Close leaves it; not while a
-  step is running.
+- **Setup**: two columns. Left: the first-time-setup text, the primary button (**Set up everything**, **Install PowerShell 7**
+  or **Go to Play**), the four steps, **Game dump** and **Data folder** boxes with Browse buttons, a status line and the four
+  single-step buttons. Right: the **Checks** panel: the failing checks first, each with its plain label, one plain sentence, the one
+  button that fixes it where the launcher can (Install PowerShell 7, Find my game, Choose folder, Prepare, Set up) and **Details** (what
+  the script found and its fix text, with **Copy**); the passing ones below, one line each. Esc or Close leaves it; not while a step is
+  running.
 - **Starting**: while the files are checked and the game starts, a progress screen with the last status line and
   **Cancel** (the same stop as closing the window).
-- **Settings** is still the classic Windows window, opened from the gear or **Options**.
+- **Settings**: three tabs (Display, Controls, Keys) in the same look, opened from the gear or **Options**; **Save** writes the files
+  described under "Settings" below, **Cancel** or Esc leaves without saving.
+- **Messages**: what used to be Windows message boxes (a start that failed, the bug report written, a step still running) are
+  dialogs in the same look, with **Copy details** for the long ones; Enter or Esc presses the main button.
 
 The logo is drawn with `ImDrawList` from the same geometry as `branding/logo.svg` (a vector recreation of the Discord server's logo, pending the original file; see [branding/README.md](../../branding/README.md)) and is also the exe, taskbar and window icon (`branding/logo.ico`, embedded by `src/destiny.rc`).
 
@@ -115,7 +135,7 @@ so keep it inside the checkout (or set `D1_REPO` to it). A shortcut works from a
 | `Destiny.exe --mission1` | at once: A Guardian Rises, hand-played |
 | `Destiny.exe --tower` | at once: the Tower, by the route lab run ec1 proved |
 | `Destiny.exe --dry-run [--orbit \| --mission1 \| --tower]` | prints the exact commands each session would run (all three by default), starts nothing |
-| `Destiny.exe --snapshot <folder> [--size WxH[,WxH...]] [--scale 1.0|1.5]` | draws every screen from fixed sample data into one PNG each (`<screen>_<W>x<H>[@<scale>x].png`) and exits 0; no window is shown, no session starts, and `paths.json`, `launcher.env` and your dump are not read or written. `--size` is the window in pixels at 100% (several, comma separated: `1280x720,960x600,1920x1080`), `--scale` the display scale (the PNG is size x scale pixels). It is how the design is reviewed. |
+| `Destiny.exe --snapshot <folder> [--size WxH[,WxH...]] [--scale 1.0\|1.5]` | draws every screen from fixed sample data into one PNG each (`<screen>_<W>x<H>[@<scale>x].png`) and exits 0; no window is shown, no session starts, and `paths.json`, `launcher.env` and your dump are not read or written. `--size` is the window in pixels at 100% (several, comma separated: `1280x720,960x600,1920x1080`), `--scale` the display scale (the PNG is size x scale pixels). It is how the design is reviewed. |
 
 The sessions, and the scripts behind each (all in `tools/launcher/Start-D1Session.ps1`):
 
@@ -151,7 +171,7 @@ The log is `%LOCALAPPDATA%\d1reimagined\destiny-launcher.log`; the lab's own run
 
 ## Settings
 
-The Settings window writes `%APPDATA%/d1reimagined/launcher.env`, next to the lab's `paths.json`: one
+The Settings screen writes `%APPDATA%/d1reimagined/launcher.env`, next to the lab's `paths.json`: one
 `D1_KEY=VALUE` line per emulator knob (an empty value unsets the knob), and three launcher-only keys,
 `D1_LAUNCHER_WIDTH`, `D1_LAUNCHER_HEIGHT` (the render size) and `D1_LAUNCHER_TOWER_NPCS`, which are not passed on.
 `Start-D1Session.ps1` gives the emulator knobs to `d1-full-game.ps1` as the optional (`?`) lines of a generated
@@ -216,11 +236,12 @@ keeps a line for it, for a settings value that was ignored, and for a restore th
 | File | |
 |---|---|
 | `src/destiny_main.cpp` | the window and frame loop, the checks, the job object, the game-window watch, `--dry-run` |
-| `src/home_ui.cpp`, `src/setup_wizard.cpp` | the home and progress screens, the Setup screen and its worker threads (find the dump, prepare, network) |
+| `src/home_ui.cpp`, `src/setup_wizard.cpp` | the home and progress screens, the Setup screen and its worker threads (find the dump, prepare, network, install PowerShell, the guided run) |
+| `src/snapshot.cpp` | `--snapshot`: every screen from sample data into PNG files (WIC), no window shown |
 | `src/bug_report.cpp`, `src/report.cpp` | the bug report: the Windows side (files, Desktop) and the portable core (redaction, exclusion list, zip) |
-| `src/ui_draw.cpp`, `src/ui_gfx.cpp`, `src/destiny.rc` | drawing helpers (gradient, mark, icons, buttons), the Direct3D 11 surface, the embedded fonts |
+| `src/ui_draw.cpp`, `src/ui_controls.cpp`, `src/ui_gfx.cpp`, `src/destiny.rc` | the design system and drawing helpers (gradient, mark, icons, text, buttons, pills), the form controls and message dialog, the Direct3D 11 surface, the embedded fonts |
 | `third_party/` | Dear ImGui (MIT) and the Inter and Space Grotesk fonts (SIL OFL 1.1), unmodified, with their licences |
-| `src/destiny_settings.cpp` | the Settings window (the classic Windows window, opened from the gear) |
+| `src/destiny_settings.cpp` | the Settings screen (opened from the gear) |
 | `src/session.cpp`, `src/bindings.cpp`, `src/json.cpp` | the portable core (`include/d1l/`), unit tested |
 | `Start-D1Session.ps1` | chooses and runs the lab scripts for a session (`-DryRun` prints, starts nothing) |
 | `src/file_guard.cpp` | the session's changes to the emulator's files, and their restore |
