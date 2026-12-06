@@ -129,7 +129,7 @@ exists but stream K's replay did not cover the world.
 | Tenebrous Tunnels | 225 | quest | `quest_apollo` | generated | none (start-only stub) | – | none |
 | Shadows at Twilight | 226 | quest (solo) | `pvp_city_defense_carbon` | generated | none (start-only stub) | – | none |
 | Entropy's Pinnacle | 227, 228, 535 | quest | `quest_catalyst` | generated | none (start-only stub) | – | none |
-| Hangar Stakes | 229 | credits | `cine_hangar` | cross-checked | written | 1/1, ends | none |
+| Hangar Stakes | 229 | credits | `cine_hangar` | cross-checked | written | 1/1, ends | whole in game, launched by the client from the Director and ended on its own cinematic incidents, no lab assist in its part of the run (one run, dc166c, 6 Dec; build 56578, emulator fork d1 5fc3a74b) |
 | Lost to Light | 230, 238, 239, 537, 594 | cinematic | `mission_deja` | cross-checked | none | – | none |
 | The Coming War | 234, 235, 236, 536, 593 | cinematic | `mission_darksnow` | cross-checked | written | 7/7, ends | in game, 5 Dec: the launch gate needs player flag 435 (pg235a1, pg235a2); with it, wh235b ran phases 0 and 1, then the emulator ended on a Vulkan device loss; retry pending |
 | Dread Patrol | 237 | quest | `quest_deadflower` | cross-checked | none | – | none |
@@ -479,26 +479,27 @@ Every index is grouped by kind and state. Per-index evidence, next step and arch
 | cinematic / works in game | 3 | 165, 167, 186 |
 | cinematic / offline only | 4 | 195, 206, 230, 234 |
 | cinematic / stub | 5 | 231, 233, 382, 384, 386 |
-| credits / offline only | 1 | 229 |
+| credits / works in game | 1 | 229 |
 | credits / stub | 7 | 163, 232, 385, 570-572, 652 |
 | crucible / offline only | 35 | 131-159, 374-379 |
 | crucible / stub | 88 | 98-130, 343-373, 400-423 |
 | patrol / offline only | 9 | 9-11, 93-97, 424 |
 | patrol / stub | 1 | 8 |
-| quest / offline only | 1 | 213 |
+| quest / partial | 1 | 213 |
 | quest / stub | 37 | 222, 225-228, 237, 243-253, 256-258, 261-267, 339, 457-460, 535, 539, 541, 543-544 |
 | raid / partial | 4 | 12, 15, 160, 380 |
 | raid / offline only | 13 | 13-14, 16, 161, 381, 619-626 |
-| social / offline only | 20 | 0-7, 39-40, 162, 383, 397-399, 550-554 |
-| story / partial | 33 | 164, 166, 168, 170, 172, 174, 176, 178, 180, 182, 184, 187, 189, 191, 193, 196, 198, 200, 202, 204, 207, 209, 211, 214, 216, 218, 220, 223, 235, 241, 275, 277, 606 |
-| story / offline only | 120 | 169, 171, 173, 175, 177, 179, 181, 183, 185, 188, 190, 192, 194, 197, 199, 201, 203, 205, 208, 210, 212, 215, 217, 219, 221, 224, 236, 238-240, 242, 254-255, 259-260, 268-274, 276, 278-279, 387-396, 520-534, 536-538, 540, 542, 545-549, 578-605, 607-618 |
+| social / partial | 2 | 0-1 |
+| social / offline only | 18 | 2-7, 39-40, 162, 383, 397-399, 550-554 |
+| story / partial | 34 | 164, 166, 168, 170, 172, 174, 176, 178, 180, 182, 184, 187, 189, 191, 193, 196, 198, 200, 202, 204, 207, 209, 211, 214, 216, 218, 220, 223, 235, 241, 275, 277, 389, 606 |
+| story / offline only | 119 | 169, 171, 173, 175, 177, 179, 181, 183, 185, 188, 190, 192, 194, 197, 199, 201, 203, 205, 208, 210, 212, 215, 217, 219, 221, 224, 236, 238-240, 242, 254-255, 259-260, 268-274, 276, 278-279, 387-388, 390-396, 520-534, 536-538, 540, 542, 545-549, 578-605, 607-618 |
 | story / stub | 5 | 573-577 |
 | strike / partial | 18 | 78-86, 90-92, 288, 291, 294, 297, 555, 561 |
 | strike / offline only | 191 | 17-26, 41-70, 72-77, 87-89, 289-290, 292-293, 295-296, 300, 302-310, 340-341, 426-456, 462-482, 484-504, 506-519, 556-560, 562-569, 628-651 |
 | strike / stub | 6 | 71, 425, 461, 483, 505, 627 |
 | strike-playlist / offline only | 33 | 280-287, 298-299, 301, 311-331, 342 |
 
-Activity counts: works in game 3, partial 55, offline only 443, stub 152, missing 0. Total 653.
+Activity counts: works in game 4, partial 59, offline only 438, stub 152, missing 0. Total 653.
 
 
 ## Summary counts
