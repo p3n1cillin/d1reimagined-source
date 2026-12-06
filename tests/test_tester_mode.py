@@ -949,8 +949,11 @@ class SplitDump(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             lay = self.build(tmp, 'CUSA00219', update_name='-other')
             c = self.checks(lay, D1_GAME=str(lay.update))
-            self.assert_passes(c, 'CUSA00219')
-            self.assertIn("rename", c['param_sfo']['detail'].lower())
+            self.assertTrue(c['game']['ok'] and c['eboot_pin']['ok'] and c['packages']['ok'], c)
+            # an update folder the emulator would not overlay fails the check, with the exact rename as the fix
+            self.assertFalse(c['param_sfo']['ok'], c['param_sfo'])
+            self.assertIn("overlays an update only when it is named", c['param_sfo']['detail'])
+            self.assertIn("-UPDATE", c['param_sfo']['fix'])
 
     def test_a_parent_with_one_base_and_one_update_of_any_names_passes_with_the_rename_note(self):
         for title in ('CUSA00219', 'CUSA00568'):
@@ -962,10 +965,10 @@ class SplitDump(unittest.TestCase):
                 lay.game.rename(parent / 'basefolder')
                 lay.update.rename(parent / 'patchfolder')
                 c = self.checks(lay, D1_GAME=str(parent))
-                self.assert_passes(c, title)
-                d = c['param_sfo']['detail']
-                self.assertIn("Rename the update folder 'patchfolder' to 'basefolder-UPDATE'", d)
-                self.assertIn('nothing was renamed for you', d)
+                self.assertTrue(c['eboot_pin']['ok'] and c['packages']['ok'], c)
+                self.assertFalse(c['param_sfo']['ok'], c['param_sfo'])
+                self.assertIn("Rename the update folder 'patchfolder' to 'basefolder-UPDATE'", c['param_sfo']['fix'])
+                self.assertIn('RenameUpdate', c['param_sfo']['fix'])
                 # nothing moved or was created
                 self.assertEqual(sorted(x.name for x in parent.iterdir()), ['DUMP_A', 'basefolder', 'patchfolder'])
 
@@ -1010,6 +1013,94 @@ class SplitDump(unittest.TestCase):
         self.assertIn("Check 'update folder named for the emulator' $false", text)
         r = pwsh(['-Command', "$e = $null; [void][Management.Automation.Language.Parser]::ParseFile('%s', [ref]$null, [ref]$e); $e.Count" % BOOT], dict(os.environ))
         self.assertEqual(r.stdout.strip(), '0', r.stdout + r.stderr)
+
+    def rename_run(self, lay, **env):
+        return pwsh(['-File', str(TESTER_SETUP), '-RenameUpdate'], lay.env(**env))
+
+    def test_rename_update_renames_a_non_overlay_name_and_nothing_else(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = self.build(tmp, 'CUSA00568', update_name='-other')
+            before = sorted(x.name for x in lay.game.parent.iterdir())
+            r = self.rename_run(lay)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn('renamed', r.stderr)
+            after = sorted(x.name for x in lay.game.parent.iterdir())
+            self.assertEqual(after, sorted(n.replace(lay.game.name + '-other', lay.game.name + '-UPDATE') for n in before))
+            c = self.checks(lay)
+            self.assertTrue(c['param_sfo']['ok'] and c['eboot_pin']['ok'], c)
+
+    def test_rename_update_refuses_without_changing_anything(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            # an overlay name already: nothing to do
+            lay = self.build(tmp, 'CUSA00568', update_name='-patch')
+            r = self.rename_run(lay)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertTrue(lay.update.is_dir())
+        with tempfile.TemporaryDirectory() as tmp:
+            # the target name is taken
+            lay = self.build(tmp, 'CUSA00568', update_name='-other')
+            (lay.game.parent / (lay.game.name + '-UPDATE')).mkdir()
+            r = self.rename_run(lay)
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn('already exists', r.stderr)
+            self.assertTrue(lay.update.is_dir())
+        with tempfile.TemporaryDirectory() as tmp:
+            # a merged dump is not split
+            r = self.rename_run(Layout(tmp))
+            self.assertNotEqual(r.returncode, 0)
+            self.assertIn('not a split dump', r.stderr)
+
+    def test_rename_with_the_update_folder_as_the_saved_game_path_repoints_it_at_the_base(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = self.build(tmp, 'CUSA00568', update_name='-other')
+            cfg = Path(tmp) / 'cfg' / 'paths.json'
+            cfg.parent.mkdir(parents=True, exist_ok=True)
+            before = '{\n  "root" : "X:/keep/me",\n  "game":   "%s",\n  "extra": [1, 2]\n}\n' % str(lay.update).replace('\\', '/')
+            cfg.write_bytes(before.encode('utf-8'))
+            env = lay.env()
+            del env['D1_GAME']                      # the game path comes from paths.json only
+            r = pwsh(['-File', str(TESTER_SETUP), '-RenameUpdate'], env)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertFalse(lay.update.exists())
+            after = cfg.read_text(encoding='utf-8')
+            self.assertEqual(after, before.replace(str(lay.update).replace('\\', '/'), str(lay.game).replace('\\', '/')))
+            r = pwsh(['-File', str(TESTER_SETUP), '-Json'], env)
+            c = {x['check']: x for x in (json.loads(l) for l in r.stdout.splitlines() if l.startswith('{'))}
+            self.assertTrue(c['game']['ok'] and c['param_sfo']['ok'] and c['eboot_pin']['ok'], c)
+
+    def test_rename_with_d1_game_naming_the_update_folder_says_what_to_set(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = self.build(tmp, 'CUSA00568', update_name='-other')
+            r = self.rename_run(lay, D1_GAME=str(lay.update))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn('set D1_GAME to', r.stderr)
+            self.assertIn(str(lay.game), r.stderr)
+
+    def test_the_checks_never_rename_by_themselves(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = self.build(tmp, 'CUSA00568', update_name='-other')
+            self.checks(lay)
+            self.assertTrue(lay.update.is_dir())
+
+    def test_make_manifest_passes_both_packages_folders_of_a_split_dump(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = Layout(tmp, elf=None, manifest=None)
+            base, upd = lay.game, lay.game.parent / (lay.game.name + '-UPDATE')
+            (upd / 'sce_sys').mkdir(parents=True)
+            (upd / 'packages').mkdir()
+            (upd / 'packages' / 'y.pkg').write_bytes(b'pkg')
+            (upd / 'sce_sys' / 'param.sfo').write_bytes(make_sfo(**self.UPDATE))
+            (upd / 'eboot.bin').write_bytes(EBOOT)
+            (base / 'eboot.bin').write_bytes(b'older')
+            (base / 'sce_sys' / 'param.sfo').write_bytes(make_sfo(**self.BASE))
+            stub, payload = TesterSetup.make_stub(self, tmp, MANIFEST)
+            r = pwsh(['-File', str(TESTER_SETUP), '-MakeManifest', '-PkgExe', str(stub)], lay.env(D1_STUB_PAYLOAD=str(payload)))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            args = Path(str(lay.manifest) + '.new.args').read_text().strip().split('|')
+            dirs = [args[i + 1] for i, a in enumerate(args) if a == '--dir']
+            self.assertEqual(dirs, [str(base / 'packages'), str(upd / 'packages')])   # base first, the update last (it wins a name clash)
+            c = self.checks(lay)
+            self.assertIn('1 in base + 1 in update', c['packages']['detail'])
 
     def test_make_manifest_reads_the_update_eboot_and_the_base_packages(self):
         with tempfile.TemporaryDirectory() as tmp:

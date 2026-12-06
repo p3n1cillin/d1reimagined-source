@@ -287,6 +287,7 @@ int main() {
     EXPECT(setupCheckCommand("pwsh.exe", "C:/my repo/tools/ps4_setup/d1-tester-setup.ps1").line() ==
            "pwsh.exe -NoProfile -ExecutionPolicy Bypass -File \"C:/my repo/tools/ps4_setup/d1-tester-setup.ps1\" -Json");
     EXPECT(setupMakeManifestCommand("pwsh.exe", "s.ps1").line() == "pwsh.exe -NoProfile -ExecutionPolicy Bypass -File s.ps1 -MakeManifest");
+    EXPECT(setupRenameUpdateCommand("pwsh.exe", "s.ps1").line() == "pwsh.exe -NoProfile -ExecutionPolicy Bypass -File s.ps1 -RenameUpdate");
 
 
     // Finding the dump: the script's one JSON object, noise before it, nothing usable.
@@ -358,6 +359,26 @@ int main() {
         EXPECT(!s.empty() && s.back() == '.' && s.find('\n') == std::string::npos);  // one sentence
     }
     EXPECT(plainProblem("future_check").empty());
+
+    // A split dump whose update folder is not named as the emulator overlays it: a rename button, a sentence that says so, and a guided run
+    // that renames once and then stops instead of looping.
+    {
+        const std::string detail = "x/param.sfo (CUSA00568, update 01.33); split dump: base folder 'A' and update folder 'B' found; the emulator "
+                                   "overlays an update only when it is named 'A-UPDATE' or 'A-patch'";
+        const CheckResult rename{"param_sfo", false, detail, "Rename the update folder"};
+        const CheckResult plain{"param_sfo", false, "missing x/param.sfo", ""};
+        const CheckResult passed{"param_sfo", true, detail, ""};
+        EXPECT(needsUpdateRename(rename) && !needsUpdateRename(plain) && !needsUpdateRename(passed));
+        EXPECT(fixActionFor(rename) == FixAction::RenameUpdate && fixActionFor(plain) == FixAction::ChooseFolder);
+        EXPECT(fixActionLabel(FixAction::RenameUpdate) == "Rename update folder");
+        EXPECT(plainProblem(rename).find("new name") != std::string::npos && plainProblem(plain) == plainProblem("param_sfo"));
+        const std::vector<CheckResult> checks = {{"game", true, "", ""}, rename};
+        GuidedProgress gp;
+        gp.checked = true;
+        EXPECT(guidedNext(checks, true, true, gp) == GuidedDo::RenameUpdate);
+        gp.renameTried = true;
+        EXPECT(guidedNext(checks, true, true, gp) == GuidedDo::StepFailed);
+    }
 
     // The guided run: what it does next, never repeating a job that did not fix its step.
     {
