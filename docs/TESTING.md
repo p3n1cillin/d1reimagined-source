@@ -23,7 +23,7 @@ before you start.
   window checks exactly that: your `eboot.bin` against the pinned build, whatever the title id (CUSA00219 for the US release
   is the one confirmed; Europe, CUSA00568, is accepted if its executable matches, not yet confirmed with a dump; see
   [REGIONS.md](REGIONS.md)). Other builds do not work, and the Setup window tells you if yours is one. The emulator side
-  of other regions is not done yet (see REGIONS.md).
+  of Europe and Japan is in tester build 0.1.1 and later; neither has been confirmed with a dump yet (see REGIONS.md).
 - A dump that came in **two folders**, a base and an update (patch), is supported: keep the two folders side by side.
   Setup reads the update's `eboot.bin` and `param.sfo` (its `APP_VER` is the update level, 01.33), the base's `packages\`,
   and points the emulator at the base, which overlays the update when the update folder is named `<base folder name>-UPDATE` or
