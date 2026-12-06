@@ -1,5 +1,6 @@
 # Destiny 1 (PS4) lab network for shadPS4 on Windows: an isolated, non-loopback guest address.
-#   apply  : configure the "Microsoft KM-TEST Loopback Adapter" as "D1 Lab" with 10.77.0.2/24 (no
+#   apply  : install the "Microsoft KM-TEST Loopback Adapter" if it is missing (D1Loopback.ps1; the hardware wizard
+#            is only the fallback), then configure it as "D1 Lab" with 10.77.0.2/24 (no
 #            gateway, no DNS registration), point the D1 hosts redirects at 10.77.0.2, and narrow the
 #            shadPS4 outbound block to every address EXCEPT 10.77.0.0/24.
 #            When this release's own server folder exists (<repo root>\bin\servers, found from this script's
@@ -17,6 +18,7 @@
 param([ValidateSet('apply','remove')][string]$Mode = 'apply')
 $ErrorActionPreference = 'Stop'
 . "$PSScriptRoot\D1Paths.ps1"
+. "$PSScriptRoot\D1Loopback.ps1"   # Install-D1LoopbackAdapter: adds the KM-TEST adapter when it is missing
 
 # -- the release's servers: inbound allow rules on the lab address (pure logic first) ---------------------
 $D1ServerGroup = 'D1 Reimagined servers'
@@ -226,11 +228,30 @@ function Get-RemovedRulesLog {
 if ($Mode -eq 'apply') {
     $nic = Get-NetAdapter -IncludeHidden | Where-Object { $_.InterfaceDescription -like 'Microsoft KM-TEST Loopback Adapter*' } | Select-Object -First 1
     if (-not $nic) {
-        Write-Host 'The Microsoft KM-TEST Loopback Adapter is not installed yet. Opening the hardware wizard:' -ForegroundColor Yellow
-        Write-Host '  Next > Install the hardware that I manually select > Network adapters > Next >'
-        Write-Host '  Manufacturer: Microsoft > Model: Microsoft KM-TEST Loopback Adapter > Next > Finish.'
-        Write-Host 'Then run this .cmd again.'
-        Start-Process hdwwiz.exe; Read-Host 'Enter to close'; exit 2
+        # Add the virtual adapter ourselves (D1Loopback.ps1); only when that fails, fall back to the hardware wizard.
+        Write-Host 'Adding the virtual network adapter (Microsoft KM-TEST Loopback Adapter)...' -ForegroundColor Yellow
+        $installError = $null
+        try {
+            $reboot = Install-D1LoopbackAdapter
+            if ($reboot) { Write-Host 'Windows says a restart is needed to finish the adapter; continuing, restart if the network check still fails.' -ForegroundColor Yellow }
+            for ($i = 0; $i -lt 30 -and -not $nic; $i++) {
+                $nic = Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.InterfaceDescription -like 'Microsoft KM-TEST Loopback Adapter*' } | Select-Object -First 1
+                if (-not $nic) { Start-Sleep -Seconds 1 }
+            }
+            if (-not $nic) { $installError = 'the adapter did not appear within 30 seconds' }
+        } catch { $installError = $_.Exception.Message }
+        if (-not $nic) {
+            Write-Host "Could not add the adapter automatically: $installError" -ForegroundColor Red
+            Write-Host 'Add it by hand in the Add Hardware wizard (opening now; if it does not open, press Win+R, type hdwwiz and press Enter):' -ForegroundColor Yellow
+            Write-Host '  1. Click Next.'
+            Write-Host '  2. Choose "Install the hardware that I manually select from a list (Advanced)", then Next.'
+            Write-Host '  3. Choose "Network adapters", then Next. The list can take a while to fill; wait for it.'
+            Write-Host '  4. Manufacturer: Microsoft. Model: Microsoft KM-TEST Loopback Adapter. Click Next, then Next again.'
+            Write-Host '  5. Click Finish.'
+            Write-Host '  6. Run the network setup again.'
+            Start-Process hdwwiz.exe; Read-Host 'Enter to close'; exit 2
+        }
+        Write-Host 'The virtual network adapter is installed.' -ForegroundColor Green
     }
     if ($nic.Name -ne $alias) { Rename-NetAdapter -Name $nic.Name -NewName $alias; $nic = Get-NetAdapter -Name $alias }
     Get-NetIPAddress -InterfaceAlias $alias -AddressFamily IPv4 -ErrorAction SilentlyContinue | Remove-NetIPAddress -Confirm:$false -ErrorAction SilentlyContinue
