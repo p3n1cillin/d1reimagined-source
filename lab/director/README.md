@@ -1,8 +1,10 @@
 # Director launch driver (56578)
 
 `director_launch.py` plans, and with `--execute` drives, a launch of one activity index through the
-Director by pad, the way the client launches it (no remap). It is **offline-built and UNCALIBRATED**:
-nothing here has been seen in game.
+Director by pad, the way the client launches it (no remap). The calibration is **PARTIAL**: the values
+measured in one lab session (6 December 2026, `notes/ps4-56578-director-by-pad-2026-12-06.md`) are filled
+in with their source; the rest are null. The `--execute` layer itself has not yet been run in game: the
+6 December launches were driven key by key with the same holds.
 
 ```sh
 python lab/director/director_launch.py --manifest <world_en.sqlite> --dry-run --index 195
@@ -12,8 +14,9 @@ The manifest (the 2020 world manifest as a SQLite file) comes from `--manifest` 
 no default. Index to node: `activities.tsv` hash -> `DestinyActivityBundleDefinition.activityHashes` -> the
 book node that lists the bundle. Node positions are canvas coordinates (a 1920x1080 authoring canvas is a
 guess). Screen position = `(canvas - offset) * scale` per book. Planet-button positions, the map scroll and
-zoom, the cursor speed and the button positions are not in data: they live in `calibration-56578.json`, all
-null until measured.
+zoom, the cursor speed and the button positions are not in data: they live in `calibration-56578.json`,
+null until measured. A destination map pans against the cursor (`cursor.map_pan.ratio`), so a move onto a
+node is shortened by `1 + ratio`; `books.<hash>.cursor_on_open` records where a map opens the cursor.
 
 An activity with no node of its own but a same-name playlist activity on a node is reported as
 "launched via playlist"; one with neither is "not on the map". Stacked nodes (several activities on one
