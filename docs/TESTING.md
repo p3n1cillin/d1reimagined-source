@@ -197,7 +197,7 @@ without it shows the emulator's own name). It is on by default (`D1_DISCORD=1`);
 D1_DISCORD=0
 ```
 
-Discord's "Display current activity" setting must be on to see it. The launcher's `README.md` (in
+Discord's activity sharing (User Settings, Activity Privacy) must be on to see it. The launcher's `README.md` (in
 `tools/launcher`) lists the other Discord settings.
 
 ## Finding your dump
