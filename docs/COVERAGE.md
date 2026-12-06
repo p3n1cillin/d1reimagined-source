@@ -129,7 +129,7 @@ exists but stream K's replay did not cover the world.
 | Tenebrous Tunnels | 225 | quest | `quest_apollo` | generated | none (start-only stub) | – | none |
 | Shadows at Twilight | 226 | quest (solo) | `pvp_city_defense_carbon` | generated | none (start-only stub) | – | none |
 | Entropy's Pinnacle | 227, 228, 535 | quest | `quest_catalyst` | generated | none (start-only stub) | – | none |
-| Hangar Stakes | 229 | credits | `cine_hangar` | cross-checked | written | 1/1, ends | none |
+| Hangar Stakes | 229 | credits | `cine_hangar` | cross-checked | written | 1/1, ends | whole in game, launched by the client from the Director and ended on its own cinematic incidents, no lab help (dc166c, 6 Dec) |
 | Lost to Light | 230, 238, 239, 537, 594 | cinematic | `mission_deja` | cross-checked | none | – | none |
 | The Coming War | 234, 235, 236, 536, 593 | cinematic | `mission_darksnow` | cross-checked | written | 7/7, ends | in game, 5 Dec: the launch gate needs player flag 435 (pg235a1, pg235a2); with it, wh235b ran phases 0 and 1, then the emulator ended on a Vulkan device loss; retry pending |
 | Dread Patrol | 237 | quest | `quest_deadflower` | cross-checked | none | – | none |
@@ -479,7 +479,7 @@ Every index is grouped by kind and state. Per-index evidence, next step and arch
 | cinematic / works in game | 3 | 165, 167, 186 |
 | cinematic / offline only | 4 | 195, 206, 230, 234 |
 | cinematic / stub | 5 | 231, 233, 382, 384, 386 |
-| credits / offline only | 1 | 229 |
+| credits / works in game | 1 | 229 |
 | credits / stub | 7 | 163, 232, 385, 570-572, 652 |
 | crucible / offline only | 35 | 131-159, 374-379 |
 | crucible / stub | 88 | 98-130, 343-373, 400-423 |
@@ -500,7 +500,7 @@ Every index is grouped by kind and state. Per-index evidence, next step and arch
 | strike / stub | 6 | 71, 425, 461, 483, 505, 627 |
 | strike-playlist / offline only | 33 | 280-287, 298-299, 301, 311-331, 342 |
 
-Activity counts: works in game 4, partial 58, offline only 439, stub 152, missing 0. Total 653.
+Activity counts: works in game 5, partial 58, offline only 438, stub 152, missing 0. Total 653.
 
 
 ## Summary counts
