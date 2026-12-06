@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="770" viewBox="0 0 880 770" role="img" aria-label="Block map: one square per activity, by kind and state" font-family='system-ui, -apple-system, "Segoe UI", sans-serif'>
 <title>Block map: one square per activity, by kind and state</title>
-<desc>One square per activity row (653), grouped by kind, ordered by activity index. States: works in game 4, partial 59, offline only 438, stub 152, missing 0.</desc>
+<desc>One square per activity row (653), grouped by kind, ordered by activity index. States: works in game 4, partial 65, offline only 432, stub 152, missing 0.</desc>
 <style>
 :root{--surface:#fcfcfb;--ink:#0b0b0b;--ink2:#52514e;--muted:#898781;--base:#c3c2b7;--grid:#e1e0d9;--stroke:#c3c2b7;--s0:#104281;--t0:#ffffff;--s1:#256abf;--t1:#ffffff;--s2:#5598e7;--t2:#0b0b0b;--s3:#86b6ef;--t3:#0b0b0b;--s4:#e1e0d9;--t4:#0b0b0b}
 @media (prefers-color-scheme: dark){:root{--surface:#1a1a19;--ink:#f0efec;--ink2:#c3c2b7;--muted:#898781;--base:#383835;--grid:#2c2c2a;--stroke:#383835;--s0:#cde2fb;--t0:#0b0b0b;--s1:#86b6ef;--t1:#0b0b0b;--s2:#3987e5;--t2:#0b0b0b;--s3:#1c5cab;--t3:#ffffff;--s4:#2c2c2a;--t4:#ffffff}}
@@ -25,7 +25,7 @@
 <text x="488" y="64" class="ink2" font-size="12">stub</text>
 <rect class="f4" x="620" y="54" width="12" height="12" rx="2"/>
 <text x="638" y="64" class="ink2" font-size="12">missing</text>
-<text x="20" y="106" class="ink" font-size="12" font-weight="bold">Story missions (158): 34 partial, 119 offline only, 5 stub</text>
+<text x="20" y="106" class="ink" font-size="12" font-weight="bold">Story missions (158): 38 partial, 115 offline only, 5 stub</text>
 <rect class="f1" x="20" y="116" width="12" height="12" rx="2" data-state="partial" data-id="164"><title>164 A Guardian Rises: partial</title></rect>
 <rect class="f1" x="34" y="116" width="12" height="12" rx="2" data-state="partial" data-id="166"><title>166 Restoration: partial</title></rect>
 <rect class="f1" x="48" y="116" width="12" height="12" rx="2" data-state="partial" data-id="168"><title>168 The Dark Within: partial</title></rect>
@@ -103,15 +103,15 @@
 <rect class="f1" x="216" y="130" width="12" height="12" rx="2" data-state="partial" data-id="277"><title>277 The Promethean Code: partial</title></rect>
 <rect class="f2" x="230" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="278"><title>278 The Promethean Code: offline only</title></rect>
 <rect class="f2" x="244" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="279"><title>279 The Promethean Code: offline only</title></rect>
-<rect class="f2" x="258" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="387"><title>387 King of the Mountain: offline only</title></rect>
+<rect class="f1" x="258" y="130" width="12" height="12" rx="2" data-state="partial" data-id="387"><title>387 King of the Mountain: partial</title></rect>
 <rect class="f2" x="272" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="388"><title>388 King of the Mountain: offline only</title></rect>
 <rect class="f1" x="286" y="130" width="12" height="12" rx="2" data-state="partial" data-id="389"><title>389 The Walls Come Down: partial</title></rect>
 <rect class="f2" x="300" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="390"><title>390 The Walls Come Down: offline only</title></rect>
-<rect class="f2" x="314" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="391"><title>391 The Plaguelands: offline only</title></rect>
+<rect class="f1" x="314" y="130" width="12" height="12" rx="2" data-state="partial" data-id="391"><title>391 The Plaguelands: partial</title></rect>
 <rect class="f2" x="328" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="392"><title>392 The Plaguelands: offline only</title></rect>
-<rect class="f2" x="342" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="393"><title>393 Download Complete: offline only</title></rect>
+<rect class="f1" x="342" y="130" width="12" height="12" rx="2" data-state="partial" data-id="393"><title>393 Download Complete: partial</title></rect>
 <rect class="f2" x="356" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="394"><title>394 Download Complete: offline only</title></rect>
-<rect class="f2" x="370" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="395"><title>395 The Iron Tomb: offline only</title></rect>
+<rect class="f1" x="370" y="130" width="12" height="12" rx="2" data-state="partial" data-id="395"><title>395 The Iron Tomb: partial</title></rect>
 <rect class="f2" x="384" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="396"><title>396 The Iron Tomb: offline only</title></rect>
 <rect class="f2" x="398" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="520"><title>520 The Last Array: offline only</title></rect>
 <rect class="f2" x="412" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="521"><title>521 The Sword of Crota: offline only</title></rect>
@@ -574,16 +574,16 @@
 <rect class="f2" x="258" y="474" width="12" height="12" rx="2" data-state="offline only" data-id="552"><title>552 Iron Temple: offline only</title></rect>
 <rect class="f2" x="272" y="474" width="12" height="12" rx="2" data-state="offline only" data-id="553"><title>553 Vestian Outpost: offline only</title></rect>
 <rect class="f2" x="286" y="474" width="12" height="12" rx="2" data-state="offline only" data-id="554"><title>554 The Lighthouse: offline only</title></rect>
-<text x="20" y="516" class="ink" font-size="12" font-weight="bold">Cinematics (12): 3 works in game, 4 offline only, 5 stub</text>
+<text x="20" y="516" class="ink" font-size="12" font-weight="bold">Cinematics (12): 3 works in game, 2 partial, 2 offline only, 5 stub</text>
 <rect class="f0" x="20" y="526" width="12" height="12" rx="2" data-state="works in game" data-id="165"><title>165 A Guardian Rises: works in game</title></rect>
 <rect class="f0" x="34" y="526" width="12" height="12" rx="2" data-state="works in game" data-id="167"><title>167 The Speaker: works in game</title></rect>
 <rect class="f0" x="48" y="526" width="12" height="12" rx="2" data-state="works in game" data-id="186"><title>186 The Awoken: works in game</title></rect>
 <rect class="f2" x="62" y="526" width="12" height="12" rx="2" data-state="offline only" data-id="195"><title>195 A Key Awaits: offline only</title></rect>
 <rect class="f2" x="76" y="526" width="12" height="12" rx="2" data-state="offline only" data-id="206"><title>206 A Hero's Return: offline only</title></rect>
-<rect class="f2" x="90" y="526" width="12" height="12" rx="2" data-state="offline only" data-id="230"><title>230 Lost to Light: offline only</title></rect>
+<rect class="f1" x="90" y="526" width="12" height="12" rx="2" data-state="partial" data-id="230"><title>230 Lost to Light: partial</title></rect>
 <rect class="f3" x="104" y="526" width="12" height="12" rx="2" data-state="stub" data-id="231"><title>231 Oryx Triumphant: stub</title></rect>
 <rect class="f3" x="118" y="526" width="12" height="12" rx="2" data-state="stub" data-id="233"><title>233 (unnamed): stub</title></rect>
-<rect class="f2" x="132" y="526" width="12" height="12" rx="2" data-state="offline only" data-id="234"><title>234 The Coming War: offline only</title></rect>
+<rect class="f1" x="132" y="526" width="12" height="12" rx="2" data-state="partial" data-id="234"><title>234 The Coming War: partial</title></rect>
 <rect class="f3" x="146" y="526" width="12" height="12" rx="2" data-state="stub" data-id="382"><title>382 (unnamed): stub</title></rect>
 <rect class="f3" x="160" y="526" width="12" height="12" rx="2" data-state="stub" data-id="384"><title>384 (unnamed): stub</title></rect>
 <rect class="f3" x="174" y="526" width="12" height="12" rx="2" data-state="stub" data-id="386"><title>386 King of the Mountain: stub</title></rect>

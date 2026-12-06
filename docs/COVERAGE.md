@@ -477,7 +477,8 @@ Every index is grouped by kind and state. Per-index evidence, next step and arch
 | arena / offline only | 16 | 27-38, 335-338 |
 | arena / stub | 3 | 332-334 |
 | cinematic / works in game | 3 | 165, 167, 186 |
-| cinematic / offline only | 4 | 195, 206, 230, 234 |
+| cinematic / partial | 2 | 230, 234 |
+| cinematic / offline only | 2 | 195, 206 |
 | cinematic / stub | 5 | 231, 233, 382, 384, 386 |
 | credits / works in game | 1 | 229 |
 | credits / stub | 7 | 163, 232, 385, 570-572, 652 |
@@ -491,15 +492,15 @@ Every index is grouped by kind and state. Per-index evidence, next step and arch
 | raid / offline only | 13 | 13-14, 16, 161, 381, 619-626 |
 | social / partial | 2 | 0-1 |
 | social / offline only | 18 | 2-7, 39-40, 162, 383, 397-399, 550-554 |
-| story / partial | 34 | 164, 166, 168, 170, 172, 174, 176, 178, 180, 182, 184, 187, 189, 191, 193, 196, 198, 200, 202, 204, 207, 209, 211, 214, 216, 218, 220, 223, 235, 241, 275, 277, 389, 606 |
-| story / offline only | 119 | 169, 171, 173, 175, 177, 179, 181, 183, 185, 188, 190, 192, 194, 197, 199, 201, 203, 205, 208, 210, 212, 215, 217, 219, 221, 224, 236, 238-240, 242, 254-255, 259-260, 268-274, 276, 278-279, 387-388, 390-396, 520-534, 536-538, 540, 542, 545-549, 578-605, 607-618 |
+| story / partial | 38 | 164, 166, 168, 170, 172, 174, 176, 178, 180, 182, 184, 187, 189, 191, 193, 196, 198, 200, 202, 204, 207, 209, 211, 214, 216, 218, 220, 223, 235, 241, 275, 277, 387, 389, 391, 393, 395, 606 |
+| story / offline only | 115 | 169, 171, 173, 175, 177, 179, 181, 183, 185, 188, 190, 192, 194, 197, 199, 201, 203, 205, 208, 210, 212, 215, 217, 219, 221, 224, 236, 238-240, 242, 254-255, 259-260, 268-274, 276, 278-279, 388, 390, 392, 394, 396, 520-534, 536-538, 540, 542, 545-549, 578-605, 607-618 |
 | story / stub | 5 | 573-577 |
 | strike / partial | 18 | 78-86, 90-92, 288, 291, 294, 297, 555, 561 |
 | strike / offline only | 191 | 17-26, 41-70, 72-77, 87-89, 289-290, 292-293, 295-296, 300, 302-310, 340-341, 426-456, 462-482, 484-504, 506-519, 556-560, 562-569, 628-651 |
 | strike / stub | 6 | 71, 425, 461, 483, 505, 627 |
 | strike-playlist / offline only | 33 | 280-287, 298-299, 301, 311-331, 342 |
 
-Activity counts: works in game 4, partial 59, offline only 438, stub 152, missing 0. Total 653.
+Activity counts: works in game 4, partial 65, offline only 432, stub 152, missing 0. Total 653.
 
 
 ## Summary counts
