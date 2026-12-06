@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_beagle\mission_beagle\mission_beagle_mission2.esp
+#
+# Phase 2, phase_highway_gameplay: the highway. One objective, obj_goto_breach (a trigger of its
+# own with no volume row, bound to the phase's breach location): done when its trigger has fired
+# (inferred from the row names; trigger firing is never on the wire, so in game this wait would
+# stall if the trigger never fires). The highway bundle (bundle_d7bf1a45, slice 88) places its
+# squads as the objective starts, one after the other, not waited on (ours): the fodder squads,
+# the sniper, the skiff and the two ketch squads. The phase's dialogue trigger is not written (no
+# volume row of its own name is bound).
+
+mission_beagle_goto_area obj_goto_breach
+location breach
+encounter_handle bundle_d7bf1a45
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    obj_goto_breach.bind_area(breach)
+
+script main():
+    obj_goto_breach.announce()
+    bundle_d7bf1a45.begin_highway()
+    sleep_until(obj_goto_breach.reached())
+    obj_goto_breach.finish()

@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_pug\mission_pug\mission_pug_mission1.esp
+#
+# Phase 1, phase_landing_cinematic: the start (inferred: the phase holds only a cinematic,
+# bookened_cine_220_lnd, and its name says landing), so once the party is ready the activity goes
+# live here. The cinematic is played and waited on; what it shows is not written (the playback is
+# not observable).
+
+mission_pug_cutscene bookened_cine_220_lnd
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    bookened_cine_220_lnd.play()
+    sleep_until(bookened_cine_220_lnd.done())

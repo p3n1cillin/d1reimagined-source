@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_hound\mission_hound\mission_hound_mission6.esp
+#
+# Phase 6, phase_trenches_destroy: the end of the mission (inferred last: nothing follows it by
+# name). One objective, trenches_kill_tank_generic_obj (no trigger of its own), done once the Siva
+# tank's squad is dead (inferred from the names). The trenches bundle places the tank and its
+# skiff squads, the three skiffs, the four reinforcement squads, the two melee squads and the
+# reinforcement captain as it starts, one group after the other, each once the one before is dead
+# (ours). The activity is completed after it: the phase waits a short time and completes the
+# activity, and the lifetime then ends the game after the results (30 follows the #506 scripts'
+# usage, unverified; the restored scripts were not read for this folder).
+
+mission_hound_objective trenches_kill_tank_generic_obj
+encounter_handle bundle_56182075
+
+script init(): pass
+
+script complete():
+    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)  # the #506 scripts' usage (e.g. cosmo_portal_2), unverified; the restored scripts were not read
+
+script main():
+    trenches_kill_tank_generic_obj.announce()
+    bundle_56182075.begin_tank()
+    sleep_until(bundle_56182075.tank_cleared())
+    trenches_kill_tank_generic_obj.finish()
+    sleep(3)  # open value: ours
+    set_activity_complete()

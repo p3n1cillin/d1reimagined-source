@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_hound\mission_hound\mission_hound_mission3.esp
+#
+# Phase 3, phase_bluff_plaguelands: the bluff. Two objectives in the order of their names (ours):
+# bluff_wait_until_guns_generic_objective (no trigger of its own; done once the bluff's five
+# squads are dead, inferred) and bluff_goto_bunker_objective (a volume with its own trigger; done
+# when it has fired, inferred; in game this wait would stall if the trigger never fires). The
+# bluff bundle (bundle_d8f569fa, slice 8) places its squads as the first objective starts (ours).
+
+mission_hound_objective bluff_wait_until_guns_generic_objective
+mission_hound_goto bluff_goto_bunker_objective
+encounter_handle bundle_d8f569fa
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    bluff_wait_until_guns_generic_objective.announce()
+    bundle_d8f569fa.begin_bluff()
+    sleep_until(bundle_d8f569fa.bluff_cleared())
+    bluff_wait_until_guns_generic_objective.finish()
+    bluff_goto_bunker_objective.announce()
+    sleep_until(bluff_goto_bunker_objective.reached())
+    bluff_goto_bunker_objective.finish()

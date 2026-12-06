@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_beagle\mission_beagle\mission_beagle_mission3.esp
+#
+# Phase 3, phase_goto_graveyard: the breach. One objective, obj_goto_graveyard (a trigger of its
+# own, bound to the phase's graveyard location): done when its trigger has fired (inferred; in
+# game this wait would stall if the trigger never fires). The breach bundle (bundle_e5211e7b,
+# slice 16) places its squads as it starts (ours): the dropship and its dudes and the two garage
+# Vandal squads. The phase's audio trigger (pt_audio_fallen) is declared and not waited on.
+
+mission_beagle_goto_area obj_goto_graveyard
+location graveyard
+encounter_handle bundle_e5211e7b
+trigger_volume tv_audio_fallen
+player_trigger pt_audio_fallen bind(tv_audio_fallen)
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    obj_goto_graveyard.bind_area(graveyard)
+
+script main():
+    obj_goto_graveyard.announce()
+    bundle_e5211e7b.begin_breach()
+    sleep_until(obj_goto_graveyard.reached())
+    obj_goto_graveyard.finish()

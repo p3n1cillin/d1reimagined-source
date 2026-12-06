@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_pitbull\mission_pitbull\mission_pitbull_mission3.esp
+#
+# Phase 3, pitbull_atrium_open_door_phase: the atrium door. Two objectives in the order of their
+# names (ours): pitbull_atrium_open_door_objective (no trigger of its own; the open-door placement
+# object is created with it; an open value of ours completes it) and
+# pitbull_atrium_drop_down_objective (a volume with its own trigger; done when it has fired,
+# inferred; in game this wait would stall if the trigger never fires). The atrium bundle
+# (bundle_e45dbdc3, slice 0) places the surprise squad and the top squad with the first and the
+# centre platform and door defence squads with the second (ours).
+
+mission_pitbull_objective pitbull_atrium_open_door_objective
+mission_pitbull_goto pitbull_atrium_drop_down_objective
+encounter_handle bundle_e45dbdc3
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pitbull_atrium_open_door_objective.announce()
+    bundle_e45dbdc3.begin_door()
+    sleep(10)  # open value: ours, nothing observed says what completes the opening of the door
+    pitbull_atrium_open_door_objective.finish()
+    pitbull_atrium_drop_down_objective.announce()
+    bundle_e45dbdc3.begin_platform()
+    sleep_until(pitbull_atrium_drop_down_objective.reached())
+    pitbull_atrium_drop_down_objective.finish()

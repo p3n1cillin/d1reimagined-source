@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_pug\mission_pug\mission_pug_mission7.esp
+#
+# Phase 7, phase_post_mountain_clear: the end of the mission. Inferred: the phase holds only a
+# cinematic (bookend_cine_230_cav) and its name says it follows the mountain; it is placed last.
+# The activity is completed as the phase starts and the cinematic then plays (the order the
+# earlier outro phases use; ours), and the lifetime ends the game after the results (30 follows
+# the #506 scripts' usage, unverified; the restored scripts were not read for this folder). What
+# the cinematic shows is not written.
+
+mission_pug_cutscene bookend_cine_230_cav
+
+script init(): pass
+
+script complete():
+    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)  # the #506 scripts' usage (e.g. cosmo_portal_2), unverified; the restored scripts were not read
+
+script main():
+    set_activity_complete()
+    bookend_cine_230_cav.play()
+    sleep_until(bookend_cine_230_cav.done())

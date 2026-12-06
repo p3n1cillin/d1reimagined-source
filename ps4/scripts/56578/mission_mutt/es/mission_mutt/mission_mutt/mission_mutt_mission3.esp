@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_mutt\mission_mutt\mission_mutt_mission3.esp
+#
+# Phase 3, mission_mutt_fortress_goto_phase: the fortress. One objective,
+# mutt_fortress_goto_generic_objective (no trigger of its own): done when the phase's fortress
+# trigger (mutt_fortress_goto_trigger, which has no volume of its own: it is bound to the phase's
+# fortress location) has fired (inferred; in game this wait would stall if the trigger never
+# fires). The fortress bundle (bundle_87934d52, slice 48), the pit bundle (bundle_e1dfab35, slice
+# 64) and the thunderdome bundle (bundle_d13d9c8f, slice 144) place their squads as it starts, in
+# that order, on their own threads, not waited on (ours: which phase they belong to is inferred
+# from their names, the pit's and the thunderdome's from the walk the phase's name asks).
+
+mission_mutt_objective mutt_fortress_goto_generic_objective
+location fortress
+player_trigger mutt_fortress_goto_trigger
+encounter_handle bundle_87934d52
+encounter_handle bundle_e1dfab35
+encounter_handle bundle_d13d9c8f
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    mutt_fortress_goto_trigger.import_only_bind(fortress)
+
+script main():
+    mutt_fortress_goto_generic_objective.announce()
+    bundle_87934d52.begin_fortress()
+    bundle_e1dfab35.begin_pit()
+    bundle_d13d9c8f.begin_dome()
+    sleep_until(mutt_fortress_goto_trigger.is_triggered())
+    mutt_fortress_goto_generic_objective.finish()

@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_pitbull\mission_pitbull\mission_pitbull_mission5.esp
+#
+# Phase 5, pitbull_atrium_defend_phase: the defence. Two objectives in the order of their names
+# (ours): pitbull_atrium_get_data_objective (no trigger of its own; the get-data placement object
+# is created with it; an open value of ours completes it) and pitbull_atrium_clear_again_objective
+# (done once the three waves of engineering squads, one wave after the other, each once the one
+# before is dead, are dead; ours). The phase's archive ghost link and clear volume are not
+# written.
+
+mission_pitbull_objective pitbull_atrium_get_data_objective
+mission_pitbull_objective pitbull_atrium_clear_again_objective
+encounter_handle bundle_e45dbdc3
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pitbull_atrium_get_data_objective.announce()
+    bundle_e45dbdc3.arm_data()
+    sleep(10)  # open value: ours, nothing observed says what completes the get-data objective
+    pitbull_atrium_get_data_objective.finish()
+    pitbull_atrium_clear_again_objective.announce()
+    bundle_e45dbdc3.begin_waves()
+    sleep_until(bundle_e45dbdc3.waves_cleared())
+    pitbull_atrium_clear_again_objective.finish()
