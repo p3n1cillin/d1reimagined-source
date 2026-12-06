@@ -60,6 +60,18 @@ class UpdateUsers(unittest.TestCase):
         expect['Users']['user'][0].update(WANT)
         self.assertEqual(got, expect)
 
+    def test_dates_stay_date_only_strings(self):
+        # PowerShell 7.0-7.4 parse "1994-01-01" as a DateTime; the fork wants exactly YYYY-MM-DD back.
+        self.path.parent.mkdir(parents=True)
+        doc = {'Users': {'commit_hash': '', 'user': [
+            {'user_id': 1000, 'np_date_of_birth': '1994-01-01', 'shadnet_enabled': False},
+            {'user_id': 1001, 'np_date_of_birth': '2001-12-31', 'shadnet_enabled': False}]}}
+        self.path.write_text(json.dumps(doc), encoding='utf-8')
+        r = run(self.path)
+        self.assertEqual(r.stdout.strip(), 'updated', r.stderr)
+        self.assertEqual(self.user()['np_date_of_birth'], '1994-01-01')
+        self.assertEqual(self.user(1001)['np_date_of_birth'], '2001-12-31')
+
     def test_already_correct_file_is_unchanged(self):
         run(self.path)
         before = self.path.read_bytes()

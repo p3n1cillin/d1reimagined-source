@@ -247,6 +247,13 @@ function Update-D1EmulatorUsers([string]$UsersPath) {
         if (-not $cur -or $cur.Value -ne $want[$k]) { $u | Add-Member -NotePropertyName $k -NotePropertyValue $want[$k] -Force; $changed = $true }
     }
     if (-not $changed) { return 'unchanged' }
+    # PowerShell 7.0-7.4 parse "1994-01-01" as a DateTime and would write it back as a timestamp, which the fork
+    # rejects (it wants exactly YYYY-MM-DD). Put any such date back as the date-only string it was.
+    foreach ($x in $list) {
+        foreach ($p in @($x.PSObject.Properties)) {
+            if ($p.Value -is [datetime]) { $x | Add-Member -NotePropertyName $p.Name -NotePropertyValue $p.Value.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture) -Force }
+        }
+    }
     $have.Users.user = $list
     New-Item -ItemType Directory -Force (Split-Path $UsersPath -Parent) | Out-Null
     [IO.File]::WriteAllText($UsersPath, ($have | ConvertTo-Json -Depth 32) + "`n", [Text.UTF8Encoding]::new($false))
