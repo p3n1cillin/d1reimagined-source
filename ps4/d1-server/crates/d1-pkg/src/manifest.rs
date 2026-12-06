@@ -161,14 +161,28 @@ impl Row {
 /// Files that are too short to carry a header are skipped, not fatal - the same tolerance the
 /// prototype had, so a stray non-package in the directory cannot take the generator down.
 pub fn scan(dir: impl AsRef<Path>) -> Result<Vec<Row>> {
-    let dir = dir.as_ref();
-    let mut paths: Vec<PathBuf> = std::fs::read_dir(dir)
-        .map_err(|e| anyhow::anyhow!("reading {}: {e}", dir.display()))?
-        .filter_map(|e| e.ok())
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x == "pkg"))
-        .collect();
-    paths.sort();
+    scan_dirs(&[dir.as_ref().to_path_buf()])
+}
+
+/// [`scan`] over several directories (a split dump: base, then update). The package set is the
+/// union keyed by file name; when a name is in more than one directory the one from the LAST
+/// directory wins. Rows come out sorted by file name, so a split pair yields the same rows as one
+/// folder holding the same files.
+pub fn scan_dirs(dirs: &[PathBuf]) -> Result<Vec<Row>> {
+    let mut by_name: std::collections::BTreeMap<std::ffi::OsString, PathBuf> =
+        std::collections::BTreeMap::new();
+    for dir in dirs {
+        let entries = std::fs::read_dir(dir)
+            .map_err(|e| anyhow::anyhow!("reading {}: {e}", dir.display()))?;
+        for p in entries.filter_map(|e| e.ok()).map(|e| e.path()) {
+            if p.extension().is_some_and(|x| x == "pkg") {
+                if let Some(name) = p.file_name() {
+                    by_name.insert(name.to_os_string(), p);
+                }
+            }
+        }
+    }
+    let paths: Vec<PathBuf> = by_name.into_values().collect();
 
     let mut rows = Vec::with_capacity(paths.len());
     for p in paths {
@@ -494,6 +508,17 @@ pub fn build(
     key101: &str,
     allow_overflow: bool,
 ) -> Result<Built> {
+    build_dirs(&[dir.as_ref().to_path_buf()], sel, guid, key101, allow_overflow)
+}
+
+/// [`build`] over several directories; see [`scan_dirs`] for the union and last-wins rule.
+pub fn build_dirs(
+    dirs: &[PathBuf],
+    sel: &Select,
+    guid: &str,
+    key101: &str,
+    allow_overflow: bool,
+) -> Result<Built> {
     if !guid_matches_config(guid, key101) {
         bail!(
             "manifest guid {guid:?} does not strncmp-match engine config key 101 {key101:?} over \
@@ -501,9 +526,10 @@ pub fn build(
              to the value the engine is configured with, or leave both empty."
         );
     }
-    let all = scan(dir.as_ref())?;
+    let all = scan_dirs(dirs)?;
     if all.is_empty() {
-        bail!("no packages under {}", dir.as_ref().display());
+        let shown: Vec<String> = dirs.iter().map(|d| d.display().to_string()).collect();
+        bail!("no packages under {}", shown.join(" + "));
     }
     let rows = select(&all, sel);
     let body = encode(&rows, guid)?;
@@ -582,7 +608,11 @@ fn sel(policy: Policy, lang: Option<u16>) -> Select {
 /// `served` is the served artifact to byte-compare against; when it is absent the digest control
 /// still discriminates, so the suite does not become uncheckable on a clone without the dump.
 pub fn controls(dir: impl AsRef<Path>, served: Option<&Path>) -> Result<Vec<ControlRow>> {
-    let dir = dir.as_ref();
+    controls_dirs(&[dir.as_ref().to_path_buf()], served)
+}
+
+/// [`controls`] over several directories; see [`scan_dirs`].
+pub fn controls_dirs(dirs: &[PathBuf], served: Option<&Path>) -> Result<Vec<ControlRow>> {
     let mut rows: Vec<ControlRow> = Vec::new();
     // A macro, not a closure: a closure would hold `rows` borrowed for the whole function and the
     // one row that is built by hand (the SKIP below) could not be pushed alongside it.
@@ -597,7 +627,7 @@ pub fn controls(dir: impl AsRef<Path>, served: Option<&Path>) -> Result<Vec<Cont
         };
     }
 
-    let estate = scan(dir)?;
+    let estate = scan_dirs(dirs)?;
     push!(
         "estate guard: .pkg files under the pinned dump",
         estate.len() == PINNED_ESTATE_FILES,
@@ -697,8 +727,8 @@ pub fn controls(dir: impl AsRef<Path>, served: Option<&Path>) -> Result<Vec<Cont
 
     // (f) guid must fail closed against engine config key 101.
     {
-        let mismatched = build(dir, &sel(Policy::AllGenerations, Some(1)), "abc", "", false);
-        let matched = build(dir, &sel(Policy::AllGenerations, Some(1)), "abc", "abc", false);
+        let mismatched = build_dirs(dirs, &sel(Policy::AllGenerations, Some(1)), "abc", "", false);
+        let matched = build_dirs(dirs, &sel(Policy::AllGenerations, Some(1)), "abc", "abc", false);
         push!(
             "guid mismatch with engine config key 101 fails closed",
             mismatched.is_err() && matched.is_ok(),
@@ -807,6 +837,59 @@ mod tests {
         Path::new(DUMP).is_dir().then(|| scan(DUMP).unwrap())
     }
 
+    /// Synthetic package: a `0x140`-byte header with a package id, a generation and a marker
+    /// byte in the build string, so two copies of one name can be told apart.
+    fn fake_pkg(dir: &Path, name: &str, id: u16, gen: u16, mark: u8) {
+        let mut raw = vec![0u8; 0x140];
+        raw[0..2].copy_from_slice(&0x18u16.to_le_bytes());
+        raw[4..6].copy_from_slice(&id.to_le_bytes());
+        raw[8..16].copy_from_slice(&(0x1000_0000_0000_0000u64 | id as u64).to_le_bytes());
+        raw[0x20..0x22].copy_from_slice(&gen.to_le_bytes());
+        raw[0x24] = mark;
+        std::fs::write(dir.join(name), raw).unwrap();
+    }
+
+    fn scratch(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("d1-pkg-split-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// A split dump (base, then update) reads as the one merged folder, and a name present in
+    /// both comes from the LAST directory.
+    #[test]
+    fn two_dirs_equal_one_merged_dir_and_last_wins() {
+        let (base, upd, merged) = (scratch("b"), scratch("u"), scratch("m"));
+        fake_pkg(&base, "ps4_a_0001_0.pkg", 1, 0, b'b');
+        fake_pkg(&base, "ps4_c_0003_0.pkg", 3, 0, b'b');
+        fake_pkg(&base, "ps4_same_0005_0.pkg", 5, 0, b'b');
+        fake_pkg(&upd, "ps4_b_0002_1.pkg", 2, 1, b'u');
+        fake_pkg(&upd, "ps4_same_0005_0.pkg", 5, 0, b'u');
+        for (n, id, g) in [("ps4_a_0001_0.pkg", 1, 0), ("ps4_b_0002_1.pkg", 2, 1), ("ps4_c_0003_0.pkg", 3, 0)] {
+            fake_pkg(&merged, n, id, g, b'x');
+        }
+        fake_pkg(&merged, "ps4_same_0005_0.pkg", 5, 0, b'u');
+
+        let rows = scan_dirs(&[base.clone(), upd.clone()]).unwrap();
+        let names: Vec<_> = rows.iter().map(|r| r.stem.clone()).collect();
+        assert_eq!(names, ["ps4_a_0001_0", "ps4_b_0002_1", "ps4_c_0003_0", "ps4_same_0005_0"]);
+        let same = rows.iter().find(|r| r.stem == "ps4_same_0005_0").unwrap();
+        assert!(same.path.starts_with(&upd), "the update (last --dir) wins a name clash");
+        let base_first = scan_dirs(&[upd.clone(), base.clone()]).unwrap();
+        let same = base_first.iter().find(|r| r.stem == "ps4_same_0005_0").unwrap();
+        assert!(same.path.starts_with(&base), "order decides, not which folder it is");
+
+        let sel = Select { policy: Policy::AllGenerations, only: None, lang: None };
+        let split = build_dirs(&[base.clone(), upd.clone()], &sel, "", "", true).unwrap();
+        let one = build_dirs(&[merged.clone()], &sel, "", "", true).unwrap();
+        assert_eq!(split.body, one.body, "split pair must encode byte-identically to one folder");
+        let single = build(&merged, &sel, "", "", true).unwrap();
+        assert_eq!(single.body, one.body, "one dir through the old entry point is unchanged");
+        for d in [base, upd, merged] {
+            let _ = std::fs::remove_dir_all(d);
+        }
+    }
     /// The encoder, against a hand-checked record. This one needs no dump, so it fails on any
     /// machine if the wire shape regresses.
     #[test]

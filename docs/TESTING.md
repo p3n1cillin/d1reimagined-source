@@ -26,10 +26,13 @@ before you start.
   [REGIONS.md](REGIONS.md)). Other builds do not work, and the Setup window tells you if yours is one. The emulator side
   of Europe and Japan is in tester build 0.1.1 and later; neither has been confirmed with a dump yet (see REGIONS.md).
 - A dump that came in **two folders**, a base and an update (patch), is supported: keep the two folders side by side.
-  Setup reads the update's `eboot.bin` and `param.sfo` (its `APP_VER` is the update level, 01.33), the base's `packages\`,
-  and points the emulator at the base, which overlays the update when the update folder is named `<base folder name>-UPDATE` or
-  `<base folder name>-patch`. You can pick the base, the update, or the folder holding both. If the two folders are named
-  otherwise, setup still passes and tells you the exact rename (it never renames anything for you).
+  Setup reads the update's `eboot.bin` and `param.sfo` (its `APP_VER` is the update level, 01.33) and the packages of both
+  folders (Prepare game data builds the served manifest from the base's and the update's `packages\`; a package in both
+  comes from the update), and points the emulator at the base, which overlays the update when the update folder is named
+  `<base folder name>-UPDATE` or `<base folder name>-patch`. You can pick the base, the update, or the folder holding both.
+  If the update folder has another name, the Game info check fails and names the exact rename; the **Rename update folder**
+  button (or `d1-tester-setup.ps1 -RenameUpdate`) renames it to `<base folder name>-UPDATE` beside the base. Nothing is
+  renamed unless you press it (or run Set up everything, which presses it once).
 - Plenty of free disk space: the dump, plus the prepared game data the Setup window writes.
 - Administrator rights, once, for the network setup. Windows asks you with its own permission prompt (UAC); the
   launcher never asks a second time in the same run.
