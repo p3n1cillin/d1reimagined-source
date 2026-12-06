@@ -491,6 +491,8 @@ if ($Tester -and -not $NoEmulator) {
     $receipt.emulatorConfig = Update-D1EmulatorConfig (Join-Path $userDir 'config.json')
     # users.json: user 1000 signs in to the local shadNet (a fresh emulator has it off). Lab mode never touches it.
     $receipt.emulatorUsers = Update-D1EmulatorUsers (Join-Path $userDir 'users.json')
+    # A fresh emulator otherwise stops at a modal "Save Migration" question before the game starts (D1Paths.ps1).
+    $receipt.emulatorHome = Initialize-D1EmulatorHome $userDir
 }
 $started = Get-Date
 $emu = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru `

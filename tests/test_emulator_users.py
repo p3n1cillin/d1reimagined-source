@@ -88,7 +88,44 @@ class UpdateUsers(unittest.TestCase):
         self.assertEqual(self.path.read_text(encoding='utf-8'), '{"Users": ')
 
 
+def run_home(user_dir):
+    code = ". '%s'; Initialize-D1EmulatorHome '%s'" % (SETUP / 'D1Paths.ps1', user_dir)
+    return subprocess.run([PWSH, '-NoProfile', '-NonInteractive', '-Command', code],
+                          capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+
+
+@unittest.skipUnless(PWSH, 'pwsh is not installed')
+class EmulatorHome(unittest.TestCase):
+    """Initialize-D1EmulatorHome: without home\\1000 a fresh emulator stops at a modal Save Migration question."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.user = Path(self._tmp.name) / 'user'
+
+    def test_fresh_folder_gets_the_four_default_homes(self):
+        r = run_home(self.user)
+        self.assertEqual(r.stdout.strip(), 'created', r.stderr)
+        for uid in (1000, 1001, 1002, 1003):
+            for sub in ('savedata', 'trophy', 'inputs'):
+                self.assertTrue((self.user / 'home' / str(uid) / sub).is_dir(), (uid, sub))
+
+    def test_existing_home_is_left_alone(self):
+        save = self.user / 'home' / '1000' / 'savedata' / 'keep.bin'
+        save.parent.mkdir(parents=True)
+        save.write_bytes(b'x')
+        r = run_home(self.user)
+        self.assertEqual(r.stdout.strip(), 'unchanged', r.stderr)
+        self.assertEqual(save.read_bytes(), b'x')
+        self.assertFalse((self.user / 'home' / '1001').exists())
+
+
 class BootCall(unittest.TestCase):
+    def test_home_folders_made_in_tester_mode_after_users(self):
+        text = BOOT.read_text(encoding='utf-8')
+        self.assertRegex(text, r"\$receipt\.emulatorUsers = Update-D1EmulatorUsers \(Join-Path \$userDir 'users\.json'\)\n(?:\s*#[^\n]*\n)*\s*\$receipt\.emulatorHome = Initialize-D1EmulatorHome \$userDir\n\}")
+        self.assertEqual(text.count('Initialize-D1EmulatorHome'), 1)
+
     def test_called_only_in_tester_mode_with_emulator_after_config(self):
         text = BOOT.read_text(encoding='utf-8')
         self.assertRegex(text, r"if \(\$Tester -and -not \$NoEmulator\) \{\s*\$receipt\.emulatorConfig = Update-D1EmulatorConfig[^\n]*\n(?:\s*#[^\n]*\n)*\s*\$receipt\.emulatorUsers = Update-D1EmulatorUsers \(Join-Path \$userDir 'users\.json'\)")
