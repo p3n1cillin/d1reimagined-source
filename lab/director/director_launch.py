@@ -177,6 +177,24 @@ def px_per_ms(cal):
     return c.get('hint_px_per_ms') or 1.0, True
 
 
+def pan_ratio(cal):
+    """How far a destination map pans against the cursor, as a fraction of each cursor move (0 if not measured)."""
+    return ((cal.get('cursor') or {}).get('map_pan') or {}).get('ratio') or 0.0
+
+
+def move_delta(step, cur, cal):
+    """The cursor move for a move_to step from cur. On a destination map the map pans against the cursor by
+    pan_ratio of the move, so a node D px away is reached by a move of D / (1 + ratio)."""
+    dx, dy = step['move_to'][0] - cur[0], step['move_to'][1] - cur[1]
+    k = 1.0 + (pan_ratio(cal) if step.get('pans') else 0.0)
+    return dx / k, dy / k
+
+
+def cursor_after(step):
+    """Where the cursor is after a move_to step: the target, unless the step records where a map opens it."""
+    return step.get('cursor_after') or step['move_to']
+
+
 def stick_holds(dx, dy, speed, max_hold_ms=300):
     """Pad holds for a cursor move of (dx, dy) px: a list of (keys, ms), each at most max_hold_ms, diagonals joined."""
     ax, ay = abs(dx) / speed, abs(dy) / speed
@@ -249,9 +267,13 @@ def plan(res, cal, cursor_from=None):
     if not p['overview']:
         pl = cal.get('planets', {}).get(str(p['book']), {})
         ok = pl.get('x') is not None
+        opened = (cal.get('books', {}).get(str(p['book'])) or {}).get('cursor_on_open') or {}
+        after = (opened['x'], opened['y']) if opened.get('x') is not None else None
         add(f"Choose planet '{p['book_name']}' (book {p['book']}): move to its star-map button and press Cross"
-            + ('' if ok else f' [planet button position {UNCAL}]'),
-            move_to=(pl['x'], pl['y']) if ok else None, keys=['Cross'], frame=True, uncalibrated=not ok)
+            + ('' if ok else f' [planet button position {UNCAL}]')
+            + (f'; the map opens with the cursor at {after[0]},{after[1]}' if after else ''),
+            move_to=(pl['x'], pl['y']) if ok else None, keys=['Cross'], frame=True, uncalibrated=not ok,
+            **({'cursor_after': after} if after else {}))
         if ok:
             cur = (pl['x'], pl['y'])
     else:
@@ -261,7 +283,8 @@ def plan(res, cal, cursor_from=None):
     target = to_screen(tf, node['x'], node['y']) if tf else None
     add(f"Select node {node['index']} (canvas {node['x']},{node['y']}): move the cursor there and press Cross"
         + (f' -> screen {target[0]:.0f},{target[1]:.0f}' if tf else f' [book transform {UNCAL}]'),
-        move_to=target, keys=['Cross'], frame=True, uncalibrated=tf is None, node=node['index'])
+        move_to=target, keys=['Cross'], frame=True, uncalibrated=tf is None, node=node['index'],
+        pans=not p['overview'])
     if tf:
         cur = target
     if len(p['cards']) > 1:
@@ -288,7 +311,7 @@ def describe_move(step, cur, cal):
     if cur is None:
         return f'  holds: {UNCAL} (cursor start position unknown)'
     speed, hint = px_per_ms(cal)
-    holds = stick_holds(mt[0] - cur[0], mt[1] - cur[1], speed, cal['cursor'].get('max_hold_ms') or 300)
+    holds = stick_holds(*move_delta(step, cur, cal), speed, cal['cursor'].get('max_hold_ms') or 300)
     tag = ' (speed is a hint)' if hint else ''
     return f'  holds{tag}: ' + (', '.join(f'{k} {ms} ms' for k, ms in holds) or 'none')
 
@@ -320,7 +343,7 @@ def print_plan(res, steps, cal, cursor_from=None):
         if 'move_to' in s:
             print(describe_move(s, cur, cal))
             if s.get('move_to') and s['move_to'][0] is not None:
-                cur = s['move_to']
+                cur = cursor_after(s)
             else:
                 cur = None
     print('Live gate: before moving to the node the node-state byte is read (0 hidden, 1-2 locked, >=3 available); '
@@ -406,10 +429,9 @@ def execute(res, steps, cal, args):
         if s.get('move_to') and s['move_to'][0] is not None:
             if cur is None:
                 raise SystemExit('cursor start unknown: pass --cursor-at X,Y or fill cursor.start')
-            for keys, ms in stick_holds(s['move_to'][0] - cur[0], s['move_to'][1] - cur[1], speed,
-                                        cal['cursor'].get('max_hold_ms') or 300):
+            for keys, ms in stick_holds(*move_delta(s, cur, cal), speed, cal['cursor'].get('max_hold_ms') or 300):
                 pad([f'Hold:{keys}:{ms}'])
-            cur = s['move_to']
+            cur = cursor_after(s)
         if s.get('launch') and not args.launch:
             print('  LAUNCH not pressed (no --launch)')
         elif s.get('keys') and '?' not in s['keys'] and s['keys'] != ['Cross/Circle']:

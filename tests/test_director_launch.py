@@ -91,12 +91,44 @@ class Core(unittest.TestCase):
         self.assertEqual(self.res(4)["kind"], "off-map")
         self.assertIn("not on the map", dl.plan(self.res(4), self.cal)[0]["text"])
 
-    def test_shipped_calibration_is_uncalibrated(self):
-        self.assertEqual(self.cal["status"], "UNCALIBRATED")
+    def test_shipped_calibration_is_partial_and_sourced(self):
+        self.assertIn(self.cal["status"].split(":")[0], ("UNCALIBRATED", "PARTIAL"))
+        # Every measured value names where it came from; nothing is filled without a note.
+        for name in ("set_destination", "launch"):
+            b = self.cal["buttons"][name]
+            if b.get("x") is not None:
+                self.assertIn("note", b, name)
+        for h, pl in self.cal["planets"].items():
+            if pl.get("x") is not None:
+                self.assertIn("note", pl, h)
+        if self.cal["cursor"].get("px_per_ms"):
+            self.assertIn("px_per_ms_source", self.cal["cursor"])
+        # A book nobody measured stays uncalibrated, and the plan says so.
         steps = dl.plan(self.res(0), self.cal)
         self.assertTrue(any(s.get("uncalibrated") for s in steps))
         self.assertTrue(any("UNCALIBRATED" in s["text"] for s in steps))
         self.assertIsNone(dl.book_transform(self.cal, 200))
+
+    def test_map_pan_shortens_the_move_onto_a_node(self):
+        cal = json.loads(json.dumps(self.cal))
+        cal["cursor"]["map_pan"] = {"ratio": 0.35}
+        step = {"move_to": (1135.0, 540.0), "pans": True}
+        dx, dy = dl.move_delta(step, (960, 540), cal)
+        self.assertAlmostEqual(dx, 175 / 1.35)
+        self.assertEqual(dy, 0)
+        # Buttons and planet picks do not pan.
+        self.assertEqual(dl.move_delta({"move_to": (1135.0, 540.0)}, (960, 540), cal), (175.0, 0.0))
+
+    def test_cursor_on_open_replaces_the_planet_button_position(self):
+        cal = json.loads(json.dumps(self.cal))
+        cal["books"]["200"] = {"scale_x": 2.0, "scale_y": 1.0, "offset_x": 50.0, "offset_y": 0.0,
+                               "cursor_on_open": {"x": 400, "y": 500}}
+        cal["planets"]["200"] = {"x": 10, "y": 10}
+        steps = dl.plan(self.res(0), cal)
+        planet = [s for s in steps if s["text"].startswith("Choose planet")][0]
+        self.assertEqual(dl.cursor_after(planet), (400, 500))
+        node = [s for s in steps if s.get("node") == 0][0]
+        self.assertTrue(node["pans"])
 
     def test_calibrated_plan_gives_screen_target_and_holds(self):
         cal = json.loads(json.dumps(self.cal))
