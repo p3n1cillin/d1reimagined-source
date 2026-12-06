@@ -1,0 +1,167 @@
+{
+  "_readme": "UNCALIBRATED. Every null below is filled in the lab (see README.md); director_launch.py --calibrate writes the per-book transform. Nothing here was measured unless a field says so.",
+  "status": "UNCALIBRATED",
+  "canvas": {
+    "width": 1920,
+    "height": 1080,
+    "note": "GUESS: the manifest's node positions look like a 1920x1080 authoring canvas"
+  },
+  "frame": {
+    "width": null,
+    "height": null,
+    "note": "the emulator frame the screen positions below are measured in"
+  },
+  "cursor": {
+    "px_per_ms": null,
+    "hint_px_per_ms": 1.0,
+    "hint_source": "notes/ps4-56578-director-2026-11-07.md: about 1 px per ms of full stick hold at full resolution (one observation, a hint only)",
+    "start": {
+      "x": null,
+      "y": null,
+      "note": "the Director opens with the cursor at the centre and hidden"
+    },
+    "max_hold_ms": 300
+  },
+  "buttons": {
+    "set_destination": {
+      "x": null,
+      "y": null
+    },
+    "launch": {
+      "x": null,
+      "y": null
+    },
+    "set_destination_holds": [
+      {
+        "A": 900,
+        "S": 500
+      },
+      {
+        "D": 280,
+        "W": 180
+      }
+    ],
+    "set_destination_holds_note": "observed once from the centre on 7 November (A 900 ms with S 500 ms, then D 280 ms with W 180 ms, then Cross); a hint to verify, not a constant"
+  },
+  "keys": {
+    "select": "NumPad2",
+    "back": "NumPad6",
+    "card_cycle": null
+  },
+  "planets": {
+    "2707330101": {
+      "name": "Earth",
+      "x": null,
+      "y": null
+    },
+    "3295618674": {
+      "name": "The Reef",
+      "x": null,
+      "y": null
+    },
+    "986601339": {
+      "name": "Moon",
+      "x": null,
+      "y": null
+    },
+    "2043310511": {
+      "name": "Venus",
+      "x": null,
+      "y": null
+    },
+    "499756083": {
+      "name": "Mars",
+      "x": null,
+      "y": null
+    },
+    "2149902399": {
+      "name": "Saturn / Dreadnaught",
+      "x": null,
+      "y": null
+    },
+    "3667195314": {
+      "name": "Crucible",
+      "x": null,
+      "y": null
+    },
+    "1648658521": {
+      "name": "Strike Playlist",
+      "x": null,
+      "y": null
+    }
+  },
+  "books": {
+    "473350382": {
+      "name": "overview",
+      "scale_x": null,
+      "scale_y": null,
+      "offset_x": null,
+      "offset_y": null,
+      "state_row": null
+    },
+    "2707330101": {
+      "name": "Earth",
+      "scale_x": null,
+      "scale_y": null,
+      "offset_x": null,
+      "offset_y": null,
+      "state_row": null
+    },
+    "3295618674": {
+      "name": "The Reef",
+      "scale_x": null,
+      "scale_y": null,
+      "offset_x": null,
+      "offset_y": null,
+      "state_row": null
+    },
+    "986601339": {
+      "name": "Moon",
+      "scale_x": null,
+      "scale_y": null,
+      "offset_x": null,
+      "offset_y": null,
+      "state_row": null
+    },
+    "2043310511": {
+      "name": "Venus",
+      "scale_x": null,
+      "scale_y": null,
+      "offset_x": null,
+      "offset_y": null,
+      "state_row": null
+    },
+    "499756083": {
+      "name": "Mars",
+      "scale_x": null,
+      "scale_y": null,
+      "offset_x": null,
+      "offset_y": null,
+      "state_row": null
+    },
+    "2149902399": {
+      "name": "Saturn / Dreadnaught",
+      "scale_x": null,
+      "scale_y": null,
+      "offset_x": null,
+      "offset_y": null,
+      "state_row": null
+    },
+    "3667195314": {
+      "name": "Crucible",
+      "scale_x": null,
+      "scale_y": null,
+      "offset_x": null,
+      "offset_y": null,
+      "state_row": null
+    },
+    "1648658521": {
+      "name": "Strike Playlist",
+      "scale_x": null,
+      "scale_y": null,
+      "offset_x": null,
+      "offset_y": null,
+      "state_row": null
+    }
+  }
+}
