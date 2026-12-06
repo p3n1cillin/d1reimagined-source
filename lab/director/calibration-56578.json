@@ -1,0 +1,193 @@
+{
+  "_readme": "PARTIAL: the frame, cursor speed and start, the map pan, SET DESTINATION, LAUNCH, the overview planet buttons and the Earth and Reef book transforms were measured in one lab session (run dc166b, 6 Dec 2026) and the same holds were used again in run dc166c (the Reef cursor_on_open, the Tower card, SET DESTINATION and LAUNCH repeated); the other books, the node-state rows and the card-cycle key are still null. One session's values are test targets: re-measure them if a hover misses.",
+  "status": "PARTIAL: see per-book values",
+  "canvas": {
+    "width": 1920,
+    "height": 1080,
+    "note": "GUESS: the manifest's node positions look like a 1920x1080 authoring canvas"
+  },
+  "frame": {
+    "width": 1920,
+    "height": 1080,
+    "note": "the emulator frame (F12 screenshot); measured in run dc166b (6 Dec 2026, deployed emulator, 1920x1080 frames saved with F12), one session"
+  },
+  "cursor": {
+    "px_per_ms": 0.95,
+    "hint_px_per_ms": 1.0,
+    "hint_source": "notes/ps4-56578-director-2026-11-07.md: about 1 px per ms of full stick hold at full resolution (one observation, a hint only)",
+    "start": {
+      "x": 960,
+      "y": 540,
+      "note": "orbit and the Director open with the cursor at the centre; measured in run dc166b (6 Dec 2026, deployed emulator, 1920x1080 frames saved with F12), one session"
+    },
+    "max_hold_ms": 300,
+    "px_per_ms_source": "D 300 ms -> +295 px, A 600 ms -> -567 px from the centre; measured in run dc166b (6 Dec 2026, deployed emulator, 1920x1080 frames saved with F12), one session",
+    "note_parallax": "the orbit UI shifts about 15 px against the cursor (parallax); the buttons are wide enough to absorb it",
+    "map_pan": {
+      "ratio": 0.35,
+      "note": "on a destination map the map pans against the cursor by about a third of the cursor move (cursor +242,+299 px moved the Reef map -88,-110 px; cursor -242 px up moved it +80 px down), so a move of d onto a node at screen offset D needs d = D / 1.35; the book transforms hold for the scroll state right after the map opens; measured in run dc166b (6 Dec 2026, deployed emulator, 1920x1080 frames saved with F12), one session"
+    }
+  },
+  "buttons": {
+    "set_destination": {
+      "x": 300,
+      "y": 822,
+      "note": "reached from (688,540) by A 400 + S 300 (hovered); measured in run dc166b (6 Dec 2026, deployed emulator, 1920x1080 frames saved with F12), one session"
+    },
+    "launch": {
+      "x": 1585,
+      "y": 822,
+      "note": "reached from the centre by D 650 + S 300 (hovered); measured in run dc166b (6 Dec 2026, deployed emulator, 1920x1080 frames saved with F12), one session"
+    },
+    "set_destination_holds": [
+      {
+        "A": 900,
+        "S": 500
+      },
+      {
+        "D": 280,
+        "W": 180
+      }
+    ],
+    "set_destination_holds_note": "observed once from the centre on 7 November (A 900 ms with S 500 ms, then D 280 ms with W 180 ms, then Cross); a hint to verify, not a constant"
+  },
+  "keys": {
+    "select": "NumPad2",
+    "back": "NumPad6",
+    "card_cycle": null
+  },
+  "planets": {
+    "2707330101": {
+      "name": "Earth",
+      "x": 958,
+      "y": 885,
+      "note": "planet button on the Solar System page (centre of its art, read by eye); measured in run dc166b (6 Dec 2026, deployed emulator, 1920x1080 frames saved with F12), one session"
+    },
+    "3295618674": {
+      "name": "The Reef",
+      "x": 210,
+      "y": 465,
+      "note": "planet button on the Solar System page (centre of its art, read by eye); measured in run dc166b (6 Dec 2026, deployed emulator, 1920x1080 frames saved with F12), one session"
+    },
+    "986601339": {
+      "name": "Moon",
+      "x": 505,
+      "y": 685,
+      "note": "planet button on the Solar System page (centre of its art, read by eye); measured in run dc166b (6 Dec 2026, deployed emulator, 1920x1080 frames saved with F12), one session"
+    },
+    "2043310511": {
+      "name": "Venus",
+      "x": 565,
+      "y": 235,
+      "note": "planet button on the Solar System page (centre of its art, read by eye); measured in run dc166b (6 Dec 2026, deployed emulator, 1920x1080 frames saved with F12), one session"
+    },
+    "499756083": {
+      "name": "Mars",
+      "x": 1580,
+      "y": 440,
+      "note": "planet button on the Solar System page (centre of its art, read by eye); measured in run dc166b (6 Dec 2026, deployed emulator, 1920x1080 frames saved with F12), one session"
+    },
+    "2149902399": {
+      "name": "Saturn / Dreadnaught",
+      "x": 1530,
+      "y": 815,
+      "note": "planet button on the Solar System page (centre of its art, read by eye); measured in run dc166b (6 Dec 2026, deployed emulator, 1920x1080 frames saved with F12), one session"
+    },
+    "3667195314": {
+      "name": "Crucible",
+      "x": 1278,
+      "y": 228,
+      "note": "planet button on the Solar System page (centre of its art, read by eye); measured in run dc166b (6 Dec 2026, deployed emulator, 1920x1080 frames saved with F12), one session"
+    },
+    "1648658521": {
+      "name": "Strike Playlist",
+      "x": null,
+      "y": null
+    }
+  },
+  "books": {
+    "473350382": {
+      "name": "overview",
+      "scale_x": null,
+      "scale_y": null,
+      "offset_x": null,
+      "offset_y": null,
+      "state_row": null
+    },
+    "2707330101": {
+      "name": "Earth",
+      "scale_x": 1.5011337868480725,
+      "scale_y": 1.4863945578231292,
+      "offset_x": 257.1827794561933,
+      "offset_y": 199.6933638443936,
+      "state_row": null
+    },
+    "3295618674": {
+      "name": "The Reef",
+      "scale_x": 1.49901768172888,
+      "scale_y": 1.4912280701754386,
+      "offset_x": 118.95543905635645,
+      "offset_y": 132.7176470588235,
+      "state_row": null,
+      "note_hover": "Vestian Outpost (node 17) hovered by the transform plus the pan rule and showed its card (Social, Select); A Key Awaits (node 1) and The Awoken (node 0) draw as empty rings and show no card on this character; measured in run dc166b (6 Dec 2026, deployed emulator, 1920x1080 frames saved with F12), one session",
+      "cursor_on_open": {
+        "x": 403,
+        "y": 494,
+        "note": "the cursor ring right after Cross on the Reef planet button opened the map (frame cal-r3); measured in run dc166b (6 Dec 2026), one session"
+      }
+    },
+    "986601339": {
+      "name": "Moon",
+      "scale_x": null,
+      "scale_y": null,
+      "offset_x": null,
+      "offset_y": null,
+      "state_row": null
+    },
+    "2043310511": {
+      "name": "Venus",
+      "scale_x": null,
+      "scale_y": null,
+      "offset_x": null,
+      "offset_y": null,
+      "state_row": null
+    },
+    "499756083": {
+      "name": "Mars",
+      "scale_x": null,
+      "scale_y": null,
+      "offset_x": null,
+      "offset_y": null,
+      "state_row": null
+    },
+    "2149902399": {
+      "name": "Saturn / Dreadnaught",
+      "scale_x": null,
+      "scale_y": null,
+      "offset_x": null,
+      "offset_y": null,
+      "state_row": null
+    },
+    "3667195314": {
+      "name": "Crucible",
+      "scale_x": null,
+      "scale_y": null,
+      "offset_x": null,
+      "offset_y": null,
+      "state_row": null
+    },
+    "1648658521": {
+      "name": "Strike Playlist",
+      "scale_x": null,
+      "scale_y": null,
+      "offset_x": null,
+      "offset_y": null,
+      "state_row": null
+    }
+  },
+  "overview_tower_stack": {
+    "x": 960,
+    "y": 540,
+    "note": "the Tower art on the Solar System page; hovering it showed the card 'The Taken King: HANGAR STAKES, Cinematic' and Select set it as the destination; measured in run dc166b (6 Dec 2026, deployed emulator, 1920x1080 frames saved with F12), one session"
+  }
+}
