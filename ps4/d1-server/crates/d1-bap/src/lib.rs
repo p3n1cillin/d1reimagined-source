@@ -1786,6 +1786,75 @@ pub fn unlock_flags_in_shared_tail(tail: &[u8]) -> Option<Vec<(u16, u8)>> {
         .collect()
 }
 
+// ── `0x80801941` field [1]: the unlock schedule clock - measured, then implemented ───────────────
+//
+// 56578's unlock builder (pass 0xC) applies schedule entries whose `time <= clock`, and the clock is
+// the s64 at `0x80801941 + 0x8` (56578 getter `0x265100`), i.e. field [1]. Grammar MEASURED 2026-12-06 with the
+// client's own encoder, one object per probe (`d1-oracle message ...` as for the flag array, clock
+// written LE at 503 `+0x020` / 205 `+0x010`, everything else as the pinned count-0 objects):
+//
+//   * width / offset - **exactly 64 bits, plain big-endian, NO presence bit, NO offset binary**
+//                      (unlike field [0], which is `^ 0x8000000000000000`: root 0x7FFF.. -> all ones),
+//                      at body bit **70** of a 205 body and bit **230** of a 503 argument bitstream,
+//                      i.e. bit **62** of the shared tail (`503[21..]` / `205[1..]`; 230 - 21*8 ==
+//                      70 - 1*8 == 62), immediately after field [0].
+//   * always present - the leaf is always emitted: clock 0 reproduces the pinned bodies byte for
+//                      byte, and every probe has the same length (205: 200 bits; 503: 360 bits).
+//                      So **nothing after it shifts**: the flag-array count stays at bit 301 / 141 /
+//                      133 and the 21/1 byte split of the shared tail holds.
+//   * probes (205, no flags; the diff against clock-absent is confined to bits [70,134)):
+//       1 -> only bit 133;   2 -> only bit 132;   256 -> only bit 125;
+//       0x7FFFFFFFFFFFFFFF -> bits 71..133;   0x8000000000000000 -> only bit 70;   -1 -> bits 70..133;
+//       1796515200 (0x6B14A580) -> its 64 MSB-first bits at 70..133.
+//     The same probes in 503 move the same 64 bits at 230..293. With the ten 56578 flags present
+//     the clock bits and the flag array do not interact (flag/no-flag pairs agree outside the flag
+//     region; see `unlock_clock_bodies_match_the_oracle`).
+
+/// Bit offset of the 64-bit schedule clock inside the shared `0x80801941` tail.
+const UNLOCK_CLOCK_BIT_SHARED: usize = 62;
+
+fn splice_clock(body: &[u8], tail_start: usize, clock: i64) -> Vec<u8> {
+    let mut bits = to_bits(body);
+    let at = tail_start * 8 + UNLOCK_CLOCK_BIT_SHARED;
+    for i in 0..64 {
+        bits[at + i] = (clock as u64) >> (63 - i) & 1 == 1;
+    }
+    from_bits(&bits)
+}
+
+/// A 503 argument bitstream (any builder's output) with the schedule clock in `0x80801941`
+/// field [1]. `clock` is Unix seconds. `None` returns the body unchanged.
+pub fn with_unlock_clock_503(body: &[u8], clock: Option<i64>) -> Vec<u8> {
+    match clock {
+        Some(c) if body.len() >= 37 => splice_clock(body, 21, c), // bits up to 21*8+62+63
+        _ => body.to_vec(),
+    }
+}
+
+/// The 205 response body counterpart of [`with_unlock_clock_503`]; the same value in both keeps
+/// the shared tail in agreement (`body_503[21..] == body_205[1..]`).
+pub fn with_unlock_clock_205(body: &[u8], clock: Option<i64>) -> Vec<u8> {
+    match clock {
+        Some(c) if body.len() >= 17 => splice_clock(body, 1, c), // bits up to 1*8+62+63
+        _ => body.to_vec(),
+    }
+}
+
+/// [`unlock_flag_bodies`] with the schedule clock. `clock = None` is exactly `unlock_flag_bodies`.
+pub fn unlock_bodies_with_clock(
+    indices: &[u16],
+    clock: Option<i64>,
+) -> Option<(Vec<u8>, Vec<u8>)> {
+    let (b503, b205) = unlock_flag_bodies(indices)?;
+    Some((with_unlock_clock_503(&b503, clock), with_unlock_clock_205(&b205, clock)))
+}
+
+/// Read the schedule clock out of a shared `0x80801941` tail (`503[21..]` / `205[1..]`). The leaf is
+/// always present, so an unset clock reads `Some(0)`; `None` only when the tail is too short.
+pub fn unlock_clock_in_shared_tail(tail: &[u8]) -> Option<i64> {
+    take_be(&to_bits(tail), UNLOCK_CLOCK_BIT_SHARED, 64).map(|v| v as i64)
+}
+
 pub fn investment_504_response_body() -> Vec<u8> {
     // 4-bit leaf = 0, 32-bit leaf = 0, zero-padded to a byte boundary.
     vec![0x18, 0x00, 0x00, 0x00, 0x00]
@@ -4638,6 +4707,76 @@ mod investment_205_tests {
         // The container is 50 x 4 B; refuse rather than silently truncate.
         assert!(unlock_flag_bodies(&vec![1u16; 51]).is_none());
         assert!(unlock_flag_bodies(&vec![1u16; 50]).is_some());
+    }
+
+    /// 503 with [`UNLOCK_FLAGS_56578`] and clock 1796515200, emitted by the client's own encoder:
+    /// `d1-oracle message --tag 0x80801825 --msgid 503 --request-tag 0x80801726 --obj <968 B:
+    /// +0x008=0xD100000000000001, +0x018=0x7FFFFFFFFFFFFFFF, +0x020=1796515200 (LE u64),
+    /// +0x054=10, +0x058+4k={u16 LE index, u8 2} for the 56578 ten>`, minus the 2-byte id `01f7`.
+    const ORACLE_503_56578_CLOCK_1796515200: &[u8] = &[
+        0x18, 0x00, 0x00, 0x00, 0x0d, 0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0b, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xfc, 0x00, 0x00, 0x00, 0x01, 0xac, 0x52, 0x96, 0x02, 0x09, 0x58, 0x06, 0x2f, 0x81,
+        0x34, 0xf8, 0x1a, 0x3f, 0x81, 0xb8, 0xf8, 0x34, 0x2f, 0x8a, 0x6c, 0xf8, 0xd3, 0xff,
+        0x93, 0x9d, 0xf9, 0x76, 0xef, 0x97, 0x8d, 0xf0, 0x22, 0x00, 0x00, 0x00, 0x01, 0x00,
+    ];
+    /// 205 counterpart: `d1-oracle message --tag 0x80801827 --msgid 205 --request-tag 0x80801874
+    /// --obj <952 B: +0x008=0x7FFFFFFFFFFFFFFF, +0x010=1796515200, +0x03C=10, +0x040+4k=...>`,
+    /// minus the id `00cd`.
+    const ORACLE_205_56578_CLOCK_1796515200: &[u8] = &[
+        0x1b, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xfc, 0x00, 0x00, 0x00, 0x01, 0xac,
+        0x52, 0x96, 0x02, 0x09, 0x58, 0x06, 0x2f, 0x81, 0x34, 0xf8, 0x1a, 0x3f, 0x81, 0xb8,
+        0xf8, 0x34, 0x2f, 0x8a, 0x6c, 0xf8, 0xd3, 0xff, 0x93, 0x9d, 0xf9, 0x76, 0xef, 0x97,
+        0x8d, 0xf0, 0x22, 0x00, 0x00, 0x00, 0x01, 0x00,
+    ];
+
+    #[test]
+    fn unlock_clock_bodies_match_the_oracle() {
+        let (b503, b205) =
+            unlock_bodies_with_clock(&UNLOCK_FLAGS_56578, Some(1_796_515_200)).unwrap();
+        assert_eq!(b503, ORACLE_503_56578_CLOCK_1796515200);
+        assert_eq!(b205, ORACLE_205_56578_CLOCK_1796515200);
+        // Off is today's bytes exactly.
+        let (o503, o205) = unlock_bodies_with_clock(&UNLOCK_FLAGS_56578, None).unwrap();
+        assert_eq!(o503, INVESTMENT_503_UNLOCKS_RAW_56578);
+        assert_eq!(o205, INVESTMENT_205_UNLOCKS_BODY_56578);
+        // Clock 0 is the pinned bytes too (the leaf is fixed-width).
+        assert_eq!(with_unlock_clock_205(&investment_205_response_body(), Some(0)),
+                   investment_205_response_body());
+        assert_eq!(with_unlock_clock_503(INVESTMENT_503_PINNED_RAW, Some(0)),
+                   INVESTMENT_503_PINNED_RAW);
+        // Oracle-measured count-0 probes (205): 1, 256, -1.
+        let probe = |c: i64| with_unlock_clock_205(&investment_205_response_body(), Some(c));
+        assert_eq!(&probe(1)[9..], &hex8("0000000000000006", 0x08, 0x10, 0x22));
+        assert_eq!(&probe(256)[9..], &hex8("0000000000000402", 0x08, 0x10, 0x22)[..]);
+        assert_eq!(&probe(-1)[1..13], &[0xff; 12]); // oracle: ...ffffffffffffffe0810.. (bit 70 on)
+        // Shared tail agrees, and flags + clock read back, with and without the clock.
+        assert_eq!(b503[21..], b205[1..]);
+        for tail in [&b503[21..], &b205[1..]] {
+            assert_eq!(unlock_clock_in_shared_tail(tail), Some(1_796_515_200));
+            let flags = unlock_flags_in_shared_tail(tail).unwrap();
+            assert_eq!(flags.iter().map(|&(i, _)| i).collect::<Vec<_>>(), UNLOCK_FLAGS_56578.to_vec());
+        }
+        assert_eq!(unlock_clock_in_shared_tail(&o205[1..]), Some(0));
+        for c in [0i64, 1, -1, i64::MAX, i64::MIN, 1_796_515_200] {
+            let (a, b) = unlock_bodies_with_clock(&UNLOCK_FLAGS_56578, Some(c)).unwrap();
+            assert_eq!(a[21..], b[1..]);
+            assert_eq!(unlock_clock_in_shared_tail(&b[1..]), Some(c));
+            assert_eq!(unlock_flags_in_shared_tail(&b[1..]).unwrap().len(), 10);
+            // Field [0], the root SOID, is untouched.
+            assert_eq!(b[1..8], investment_205_response_body()[1..8]);
+            assert_eq!(b[8] >> 2, investment_205_response_body()[8] >> 2); // bits 64..69
+        }
+    }
+
+    /// Bytes 9.. of a 205 probe body: the 8 clock-carrying bytes then the fixed tail. Only used to
+    /// keep the probe asserts above short; the tail bytes are the pinned ones.
+    fn hex8(first8: &str, a: u8, b: u8, c: u8) -> Vec<u8> {
+        let mut v: Vec<u8> = (0..8)
+            .map(|i| u8::from_str_radix(&first8[i * 2..i * 2 + 2], 16).unwrap())
+            .collect();
+        v.extend_from_slice(&[a, b, c, 0x00, 0x00, 0x00, 0x01, 0x00]);
+        v
     }
 
     /// ⚠ The identity hazard the ten-flag constant introduced by becoming the DEFAULT: it bakes in

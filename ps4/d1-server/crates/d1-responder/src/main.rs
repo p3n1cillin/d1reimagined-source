@@ -2340,6 +2340,7 @@ const KNOBS: &[(&str, &str, &str)] = &[
     ("D1_503_FIELDS", "<unset>", "503 field probe, value:bits pairs"),
     ("D1_205_RAW", "<unset>", "⭐ 205 body override - MUST agree with D1_503_RAW on the shared 0x80801941"),
     ("D1_ACTIVITY_FOLLOW_FILE", "<unset>", "write each kind-4 matchmaking request's activity hash here (read by the Activity Host)"),
+    ("D1_UNLOCK_CLOCK", "<unset>", "⭐ the unlock schedule clock in 0x80801941 field [1] on BOTH 503 and 205: `now` = the Unix seconds at responder start (frozen per process so 503 and 205 agree), a decimal integer = that Unix-seconds value; unset/empty/0 = off (bodies as before). Dated flags (435 TTK, 128 VoG) apply only when the clock is sent. Not applied to D1_503_RAW/D1_205_RAW"),
     ("D1_UNLOCK_FLAGS", "<unset>", "⭐ unlock-flag INDICES (<= 50) served on BOTH 503 and 205, decoded back before use"),
     ("D1_504_RAW", "<unset>", "504 login_character body override"),
     ("D1_701_RAW", "<unset>", "701 body override"),
@@ -2482,7 +2483,7 @@ fn shared_0x80801941_agrees(b503: &[u8], b205: &[u8]) -> Option<bool> {
 fn served_503_body() -> Vec<u8> {
     let raw = hex_env("D1_503_RAW");
     if !raw.is_empty() {
-        warn!("      503 RAW BODY override ({}B) - the ten-flag default is NOT in play", raw.len());
+        warn!("      503 RAW BODY override ({}B) - the ten-flag default is NOT in play (D1_UNLOCK_CLOCK not applied)", raw.len());
         return raw;
     }
     if let Some((b503, _)) = unlock_flag_override() {
@@ -2509,20 +2510,77 @@ fn served_503_body() -> Vec<u8> {
         return d1_bap::investment_503_fields(&fields);
     }
     // ⭐ THE DEFAULT: ten unlock flags at value 2, with the run's own account SOID spliced in.
-    d1_bap::investment_503_unlocks_raw_for(env_soid("D1_ACCOUNT_SOID", 0xD100_0000_0000_0001))
+    d1_bap::with_unlock_clock_503(
+        &d1_bap::investment_503_unlocks_raw_for(env_soid("D1_ACCOUNT_SOID", 0xD100_0000_0000_0001)),
+        unlock_clock(),
+    )
 }
 
 /// The 205 response body this responder actually sends. Same contract as [`served_503_body`].
 fn served_205_body() -> Vec<u8> {
     let raw = hex_env("D1_205_RAW");
     if !raw.is_empty() {
-        warn!("      205 RAW BODY override ({}B) - the ten-flag default is NOT in play", raw.len());
+        warn!("      205 RAW BODY override ({}B) - the ten-flag default is NOT in play (D1_UNLOCK_CLOCK not applied)", raw.len());
         return raw;
     }
     if let Some((_, b205)) = unlock_flag_override() {
         return b205;
     }
-    d1_bap::investment_205_unlocks_body().to_vec()
+    d1_bap::with_unlock_clock_205(d1_bap::investment_205_unlocks_body(), unlock_clock())
+}
+
+/// `D1_UNLOCK_CLOCK`: unset, empty or `0` = off; `now` = the Unix seconds (UTC) read once at the first serve and frozen for the process, so 503 and 205 never straddle a second; a long-running responder needs a restart to advance it;
+/// any other decimal integer = that value verbatim; anything else warns and is off. The clock is
+/// the s64 the client's unlock builder compares dated schedule entries against (0x80801941 [1]).
+fn unlock_clock() -> Option<i64> {
+    let v = std::env::var("D1_UNLOCK_CLOCK").ok()?;
+    let v = v.trim();
+    if v.is_empty() || v == "0" {
+        return None;
+    }
+    if v.eq_ignore_ascii_case("now") {
+        // Read once per process: 503 and 205 are built at different moments and must carry the
+        // SAME clock (the shared-tail guard), which two reads straddling a second would break.
+        static NOW: std::sync::OnceLock<Option<i64>> = std::sync::OnceLock::new();
+        return *NOW.get_or_init(|| {
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()
+                .map(|d| d.as_secs() as i64)
+        });
+    }
+    match v.parse::<i64>() {
+        Ok(n) => Some(n),
+        Err(_) => {
+            warn!("      ⛔ D1_UNLOCK_CLOCK={v:?} is neither `now` nor a decimal integer - the clock is OFF");
+            None
+        }
+    }
+}
+
+/// `YYYY-MM-DD HH:MM:SS UTC` for a Unix-seconds value (civil-from-days, no dependency).
+fn utc_string(secs: i64) -> String {
+    let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z.rem_euclid(146_097);
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02} {:02}:{:02}:{:02} UTC", rem / 3600, rem % 3600 / 60, rem % 60)
+}
+
+/// The serve-time line for the clock that the 503/205 arms just applied (nothing when off).
+fn log_unlock_clock(body: &[u8], tail_start: usize, raw_var: &str) {
+    if unlock_clock().is_none() || !hex_env(raw_var).is_empty() {
+        return;
+    }
+    if let Some(c) = body.get(tail_start..).and_then(d1_bap::unlock_clock_in_shared_tail) {
+        warn!("      ⭐ D1_UNLOCK_CLOCK: 0x80801941 [1] = {c} ({})", utc_string(c));
+    }
 }
 
 /// ⭐ `D1_UNLOCK_FLAGS=i,j,...` - serve THIS unlock-flag set (client master-table INDICES, value 2)
@@ -2544,13 +2602,15 @@ fn unlock_flag_override() -> Option<(Vec<u8>, Vec<u8>)> {
             return None;
         }
     };
-    let Some((b503, b205)) = d1_bap::unlock_flag_bodies(&indices) else {
+    let Some((b503, b205)) = d1_bap::unlock_bodies_with_clock(&indices, unlock_clock()) else {
         warn!("      ⛔ D1_UNLOCK_FLAGS has {} flags; the container holds 50 - serving the default flags", indices.len());
         return None;
     };
     let want: Vec<(u16, u8)> = indices.iter().map(|&i| (i, d1_bap::UNLOCK_FLAG_VALUE)).collect();
     if d1_bap::unlock_flags_in_shared_tail(&b205[1..]).as_ref() != Some(&want)
         || d1_bap::unlock_flags_in_shared_tail(&b503[21..]).as_ref() != Some(&want)
+        || (unlock_clock().is_some() && b205.get(1..).and_then(d1_bap::unlock_clock_in_shared_tail)
+            != b503.get(21..).and_then(d1_bap::unlock_clock_in_shared_tail))
     {
         warn!("      ⛔ D1_UNLOCK_FLAGS bodies do not decode back to the requested list - serving the default flags");
         return None;
@@ -2702,6 +2762,40 @@ fn run_controls() -> usize {
     let b503 = served_503_body();
     check("P0 205/503 agree on the shared 0x80801941",
           shared_0x80801941_agrees(&b503, &b205) == Some(true), String::new());
+
+    // ── P0c. D1_UNLOCK_CLOCK: with a fixed clock the 205/503 pair agrees and decodes back to the
+    //    flag list AND the clock; unset/empty/0 is today's bytes exactly; garbage is off.
+    let outer_clock = std::env::var("D1_UNLOCK_CLOCK").ok();
+    std::env::remove_var("D1_UNLOCK_CLOCK");
+    let (off503, off205) = (served_503_body(), served_205_body());
+    for (v, want) in [("", None), ("0", None), ("garbage", None), ("1796515200", Some(1_796_515_200i64))] {
+        std::env::set_var("D1_UNLOCK_CLOCK", v);
+        let (c503, c205) = (served_503_body(), served_205_body());
+        let tails = (c503.get(21..), c205.get(1..));
+        let clock = tails.1.and_then(d1_bap::unlock_clock_in_shared_tail);
+        let flags_ok = [tails.0, tails.1].iter().all(|t| {
+            t.and_then(d1_bap::unlock_flags_in_shared_tail)
+                .is_some_and(|f| f.len() == 10 && f.iter().all(|&(_, v)| v == 2))
+        });
+        let ok = shared_0x80801941_agrees(&c503, &c205) == Some(true)
+            && tails.0.and_then(d1_bap::unlock_clock_in_shared_tail) == clock
+            && flags_ok
+            && match want {
+                Some(w) => clock == Some(w),
+                None => c503 == off503 && c205 == off205,
+            };
+        check(&format!("P0c D1_UNLOCK_CLOCK={v:?}: pair agrees, flags decode, clock {want:?}"),
+              ok, format!("[clock read back {clock:?}]"));
+    }
+    std::env::remove_var("D1_UNLOCK_CLOCK");
+    let unset_same = served_503_body() == off503 && served_205_body() == off205;
+    if let Some(v) = outer_clock {
+        std::env::set_var("D1_UNLOCK_CLOCK", v);
+    }
+    check("P0c D1_UNLOCK_CLOCK unset serves the bytes the earlier P0 checks saw",
+          unset_same, String::new());
+    check("P0c utc_string(1796515200)", utc_string(1_796_515_200) == "2026-12-06 00:00:00 UTC" && utc_string(0) == "1970-01-01 00:00:00 UTC",
+          utc_string(1_796_515_200));
 
     // ── ⭐⭐ P2. THE CONTROL AXIS, stated before the assertions:
     //
@@ -3694,6 +3788,7 @@ async fn main() -> Result<()> {
                                                                     (!std::env::var("D1_503_SOID").is_ok_and(|v| v == "0"))
                                                                         .then(|| {
                                                                             let mut b = served_503_body();
+                                                                            log_unlock_clock(&b, 21, "D1_503_RAW");
                                                                             // `D1_INV_PAD` now also applies here. Discriminator:
                                                                             // if the complaint vanishes with trailing zeros, the
                                                                             // decoder wanted MORE fields (zeros = absent) and our
@@ -3790,6 +3885,7 @@ async fn main() -> Result<()> {
                                                                         // so the flag body has to be the DEFAULT here, not an
                                                                         // env the operator might set once and forget.
                                                                         let b = served_205_body();
+                                                                        log_unlock_clock(&b, 1, "D1_205_RAW");
                                                                         warn!("      -> native-oracle 205 response body ({}B) [schema 0x80801827, 952-byte object]", b.len());
                                                                         Some(b)
                                                                     } else if id == 702 {
