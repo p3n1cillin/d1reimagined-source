@@ -226,7 +226,7 @@ function Get-RemovedRulesLog {
 }
 
 if ($Mode -eq 'apply') {
-    $nic = Get-NetAdapter -IncludeHidden | Where-Object { $_.InterfaceDescription -like 'Microsoft KM-TEST Loopback Adapter*' } | Select-Object -First 1
+    $nic = Get-NetAdapter -IncludeHidden | Where-Object { ($_.ComponentID -eq '*msloop' -or $_.InterfaceDescription -like 'Microsoft KM-TEST Loopback Adapter*') } | Select-Object -First 1
     if (-not $nic) {
         # Add the virtual adapter ourselves (D1Loopback.ps1); only when that fails, fall back to the hardware wizard.
         Write-Host 'Adding the virtual network adapter (Microsoft KM-TEST Loopback Adapter)...' -ForegroundColor Yellow
@@ -237,7 +237,7 @@ if ($Mode -eq 'apply') {
             $installed = $true
             if ($reboot) { Write-Host 'Windows says a restart is needed to finish the adapter; continuing, restart if the network check still fails.' -ForegroundColor Yellow }
             for ($i = 0; $i -lt 30 -and -not $nic; $i++) {
-                $nic = Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.InterfaceDescription -like 'Microsoft KM-TEST Loopback Adapter*' } | Select-Object -First 1
+                $nic = Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { ($_.ComponentID -eq '*msloop' -or $_.InterfaceDescription -like 'Microsoft KM-TEST Loopback Adapter*') } | Select-Object -First 1
                 if (-not $nic) { Start-Sleep -Seconds 1 }
             }
             if (-not $nic) { $installError = 'the adapter did not appear within 30 seconds' }
