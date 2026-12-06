@@ -82,6 +82,8 @@ struct Wizard {
     d1l::FindResult found;
     bool haveFound = false;
     bool pendingClose = false;  // the Close button: handled after the frame (it may show a message box)
+    bool preview = false;        // snapshot mode: sample data, no disk access
+    bool previewUsable = true;
 } w;
 
 // The outcome of the last check, whoever ran it (guarded: workers write it).
@@ -447,6 +449,9 @@ void useGame(const std::wstring& path) {
     checkNow();
 }
 
+// Whether the Game dump box names a usable dump (a snapshot says so without looking at the disk).
+bool dumpUsable() { return w.preview ? w.previewUsable : d1l::pickDumpFolderText(narrow(boxText(w.game))).ok; }
+
 void showPwshHelp(HWND parent) {
     const std::wstring text = L"Destiny needs PowerShell 7 (pwsh) for its checks.\n\nIn a terminal, run:\n\n    " + widen(d1l::kInstallPwshCommand) +
                               L"\n\nor download it from " + widen(d1l::kPwshDownloadUrl) +
@@ -553,6 +558,23 @@ void startBackgroundCheck(HWND notify, const std::wstring& root, const std::wstr
         bgDone.notify_all();
         PostMessageW(notify, kMsgSummary, 0, 0);
     }).detach();
+}
+
+void preview(const Preview& p) {
+    w = Wizard{};
+    w.open = true;
+    w.preview = true;
+    w.previewUsable = p.dumpUsable;
+    w.pwsh = p.pwshMissing ? std::wstring() : std::wstring(L"pwsh.exe");
+    setBox(w.game, widen(p.game));
+    setBox(w.data, widen(p.data));
+    w.checks = p.checks;
+    w.status = p.status;
+    w.message = p.message;
+    w.busy = p.busy;
+    w.found = p.found;
+    w.haveFound = !p.found.candidates.empty();
+    w.view = p.showFound ? View::Found : View::Checks;
 }
 
 bool isOpen() { return w.open; }
@@ -940,7 +962,7 @@ bool draw(ImVec2 size) {
     // The actions, wrapping onto a second row when they do not fit. The one next step is the filled button.
     const d1l::Offers offers = d1l::offersFor(w.checks, !w.pwsh.empty());
     d1l::NextStep step = d1l::nextStepFor(w.checks, !w.pwsh.empty());
-    if (step == d1l::NextStep::Unknown && !d1l::pickDumpFolderText(narrow(boxText(w.game))).ok) step = d1l::NextStep::FindGame;
+    if (step == d1l::NextStep::Unknown && !dumpUsable()) step = d1l::NextStep::FindGame;
     float x = x0;
     const float h = S(48), gap = S(12);
     const auto place = [&](float width) {

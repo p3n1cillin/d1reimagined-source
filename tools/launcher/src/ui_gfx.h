@@ -6,6 +6,8 @@
 
 #include <windows.h>
 
+#include <vector>
+
 namespace d1ui {
 
 enum class GfxInit { Ok, NoDevice, NoFonts };
@@ -21,6 +23,8 @@ bool gfxBegin();
 bool gfxFailed();
 // True when the device was lost during this frame: recovery is pending, so draw again at once.
 bool gfxEnd();
+// Snapshot mode (snapshot.cpp): like gfxEnd(), but the frame is copied out as RGBA bytes and not presented. False when it failed.
+bool gfxEndCapture(std::vector<unsigned char>& rgba, UINT& width, UINT& height);
 // Message hook for the window procedure: true when ImGui took the message.
 bool gfxWndProc(HWND window, UINT msg, WPARAM wparam, LPARAM lparam, LRESULT& result);
 
