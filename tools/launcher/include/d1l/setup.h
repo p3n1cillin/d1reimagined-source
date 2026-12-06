@@ -165,8 +165,9 @@ bool guidedStepDone(const std::vector<CheckResult>& checks, GuidedStep step);
 // What the guided run does next. `tried` says which jobs already ran in this run, so one that did not fix its step is never run again.
 struct GuidedProgress {
     bool findTried = false, checked = false, prepareTried = false, networkTried = false;
+    bool failed = false;  // the last step ended with a failure note (timeout, no results, declined, error): stop, do not retry
 };
-enum class GuidedDo { Find, Check, Prepare, Network, Done, NeedsPowerShell, NeedsGame, NeedsData, NeedsNetwork, NeedsRelease };
+enum class GuidedDo { Find, Check, Prepare, Network, Done, NeedsPowerShell, NeedsGame, NeedsData, NeedsNetwork, NeedsRelease, StepFailed };
 GuidedDo guidedNext(const std::vector<CheckResult>& checks, bool pwshFound, bool dumpUsable, const GuidedProgress& tried);
 
 // --- before Prepare game data ---------------------------------------------------------------------------------

@@ -617,7 +617,9 @@ bool guidedStepDone(const std::vector<CheckResult>& checks, GuidedStep step) {
 GuidedDo guidedNext(const std::vector<CheckResult>& checks, bool pwshFound, bool dumpUsable, const GuidedProgress& tried) {
     if (!pwshFound) return GuidedDo::NeedsPowerShell;
     if (!dumpUsable) return tried.findTried ? GuidedDo::NeedsGame : GuidedDo::Find;
-    if (!tried.checked || checks.empty()) return GuidedDo::Check;
+    if (tried.failed) return GuidedDo::StepFailed;                   // a step ended with a failure note: stop, never retry (or re-ask for UAC)
+    if (!tried.checked) return GuidedDo::Check;
+    if (checks.empty()) return GuidedDo::StepFailed;                 // a check was tried and gave nothing (timeout, crash): stop, do not loop
     switch (nextStepFor(checks, true)) {
     case NextStep::InstallPowerShell: return GuidedDo::NeedsPowerShell;
     case NextStep::FindGame: return GuidedDo::NeedsGame;
@@ -628,7 +630,7 @@ GuidedDo guidedNext(const std::vector<CheckResult>& checks, bool pwshFound, bool
     case NextStep::Unknown:
     case NextStep::None: break;
     }
-    return GuidedDo::Check;
+    return GuidedDo::StepFailed;  // nothing known to do: stop rather than re-check forever
 }
 
 std::string lowDiskWarning(unsigned long long freeBytes, std::string_view drive) {

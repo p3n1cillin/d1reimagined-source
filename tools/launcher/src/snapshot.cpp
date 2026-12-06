@@ -32,15 +32,15 @@ using d1lw::widen;
 
 d1l::CheckResult chk(const char* id, bool ok, const char* detail, const char* fix = "") { return {id, ok, detail, fix}; }
 
-// What the setup script reports once everything is in place (paths are placeholders).
+// What the setup script reports once everything is in place. Paths and byte counts are round design-review placeholders, not real file sizes.
 std::vector<d1l::CheckResult> allPassing() {
     return {chk("pwsh", true, "PowerShell 7.4.6 (Core)"),
             chk("game", true, "<Downloads>\\CUSA00219"),
-            chk("eboot_pin", true, "build 56578 (update 01.33): 40894256 bytes, pin ok"),
+            chk("eboot_pin", true, "build 56578 (update 01.33): 12345678 bytes, pin ok"),
             chk("param_sfo", true, "<Downloads>\\CUSA00219\\sce_sys\\param.sfo (CUSA00219, update 01.33)"),
             chk("packages", true, "3 package file(s) in <Downloads>\\CUSA00219\\packages"),
-            chk("manifest", true, "<Data>\\manifest.bin, pin ok (1253376 bytes)"),
-            chk("eboot_elf", true, "<Data>\\eboot.elf, pin ok (40894256 bytes)"),
+            chk("manifest", true, "<Data>\\manifest.bin, pin ok (123456 bytes)"),
+            chk("eboot_elf", true, "<Data>\\eboot.elf, pin ok (12345678 bytes)"),
             chk("emulator", true, "<Release>\\bin\\shadPS4\\shadPS4.exe"),
             chk("emulator_config", true, "<Release>\\bin\\shadPS4\\user\\config.json has the settings"),
             chk("servers", true, "all 4 servers in <Release>\\bin\\servers"),
@@ -154,8 +154,8 @@ std::vector<Shot> screens() {
     p.status = "Preparing the game data: this can take a while. Keep this window open\xE2\x80\xA6";
     setup("setup-running-prepare", p);
     p.checks = mixed();
-    p.checks[5] = chk("manifest", true, "<Data>\\manifest.bin, pin ok (1253376 bytes)");
-    p.checks[6] = chk("eboot_elf", true, "<Data>\\eboot.elf, pin ok (40894256 bytes)");
+    p.checks[5] = chk("manifest", true, "<Data>\\manifest.bin, pin ok (123456 bytes)");
+    p.checks[6] = chk("eboot_elf", true, "<Data>\\eboot.elf, pin ok (12345678 bytes)");
     p.job = 2;
     p.status = "Waiting for the administrator network setup to finish\xE2\x80\xA6";
     setup("setup-running-network", p);

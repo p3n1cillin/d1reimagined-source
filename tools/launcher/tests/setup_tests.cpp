@@ -382,6 +382,26 @@ int main() {
         const std::vector<CheckResult> done = {ok("pwsh"), ok("game"), ok("manifest"), ok("eboot_elf"), ok("network"), bad("emulator_config")};
         EXPECT(guidedNext(done, true, true, gp) == GuidedDo::Done);  // a session start writes emulator_config
         EXPECT(guidedNext({bad("emulator")}, true, true, gp) == GuidedDo::NeedsRelease);
+        // A step that failed without results stops the run; it never loops and never asks for UAC again.
+        {
+            GuidedProgress f;
+            f.checked = true;
+            EXPECT(guidedNext(none, true, true, f) == GuidedDo::StepFailed);  // checked, nothing came back (timeout or no results)
+            GuidedProgress p;
+            p.checked = true;
+            p.prepareTried = true;
+            p.failed = true;
+            EXPECT(guidedNext(needData, true, true, p) == GuidedDo::StepFailed);  // Prepare failed
+            EXPECT(guidedNext(none, true, true, p) == GuidedDo::StepFailed);
+            GuidedProgress n;
+            n.checked = true;
+            n.networkTried = true;
+            n.failed = true;
+            EXPECT(guidedNext(needNet, true, true, n) == GuidedDo::StepFailed);  // UAC declined or the network step errored
+            EXPECT(guidedNext(none, true, true, n) == GuidedDo::StepFailed);
+            n.failed = false;
+            EXPECT(guidedNext(none, true, true, n) == GuidedDo::StepFailed);  // empty results even without a note
+        }
         EXPECT(guidedStepDone(needNet, GuidedStep::FindGame) && guidedStepDone(needNet, GuidedStep::PrepareData));
         EXPECT(!guidedStepDone(needNet, GuidedStep::Network) && !guidedStepDone(needNet, GuidedStep::Verify));
         EXPECT(!guidedStepDone(needData, GuidedStep::PrepareData) && guidedStepDone(done, GuidedStep::Verify));
