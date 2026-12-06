@@ -60,6 +60,14 @@ inline std::wstring envVar(const wchar_t* name) {
 inline std::wstring findPwsh() {
     wchar_t found[MAX_PATH * 2];
     if (SearchPathW(nullptr, L"pwsh.exe", nullptr, static_cast<DWORD>(std::size(found)), found, nullptr)) return found;
+    // Just installed (winget, the MSI): this process's PATH predates it, so look where the installer puts it.
+    for (const wchar_t* var : {L"ProgramFiles", L"ProgramW6432"}) {
+        wchar_t base[MAX_PATH];
+        const DWORD n = GetEnvironmentVariableW(var, base, static_cast<DWORD>(std::size(base)));
+        if (n == 0 || n >= std::size(base)) continue;
+        const std::wstring candidate = std::wstring(base, n) + L"\\PowerShell\\7\\pwsh.exe";
+        if (GetFileAttributesW(candidate.c_str()) != INVALID_FILE_ATTRIBUTES) return candidate;
+    }
     return {};
 }
 
