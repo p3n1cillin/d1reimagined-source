@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\quest_screw_dlc01\quest_screw_dlc01\quest_screw_dlc01_mission2.esp
+#
+# Phase 2, screw_kill_phase01: the middle of the temple (inferred from the number 01 and the
+# phase's name). One objective, trigger_volume_objective (a volume with its own trigger): done
+# when its trigger has fired (inferred; in game this wait would stall if the trigger never fires).
+# The entrance bundle's mid squads (the trooper squad and the anchor) are placed as it starts
+# (ours: inferred from their names).
+
+quest_screw_dlc01_goto trigger_volume_objective
+encounter_handle bundle_b3127db4
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    trigger_volume_objective.announce()
+    bundle_b3127db4.begin_mid()
+    sleep_until(trigger_volume_objective.reached())
+    trigger_volume_objective.finish()

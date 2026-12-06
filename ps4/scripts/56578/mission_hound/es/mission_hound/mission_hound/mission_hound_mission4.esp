@@ -1,0 +1,41 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_hound\mission_hound\mission_hound_mission4.esp
+#
+# Phase 4, phase_bunker_takedown: the bunker. Four objectives in the order of their names (ours):
+# bunker_go_to_gun_obj (a volume with its own trigger), bunker_goto_shield_obj and
+# bunker_destroy_generators_generic_obj (no trigger of their own) and bunker_go_to_trenches_obj (a
+# volume with its own trigger). The two goto objectives are done when their triggers have fired
+# (inferred; in game these waits would stall if the triggers never fire). The bunker bundle
+# (bundle_7aae6008, slice 32) places its exterior squads as the first objective starts, its
+# interior squads with the second (done once the exterior and interior squads are dead; inferred),
+# the top squads and the second interior squad with the third (done once they are dead; ours). The
+# phase's three dialogue triggers are not written.
+
+mission_hound_goto bunker_go_to_gun_obj
+mission_hound_objective bunker_goto_shield_obj
+mission_hound_objective bunker_destroy_generators_generic_obj
+mission_hound_goto bunker_go_to_trenches_obj
+encounter_handle bundle_7aae6008
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    bunker_go_to_gun_obj.announce()
+    bundle_7aae6008.begin_exterior()
+    sleep_until(bunker_go_to_gun_obj.reached())
+    bunker_go_to_gun_obj.finish()
+    bunker_goto_shield_obj.announce()
+    bundle_7aae6008.begin_interior()
+    sleep_until(bundle_7aae6008.interior_cleared())
+    bunker_goto_shield_obj.finish()
+    bunker_destroy_generators_generic_obj.announce()
+    bundle_7aae6008.begin_top()
+    sleep_until(bundle_7aae6008.top_cleared())
+    bunker_destroy_generators_generic_obj.finish()
+    bunker_go_to_trenches_obj.announce()
+    sleep_until(bunker_go_to_trenches_obj.reached())
+    bunker_go_to_trenches_obj.finish()

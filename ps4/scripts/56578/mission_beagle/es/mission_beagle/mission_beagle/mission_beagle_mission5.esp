@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_beagle\mission_beagle\mission_beagle_mission5.esp
+#
+# Phase 5, phase_goto_rocketyard: the walk to the rocketyard. One objective, obj_goto_rocketyard
+# (a trigger of its own, bound to the phase's rocketyard location): done when its trigger has
+# fired (inferred; in game this wait would stall if the trigger never fires). The phase's
+# going-to-the-rocketyard trigger is declared and not waited on.
+
+mission_beagle_goto_area obj_goto_rocketyard
+location rocketyard
+trigger_volume tv_going_to_rocketyard
+player_trigger pt_going_to_rocketyard bind(tv_going_to_rocketyard)
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    obj_goto_rocketyard.bind_area(rocketyard)
+
+script main():
+    obj_goto_rocketyard.announce()
+    sleep_until(obj_goto_rocketyard.reached())
+    obj_goto_rocketyard.finish()

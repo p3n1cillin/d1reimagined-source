@@ -1,0 +1,24 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_mutt\mission_mutt\mission_mutt_mission2.esp
+#
+# Phase 2, mission_mutt_tanker_interact_phase: the tanker. One objective,
+# mutt_tanker_destroy_generic_objective (no trigger of its own): done once the ship's squads are
+# dead (inferred from the names). The ship bundle (bundle_5ea85051, slice 136) places the two
+# tanker objects and its squads in three steps by the names (the exterior, the halls and the
+# engines), each once the one before is dead (ours). The phase's objective volume, the ship doors,
+# the terminals' carry objects and the cable object are not written.
+
+mission_mutt_objective mutt_tanker_destroy_generic_objective
+encounter_handle bundle_5ea85051
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    mutt_tanker_destroy_generic_objective.announce()
+    bundle_5ea85051.begin_ship()
+    sleep_until(bundle_5ea85051.ship_cleared())
+    mutt_tanker_destroy_generic_objective.finish()

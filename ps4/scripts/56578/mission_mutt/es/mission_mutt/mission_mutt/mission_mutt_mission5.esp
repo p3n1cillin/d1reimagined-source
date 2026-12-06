@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_mutt\mission_mutt\mission_mutt_mission5.esp
+#
+# Phase 5, mission_mutt_tomb_enter_elevator_phase: the elevator. One objective,
+# mutt_tomb_enter_elevator_trigger_objective (a volume with its own trigger): done when its
+# trigger has fired (inferred; in game this wait would stall if the trigger never fires). The tomb
+# bundle places the elevator squads (the dummies, the left, right and anchor squads and the two
+# back reinforcements) as it starts (ours: not waited on).
+
+mission_mutt_goto mutt_tomb_enter_elevator_trigger_objective
+encounter_handle bundle_eff29b22
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    mutt_tomb_enter_elevator_trigger_objective.announce()
+    bundle_eff29b22.begin_elevator()
+    sleep_until(mutt_tomb_enter_elevator_trigger_objective.reached())
+    mutt_tomb_enter_elevator_trigger_objective.finish()
