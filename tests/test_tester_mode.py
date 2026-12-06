@@ -1050,6 +1050,32 @@ class SplitDump(unittest.TestCase):
             self.assertNotEqual(r.returncode, 0)
             self.assertIn('not a split dump', r.stderr)
 
+    def test_rename_with_the_update_folder_as_the_saved_game_path_repoints_it_at_the_base(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = self.build(tmp, 'CUSA00568', update_name='-other')
+            cfg = Path(tmp) / 'cfg' / 'paths.json'
+            cfg.parent.mkdir(parents=True, exist_ok=True)
+            before = '{\n  "root" : "X:/keep/me",\n  "game":   "%s",\n  "extra": [1, 2]\n}\n' % str(lay.update).replace('\\', '/')
+            cfg.write_bytes(before.encode('utf-8'))
+            env = lay.env()
+            del env['D1_GAME']                      # the game path comes from paths.json only
+            r = pwsh(['-File', str(TESTER_SETUP), '-RenameUpdate'], env)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertFalse(lay.update.exists())
+            after = cfg.read_text(encoding='utf-8')
+            self.assertEqual(after, before.replace(str(lay.update).replace('\\', '/'), str(lay.game).replace('\\', '/')))
+            r = pwsh(['-File', str(TESTER_SETUP), '-Json'], env)
+            c = {x['check']: x for x in (json.loads(l) for l in r.stdout.splitlines() if l.startswith('{'))}
+            self.assertTrue(c['game']['ok'] and c['param_sfo']['ok'] and c['eboot_pin']['ok'], c)
+
+    def test_rename_with_d1_game_naming_the_update_folder_says_what_to_set(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = self.build(tmp, 'CUSA00568', update_name='-other')
+            r = self.rename_run(lay, D1_GAME=str(lay.update))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertIn('set D1_GAME to', r.stderr)
+            self.assertIn(str(lay.game), r.stderr)
+
     def test_the_checks_never_rename_by_themselves(self):
         with tempfile.TemporaryDirectory() as tmp:
             lay = self.build(tmp, 'CUSA00568', update_name='-other')

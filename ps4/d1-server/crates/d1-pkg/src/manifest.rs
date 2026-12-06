@@ -169,20 +169,22 @@ pub fn scan(dir: impl AsRef<Path>) -> Result<Vec<Row>> {
 /// directory wins. Rows come out sorted by file name, so a split pair yields the same rows as one
 /// folder holding the same files.
 pub fn scan_dirs(dirs: &[PathBuf]) -> Result<Vec<Row>> {
-    let mut by_name: std::collections::BTreeMap<std::ffi::OsString, PathBuf> =
-        std::collections::BTreeMap::new();
+    // Keyed by the lowercased file name (Windows treats `Foo.pkg` and `foo.pkg` as one file); the path keeps its own spelling.
+    let mut by_name: std::collections::BTreeMap<String, PathBuf> = std::collections::BTreeMap::new();
     for dir in dirs {
         let entries = std::fs::read_dir(dir)
             .map_err(|e| anyhow::anyhow!("reading {}: {e}", dir.display()))?;
         for p in entries.filter_map(|e| e.ok()).map(|e| e.path()) {
-            if p.extension().is_some_and(|x| x == "pkg") {
+            if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("pkg")) {
                 if let Some(name) = p.file_name() {
-                    by_name.insert(name.to_os_string(), p);
+                    by_name.insert(name.to_string_lossy().to_lowercase(), p);
                 }
             }
         }
     }
-    let paths: Vec<PathBuf> = by_name.into_values().collect();
+    // Ordered by file name (the path order inside one directory), so one directory yields what it always did.
+    let mut paths: Vec<PathBuf> = by_name.into_values().collect();
+    paths.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
 
     let mut rows = Vec::with_capacity(paths.len());
     for p in paths {
@@ -866,14 +868,20 @@ mod tests {
         fake_pkg(&base, "ps4_same_0005_0.pkg", 5, 0, b'b');
         fake_pkg(&upd, "ps4_b_0002_1.pkg", 2, 1, b'u');
         fake_pkg(&upd, "ps4_same_0005_0.pkg", 5, 0, b'u');
+        // the same file under another spelling of its name is one file, and the update's wins
+        fake_pkg(&base, "PS4_Case_0006_0.pkg", 6, 0, b'b');
+        fake_pkg(&upd, "ps4_case_0006_0.PKG", 6, 0, b'u');
         for (n, id, g) in [("ps4_a_0001_0.pkg", 1, 0), ("ps4_b_0002_1.pkg", 2, 1), ("ps4_c_0003_0.pkg", 3, 0)] {
             fake_pkg(&merged, n, id, g, b'x');
         }
         fake_pkg(&merged, "ps4_same_0005_0.pkg", 5, 0, b'u');
+        fake_pkg(&merged, "ps4_case_0006_0.pkg", 6, 0, b'u');
 
         let rows = scan_dirs(&[base.clone(), upd.clone()]).unwrap();
         let names: Vec<_> = rows.iter().map(|r| r.stem.clone()).collect();
-        assert_eq!(names, ["ps4_a_0001_0", "ps4_b_0002_1", "ps4_c_0003_0", "ps4_same_0005_0"]);
+        assert_eq!(names, ["ps4_a_0001_0", "ps4_b_0002_1", "ps4_c_0003_0", "ps4_case_0006_0", "ps4_same_0005_0"]);
+        let cased = rows.iter().find(|r| r.stem == "ps4_case_0006_0").unwrap();
+        assert!(cased.path.starts_with(&upd), "a name that differs only in case is one file; the update wins");
         let same = rows.iter().find(|r| r.stem == "ps4_same_0005_0").unwrap();
         assert!(same.path.starts_with(&upd), "the update (last --dir) wins a name clash");
         let base_first = scan_dirs(&[upd.clone(), base.clone()]).unwrap();

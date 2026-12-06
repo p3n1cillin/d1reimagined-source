@@ -515,17 +515,19 @@ impl Estate {
     /// [`Estate::load`] over several directories (a split dump: base, then update). Union keyed
     /// by file name; the last directory wins a name clash; packages are ordered by file name.
     pub fn load_dirs(dirs: &[PathBuf]) -> anyhow::Result<Self> {
-        let mut by_name: BTreeMap<std::ffi::OsString, PathBuf> = BTreeMap::new();
+        // Keyed by the lowercased file name (Windows treats `Foo.pkg` and `foo.pkg` as one file).
+        let mut by_name: BTreeMap<String, PathBuf> = BTreeMap::new();
         for dir in dirs {
             for p in std::fs::read_dir(dir)?.filter_map(|e| e.ok()).map(|e| e.path()) {
-                if p.extension().is_some_and(|x| x == "pkg") {
+                if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("pkg")) {
                     if let Some(name) = p.file_name() {
-                        by_name.insert(name.to_os_string(), p);
+                        by_name.insert(name.to_string_lossy().to_lowercase(), p);
                     }
                 }
             }
         }
-        let paths: Vec<PathBuf> = by_name.into_values().collect();
+        let mut paths: Vec<PathBuf> = by_name.into_values().collect();
+        paths.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
         let mut packages = Vec::new();
         for p in paths {
             packages.push(Package::open(&p)?);
