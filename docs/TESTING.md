@@ -56,7 +56,7 @@ before you start.
    3. **Prepare game data** runs by itself after a supported dump is chosen and `manifest` or `eboot_elf` is
       missing (you can also press it). It writes two files into
       your data folder, from your dump: the manifest our servers serve, and the plain ELF unwrapped
-      from your `eboot.bin` (no keys, no decryption). Each is checked against the pinned build, and a
+      from your `eboot.bin` (no keys, no decryption; an `eboot.bin` that is already the decrypted ELF of the supported build is accepted and copied). Each is checked against the pinned build, and a
       file that does not match is deleted. Both files are private to you: never post them. Your dump
       is not changed. This can take a while; the window stays responsive. The files are about 30 MB; the window
       warns when the data folder's drive has less than 1 GB free.
