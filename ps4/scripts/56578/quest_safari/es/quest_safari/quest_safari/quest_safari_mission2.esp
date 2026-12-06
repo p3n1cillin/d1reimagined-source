@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\quest_safari\quest_safari\quest_safari_mission2.esp
+#
+# Phase 2, phase_baby_ruins: the baby ruins. One objective, trough_trigger_volume_objective (a
+# volume with its own trigger). That it is done when its trigger has fired is inferred from the
+# row names; trigger firing is never on the wire, so in game this wait would stall if the trigger
+# never fires. The warp ruins' enter and exit volumes and dialogue are not written.
+
+quest_safari_goto trough_trigger_volume_objective
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    trough_trigger_volume_objective.announce()
+    sleep_until(trough_trigger_volume_objective.reached())
+    trough_trigger_volume_objective.finish()

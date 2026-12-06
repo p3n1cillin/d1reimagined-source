@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_cosmo_m0_5_hangar\act_cosmo_m0_5_hangar\act_cosmo_m0_5_hangar_mission1.esp
+#
+# Phase 1, cosmo_m0_5_phase00_delta_s: the start, so once the party is ready the activity goes
+# live here. Two objectives in the order one run of the live capture shows them: obj_m0_5_o1 and
+# obj_m0_5_o2 (no trigger of their own), both active in slice 56. In that run the mission's own
+# placements (obj_placement_m0_5_o1 and obj_placement_m0_5_o2, each with one object, and the map
+# marker o_m0_5_map_marker) were served by the public instance of slice 56, not by the mission
+# host: the script places them anyway (ours), the map marker and the first placement with the
+# first objective and the second placement with the second. What completes each objective is not
+# observed: each wait is an open value of ours. The phase's third objective (obj_m0_5_o3) never
+# activates in that run and is not scripted (open); the phase's backup monitor and volume, the
+# crashed ship's flare and the nav points are not written.
+
+act_cosmo_m0_5_hangar_objective obj_m0_5_o1
+act_cosmo_m0_5_hangar_objective obj_m0_5_o2
+encounter_handle bundle_d7f68da0
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    obj_m0_5_o1.announce()
+    bundle_d7f68da0.place_o1()
+    sleep(10)  # open value: ours, nothing observed says what completes the first objective
+    obj_m0_5_o1.finish()
+    obj_m0_5_o2.announce()
+    bundle_d7f68da0.place_o2()
+    sleep(10)  # open value: ours, nothing observed says what completes the second objective
+    obj_m0_5_o2.finish()

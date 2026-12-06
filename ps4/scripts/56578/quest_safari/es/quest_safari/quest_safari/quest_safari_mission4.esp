@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\quest_safari\quest_safari\quest_safari_mission4.esp
+#
+# Phase 4, phase_raid_bridge_boss: the end of the bridge. One objective,
+# kill_all_generic_objective (no trigger of its own), active in slice 128. The last three squads
+# the bridge bundle shows change in that run (the second squads of the intro, left and right
+# captains) are placed as it starts and it is done once they are dead (ours: what counts is not
+# observed). The phase's bridge volume and nav point are not written.
+
+quest_safari_objective kill_all_generic_objective
+encounter_handle bundle_f300fb1f
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    kill_all_generic_objective.announce()
+    bundle_f300fb1f.begin_last()
+    sleep_until(bundle_f300fb1f.last_cleared())
+    kill_all_generic_objective.finish()

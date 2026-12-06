@@ -1,0 +1,44 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\quest_infidel\quest_infidel\quest_infidel_mission3.esp
+#
+# Phase 3, phase_highway: the highway. Three objectives in the order one run of the live capture
+# shows them: cliff_trigger_volume_objective (a volume with its own trigger),
+# kill_captain_generic_objective (active in slice 112) and final_wave (announced in slice 112 and
+# never shown active in that run: scripted as announced and then done, ours; whether it went
+# active is open). The cliff objective is done when its trigger has fired (inferred from the row
+# names; trigger firing is never on the wire, so in game this wait would stall if the trigger
+# never fires). The landing bundle (bundle_bf1d6e1a, served on the entry to slice 24) places its
+# landing squad as the cliff objective starts (ours: which objective it belongs to is not
+# observed). The highway bundle (bundle_bd3354e6, served on the entry to slice 112) places the
+# skiffs and the intro, drop A and bounce drop prefabs' squads one prefab after the other, each
+# once the one before is dead, as the kill-captain objective starts, and the objective is done
+# once they are dead (ours: the captain's own squad is never shown to change in that run); the
+# drop B and drop C prefabs follow one after the other as the final wave starts (ours), and it is
+# done once they are dead. The order of the squads is capture; which objective each belongs to and
+# that the steps are sequential are ours. The phase's other triggers and volumes are not written.
+
+quest_infidel_goto cliff_trigger_volume_objective
+quest_infidel_objective kill_captain_generic_objective
+quest_infidel_objective final_wave
+encounter_handle bundle_bf1d6e1a
+encounter_handle bundle_bd3354e6
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    cliff_trigger_volume_objective.announce()
+    bundle_bf1d6e1a.begin_landing()
+    sleep_until(cliff_trigger_volume_objective.reached())
+    cliff_trigger_volume_objective.finish()
+    kill_captain_generic_objective.announce()
+    bundle_bd3354e6.begin_assault()
+    sleep_until(bundle_bd3354e6.assault_cleared())
+    kill_captain_generic_objective.finish()
+    final_wave.announce()
+    bundle_bd3354e6.begin_final()
+    sleep_until(bundle_bd3354e6.final_cleared())
+    final_wave.finish()

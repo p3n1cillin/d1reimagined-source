@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\quest_infidel\quest_infidel\quest_infidel_mission2.esp
+#
+# Phase 2, phase_breach: the first cliff. One objective, cliff_trigger_volume_objective (a volume
+# with its own trigger), active in slice 96 and shown again later in that run (re-armed; the
+# second one is the highway phase's). That it is done when its trigger has fired is inferred from
+# the row names; trigger firing is never on the wire, so in game this wait would stall if the
+# trigger never fires. The public instance's content in slice 96 is not ours and is not written.
+
+quest_infidel_goto cliff_trigger_volume_objective
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    cliff_trigger_volume_objective.announce()
+    sleep_until(cliff_trigger_volume_objective.reached())
+    cliff_trigger_volume_objective.finish()

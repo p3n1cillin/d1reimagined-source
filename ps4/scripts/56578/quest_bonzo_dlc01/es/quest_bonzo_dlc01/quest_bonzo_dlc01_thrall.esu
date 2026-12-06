@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es${world}${name}.esu
+#
+# A thrall spawner as the bundle keeps it (rows <name>.t00 to .t02 and the same with an _x
+# suffix). The script places the squads; the spawner's other squads, effect object, sequence and
+# navigation point are not written. Our name for the class.
+
+squad t00
+squad t01
+squad t02
+squad t00_x
+squad t01_x
+squad t02_x
+
+def place_main():
+    t00.place()
+    t01.place()
+    t02.place()
+
+def place_x():
+    t00_x.place()
+    t01_x.place()
+    t02_x.place()
