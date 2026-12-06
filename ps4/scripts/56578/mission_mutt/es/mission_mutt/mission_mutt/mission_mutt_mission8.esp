@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_mutt\mission_mutt\mission_mutt_mission8.esp
+#
+# Phase 8, mission_mutt_tomb_escape_phase: the escape. Two objectives in the order of their names
+# (ours): mutt_tomb_start_destruct_objective (what completes it is not known: an open value of
+# ours) and mutt_tomb_escape_objective (done once the escape squads, the two initial squads and
+# the five escape infantry squads, are dead; ours). The tomb bundle places them as the second
+# starts. The phase's door-close and tomb-escape monitors and volumes are not written.
+
+mission_mutt_objective mutt_tomb_start_destruct_objective
+mission_mutt_objective mutt_tomb_escape_objective
+encounter_handle bundle_eff29b22
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    mutt_tomb_start_destruct_objective.announce()
+    sleep(10)  # open value: ours, nothing observed says what completes the destruct start
+    mutt_tomb_start_destruct_objective.finish()
+    mutt_tomb_escape_objective.announce()
+    bundle_eff29b22.begin_escape()
+    sleep_until(bundle_eff29b22.escape_cleared())
+    mutt_tomb_escape_objective.finish()

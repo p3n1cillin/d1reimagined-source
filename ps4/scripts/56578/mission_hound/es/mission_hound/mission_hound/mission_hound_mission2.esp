@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_hound\mission_hound\mission_hound_mission2.esp
+#
+# Phase 2, phase_foundry_arrival: the foundry. Three objectives in the order of their names
+# (ours): foundry_interior_enter_plaguelands_generic_objective (no trigger of its own; an open
+# value of ours completes it), foundry_interior_kill_ai_generic_objective (done once the foundry's
+# interior squads are dead; inferred from the names) and foundry_goto_bluff_obj (a volume with its
+# own trigger; done when it has fired, inferred; in game this wait would stall if the trigger
+# never fires). The foundry bundle (bundle_9d3694b6, slice 168) places the skiff squad with the
+# first objective and the 14 interior squads with the second (ours).
+
+mission_hound_objective foundry_interior_enter_plaguelands_generic_objective
+mission_hound_objective foundry_interior_kill_ai_generic_objective
+mission_hound_goto foundry_goto_bluff_obj
+encounter_handle bundle_9d3694b6
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    foundry_interior_enter_plaguelands_generic_objective.announce()
+    bundle_9d3694b6.begin_outside()
+    sleep(10)  # open value: ours, nothing observed says what completes the entry
+    foundry_interior_enter_plaguelands_generic_objective.finish()
+    foundry_interior_kill_ai_generic_objective.announce()
+    bundle_9d3694b6.begin_interior()
+    sleep_until(bundle_9d3694b6.interior_cleared())
+    foundry_interior_kill_ai_generic_objective.finish()
+    foundry_goto_bluff_obj.announce()
+    sleep_until(foundry_goto_bluff_obj.reached())
+    foundry_goto_bluff_obj.finish()

@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_cosmo_m0_highway\act_cosmo_m0_highway\act_cosmo_m0_highway_mission2.esp
+#
+# Phase 2, cosmo_m0_phase00_highway: the highway. One objective, obj_m0_phase00_m1 (a volume with
+# its own trigger), the first objective one run of the live capture (Xbox 360, build 51539) shows,
+# active from the move to slice 112: that it is done when its trigger has fired is inferred from
+# the row names; trigger firing is never on the wire, so in game this wait would stall if the
+# trigger never fires. The 22 pigeon objects of the highway bundle (bundle_ecf574b5, served on the
+# entry to slice 112) are created as it starts (that run shows them change at the entry; which
+# objective they belong to is ours). The phase's two a-b triggers (pt_ab and pt_ab_1, with
+# volumes) are declared and not waited on; its wall monitor is not written.
+
+act_cosmo_m0_highway_goto obj_m0_phase00_m1
+encounter_handle bundle_ecf574b5
+trigger_volume tv_ab
+player_trigger pt_ab bind(tv_ab)
+trigger_volume tv_ab_1
+player_trigger pt_ab_1 bind(tv_ab_1)
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    obj_m0_phase00_m1.announce()
+    bundle_ecf574b5.arm_pigeons()
+    sleep_until(obj_m0_phase00_m1.reached())
+    obj_m0_phase00_m1.finish()

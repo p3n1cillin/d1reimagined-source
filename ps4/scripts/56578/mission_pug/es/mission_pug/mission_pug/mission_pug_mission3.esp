@@ -1,0 +1,99 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_pug\mission_pug\mission_pug_mission3.esp
+#
+# Phase 3, phase_gondola: the gondola. Three objectives, obj_start_gondola, obj_ride_the_gondola
+# (neither has a trigger of its own) and obj_escape_gondola (a volume with its own trigger), in
+# that order (ours: inferred from the names and from the interactable object
+# o_gondola_interactable). The interactable is created with the first; what completes the first
+# and the second is not known: each wait is an open value of ours. The ridgeline squads (1 to 8,
+# with the two parts of the third) are placed as the ride starts, one after the other, not waited
+# on (ours: the order of the names), and the two gondola squads and the gondola's destroyer
+# dropship of the other bundle (bundle_85519f31) as the escape starts. The escape is done when its
+# trigger has fired (inferred; in game this wait would stall if the trigger never fires). The
+# phase's end trigger is declared and not waited on; the gondola object, its shoot objects and the
+# AI objective are not written.
+
+mission_pug_objective obj_start_gondola
+mission_pug_objective obj_ride_the_gondola
+mission_pug_goto obj_escape_gondola
+object o_gondola_interactable
+squad sq_ridgeline_1
+squad sq_ridgeline_2
+squad sq_ridgeline_3
+squad sq_ridgeline_3_a
+squad sq_ridgeline_3_b
+squad sq_ridgeline_4
+squad sq_ridgeline_5
+squad sq_ridgeline_6
+squad sq_ridgeline_7
+squad sq_ridgeline_8
+encounter_handle bundle_85519f31
+trigger_volume tv_gondola_end
+player_trigger pt_gondola_end bind(tv_gondola_end)
+
+script init(): pass
+
+script complete(): pass
+
+def place_group(squads):
+    for sq in squads:
+        sq.place()
+
+def place_arrays(groups):
+    for group in groups:
+        for sq in group:
+            sq.place()
+
+def place_squads(squads, groups):
+    place_group(squads)
+    place_arrays(groups)
+
+def group_dead(squads):
+    for sq in squads:
+        if sq.alive_count() > 0:
+            return false
+    return true
+
+def arrays_dead(groups):
+    for group in groups:
+        for sq in group:
+            if sq.alive_count() > 0:
+                return false
+    return true
+
+def squads_dead(squads, groups):
+    return group_dead(squads) and arrays_dead(groups)
+
+# Place a group (single squads and arrays of squads) and wait for it to be dead.
+def fight(squads, groups):
+    place_squads(squads, groups)
+    sleep_until(squads_dead(squads, groups))
+
+# A boss killed before it is seen standing must not hang the phase: wait
+# briefly for it to stand, then for it to fall.
+def wait_fall(boss):
+    sleep_until_timeout(boss.is_alive(), 30)  # open value: ours
+    sleep_until(not boss.is_alive())
+
+script main():
+    obj_start_gondola.announce()
+    o_gondola_interactable.create()
+    sleep(10)  # open value: ours, nothing observed says what completes the start of the gondola
+    obj_start_gondola.finish()
+    obj_ride_the_gondola.announce()
+    place_group([sq_ridgeline_1])
+    place_group([sq_ridgeline_2])
+    place_group([sq_ridgeline_3, sq_ridgeline_3_a, sq_ridgeline_3_b])
+    place_group([sq_ridgeline_4])
+    place_group([sq_ridgeline_5])
+    place_group([sq_ridgeline_6])
+    place_group([sq_ridgeline_7])
+    place_group([sq_ridgeline_8])
+    sleep(10)  # open value: ours, nothing observed says how long the ride takes
+    obj_ride_the_gondola.finish()
+    obj_escape_gondola.announce()
+    bundle_85519f31.begin_gondola()
+    sleep_until(obj_escape_gondola.reached())
+    obj_escape_gondola.finish()

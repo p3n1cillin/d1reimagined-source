@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\quest_screw_dlc01\quest_screw_dlc01\quest_screw_dlc01_mission3.esp
+#
+# Phase 3, screw_boss_phase02: the final encounter (inferred from the number 02 and the names of
+# its rows). Two objectives, screw_phase02_objective and screw_phase02_endure_objective (neither
+# has a trigger of its own); scripted in that order (ours: the order of the names). The final
+# bundle (bundle_1870f9a8) places its squads in five waves, each of a thrall, an acolyte, a knight
+# and a wizard squad (the waves a to e of the names), one wave after the other, each once the one
+# before is dead, and then its two ogre squads; the first objective is done once they are all dead
+# (ours: what the objective counts is inferred). The endure objective waits an open value of ours.
+# The approach trigger (pt_approach) and the phase's summon and arena monitors and volumes are
+# declared or not written: what they gate is not known.
+
+quest_screw_dlc01_objective screw_phase02_objective
+quest_screw_dlc01_objective screw_phase02_endure_objective
+encounter_handle bundle_1870f9a8
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    screw_phase02_objective.announce()
+    bundle_1870f9a8.begin_waves()
+    sleep_until(bundle_1870f9a8.waves_cleared())
+    screw_phase02_objective.finish()
+    screw_phase02_endure_objective.announce()
+    sleep(10)  # open value: ours, nothing observed says how long the party must endure
+    screw_phase02_endure_objective.finish()

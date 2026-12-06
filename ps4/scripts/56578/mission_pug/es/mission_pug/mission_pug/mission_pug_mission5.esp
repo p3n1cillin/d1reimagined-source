@@ -1,0 +1,121 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_pug\mission_pug\mission_pug_mission5.esp
+#
+# Phase 5, phase_mountain_top: the top. Four objectives in the order of their names (ours):
+# obj_mountain_clear (no trigger of its own; done once the stealth intro squads and the mid squads
+# are dead), obj_sepiks_investigate (a volume with its own trigger; done when it has fired,
+# inferred; in game this wait would stall if the trigger never fires), obj_kill_worshippers (done
+# once the reinforcement, dropship and top squads and the worshippers of the other bundle
+# (bundle_85519f31) are dead) and obj_sepiks_kill (done once Sepiks's squad is dead). The three AI
+# objectives of the phase (the top, the reinforcements and the mid) are not written. The phase's
+# nine triggers are declared and not waited on.
+
+mission_pug_objective obj_mountain_clear
+mission_pug_goto obj_sepiks_investigate
+mission_pug_objective obj_kill_worshippers
+mission_pug_objective obj_sepiks_kill
+squad sq_intro_stealth
+squad sq_intro_stealth_1
+squad sq_intro_stealth_2
+squad sq_intro_stealth_3
+squad sq_intro_stealth_4
+squad sq_intro_stealth_5
+squad sq_reinforce_intro
+squad sq_reinforce_intro_2
+squad sq_dropship_top_1
+squad sq_dropship_top_2
+squad sq_dropship_top_3
+squad sq_dropship_top_4
+squad sq_mountain_top_1
+squad sq_mountain_top_2
+squad sq_mountain_mid_1
+squad sq_mountain_mid_2
+squad sq_mountain_mid_3
+squad sq_mountain_mid_4
+encounter_handle bundle_85519f31
+trigger_volume tv_mountain
+player_trigger pt_mountain bind(tv_mountain)
+trigger_volume tv_ambush
+player_trigger pt_ambush bind(tv_ambush)
+trigger_volume tv_post_ambush
+player_trigger pt_post_ambush bind(tv_post_ambush)
+trigger_volume tv_top_fallen_start
+player_trigger pt_top_fallen_start bind(tv_top_fallen_start)
+trigger_volume tv_mountain_sepiks_intro
+player_trigger pt_mountain_sepiks_intro bind(tv_mountain_sepiks_intro)
+trigger_volume tv_sepiks_event
+player_trigger pt_sepiks_event bind(tv_sepiks_event)
+trigger_volume tv_mountain_top_cleanup
+player_trigger pt_mountain_top_cleanup bind(tv_mountain_top_cleanup)
+trigger_volume tv_top_060_20
+player_trigger pt_top_060_20 bind(tv_top_060_20)
+trigger_volume tv_top_070_10
+player_trigger pt_top_070_10 bind(tv_top_070_10)
+
+script init(): pass
+
+script complete(): pass
+
+def place_group(squads):
+    for sq in squads:
+        sq.place()
+
+def place_arrays(groups):
+    for group in groups:
+        for sq in group:
+            sq.place()
+
+def place_squads(squads, groups):
+    place_group(squads)
+    place_arrays(groups)
+
+def group_dead(squads):
+    for sq in squads:
+        if sq.alive_count() > 0:
+            return false
+    return true
+
+def arrays_dead(groups):
+    for group in groups:
+        for sq in group:
+            if sq.alive_count() > 0:
+                return false
+    return true
+
+def squads_dead(squads, groups):
+    return group_dead(squads) and arrays_dead(groups)
+
+# Place a group (single squads and arrays of squads) and wait for it to be dead.
+def fight(squads, groups):
+    place_squads(squads, groups)
+    sleep_until(squads_dead(squads, groups))
+
+# A boss killed before it is seen standing must not hang the phase: wait
+# briefly for it to stand, then for it to fall.
+def wait_fall(boss):
+    sleep_until_timeout(boss.is_alive(), 30)  # open value: ours
+    sleep_until(not boss.is_alive())
+
+script main():
+    obj_mountain_clear.announce()
+    place_group([sq_intro_stealth, sq_intro_stealth_1, sq_intro_stealth_2, sq_intro_stealth_3, sq_intro_stealth_4, sq_intro_stealth_5])
+    place_group([sq_mountain_mid_1, sq_mountain_mid_2, sq_mountain_mid_3, sq_mountain_mid_4])
+    sleep_until(group_dead([sq_intro_stealth, sq_intro_stealth_1, sq_intro_stealth_2, sq_intro_stealth_3, sq_intro_stealth_4, sq_intro_stealth_5, sq_mountain_mid_1, sq_mountain_mid_2, sq_mountain_mid_3, sq_mountain_mid_4]))
+    obj_mountain_clear.finish()
+    obj_sepiks_investigate.announce()
+    sleep_until(obj_sepiks_investigate.reached())
+    obj_sepiks_investigate.finish()
+    obj_kill_worshippers.announce()
+    place_group([sq_reinforce_intro, sq_reinforce_intro_2])
+    place_group([sq_dropship_top_1, sq_dropship_top_2, sq_dropship_top_3, sq_dropship_top_4])
+    place_group([sq_mountain_top_1, sq_mountain_top_2])
+    bundle_85519f31.begin_worshippers()
+    sleep_until(group_dead([sq_reinforce_intro, sq_reinforce_intro_2, sq_dropship_top_1, sq_dropship_top_2, sq_dropship_top_3, sq_dropship_top_4, sq_mountain_top_1, sq_mountain_top_2]))
+    sleep_until(bundle_85519f31.worshippers_cleared())
+    obj_kill_worshippers.finish()
+    obj_sepiks_kill.announce()
+    bundle_85519f31.begin_sepiks()
+    sleep_until(bundle_85519f31.sepiks_cleared())
+    obj_sepiks_kill.finish()

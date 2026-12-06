@@ -1,0 +1,12 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_pitbull\mission_pitbull_placement.esu
+#
+# A placement as the bundle keeps it (row <name>._object): the one object the script creates. Our
+# name for the class.
+
+object _object
+
+def place():
+    _object.create()
