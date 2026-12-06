@@ -33,9 +33,9 @@ its values are test targets, not constants, and no timing is taken from it (ever
 **ours** = an arrangement we chose; **inferred** = a reading of ours with the way to confirm it; **open value** = a number that no row or source gives, a placeholder of ours (each is marked
 `# open value: ours` in the script).
 
-**The start slice is `capture`: slice set 56** (`delta_s`, public), which matches the fixture.
+**One run of the live capture (Xbox 360, build 51539) shows slice set 56 as the start** (`delta_s`, public), which matches the fixture.
 
-**The slice sequence is `capture`:** 56, then 104 (`delta_s` is slice set 56, `hangar` 104). The mission host serves the phase bundle and the slice-104 content. The objective order in that run is `capture`: the first and second opening objectives (slice 56); the go-to-the-hangar objective (56, then 104); the loot objective (104); then the activity completes. Never served in that run: the third opening objective (`obj_m0_5_o3`) and the last phase's only objective (`obj_m0_5_generic`); they are not scripted (open).
+**One run of the live capture (Xbox 360, build 51539) shows the slice sequence:** 56, then 104 (`delta_s` is slice set 56, `hangar` 104). The mission host serves the phase bundle and the slice-104 content. The objective order in that run is `capture`: the first and second opening objectives (slice 56); the go-to-the-hangar objective (56, then 104); the loot objective (104); then the activity completes. Never served in that run: the third opening objective (`obj_m0_5_o3`) and the last phase's only objective (`obj_m0_5_generic`); they are not scripted (open).
 
 **The phase order is `capture` for the first two phases; the last is inferred.** The type-60 rows are the opening phase (`cosmo_m0_5_phase00_delta_s`), the hangar phase and a last hangar phase (`cosmo_m0_5_phase02_hangar`), which is placed last because its one objective is never served and ends at once.
 
@@ -76,7 +76,7 @@ Regions: a phase's region is the slice its first objective is served in in that 
 
 ## Offline replay against the content export (synthetic, the offline replay's assist release (20 s, ours, a test value); script seconds)
 
-`cosmo_m0_5_phase01_hangar` begins at 26 s, `cosmo_m0_5_phase02_hangar` 60, `activity_complete` at about 63 s with 1 assist (the first phase begins at 0 s). Most of it is assist waits where a player would be the real wait. This is a unit test on the content export, not a play.
+`cosmo_m0_5_phase01_hangar` begins at 26 s, `cosmo_m0_5_phase02_hangar` 60, `activity_complete` at about 63 s with 1 assist release in that replay (the placeholder assist's own output) (the first phase begins at 0 s). Most of it is assist waits where a player would be the real wait. This is a unit test on the content export, not a play.
 The test also checks that every declared member (25 of them) is a row of its bundle with the row type of its native type, that the phases begin once each in the order above, that the start region holds the start slice, that every squad and object the encounter scripts declare is placed (its rows change in the replay; every element of an array and every member of a prefab instance), and that the objectives are announced in the order one run of the live capture shows.
 
 ## Values that are not content rows

@@ -33,9 +33,9 @@ its values are test targets, not constants, and no timing is taken from it (ever
 **ours** = an arrangement we chose; **inferred** = a reading of ours with the way to confirm it; **open value** = a number that no row or source gives, a placeholder of ours (each is marked
 `# open value: ours` in the script).
 
-**The start slice is `capture`: slice set 16** (`blast`, private), which matches the fixture.
+**One run of the live capture (Xbox 360, build 51539) shows slice set 16 as the start** (`blast`, private), which matches the fixture.
 
-**The slice sequence is `capture`:** 16, 152, 120 (`blast` is slice set 16, `refinery` 152, `hive_shore` 120). The objective order in that run is `capture`: go to the grotto (active from slice 16; it completes near the move from 152 to 120); then the approach and the fight objectives of the kill phase (slice 120; both go live together; the fight completes); then the activity completes. Never crossed in that run: the phase's grotto start trigger (`pt_grotto_start`); it is not written (open).
+**One run of the live capture (Xbox 360, build 51539) shows the slice sequence:** 16, 152, 120 (`blast` is slice set 16, `refinery` 152, `hive_shore` 120). The objective order in that run is `capture`: go to the grotto (active from slice 16; it completes near the move from 152 to 120); then the approach and the fight objectives of the kill phase (slice 120; both go live together; the fight completes); then the activity completes. Never crossed in that run: the phase's grotto start trigger (`pt_grotto_start`); it is not written (open).
 
 **The phase order is `capture`.** The type-60 rows are the go-to-Bonzo phase and the kill-Bonzo phase. In that run the Omnigul, ritual and Bonzo fights all happen inside the first phase across slices 16, 152 and 120; which squads belong to which objective is ours.
 
@@ -71,7 +71,7 @@ Regions: a phase's region is the slice its first objective is served in in that 
 
 ## Offline replay against the content export (synthetic, the offline replay's assist release (20 s, ours, a test value); script seconds)
 
-`kill_bonzo_phase01` begins at 23 s, `activity_complete` at about 68 s with 4 assists (the first phase begins at 0 s). Most of it is assist waits where a player would be the real wait. This is a unit test on the content export, not a play.
+`kill_bonzo_phase01` begins at 23 s, `activity_complete` at about 68 s with 4 assist releases in that replay (the placeholder assist's own output) (the first phase begins at 0 s). Most of it is assist waits where a player would be the real wait. This is a unit test on the content export, not a play.
 The test also checks that every declared member (69 of them) is a row of its bundle with the row type of its native type, that the phases begin once each in the order above, that the start region holds the start slice, that every squad and object the encounter scripts declare is placed (its rows change in the replay; every element of an array and every member of a prefab instance), and that the objectives are announced in the order one run of the live capture shows.
 
 ## Values that are not content rows

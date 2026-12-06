@@ -33,9 +33,9 @@ its values are test targets, not constants, and no timing is taken from it (ever
 **ours** = an arrangement we chose; **inferred** = a reading of ours with the way to confirm it; **open value** = a number that no row or source gives, a placeholder of ours (each is marked
 `# open value: ours` in the script).
 
-**The start slice is `capture`: slice set 80** (`headlands`, public), which matches the fixture. The slice-80 content came from another player's public instance in that run, not ours.
+**One run of the live capture (Xbox 360, build 51539) shows slice set 80 as the start** (`headlands`, public), which matches the fixture. The slice-80 content came from another player's public instance in that run, not ours.
 
-**The slice sequence is `capture`:** 80, 224, 16, 128 (`headlands` is slice set 80, `warp_ruins` 224, `baby_ruins` 16, `raid_bridge` 128). The objective order in that run is `capture`: the baby ruins' trough objective; the bridge phase's vault objective, trough objective and kill-captain objective (the vault objective is shown before the trough objective although its row index is higher); the boss phase's kill-all objective; then the activity completes. The overlapping objectives of the bridge phase are scripted one after the other (ours).
+**One run of the live capture (Xbox 360, build 51539) shows the slice sequence:** 80, 224, 16, 128 (`headlands` is slice set 80, `warp_ruins` 224, `baby_ruins` 16, `raid_bridge` 128). The objective order in that run is `capture`: the baby ruins' trough objective; the bridge phase's vault objective, trough objective and kill-captain objective (the vault objective is shown before the trough objective although its row index is higher); the boss phase's kill-all objective; then the activity completes. The overlapping objectives of the bridge phase are scripted one after the other (ours).
 
 **The phase order is `capture` for the middle three phases; the first and the last are inferred.** The type-60 rows are the headlands phase (placed first, inferred: it has no objective and ends at once), the baby ruins, bridge and boss phases and the end phase (placed last, inferred).
 
@@ -72,7 +72,7 @@ Regions: a phase's region is the slice set named like its phase; slice 224 (`war
 
 ## Offline replay against the content export (synthetic, the offline replay's assist release (20 s, ours, a test value); script seconds)
 
-`phase_baby_ruins` begins at 1 s, `phase_raid_bridge` 24, `phase_raid_bridge_boss` 92, `phase_raid_bridge_end` 117, `activity_complete` at about 120 s with 5 assists (the first phase begins at 0 s). Most of it is assist waits where a player would be the real wait. This is a unit test on the content export, not a play.
+`phase_baby_ruins` begins at 1 s, `phase_raid_bridge` 24, `phase_raid_bridge_boss` 92, `phase_raid_bridge_end` 117, `activity_complete` at about 120 s with 5 assist releases in that replay (the placeholder assist's own output) (the first phase begins at 0 s). Most of it is assist waits where a player would be the real wait. This is a unit test on the content export, not a play.
 The test also checks that every declared member (55 of them) is a row of its bundle with the row type of its native type, that the phases begin once each in the order above, that the start region holds the start slice, that every squad and object the encounter scripts declare is placed (its rows change in the replay; every element of an array and every member of a prefab instance), and that the objectives are announced in the order one run of the live capture shows.
 
 ## Values that are not content rows
