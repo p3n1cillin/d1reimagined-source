@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="332" viewBox="0 0 880 332" role="img" aria-label="Progress to 100%: every Destiny 1 activity working in game" font-family='system-ui, -apple-system, "Segoe UI", sans-serif'>
 <title>Progress to 100%: every Destiny 1 activity working in game</title>
-<desc>Activities (653): works in game 5, partial 58, offline only 438, stub 152, missing 0. Systems (54): works in game 3, partial 25, offline only 13, stub 13, missing 0.</desc>
+<desc>Activities (653): works in game 4, partial 59, offline only 438, stub 152, missing 0. Systems (54): works in game 3, partial 25, offline only 13, stub 13, missing 0.</desc>
 <style>
 :root{--surface:#fcfcfb;--ink:#0b0b0b;--ink2:#52514e;--muted:#898781;--base:#c3c2b7;--grid:#e1e0d9;--stroke:#c3c2b7;--s0:#104281;--t0:#ffffff;--s1:#256abf;--t1:#ffffff;--s2:#5598e7;--t2:#0b0b0b;--s3:#86b6ef;--t3:#0b0b0b;--s4:#e1e0d9;--t4:#0b0b0b}
 @media (prefers-color-scheme: dark){:root{--surface:#1a1a19;--ink:#f0efec;--ink2:#c3c2b7;--muted:#898781;--base:#383835;--grid:#2c2c2a;--stroke:#383835;--s0:#cde2fb;--t0:#0b0b0b;--s1:#86b6ef;--t1:#0b0b0b;--s2:#3987e5;--t2:#0b0b0b;--s3:#1c5cab;--t3:#ffffff;--s4:#2c2c2a;--t4:#ffffff}}
@@ -16,9 +16,9 @@
 <rect class="bg" width="880" height="332"/>
 <text x="20" y="36" class="ink" font-size="18" font-weight="bold">Progress to 100%: every Destiny 1 activity working in game</text>
 <text x="20" y="76" class="ink" font-size="13" font-weight="bold">Activities (653)</text>
-<path class="f0" d="M23.2,86 H26.4 V118 H23.2 A3.2,3.2 0 0 1 20,114.8 V89.2 A3.2,3.2 0 0 1 23.2,86 Z"><title>works in game: 5 of 653 activities (0.8%)</title></path>
-<path class="f1" d="M28.4,86 H102.5 V118 H28.4 V86 Z"><title>partial: 58 of 653 activities (8.9%)</title></path>
-<text x="65.4" y="106" class="t1" font-size="12" text-anchor="middle" pointer-events="none">58</text>
+<path class="f0" d="M22.6,86 H25.1 V118 H22.6 A2.6,2.6 0 0 1 20,115.4 V88.6 A2.6,2.6 0 0 1 22.6,86 Z"><title>works in game: 4 of 653 activities (0.6%)</title></path>
+<path class="f1" d="M27.1,86 H102.5 V118 H27.1 V86 Z"><title>partial: 59 of 653 activities (9%)</title></path>
+<text x="64.8" y="106" class="t1" font-size="12" text-anchor="middle" pointer-events="none">59</text>
 <path class="f2" d="M104.5,86 H663.9 V118 H104.5 V86 Z"><title>offline only: 438 of 653 activities (67.1%)</title></path>
 <text x="384.2" y="106" class="t2" font-size="12" text-anchor="middle" pointer-events="none">438</text>
 <path class="f3" d="M665.9,86 H856 A4,4 0 0 1 860,90 V114 A4,4 0 0 1 856,118 H665.9 V86 Z"><title>stub: 152 of 653 activities (23.3%)</title></path>
@@ -33,16 +33,16 @@
 <path class="f3" d="M659.2,158 H856 A4,4 0 0 1 860,162 V186 A4,4 0 0 1 856,190 H659.2 V158 Z"><title>stub: 13 of 54 systems (24.1%)</title></path>
 <text x="759.6" y="178" class="t3" font-size="12" text-anchor="middle" pointer-events="none">13</text>
 <rect class="f0" x="20" y="222" width="12" height="12" rx="2"/>
-<text x="38" y="232" class="ink2" font-size="12">works in game 5 (0.8%)</text>
+<text x="38" y="232" class="ink2" font-size="12">works in game 4 (0.6%)</text>
 <rect class="f1" x="192" y="222" width="12" height="12" rx="2"/>
-<text x="210" y="232" class="ink2" font-size="12">partial 58 (8.9%)</text>
+<text x="210" y="232" class="ink2" font-size="12">partial 59 (9%)</text>
 <rect class="f2" x="364" y="222" width="12" height="12" rx="2"/>
 <text x="382" y="232" class="ink2" font-size="12">offline only 438 (67.1%)</text>
 <rect class="f3" x="536" y="222" width="12" height="12" rx="2"/>
 <text x="554" y="232" class="ink2" font-size="12">stub 152 (23.3%)</text>
 <rect class="f4" x="708" y="222" width="12" height="12" rx="2"/>
 <text x="726" y="232" class="ink2" font-size="12">missing 0 (0%)</text>
-<text x="20" y="268" class="ink" font-size="13">5 of 653 activities work in game; 63 work in game or partly.</text>
+<text x="20" y="268" class="ink" font-size="13">4 of 653 activities work in game; 63 work in game or partly.</text>
 <text x="20" y="290" class="ink2" font-size="13">3 of 54 systems work in game; 28 work in game or partly.</text>
 <text x="20" y="312" class="mut" font-size="11">Legend percentages are of activities. Source: ps4/status/coverage.tsv.</text>
 </svg>
