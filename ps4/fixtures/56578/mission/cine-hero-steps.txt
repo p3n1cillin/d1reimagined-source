@@ -1,0 +1,14 @@
+# Activity 206 (A Hero's Return, world cine_end): its one cinematic and its completion, as a
+# D1_AH_MISSION_STEPS schedule in the shape of cine-speaker-steps.txt (run spk7). OFFLINE: not yet run in game.
+# The world has one cinematic (worlds/bundles.tsv), so no slice-set move (cf. cine-awoken-steps.txt).
+# The completion rides the done step: activity_complete 965 and its chain with one 0x80800595 body
+# (cinematic-only, so no 3235), the hashes as scripts/activities.txt names them (activity, type, type2, place).
+# STAND-IN timing: the 20 s is the cushion spk3's --start-after used, not a retail wait. The @891|900
+# fallback is a safety bound, not retail.
+# No next= hand-off: scripts/activities.txt names none for 206.
+# index  when      group       list                                  [region]
+206  0         0x4786c0e0  sensor-clients-cine_hero-live.txt
+206  20        0x4786c0e0  cine_hero-phase-1.txt
+206  +1        0x4786c0e0  cine_hero-play.txt
+206  @891|900  0x4786c0e0  cine_hero-done.txt  complete=0x55173a82:0x648999f4:0x4d78882e:0xdf617463
+206  +1        0x4786c0e0  cine_hero-end.txt
