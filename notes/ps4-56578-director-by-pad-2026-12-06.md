@@ -2,7 +2,7 @@
 
 Follows `notes/ps4-56578-director-2026-11-07.md`. On 6 December the lab drove orbit and the Director by
 posted pad keys in two held-orbit runs after Restoration (166): dc166b (20261206-163139Z) and dc166c
-(20261206-165502Z). Deployed emulator, the project's own servers. Every step was checked on a frame the
+(20261206-165502Z). Deployed emulator (fork `d1` 5fc3a74b, the region build), the project's own servers from `origin/main` e8d1a3e0. Every step was checked on a frame the
 emulator saved itself (F12). One session each: the numbers below are what one session measured, recorded
 in `lab/director/calibration-56578.json` with their source, not constants.
 
@@ -18,6 +18,8 @@ in `lab/director/calibration-56578.json` with their source, not constants.
 
 ## The Director
 
+- Select on a node returns to orbit with the cursor back at the centre (seen twice in dc166c), so LAUNCH is
+  planned from there.
 - It opens on the Solar System page with the cursor hidden; a 40 ms nudge shows it, at the centre.
 - **The planet buttons** (first frame): Venus (565,235), Reef (210,465), Moon (505,685), Earth (958,885),
   Mars (1580,440), Saturn (1530,815), Crucible (1278,228).
@@ -40,7 +42,7 @@ in `lab/director/calibration-56578.json` with their source, not constants.
 
 ## A client launch from the Director
 
-**Hangar Stakes (229), launched by the client and played to its end with no lab help** (run dc166c):
+**Hangar Stakes (229), launched by the client and played to its end, with no lab assist acting in it** (run dc166c):
 
 | UTC | |
 | --- | --- |
@@ -49,7 +51,7 @@ in `lab/director/calibration-56578.json` with their source, not constants.
 | 17:03:57 | Its script starts (60 s after the client's first sensor update). |
 | 17:04:03 | Client incident 2681: the cinematic starts. Frames show the hangar, Cayde and Holliday. |
 | 17:05:43 | Client incident 891: the cinematic finished, 100 s later, with no input. |
-| 17:05:46 | The script ends; the activity ends Completed; the client goes back to orbit. |
+| 17:05:45-46 | The script ends; the activity ends Completed; the client goes back to orbit. |
 
 The lab assist was armed for triggers only, and it logged that the cinematic's waits read nothing it could
 assist; it acted on nothing in this activity. An earlier launch (dc166b) had the assist armed for
