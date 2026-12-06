@@ -489,7 +489,9 @@ Every index is grouped by kind and state. Per-index evidence, next step and arch
 | quest / stub | 37 | 222, 225-228, 237, 243-253, 256-258, 261-267, 339, 457-460, 535, 539, 541, 543-544 |
 | raid / partial | 4 | 12, 15, 160, 380 |
 | raid / offline only | 13 | 13-14, 16, 161, 381, 619-626 |
-| social / offline only | 20 | 0-7, 39-40, 162, 383, 397-399, 550-554 |
+| social / works in game | 1 | 1 |
+| social / partial | 1 | 0 |
+| social / offline only | 18 | 2-7, 39-40, 162, 383, 397-399, 550-554 |
 | story / partial | 33 | 164, 166, 168, 170, 172, 174, 176, 178, 180, 182, 184, 187, 189, 191, 193, 196, 198, 200, 202, 204, 207, 209, 211, 214, 216, 218, 220, 223, 235, 241, 275, 277, 606 |
 | story / offline only | 120 | 169, 171, 173, 175, 177, 179, 181, 183, 185, 188, 190, 192, 194, 197, 199, 201, 203, 205, 208, 210, 212, 215, 217, 219, 221, 224, 236, 238-240, 242, 254-255, 259-260, 268-274, 276, 278-279, 387-396, 520-534, 536-538, 540, 542, 545-549, 578-605, 607-618 |
 | story / stub | 5 | 573-577 |
@@ -498,7 +500,7 @@ Every index is grouped by kind and state. Per-index evidence, next step and arch
 | strike / stub | 6 | 71, 425, 461, 483, 505, 627 |
 | strike-playlist / offline only | 33 | 280-287, 298-299, 301, 311-331, 342 |
 
-Activity counts: works in game 3, partial 55, offline only 443, stub 152, missing 0. Total 653.
+Activity counts: works in game 4, partial 56, offline only 441, stub 152, missing 0. Total 653.
 
 
 ## Summary counts
