@@ -443,6 +443,12 @@ Command setupMakeManifestCommand(std::string_view pwsh, std::string_view script)
     return c;
 }
 
+Command setupRenameUpdateCommand(std::string_view pwsh, std::string_view script) {
+    Command c;
+    c.words = {std::string(pwsh), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", std::string(script), "-RenameUpdate"};
+    return c;
+}
+
 bool parseFindGame(std::string_view text, FindResult& out) {
     bool found = false;
     size_t pos = 0;
@@ -563,6 +569,7 @@ std::string fixActionLabel(FixAction a) {
     case FixAction::ChooseFolder: return "Choose folder";
     case FixAction::PrepareData: return "Prepare";
     case FixAction::SetupNetwork: return "Set up";
+    case FixAction::RenameUpdate: return "Rename update folder";
     case FixAction::None: break;
     }
     return {};
@@ -587,6 +594,17 @@ std::string plainProblem(std::string_view id) {
         if (s.id == id) return std::string(s.sentence);
     }
     return {};
+}
+
+bool needsUpdateRename(const CheckResult& c) {
+    return c.id == "param_sfo" && !c.ok && c.detail.find(kRenameUpdateMarker) != std::string::npos;
+}
+
+FixAction fixActionFor(const CheckResult& c) { return needsUpdateRename(c) ? FixAction::RenameUpdate : fixActionFor(c.id); }
+
+std::string plainProblem(const CheckResult& c) {
+    if (needsUpdateRename(c)) return "Your game update folder needs a new name before the emulator will use it.";
+    return plainProblem(c.id);
 }
 
 bool guidedStepDone(const std::vector<CheckResult>& checks, GuidedStep step) {
@@ -620,6 +638,10 @@ GuidedDo guidedNext(const std::vector<CheckResult>& checks, bool pwshFound, bool
     if (tried.failed) return GuidedDo::StepFailed;                   // a step ended with a failure note: stop, never retry (or re-ask for UAC)
     if (!tried.checked) return GuidedDo::Check;
     if (checks.empty()) return GuidedDo::StepFailed;                 // a check was tried and gave nothing (timeout, crash): stop, do not loop
+    for (const CheckResult& c : checks) {
+        // The update folder's name: rename it once; a still-failing row after that stops the run (never a second rename or a loop).
+        if (needsUpdateRename(c)) return tried.renameTried ? GuidedDo::StepFailed : GuidedDo::RenameUpdate;
+    }
     switch (nextStepFor(checks, true)) {
     case NextStep::InstallPowerShell: return GuidedDo::NeedsPowerShell;
     case NextStep::FindGame: return GuidedDo::NeedsGame;

@@ -19,9 +19,11 @@ use std::process::ExitCode;
 #[derive(Parser)]
 #[command(name = "d1-pkg", about = "Destiny 1 PS4 .pkg container reader (read-only)")]
 struct Cli {
-    /// Directory holding the package estate (default: the selected build's packages).
-    #[arg(long, global = true)]
-    dir: Option<PathBuf>,
+    /// Directory holding the package estate (default: the selected build's packages). Give it
+    /// more than once for a split dump (base, then update): the package set is the union by
+    /// file name and the last directory wins a clash.
+    #[arg(long, global = true, action = clap::ArgAction::Append)]
+    dir: Vec<PathBuf>,
     #[command(subcommand)]
     cmd: Cmd,
 }
@@ -134,10 +136,14 @@ enum Cmd {
 
 fn main() -> Result<ExitCode> {
     let cli = Cli::parse();
-    let dir = cli.dir.clone().unwrap_or_else(|| d1_build::selected().packages_path());
+    let dirs: Vec<PathBuf> = if cli.dir.is_empty() {
+        vec![d1_build::selected().packages_path()]
+    } else {
+        cli.dir.clone()
+    };
     match cli.cmd {
         Cmd::Info { pkg } => {
-            let est = Estate::load(&dir)?;
+            let est = Estate::load_dirs(&dirs)?;
             let p = find(&est, &pkg)?;
             let h = &p.header;
             println!("{}", p.name);
@@ -153,7 +159,7 @@ fn main() -> Result<ExitCode> {
         }
 
         Cmd::Blocks { pkg, compressed_only, json } => {
-            let est = Estate::load(&dir)?;
+            let est = Estate::load_dirs(&dirs)?;
             let p = find(&est, &pkg)?;
             let mut rows = Vec::new();
             for b in p.blocks() {
@@ -179,7 +185,7 @@ fn main() -> Result<ExitCode> {
         }
 
         Cmd::Entries { pkg, block, json } => {
-            let est = Estate::load(&dir)?;
+            let est = Estate::load_dirs(&dirs)?;
             let p = find(&est, &pkg)?;
             let list: Vec<Entry> = p
                 .entries()
@@ -198,7 +204,7 @@ fn main() -> Result<ExitCode> {
         }
 
         Cmd::ExtractBlock { pkg, index, out } => {
-            let est = Estate::load(&dir)?;
+            let est = Estate::load_dirs(&dirs)?;
             let p = find(&est, &pkg)?;
             let b = p.block(index).context("block index out of range")?;
             let data = est.read_block_stored(p, &b)?;
@@ -212,7 +218,7 @@ fn main() -> Result<ExitCode> {
         }
 
         Cmd::VerifyPlain { pkg, index, plain, min_agree, json } => {
-            let est = Estate::load(&dir)?;
+            let est = Estate::load_dirs(&dirs)?;
             let p = find(&est, &pkg)?;
             let data = std::fs::read(&plain).with_context(|| format!("reading {}", plain.display()))?;
             let checks = check_self_lengths(p, index, &data);
@@ -258,7 +264,7 @@ fn main() -> Result<ExitCode> {
         }
 
         Cmd::Verify { blocks } => {
-            let est = Estate::load(&dir)?;
+            let est = Estate::load_dirs(&dirs)?;
             let (mut ok, mut bad) = (0usize, 0usize);
             let (mut bok, mut bbad) = (0usize, 0usize);
             for p in &est.packages {
@@ -293,7 +299,7 @@ fn main() -> Result<ExitCode> {
         }
 
         Cmd::Stats => {
-            let est = Estate::load(&dir)?;
+            let est = Estate::load_dirs(&dirs)?;
             let (mut nb, mut nc, mut ne, mut ns) = (0usize, 0usize, 0usize, 0usize);
             let (mut raw_max, mut comp_max) = (0u32, 0u32);
             for p in &est.packages {
@@ -348,7 +354,7 @@ fn main() -> Result<ExitCode> {
             let sel = Select { policy, only, lang };
             // dry-run reports the selection without the cap, because nothing is written and so
             // nothing can be handed to a client.
-            let built = manifest::build(&dir, &sel, &guid, &config_guid, allow_overflow || dry_run)?;
+            let built = manifest::build_dirs(&dirs, &sel, &guid, &config_guid, allow_overflow || dry_run)?;
 
             if verbose {
                 for r in &built.rows {
@@ -394,7 +400,7 @@ fn main() -> Result<ExitCode> {
             // run, which is exactly what exit 2 is for. Bubbling it out as exit 1 would let a
             // caller that only checks `!= 2` treat an unverified tool as verified.
             let served = served.unwrap_or_else(|| d1_build::selected().manifest_path());
-            let mut rows = manifest::controls(&dir, Some(&served)).unwrap_or_else(|e| {
+            let mut rows = manifest::controls_dirs(&dirs, Some(&served)).unwrap_or_else(|e| {
                 vec![manifest::ControlRow {
                     name: "estate readable".into(),
                     passed: false,

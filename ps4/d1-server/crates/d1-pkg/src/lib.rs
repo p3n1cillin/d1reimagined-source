@@ -509,12 +509,25 @@ pub struct Estate {
 
 impl Estate {
     pub fn load(dir: impl AsRef<Path>) -> anyhow::Result<Self> {
-        let mut paths: Vec<PathBuf> = std::fs::read_dir(dir.as_ref())?
-            .filter_map(|e| e.ok())
-            .map(|e| e.path())
-            .filter(|p| p.extension().is_some_and(|x| x == "pkg"))
-            .collect();
-        paths.sort();
+        Self::load_dirs(&[dir.as_ref().to_path_buf()])
+    }
+
+    /// [`Estate::load`] over several directories (a split dump: base, then update). Union keyed
+    /// by file name; the last directory wins a name clash; packages are ordered by file name.
+    pub fn load_dirs(dirs: &[PathBuf]) -> anyhow::Result<Self> {
+        // Keyed by the lowercased file name (Windows treats `Foo.pkg` and `foo.pkg` as one file).
+        let mut by_name: BTreeMap<String, PathBuf> = BTreeMap::new();
+        for dir in dirs {
+            for p in std::fs::read_dir(dir)?.filter_map(|e| e.ok()).map(|e| e.path()) {
+                if p.extension().is_some_and(|x| x.eq_ignore_ascii_case("pkg")) {
+                    if let Some(name) = p.file_name() {
+                        by_name.insert(name.to_string_lossy().to_lowercase(), p);
+                    }
+                }
+            }
+        }
+        let mut paths: Vec<PathBuf> = by_name.into_values().collect();
+        paths.sort_by(|a, b| a.file_name().cmp(&b.file_name()));
         let mut packages = Vec::new();
         for p in paths {
             packages.push(Package::open(&p)?);
