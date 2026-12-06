@@ -105,6 +105,8 @@ struct Offers {
 Offers offersFor(const std::vector<CheckResult>& checks, bool pwshFound);
 constexpr const char* kInstallPwshCommand = "winget install --id Microsoft.PowerShell";
 constexpr const char* kPwshDownloadUrl = "https://aka.ms/powershell";
+// What the Setup screen runs in a visible console (when winget exists) to install it.
+constexpr const char* kInstallPwshWingetCommand = "winget install --id Microsoft.PowerShell -e --source winget";
 
 // `<pwsh> -NoProfile -ExecutionPolicy Bypass -File <script> -Json`, or with -MakeManifest (progress text, not check lines) to prepare the game data.
 Command setupCheckCommand(std::string_view pwsh, std::string_view script);
@@ -143,6 +145,30 @@ NextStep nextStepFor(const std::vector<CheckResult>& checks, bool pwshFound);
 std::string nextStepLabel(NextStep s);
 // One short sentence under it.
 std::string nextStepHint(NextStep s);
+
+// --- what fixes a failed check ---------------------------------------------------------------------------------------
+
+// The one button a failed check gets, when the launcher can fix it (the Setup screen puts it on the row).
+enum class FixAction { None, InstallPowerShell, FindGame, ChooseFolder, PrepareData, SetupNetwork };
+FixAction fixActionFor(std::string_view checkId);
+std::string fixActionLabel(FixAction a);
+// One plain sentence for a failed check, for someone who is not technical; "" for an id the launcher does not know (the script's own
+// text is shown then).
+std::string plainProblem(std::string_view checkId);
+
+// --- "Set up everything" ---------------------------------------------------------------------------------------------
+
+// The four steps the Setup screen lists; the first three can need the tester, the last one only re-checks.
+enum class GuidedStep { FindGame, PrepareData, Network, Verify };
+// Whether these results show the step done (false for no results).
+bool guidedStepDone(const std::vector<CheckResult>& checks, GuidedStep step);
+// What the guided run does next. `tried` says which jobs already ran in this run, so one that did not fix its step is never run again.
+struct GuidedProgress {
+    bool findTried = false, checked = false, prepareTried = false, networkTried = false;
+    bool failed = false;  // the last step ended with a failure note (timeout, no results, declined, error): stop, do not retry
+};
+enum class GuidedDo { Find, Check, Prepare, Network, Done, NeedsPowerShell, NeedsGame, NeedsData, NeedsNetwork, NeedsRelease, StepFailed };
+GuidedDo guidedNext(const std::vector<CheckResult>& checks, bool pwshFound, bool dumpUsable, const GuidedProgress& tried);
 
 // --- before Prepare game data ---------------------------------------------------------------------------------
 

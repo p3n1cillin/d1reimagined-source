@@ -42,9 +42,9 @@ target_link_libraries(imgui PUBLIC d3d11 dxgi d3dcompiler dwmapi)
 
 # Destiny.exe: the one program to double-click. The fonts (Inter, Space Grotesk; SIL OFL 1.1) are embedded by destiny.rc.
 add_executable(destiny_launcher WIN32 src/destiny_main.cpp src/destiny_settings.cpp src/setup_wizard.cpp src/home_ui.cpp src/bug_report.cpp
-               src/ui_draw.cpp src/ui_gfx.cpp src/destiny.rc)
+               src/ui_draw.cpp src/ui_controls.cpp src/ui_gfx.cpp src/snapshot.cpp src/destiny.rc)
 set_target_properties(destiny_launcher PROPERTIES OUTPUT_NAME Destiny)
-target_link_libraries(destiny_launcher PRIVATE d1l_core d1l_options imgui user32 gdi32 shell32 advapi32 ole32)
+target_link_libraries(destiny_launcher PRIVATE d1l_core d1l_options imgui user32 gdi32 shell32 advapi32 ole32 windowscodecs)
 
 if(D1L_BUILD_TESTS)
     enable_testing()
