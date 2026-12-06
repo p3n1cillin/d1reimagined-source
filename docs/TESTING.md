@@ -44,11 +44,14 @@ before you start.
    complete") to open it again. Until setup is done, the home screen's main button names the next step: **Find your
    game**, **Prepare game data**, **Set up the network (needs admin once)** (or **Open Setup** if something that
    should come with the release is missing), then **Play**.
-3. In the Setup window, press the big button, **Set up everything**. It does four steps in order, and a row of four
-   marks under it shows where it is: **Find your game**, **Prepare game data**, **Set up the network**, **Check
-   everything**. The button reads **Setting up...** while it works.
+3. In the Setup window, press the big button, **Set up everything**. A row of four marks under it shows where it
+   is: **Find your game**, **Prepare game data**, **Set up the network**, **Check everything**. The button reads
+   **Setting up...** while it works. After finding your game it runs the checks first and only does what they say is
+   missing: it prepares the game data only when `manifest` or `eboot_elf` fails, and sets up the network only when
+   `network` fails, then checks again. On a second run, or on a PC whose network is already set up, steps are skipped.
    1. **Find your game.** It looks for your dump (see "Finding your dump" below). One supported dump is filled in
-      for you. If several are found, it stops and asks you to pick one from the **Games found** list (press **Use this**).
+      for you. If several are found, it stops and asks you to pick one from the **Games found** list. Press **Use this**,
+      then **Set up everything** again to carry on.
    2. **Prepare game data.** It writes two files into your data folder, from your dump: the manifest our servers
       serve, and the plain ELF unwrapped from your `eboot.bin` (no keys, no decryption; an `eboot.bin` that is already
       the decrypted ELF of the supported build is accepted and copied). Each is checked against the pinned build, and a
@@ -66,8 +69,9 @@ before you start.
       **Play** selected. The big button reads **Go to Play** if you are still on the Setup screen.
 
    If PowerShell 7 is missing, the big button reads **Install PowerShell 7** instead. It opens a visible console that
-   runs `winget`, and when that ends, Setup looks for PowerShell 7 again and checks everything by itself. Without
-   `winget` it opens the download page (https://aka.ms/powershell). Then press **Set up everything**.
+   runs `winget`. When that ends, Setup looks for PowerShell 7 again: if your game dump is already chosen it checks
+   everything by itself; if not, it says so, and you press **Set up everything**. Without `winget` it opens the
+   download page (https://aka.ms/powershell); install it, then press **Set up everything**.
 
    If a step fails, setup stops and says why in one plain sentence. It does not try the same step twice in one run
    and does not ask for administrator rights twice. Fix what it names, then press **Set up everything** again.
