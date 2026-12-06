@@ -213,6 +213,53 @@ function Update-D1EmulatorConfig([string]$ConfigPath, [string]$TemplatePath = (J
     if ($exists) { 'updated' } else { 'created' }
 }
 
+# Tester mode only (callers check): sign user 1000 in to the local shadNet in <ShadPS4>\user\users.json. The emulator
+# signs in only when that user has shadnet_enabled, shadnet_npid and shadnet_password (ps4/status/server.md); the
+# password is only for the bundled local server. An existing file keeps every other user and key. A missing file
+# (a fresh emulator before its first start) is written in the layout the fork writes by default: this mirrors
+# UserManager::CreateDefaultUsers() in src/core/user_manager.cpp (four users, 1000-1003) with the field names of
+# NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(User, ...) in user_manager.h, wrapped as {"Users":{"commit_hash",
+# "user"}} as UserSettings::Save() writes it. commit_hash is left empty (the fork's own build id is not known here);
+# the fork then refreshes the file at its first start. Returns 'created', 'updated' or 'unchanged'. Invalid JSON
+# is an error and the file is left alone.
+function Update-D1EmulatorUsers([string]$UsersPath) {
+    $want = [ordered]@{ shadnet_enabled = $true; shadnet_npid = 'D1Guardian'; shadnet_password = 'd1-local' }
+    $exists = Test-Path -LiteralPath $UsersPath -PathType Leaf
+    if ($exists) {
+        try { $have = (Get-Content -LiteralPath $UsersPath -Raw) | ConvertFrom-Json -ErrorAction Stop } catch { throw "D1Paths: $UsersPath is not valid JSON ($($_.Exception.Message)); not changed" }
+        if ($have -isnot [pscustomobject]) { throw "D1Paths: $UsersPath is not a JSON object; not changed" }
+    } else {
+        $users = foreach ($i in 0..3) {
+            [ordered]@{
+                user_id = 1000 + $i; user_color = $i + 1; user_name = $(if ($i) { 'shadPS4-' + ($i + 1) } else { 'shadPS4' }); player_index = $i + 1
+                shadnet_npid = ''; shadnet_password = ''; shadnet_token = ''; shadnet_email = ''; shadnet_enabled = $false
+                np_country = 'us'; np_language = 'en'; np_age = 30; np_date_of_birth = '1994-01-01'
+            }
+        }
+        $have = [pscustomobject]@{ Users = [pscustomobject]@{ commit_hash = ''; user = @($users | ForEach-Object { [pscustomobject]$_ }) } }
+    }
+    $list = if ($have.PSObject.Properties['Users'] -and $have.Users -is [pscustomobject] -and $have.Users.PSObject.Properties['user']) { @($have.Users.user) } else { @() }
+    $u = $list | Where-Object { $_.user_id -eq 1000 } | Select-Object -First 1
+    if (-not $u) { throw "D1Paths: $UsersPath has no user 1000; not changed" }
+    $changed = -not $exists
+    foreach ($k in $want.Keys) {
+        $cur = $u.PSObject.Properties[$k]
+        if (-not $cur -or $cur.Value -ne $want[$k]) { $u | Add-Member -NotePropertyName $k -NotePropertyValue $want[$k] -Force; $changed = $true }
+    }
+    if (-not $changed) { return 'unchanged' }
+    # PowerShell 7.0-7.4 parse "1994-01-01" as a DateTime and would write it back as a timestamp, which the fork
+    # rejects (it wants exactly YYYY-MM-DD). Put any such date back as the date-only string it was.
+    foreach ($x in $list) {
+        foreach ($p in @($x.PSObject.Properties)) {
+            if ($p.Value -is [datetime]) { $x | Add-Member -NotePropertyName $p.Name -NotePropertyValue $p.Value.ToString('yyyy-MM-dd', [Globalization.CultureInfo]::InvariantCulture) -Force }
+        }
+    }
+    $have.Users.user = $list
+    New-Item -ItemType Directory -Force (Split-Path $UsersPath -Parent) | Out-Null
+    [IO.File]::WriteAllText($UsersPath, ($have | ConvertTo-Json -Depth 32) + "`n", [Text.UTF8Encoding]::new($false))
+    if ($exists) { 'updated' } else { 'created' }
+}
+
 # Called (not dot-sourced) with a name: print that location, e.g. & D1Paths.ps1 Staging 'x.txt'.
 # Called with no arguments: list every location and its source.
 if ($MyInvocation.InvocationName -ne '.') {

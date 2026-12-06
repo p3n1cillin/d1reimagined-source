@@ -310,11 +310,13 @@ if ($NoServers) {
         -RedirectStandardOutput (Join-Path $out 'shadnet.log') -RedirectStandardError (Join-Path $out 'shadnet.err.log')
     $winServers += Start-Process -FilePath (Join-Path $bin 'd1-responder.exe') -ArgumentList (@('--bind', $LabIp) + $cert) -PassThru -WindowStyle Hidden `
         -RedirectStandardOutput (Join-Path $out 'responder.log') -RedirectStandardError (Join-Path $out 'responder.err.log')
+    $ahProc = $null
     if ($ActivityHost) {
         $ahArgs = @('serve', '--bind', "${LabIp}:4110")
         if ($Activity) { $ahArgs += @('--activity', $Activity) }
-        $winServers += Start-Process -FilePath (Join-Path $bin 'd1-activity-host.exe') -ArgumentList $ahArgs -PassThru -WindowStyle Hidden `
+        $ahProc = Start-Process -FilePath (Join-Path $bin 'd1-activity-host.exe') -ArgumentList $ahArgs -PassThru -WindowStyle Hidden `
             -RedirectStandardOutput (Join-Path $out 'activity-host.log') -RedirectStandardError (Join-Path $out 'activity-host.err.log')
+        $winServers += $ahProc
     }
     # The emulator's own WebAPI (friend list) is configured on 127.0.0.1:31315.
     # The player store, its command file and the multiplayer services belong to the serving responder
@@ -342,13 +344,36 @@ if ($NoServers) {
     # than 30 s (run fg2b, 6 Nov 2026); a normal start listens within a few seconds. With the F: disk
     # busy (another program's video checks, run agr27, 7 Nov 2026) the responder had not listened
     # after 90 s.
-    $deadline = (Get-Date).AddSeconds(240)
+    # With an activity host, the game must not start before it listens: a cold host can finish its codec
+    # setup after the client reaches the title screen, and pressing X then gives error Currant. The host
+    # gets a longer deadline (a first start can be slow) and a progress line says why the start waits.
+    # 600 s is a judgement, not a measurement: on the lab PC the host listened 6-8 s after the other servers
+    # (runs 20261206-204407 and sa39), and a tester's first start on a slower disk can take minutes.
+    $deadline = (Get-Date).AddSeconds($(if ($ActivityHost) { 600 } else { 240 }))
+    $ahMessage = "The activity host did not start listening on ${LabIp}:4110; see $(Join-Path $out 'activity-host.log') and activity-host.err.log"
+    $ahWaitNoted = $false
     do {
         Start-Sleep -Milliseconds 300
         $listen = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -in $winServers.Id })
         $ready = @($listen | Where-Object { $_.LocalAddress -eq $LabIp -and $_.LocalPort -eq 443 }).Count -and
                  @($listen | Where-Object { $_.LocalAddress -eq '127.0.0.1' -and $_.LocalPort -eq 31313 }).Count
-        if (@($winServers | Where-Object HasExited).Count -or (Get-Date) -gt $deadline) { Stop-WinServers; throw 'Windows servers did not become ready' }
+        if ($ActivityHost) {
+            $ahListening = $ahProc -and @($listen | Where-Object { $_.OwningProcess -eq $ahProc.Id -and $_.LocalAddress -eq $LabIp -and $_.LocalPort -eq 4110 }).Count
+            if ($ready -and -not $ahListening) {
+                if (-not $ahWaitNoted) { 'waiting for the activity host to finish starting...'; $ahWaitNoted = $true }
+                $ready = $false
+            }
+        }
+        if ($ActivityHost -and $ahProc.HasExited) { Stop-WinServers; throw $ahMessage }
+        if (@($winServers | Where-Object HasExited).Count) { Stop-WinServers; throw 'Windows servers did not become ready' }
+        if ((Get-Date) -gt $deadline) {
+            Stop-WinServers
+            # Blame the activity host only when the other servers were up and it alone was missing.
+            $othersUp = @($listen | Where-Object { $_.LocalAddress -eq $LabIp -and $_.LocalPort -eq 443 }).Count -and
+                        @($listen | Where-Object { $_.LocalAddress -eq '127.0.0.1' -and $_.LocalPort -eq 31313 }).Count
+            if ($ActivityHost -and -not $ahListening -and $othersUp) { throw $ahMessage }
+            throw 'Windows servers did not become ready'
+        }
     } until ($ready)
     $udp = @(Get-NetUDPEndpoint -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -in $winServers.Id })
     $listeners = @($listen | ForEach-Object { "tcp $($_.LocalAddress):$($_.LocalPort)" }) + @($udp | ForEach-Object { "udp $($_.LocalAddress):$($_.LocalPort)" })
@@ -464,6 +489,8 @@ $receipt.guestIpOverride = $env:D1_GUEST_IP
 # (The launcher saves config.json before this and restores it after the session, so these keys are set again each start.)
 if ($Tester -and -not $NoEmulator) {
     $receipt.emulatorConfig = Update-D1EmulatorConfig (Join-Path $userDir 'config.json')
+    # users.json: user 1000 signs in to the local shadNet (a fresh emulator has it off). Lab mode never touches it.
+    $receipt.emulatorUsers = Update-D1EmulatorUsers (Join-Path $userDir 'users.json')
 }
 $started = Get-Date
 $emu = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru `

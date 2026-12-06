@@ -86,8 +86,9 @@ before you start.
    the checks. **Games found** and **Show checks** switch the right-hand panel between the list of dumps and the
    checks.
 6. Press **Play** on the **Orbit** or **Mission 1** tile. The launcher remembers the last one you started and
-   selects it next time. It starts the local servers and the emulator for you. Leave the launcher open while you
-   play. Close the game, then the launcher, when you are done.
+   selects it next time. It starts the local servers, waits until the activity host is listening, and then starts
+   the emulator for you, so the title screen never reaches a host that is not up yet. Leave the launcher open
+   while you play. Close the game, then the launcher, when you are done.
 
 **Settings** (the gear at the top right, or **Options**) is a screen inside the launcher with three tabs: Display,
 Controls and Keys. **Save** keeps your changes and **Cancel** leaves without saving.
@@ -167,9 +168,13 @@ the file if it is missing, and leaves every other setting as it is:
   on and UPnP off, so the game talks only to the local servers;
 - window and internal resolution 1920x1080;
 - the Vulkan pipeline cache on.
+- in `bin\shadPS4\user\users.json`, user 1000 gets `shadnet_enabled` on, `shadnet_npid` `D1Guardian` and
+  `shadnet_password` `d1-local`, so the emulator signs in to the local shadNet server. The password only protects
+  the bundled local server on your own PC. Other users and keys stay; a missing file is created with the
+  emulator's default users.
 
 They are set again at every start, so a different value for one of these that you choose inside the
-emulator does not stay. If `config.json` is not valid JSON, the session stops and says so: delete the file
+emulator does not stay. If `config.json` or `users.json` is not valid JSON, the session stops and says so: delete the file
 and start again.
 
 ## What works and what does not
