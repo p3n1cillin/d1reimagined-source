@@ -73,8 +73,10 @@ by `d1-lab-net.cmd`) makes a private, virtual address that nothing outside your 
 four things:
 
 - **A virtual network adapter.** It uses the "Microsoft KM-TEST Loopback Adapter" that ships with Windows.
-  If it is not installed, Windows' hardware wizard opens and you add it by hand (the script prints the
-  steps), then run the setup again. The adapter is renamed "D1 Lab" and gets the address 10.77.0.2/24,
+  If it is not installed, the setup adds it itself (it creates the device from Windows' own `netloop.inf`,
+  hardware id `*MSLOOP`; nothing is downloaded) and carries on in the same run. Only if that fails does it
+  open Windows' hardware wizard, print the steps to add it by hand and stop; run the setup again after
+  that. The adapter is renamed "D1 Lab" and gets the address 10.77.0.2/24,
   with no gateway, no DNS registration, IPv6 off and the lowest priority (metric 9999).
 - **A firewall rule.** "D1 shadPS4 - block outbound" stops the emulator, by the exact path of
   `bin\shadPS4\shadPS4.exe` in the folder you unzipped to, from sending anything to any address except
@@ -124,7 +126,10 @@ It does **not** delete the adapter, the hosts block or the emulator's firewall r
    (or restore the `hosts.d1-backup-<date>` copy).
 2. Delete the firewall rule: `Remove-NetFirewallRule -DisplayName "D1 shadPS4 - block outbound"` in an
    administrator PowerShell.
-3. In Device Manager, under Network adapters, uninstall "Microsoft KM-TEST Loopback Adapter".
+3. Remove the adapter, which the setup may have added for you: in Device Manager, under Network adapters,
+   uninstall "Microsoft KM-TEST Loopback Adapter" (it is named "D1 Lab" in the network connections). Or,
+   in an administrator PowerShell, find its instance id with
+   `Get-PnpDevice -FriendlyName '*KM-TEST*'` and run `pnputil /remove-device "<InstanceId>"`.
 
 ## What the launcher changes in the emulator's settings
 
