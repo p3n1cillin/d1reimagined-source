@@ -1,9 +1,13 @@
 // SPDX-FileCopyrightText: Copyright 2026 xpbeats00-sudo (Platinum Banner)
 // SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Destiny.exe - the Settings screen. The settings, their knobs and the files they are written to are those of the former classic
+// window (README, "Settings"); only the presentation moved into the main window.
 #include "destiny_settings.h"
 
 #include <algorithm>
 #include <cstdlib>
+#include <cstring>
 #include <map>
 #include <string>
 #include <vector>
@@ -11,6 +15,8 @@
 #include "d1l/bindings.h"
 #include "d1l/json.h"
 #include "d1l/session.h"
+#include "ui_controls.h"
+#include "ui_draw.h"
 #include "win_util.h"
 
 namespace d1l_settings {
@@ -18,37 +24,38 @@ namespace {
 
 using d1lw::narrow;
 using d1lw::widen;
-
-constexpr wchar_t kClass[] = L"D1ReimaginedDestinySettings";
-constexpr int kIdSave = 201, kIdCancel = 202, kIdResetKeys = 203, kIdFirstKey = 300;
+using namespace d1ui;
 
 // The sizes the fork's D1 Video controls take (src/core/d1_video.cpp: 1080p, 1440p, 4K).
 struct Resolution {
     int w, h;
-    const wchar_t* label;
+    const char* label;
 };
-const Resolution kResolutions[] = {
-    {1920, 1080, L"1920 \x00D7 1080 (the console's)"}, {2560, 1440, L"2560 \x00D7 1440"}, {3840, 2160, L"3840 \x00D7 2160 (4K)"}};
+const Resolution kResolutions[] = {{1920, 1080, "1920 \xC3\x97 1080 (console)"}, {2560, 1440, "2560 \xC3\x97 1440"}, {3840, 2160, "3840 \xC3\x97 2160 (4K)"}};
 // D1_FULLSCREEN: unset keeps the emulator's own setting; the others are its values.
 struct Mode {
     const char* knob;
-    const wchar_t* label;
+    const char* label;
 };
-const Mode kModes[] = {{"", L"The emulator's own setting"}, {"off", L"Windowed"}, {"borderless", L"Fullscreen (borderless)"}, {"exclusive", L"Fullscreen (exclusive)"}};
+const Mode kModes[] = {{"", "Emulator default"}, {"off", "Windowed"}, {"borderless", "Borderless"}, {"exclusive", "Exclusive"}};
 // D1_FPS: -1 = unset (the session's default, 60), 0 = uncapped.
 const int kRates[] = {-1, 60, 90, 120, 144, 165, 240, 0};
-const wchar_t* const kGuards[] = {L"Off", L"Quick guard", L"Keep game speed (recommended above 30)"};
+const char* const kGuards[] = {"Off", "Quick guard", "Keep game speed"};
+
+constexpr size_t kField = 32;
 
 struct State {
-    HWND window = nullptr, owner = nullptr;
-    HFONT font = nullptr;
-    std::wstring root, pwsh;
-    HWND resolution = nullptr, mode = nullptr, rate = nullptr, guard = nullptr, floorFps = nullptr, showFps = nullptr;
-    HWND towerNpcs = nullptr, pcLayout = nullptr, lookSens = nullptr, aimSens = nullptr, invertY = nullptr, labels = nullptr, hint = nullptr;
-    std::vector<HWND> keyButtons;
+    bool open = false;
+    bool preview = false;
+    int tab = 0;  // 0 Display, 1 Controls, 2 Keys
+    int resolution = 0, mode = 0, rate = 0, guard = 0;
+    char floorFps[kField] = "", lookSens[kField] = "", aimSens[kField] = "";
+    bool showFps = false, towerNpcs = false, pcLayout = false, prompts = false, invertY = false;
     std::map<std::string, std::string> keys;   // action id -> key name
     std::map<std::string, std::string> knobs;  // the file as read: keys the window does not own are kept
     int capturing = -1;                        // index into bindActions(), or -1
+    std::string hint, pcInfo;
+    float scroll = 0.0f;
 } s;
 
 std::wstring settingsPath() {
@@ -64,39 +71,17 @@ std::wstring inputDir() {
 std::wstring bindingsPath() { return inputDir() + L"\\d1-pc.ini"; }
 std::wstring promptsPath() { return inputDir() + L"\\d1-kbm-prompts.ini"; }
 
-HWND add(const wchar_t* cls, const wchar_t* text, DWORD style, int x, int y, int cx, int cy, int id = 0) {
-    HWND h = CreateWindowExW(wcscmp(cls, L"EDIT") == 0 ? WS_EX_CLIENTEDGE : 0, cls, text, WS_CHILD | WS_VISIBLE | style, x, y, cx, cy,
-                             s.window, reinterpret_cast<HMENU>(static_cast<INT_PTR>(id)), GetModuleHandleW(nullptr), nullptr);
-    SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(s.font), TRUE);
-    return h;
-}
-HWND label(const wchar_t* text, int x, int y, int cx) { return add(L"STATIC", text, 0, x, y + 3, cx, 22); }
-HWND combo(int x, int y, int cx) { return add(L"COMBOBOX", L"", CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP, x, y, cx, 300); }
-HWND check(const wchar_t* text, int x, int y, int cx) { return add(L"BUTTON", text, BS_AUTOCHECKBOX | WS_TABSTOP, x, y, cx, 24); }
-void setCheck(HWND h, bool on) { SendMessageW(h, BM_SETCHECK, on ? BST_CHECKED : BST_UNCHECKED, 0); }
-bool getCheck(HWND h) { return SendMessageW(h, BM_GETCHECK, 0, 0) == BST_CHECKED; }
-std::string text(HWND h) {
-    wchar_t buf[64] = L"";
-    GetWindowTextW(h, buf, 64);
-    return narrow(buf);
-}
-int selection(HWND h) { return static_cast<int>(SendMessageW(h, CB_GETCURSEL, 0, 0)); }
-
-void refreshKeyButtons() {
-    const auto& actions = d1l::bindActions();
-    for (size_t i = 0; i < actions.size(); ++i) {
-        const std::wstring t = static_cast<int>(i) == s.capturing ? L"Press a key\x2026" : widen(d1l::keyLabel(s.keys[actions[i].id]));
-        SetWindowTextW(s.keyButtons[i], t.c_str());
-    }
+void copyTo(char* box, const std::string& text) {
+    std::snprintf(box, kField, "%s", text.c_str());
 }
 
-// One line describing this PC, so the choices above can be made against it.
-std::wstring describePc() {
+// Three short lines describing this PC, so the choices can be made against it.
+std::string describePc() {
     std::wstring cpu;
     wchar_t name[128] = L"";
     DWORD size = sizeof name;
-    if (RegGetValueW(HKEY_LOCAL_MACHINE, L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", L"ProcessorNameString",
-                     RRF_RT_REG_SZ, nullptr, name, &size) == ERROR_SUCCESS) {
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, L"HARDWARE\\DESCRIPTION\\System\\CentralProcessor\\0", L"ProcessorNameString", RRF_RT_REG_SZ, nullptr, name,
+                     &size) == ERROR_SUCCESS) {
         cpu = name;
         while (!cpu.empty() && cpu.back() == L' ') cpu.pop_back();
     }
@@ -114,89 +99,73 @@ std::wstring describePc() {
     mode.dmSize = sizeof mode;
     std::wstring display;
     if (EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &mode)) {
-        display = std::to_wstring(mode.dmPelsWidth) + L" \x00D7 " + std::to_wstring(mode.dmPelsHeight) + L" at " +
-                  std::to_wstring(mode.dmDisplayFrequency) + L" Hz";
+        display = std::to_wstring(mode.dmPelsWidth) + L" \x00D7 " + std::to_wstring(mode.dmPelsHeight) + L" at " + std::to_wstring(mode.dmDisplayFrequency) + L" Hz";
     }
-    return L"This PC: " + cpu + L"\n" + gpus + L"\nDisplay: " + display;
+    return narrow(cpu + L"\n" + gpus + L"\nDisplay: " + display);
+}
+
+void applyValues(const d1l::LauncherSettings& v) {
+    s.resolution = 0;
+    for (int i = 0; i < static_cast<int>(std::size(kResolutions)); ++i) {
+        if (kResolutions[i].w == v.width && kResolutions[i].h == v.height) s.resolution = i;
+    }
+    s.mode = 0;
+    for (int i = 0; i < static_cast<int>(std::size(kModes)); ++i) {
+        if (v.fullscreen == kModes[i].knob) s.mode = i;
+    }
+    s.rate = 0;
+    for (int i = 0; i < static_cast<int>(std::size(kRates)); ++i) {
+        if (kRates[i] == v.fps) s.rate = i;
+    }
+    s.guard = std::clamp(v.guard, 0, 2);
+    copyTo(s.floorFps, v.floorFps > 0 ? std::to_string(v.floorFps) : std::string());
+    s.showFps = v.showFps;
+    s.pcLayout = v.pcLayout;
+    s.invertY = v.invertY;
+    s.towerNpcs = v.towerNpcs;
+    s.prompts = v.kbmPrompts;
+    copyTo(s.lookSens, v.lookSens);
+    copyTo(s.aimSens, v.adsSens);
 }
 
 void load() {
     s.knobs = d1l::parseKnobs(d1lw::readFile(settingsPath()));
-    const d1l::LauncherSettings v = d1l::settingsFromKnobs(s.knobs);
-
-    const int w = v.width, h = v.height;
-    int pick = 0;
-    for (int i = 0; i < static_cast<int>(std::size(kResolutions)); ++i) {
-        SendMessageW(s.resolution, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(kResolutions[i].label));
-        if (kResolutions[i].w == w && kResolutions[i].h == h) pick = i;
-    }
-    SendMessageW(s.resolution, CB_SETCURSEL, pick, 0);
-
-    pick = 0;
-    for (int i = 0; i < static_cast<int>(std::size(kModes)); ++i) {
-        SendMessageW(s.mode, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(kModes[i].label));
-        if (v.fullscreen == kModes[i].knob) pick = i;
-    }
-    SendMessageW(s.mode, CB_SETCURSEL, pick, 0);
-
-    pick = 0;
-    for (int i = 0; i < static_cast<int>(std::size(kRates)); ++i) {
-        const std::wstring item = kRates[i] < 0 ? L"Default (the session's 60)" : kRates[i] == 0 ? L"Uncapped" : std::to_wstring(kRates[i]) + L" fps";
-        SendMessageW(s.rate, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item.c_str()));
-        if (kRates[i] == v.fps) pick = i;
-    }
-    SendMessageW(s.rate, CB_SETCURSEL, pick, 0);
-
-    for (const wchar_t* g : kGuards) SendMessageW(s.guard, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(g));
-    SendMessageW(s.guard, CB_SETCURSEL, v.guard, 0);
-    SetWindowTextW(s.floorFps, v.floorFps > 0 ? std::to_wstring(v.floorFps).c_str() : L"");
-
-    setCheck(s.showFps, v.showFps);
-    setCheck(s.pcLayout, v.pcLayout);
-    setCheck(s.invertY, v.invertY);
-    setCheck(s.towerNpcs, v.towerNpcs);
-    setCheck(s.labels, v.kbmPrompts);
-    SetWindowTextW(s.lookSens, widen(v.lookSens).c_str());
-    SetWindowTextW(s.aimSens, widen(v.adsSens).c_str());
-
+    applyValues(d1l::settingsFromKnobs(s.knobs));
     s.keys = d1l::parseBindings(inputDir().empty() ? std::string() : d1lw::readFile(bindingsPath()));
-    refreshKeyButtons();
+    s.pcInfo = describePc();
 }
 
-bool save() {
-    const std::string look = text(s.lookSens), aim = text(s.aimSens), floorText = text(s.floorFps);
+// Writes the settings and the bindings. "" on success, else what to tell the player.
+std::string save() {
+    const std::string look = s.lookSens, aim = s.aimSens, floorText = s.floorFps;
     if (!d1l::validSensitivity(look) || !d1l::validSensitivity(aim)) {
-        MessageBoxW(s.window, L"Mouse sensitivity must be a number above 0 (for example 1 or 0.6), or empty for the default.",
-                    L"Settings", MB_OK | MB_ICONWARNING);
-        return false;
+        return "Mouse sensitivity must be a number above 0 (for example 1 or 0.6), or empty for the default.";
     }
     int floorFps = 0;
     if (!floorText.empty()) {
         char* end = nullptr;
         floorFps = static_cast<int>(std::strtol(floorText.c_str(), &end, 10));
         if (!end || *end != '\0' || floorFps < 10 || floorFps > 60) {
-            MessageBoxW(s.window, L"The lowest frame rate must be a whole number from 10 to 60, or empty for the default (30).", L"Settings",
-                        MB_OK | MB_ICONWARNING);
-            return false;
+            return "The lowest frame rate must be a whole number from 10 to 60, or empty for the default (30).";
         }
     }
-    const Resolution r = kResolutions[std::max(0, selection(s.resolution))];
+    const Resolution r = kResolutions[std::clamp(s.resolution, 0, static_cast<int>(std::size(kResolutions)) - 1)];
     d1l::LauncherSettings v;
     v.width = r.w;
     v.height = r.h;
-    v.fullscreen = kModes[std::max(0, selection(s.mode))].knob;
-    v.fps = kRates[std::max(0, selection(s.rate))];
-    v.guard = std::max(0, selection(s.guard));
+    v.fullscreen = kModes[std::clamp(s.mode, 0, static_cast<int>(std::size(kModes)) - 1)].knob;
+    v.fps = kRates[std::clamp(s.rate, 0, static_cast<int>(std::size(kRates)) - 1)];
+    v.guard = std::clamp(s.guard, 0, 2);
     v.floorFps = floorFps;
-    v.showFps = getCheck(s.showFps);
-    v.pcLayout = getCheck(s.pcLayout);
-    v.kbmPrompts = getCheck(s.labels);
-    v.invertY = getCheck(s.invertY);
-    v.towerNpcs = getCheck(s.towerNpcs);
+    v.showFps = s.showFps;
+    v.pcLayout = s.pcLayout;
+    v.kbmPrompts = s.prompts;
+    v.invertY = s.invertY;
+    v.towerNpcs = s.towerNpcs;
     v.lookSens = look;
     v.adsSens = aim;
 
-    std::wstring problems;
+    std::string problems;
     // The knobs: what was in the file, with the ones this window owns replaced.
     std::map<std::string, std::string> knobs = s.knobs;
     for (const auto& [k, val] : d1l::settingsToKnobs(v)) knobs[k] = val;
@@ -208,7 +177,7 @@ bool save() {
         d1lw::makeDirs(file.substr(0, file.find_last_of(L'\\')));
         ok = d1lw::writeFile(file, d1l::writeKnobs(knobs));
     }
-    if (!ok) problems += L"The settings file could not be written.\n";
+    if (!ok) problems += "The settings file could not be written.\n";
 
     // The keys: kept here. A session copies them into the emulator's input_config and puts the originals back
     // at its end. Back at the defaults, the files here are removed so the session changes nothing.
@@ -218,14 +187,12 @@ bool save() {
             DeleteFileW(promptsPath().c_str());
         } else {
             d1lw::makeDirs(inputDir());
-            if (!d1lw::writeFile(bindingsPath(), d1l::writeBindingsIni(s.keys)) ||
-                !d1lw::writeFile(promptsPath(), d1l::writePromptLabelsIni(s.keys))) {
-                problems += L"The key bindings could not be written.\n";
+            if (!d1lw::writeFile(bindingsPath(), d1l::writeBindingsIni(s.keys)) || !d1lw::writeFile(promptsPath(), d1l::writePromptLabelsIni(s.keys))) {
+                problems += "The key bindings could not be written.\n";
             }
         }
     }
-    if (!problems.empty()) MessageBoxW(s.window, problems.c_str(), L"Settings", MB_OK | MB_ICONWARNING);
-    return ok;
+    return problems;
 }
 
 void assignKey(const std::string& key) {
@@ -238,167 +205,235 @@ void assignKey(const std::string& key) {
     s.keys[id] = key;
 }
 
-LRESULT CALLBACK proc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
-    switch (msg) {
-    case WM_COMMAND: {
-        const int id = LOWORD(wp);
-        const int count = static_cast<int>(d1l::bindActions().size());
-        if (id >= kIdFirstKey && id < kIdFirstKey + count && HIWORD(wp) == BN_CLICKED) {
-            s.capturing = id - kIdFirstKey;
-            SetWindowTextW(s.hint, L"Press the key for this action. Esc cancels.");
-            refreshKeyButtons();
-            SetFocus(w);
-        } else if (id == kIdResetKeys) {
-            s.keys = d1l::parseBindings("");
-            s.capturing = -1;
-            refreshKeyButtons();
-        } else if (id == kIdSave) {
-            if (save()) DestroyWindow(w);
-        } else if (id == kIdCancel) {
-            DestroyWindow(w);
+constexpr const char* kKeysHint = "Click a key to change it, then press the new one.";
+
+// --- drawing --------------------------------------------------------------------------------------------------
+
+constexpr float kRowH = 52.0f, kLabelW = 178.0f;
+
+// A labelled group of choice chips on one line. True when the choice changed.
+bool chipRow(const char* id, ImDrawList* dl, float x, float y, const char* label, const std::vector<std::string>& options, int& selected) {
+    const float h = S(kRowH), cy = y + h * 0.5f;
+    drawTextMid(dl, fonts.inter600, ds::body - 1, x, cy, colour::text, label);
+    float cx = x + S(kLabelW);
+    bool changed = false;
+    for (size_t i = 0; i < options.size(); ++i) {
+        const float cw = std::max(S(64), textWidth(fonts.inter600, ds::bodySm, options[i].c_str()) + S(36));
+        if (chip((std::string(id) + std::to_string(i)).c_str(), ImVec2(cx, cy - S(18)), ImVec2(cw, S(36)), options[i].c_str(), selected == static_cast<int>(i))) {
+            selected = static_cast<int>(i);
+            changed = true;
         }
-        return 0;
+        cx += cw + S(8);
     }
-    case WM_CLOSE:
-        DestroyWindow(w);
-        return 0;
-    case WM_DESTROY:
-        EnableWindow(s.owner, TRUE);
-        SetForegroundWindow(s.owner);
-        s = State{};
-        return 0;
-    default:
-        return DefWindowProcW(w, msg, wp, lp);
+    return changed;
+}
+
+// A labelled text field with a note beside it.
+void fieldRow(const char* id, ImDrawList* dl, float x, float y, const char* label, char* buffer, const char* note, const char* hint) {
+    const float h = S(kRowH), cy = y + h * 0.5f;
+    drawTextMid(dl, fonts.inter600, ds::body - 1, x, cy, colour::text, label);
+    const float fw = S(112);
+    textField(id, ImVec2(x + S(kLabelW), cy - S(ds::medium) * 0.5f), fw, buffer, kField, true, false, hint);
+    drawTextMid(dl, fonts.inter400, ds::caption, x + S(kLabelW) + fw + S(14), cy, colour::muted, note);
+}
+
+void displayPage(ImDrawList* dl, ImVec2 min, ImVec2 max) {
+    const float pad = S(28), x = min.x + pad;
+    float y = min.y + S(12);
+    std::vector<std::string> sizes, modes, rates, guards;
+    for (const Resolution& r : kResolutions) sizes.push_back(r.label);
+    for (const Mode& m : kModes) modes.push_back(m.label);
+    for (const int r : kRates) rates.push_back(r < 0 ? "Default" : r == 0 ? "Uncapped" : std::to_string(r));
+    for (const char* g : kGuards) guards.push_back(g);
+    chipRow("##res", dl, x, y, "Render size", sizes, s.resolution);
+    y += S(kRowH);
+    chipRow("##mode", dl, x, y, "Window mode", modes, s.mode);
+    y += S(kRowH);
+    chipRow("##rate", dl, x, y, "Frame rate target", rates, s.rate);
+    y += S(kRowH);
+    chipRow("##guard", dl, x, y, "Keep game speed", guards, s.guard);
+    y += S(kRowH);
+    fieldRow("##floor", dl, x, y, "Lowest frame rate", s.floorFps, "10 to 60. Empty uses 30.", "30");
+    y += S(kRowH);
+    const float rowW = S(480);
+    toggle("##showfps", ImVec2(x, y), rowW, "Show the frame rate", "A counter in the corner of the game", s.showFps);
+    y += S(60);
+    toggle("##towernpcs", ImVec2(x, y), rowW, "Tower characters (experimental)", "Places the characters of all three Tower areas", s.towerNpcs);
+
+    // Right: this PC, and what the choices mean.
+    const float cx = x + S(kLabelW + 650), cw = max.x - pad - cx;
+    if (cw > S(200)) {
+        const float top = min.y + S(20);
+        float ty = top;
+        const float cardH = S(120);
+        drawPanel(dl, ImVec2(cx, ty), ImVec2(cx + cw, ty + cardH), S(ds::rInput), 0.04f);
+        drawText(dl, fonts.inter600, 11.5f, ImVec2(cx + S(16), ty + S(14)), colour::gold, "THIS PC");
+        std::vector<std::string> lines = wrapText(fonts.inter400, ds::caption, s.pcInfo.c_str(), cw - S(32));
+        float ly = ty + S(38);
+        for (size_t i = 0; i < lines.size() && i < 4; ++i) {
+            drawTextClipped(dl, fonts.inter400, ds::caption, ImVec2(cx + S(16), ly), colour::secondary, lines[i].c_str(), cw - S(32));
+            ly += S(19);
+        }
+        ty += cardH + S(16);
+        drawParagraph(dl, fonts.inter400, ds::caption, ImVec2(cx, ty), colour::muted,
+                      "The game was made for 30 fps. A higher target uses the emulator's engine clock: \"Keep game speed\" keeps game time at real time "
+                      "when the PC can't reach the target. A render size other than 1920 \xC3\x97 1080 switches on the emulator's D1 Video controls. "
+                      "Everything applies at the next start.",
+                      cw, Align::Left, 1.45f);
+    }
+}
+
+void controlsPage(ImDrawList* dl, ImVec2 min, ImVec2 max) {
+    const float pad = S(28), x = min.x + pad;
+    float y = min.y + S(12);
+    const float rowW = S(480);
+    toggle("##pc", ImVec2(x, y), rowW, "The PC layout", "Keys, mouse look and the mouse in menus", s.pcLayout);
+    y += S(60);
+    toggle("##prompts", ImVec2(x, y), rowW, "Keyboard keys in the game's prompts", "Experimental: shows your keys instead of pad buttons", s.prompts);
+    y += S(60);
+    toggle("##invert", ImVec2(x, y), rowW, "Invert vertical look", nullptr, s.invertY);
+    y += S(52);
+    fieldRow("##look", dl, x, y, "Look sensitivity", s.lookSens, "Empty uses the default.", "1");
+    y += S(kRowH);
+    fieldRow("##aim", dl, x, y, "Aim sensitivity", s.aimSens, "Empty uses the default.", "1");
+    const float cx = x + S(660), cw = max.x - pad - cx;
+    if (cw > S(200)) {
+        drawParagraph(dl, fonts.inter400, ds::caption, ImVec2(cx, min.y + S(20)), colour::muted,
+                      "With the PC layout on, the mouse looks, fires and aims, and Esc opens the game's menu. Change the keys on the Keys tab. "
+                      "Sensitivity is a number above 0 (for example 1 or 0.6).",
+                      cw, Align::Left, 1.45f);
+    }
+}
+
+void keysPage(ImDrawList* dl, ImVec2 min, ImVec2 max) {
+    const float pad = S(28);
+    const auto& actions = d1l::bindActions();
+    const int perCol = static_cast<int>((actions.size() + 1) / 2);
+    const float colW = (max.x - min.x - 2 * pad - S(40)) * 0.5f, rowH = S(48);
+    for (size_t i = 0; i < actions.size(); ++i) {
+        const int col = static_cast<int>(i) / perCol, row = static_cast<int>(i) % perCol;
+        const float x = min.x + pad + static_cast<float>(col) * (colW + S(40)), y = min.y + S(10) + static_cast<float>(row) * rowH, cy = y + rowH * 0.5f;
+        drawTextMid(dl, fonts.inter600, ds::body - 1, x, cy, colour::text, actions[i].label);
+        const bool waiting = static_cast<int>(i) == s.capturing;
+        const std::string key = waiting ? "Press a key\xE2\x80\xA6" : d1l::keyLabel(s.keys[actions[i].id]);
+        const float kw = S(170);
+        if (chip((std::string("##key") + std::to_string(i)).c_str(), ImVec2(x + colW - kw, cy - S(18)), ImVec2(kw, S(36)), key.c_str(), waiting)) {
+            s.capturing = static_cast<int>(i);
+            s.hint = "Press the key for this action. Esc cancels.";
+        }
     }
 }
 
 }  // namespace
 
-HWND window() { return s.window; }
+bool isOpen() { return s.open; }
+
+void open() {
+    if (s.open) return;
+    s = State{};
+    s.open = true;
+    s.hint = kKeysHint;
+    load();
+}
+
+void preview(int tab, int capturing) {
+    s = State{};
+    s.open = true;
+    s.preview = true;
+    s.tab = tab;
+    s.hint = kKeysHint;
+    applyValues(d1l::LauncherSettings{});
+    s.keys = d1l::parseBindings("");
+    s.pcInfo = "Sample CPU, 8 cores\nSample graphics card\nDisplay: 1920 \xC3\x97 1080 at 60 Hz";
+    s.capturing = capturing;
+    if (capturing >= 0) s.hint = "Press the key for this action. Esc cancels.";
+}
 
 bool preTranslate(const MSG& msg) {
-    if (!s.window || s.capturing < 0) return false;
+    if (!s.open || s.capturing < 0) return false;
     if (msg.message != WM_KEYDOWN && msg.message != WM_SYSKEYDOWN) return false;
     const bool extended = (msg.lParam & (1 << 24)) != 0;
     unsigned vk = static_cast<unsigned>(msg.wParam);
     if (vk == VK_SHIFT) vk = MapVirtualKeyW((msg.lParam >> 16) & 0xFF, MAPVK_VSC_TO_VK_EX);  // left or right
     if (vk == VK_ESCAPE) {
         s.capturing = -1;
-        SetWindowTextW(s.hint, L"Click a key to change it.");
+        s.hint = kKeysHint;
     } else {
         const std::string key = d1l::keyNameFromVirtualKey(vk, extended);
         if (key.empty()) {
-            SetWindowTextW(s.hint, L"That key cannot be used (Esc, the function keys, Delete, keypad + and - and the mouse are reserved). Press another.");
+            s.hint = "That key cannot be used (Esc, the function keys, Delete, keypad + and - and the mouse are reserved). Press another.";
             return true;
         }
         assignKey(key);
         s.capturing = -1;
-        SetWindowTextW(s.hint, L"Click a key to change it.");
+        s.hint = kKeysHint;
     }
-    refreshKeyButtons();
     return true;
 }
 
-void open(HWND owner, const std::wstring& root, const std::wstring& pwsh, HFONT font) {
-    if (s.window) {
-        SetForegroundWindow(s.window);
-        return;
-    }
-    static bool registered = false;
-    if (!registered) {
-        WNDCLASSW wc{};
-        wc.lpfnWndProc = proc;
-        wc.hInstance = GetModuleHandleW(nullptr);
-        wc.lpszClassName = kClass;
-        wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
-        wc.hbrBackground = reinterpret_cast<HBRUSH>(COLOR_BTNFACE + 1);
-        RegisterClassW(&wc);
-        registered = true;
-    }
-    s.owner = owner;
-    s.root = root;
-    s.pwsh = pwsh;
-    s.font = font;
-    const int width = 760, height = 760;
-    RECT o;
-    GetWindowRect(owner, &o);
-    s.window = CreateWindowExW(WS_EX_DLGMODALFRAME, kClass, L"Destiny settings", WS_POPUP | WS_CAPTION | WS_SYSMENU,
-                               o.left + (o.right - o.left - width) / 2, std::max(0L, o.top - 200), width, height, owner, nullptr,
-                               GetModuleHandleW(nullptr), nullptr);
-    if (!s.window) {
-        const DWORD e = GetLastError();
-        MessageBoxW(owner, (L"The settings window could not be opened (Windows error " + std::to_wstring(e) + L").").c_str(),
-                    L"Settings", MB_OK | MB_ICONERROR);
-        return;
-    }
+bool draw(ImVec2 size) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float x0 = S(ds::margin), top = S(34), right = size.x - x0;
+    float y = top;
 
-    const int lx = 24, fx = 190, fw = 160;
-    int y = 20;
-    label(L"DISPLAY", lx, y, 200);
-    y += 30;
-    label(L"Render size", lx, y, 160);
-    s.resolution = combo(fx, y, fw);
-    y += 34;
-    label(L"Window mode", lx, y, 160);
-    s.mode = combo(fx, y, fw);
-    y += 34;
-    label(L"Frame rate target", lx, y, 160);
-    s.rate = combo(fx, y, fw);
-    y += 34;
-    label(L"Keep game speed", lx, y, 160);
-    s.guard = combo(fx, y, fw);
-    y += 34;
-    label(L"Lowest frame rate", lx, y, 160);
-    s.floorFps = add(L"EDIT", L"", ES_AUTOHSCROLL | WS_TABSTOP, fx, y, 60, 26);
-    label(L"10-60, empty = 30", fx + 70, y, 120);
-    y += 34;
-    s.showFps = check(L"Show the frame rate", lx, y, 300);
-    y += 28;
-    s.towerNpcs = check(L"Tower characters (experimental)", lx, y, 330);
-    y += 40;
-    label(L"KEYBOARD AND MOUSE", lx, y, 250);
-    y += 30;
-    s.pcLayout = check(L"The PC layout (keys, mouse look, mouse in menus)", lx, y, 340);
-    y += 28;
-    s.labels = check(L"Show keyboard keys in the game's prompts", lx, y, 340);
-    y += 34;
-    label(L"Look sensitivity", lx, y, 160);
-    s.lookSens = add(L"EDIT", L"", ES_AUTOHSCROLL | WS_TABSTOP, fx, y, 80, 26);
-    label(L"empty = default", fx + 90, y, 120);
-    y += 34;
-    label(L"Aim sensitivity", lx, y, 160);
-    s.aimSens = add(L"EDIT", L"", ES_AUTOHSCROLL | WS_TABSTOP, fx, y, 80, 26);
-    y += 34;
-    s.invertY = check(L"Invert vertical look", lx, y, 300);
-    y += 40;
-    const std::wstring pc = describePc();
-    add(L"STATIC", pc.c_str(), 0, lx, y, 340, 70);
-    y += 76;
-    add(L"STATIC",
-        L"The game was made for 30 fps. A higher target uses the emulator's engine clock: \"Keep game speed\" keeps "
-        L"game time at real time when the PC can't reach the target. The render size needs the emulator's D1 Video "
-        L"controls (switched on by choosing a size other than 1920 \x00D7 1080). Everything applies at the next start.",
-        0, lx, y, 340, 100);
+    // Header: the mark and the kicker, the title, one line of what this is.
+    const float headCy = top + S(15);
+    drawMark(dl, ImVec2(x0, top), S(30));
+    drawSpaced(dl, fonts.inter600, 12, ImVec2(x0 + S(30 + 14), headCy - capMid(fonts.inter600, 12)), colour::gold, "SETTINGS", 2.4f);
+    y += S(30 + 22);
+    y += drawText(dl, fonts.sg700, ds::title, ImVec2(x0, y), colour::text, "Settings") + S(2);
+    drawTextMid(dl, fonts.inter400, ds::body - 1, x0, y + S(12), colour::muted, "They apply the next time you start the game.");
+    y += S(36);
 
-    const int kx = 400, bx = 590;
-    int ky = 20;
-    label(L"KEYS", kx, ky, 200);
-    ky += 30;
-    const auto& actions = d1l::bindActions();
-    for (size_t i = 0; i < actions.size(); ++i) {
-        label(widen(actions[i].label).c_str(), kx, ky, 185);
-        s.keyButtons.push_back(add(L"BUTTON", L"", BS_PUSHBUTTON | WS_TABSTOP, bx, ky, 140, 26, kIdFirstKey + static_cast<int>(i)));
-        ky += 29;
+    // Tabs.
+    static const char* const kTabs[3] = {"Display", "Controls", "Keys"};
+    float tx = x0;
+    for (int i = 0; i < 3; ++i) {
+        const float tw = std::max(S(104), textWidth(fonts.inter600, ds::bodySm, kTabs[i]) + S(44));
+        if (chip((std::string("##tab") + std::to_string(i)).c_str(), ImVec2(tx, y), ImVec2(tw, S(ds::compact)), kTabs[i], s.tab == i)) {
+            s.tab = i;
+            s.capturing = -1;
+            s.hint = kKeysHint;
+        }
+        tx += tw + S(8);
     }
-    s.hint = add(L"STATIC", L"Click a key to change it.", 0, kx, ky + 4, 330, 54);
-    add(L"STATIC", L"The mouse looks, fires and aims. Esc opens the menu.", 0, kx, ky + 62, 330, 22);
+    y += S(ds::compact) + S(16);
 
-    add(L"BUTTON", L"Reset keys", BS_PUSHBUTTON | WS_TABSTOP, lx, height - 86, 110, 32, kIdResetKeys);
-    add(L"BUTTON", L"Save", BS_DEFPUSHBUTTON | WS_TABSTOP, width - 270, height - 86, 110, 32, kIdSave);
-    add(L"BUTTON", L"Cancel", BS_PUSHBUTTON | WS_TABSTOP, width - 150, height - 86, 110, 32, kIdCancel);
-    load();
-    EnableWindow(owner, FALSE);
-    ShowWindow(s.window, SW_SHOW);
+    // The page.
+    const float barH = S(ds::large), barY = size.y - top - barH;
+    const ImVec2 pmin(x0, y), pmax(right, barY - S(18));
+    drawPanel(dl, pmin, pmax, S(ds::rPanel));
+    if (s.tab == 0) displayPage(dl, pmin, pmax);
+    else if (s.tab == 1) controlsPage(dl, pmin, pmax);
+    else keysPage(dl, pmin, pmax);
+
+    // The bar: Reset keys at the left of the Keys tab, Cancel and Save at the right.
+    bool closeIt = false, saveIt = false;
+    const float bw = S(124);
+    if (s.tab == 2 && button("##resetkeys", ImVec2(x0, barY), ImVec2(S(150), barH), "Reset keys", ButtonKind::Outline).pressed) {
+        s.keys = d1l::parseBindings("");
+        s.capturing = -1;
+        s.hint = kKeysHint;
+    }
+    if (s.tab == 2) {  // what to do, or what is being waited for, between Reset keys and the buttons
+        const float hx = x0 + S(150) + S(20), hw = right - 2 * bw - S(12) - S(20) - hx;
+        drawParagraph(dl, fonts.inter400, ds::caption, ImVec2(hx, barY + (barH - paragraphHeight(fonts.inter400, ds::caption, s.hint.c_str(), hw, 1.4f)) * 0.5f),
+                      s.capturing >= 0 ? colour::gold : colour::muted, s.hint.c_str(), hw, Align::Left, 1.4f);
+    }
+    if (button("##save", ImVec2(right - bw, barY), ImVec2(bw, barH), "Save", ButtonKind::Primary).pressed) saveIt = true;
+    if (button("##cancel", ImVec2(right - 2 * bw - S(12), barY), ImVec2(bw, barH), "Cancel", ButtonKind::Outline).pressed) closeIt = true;
+
+    ImGuiIO& io = ImGui::GetIO();
+    if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !io.WantTextInput && s.capturing < 0 && !modalOpen()) closeIt = true;
+    if (saveIt && !s.preview) {
+        const std::string problem = save();
+        if (!problem.empty()) {
+            modalShow("Settings not saved", problem, {{"OK", 1, true}}, ModalKind::Problem);
+            saveIt = false;
+        }
+    }
+    if (saveIt || closeIt) s.open = false;
+    return s.capturing >= 0 || io.WantTextInput;
 }
 
 }  // namespace d1l_settings

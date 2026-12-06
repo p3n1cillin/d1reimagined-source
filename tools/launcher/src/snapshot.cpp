@@ -18,6 +18,7 @@
 #include "destiny_settings.h"
 #include "home_ui.h"
 #include "setup_wizard.h"
+#include "ui_controls.h"
 #include "ui_draw.h"
 #include "ui_gfx.h"
 #include "win_util.h"
@@ -148,8 +149,29 @@ std::vector<Shot> screens() {
     setup("setup-allpass", p);
     p.checks = part;
     p.busy = true;
+    p.job = 1;
+    p.guided = true;
     p.status = "Preparing the game data: this can take a while. Keep this window open\xE2\x80\xA6";
-    setup("setup-running", p);
+    setup("setup-running-prepare", p);
+    p.checks = mixed();
+    p.checks[5] = chk("manifest", true, "<Data>\\manifest.bin, pin ok (1253376 bytes)");
+    p.checks[6] = chk("eboot_elf", true, "<Data>\\eboot.elf, pin ok (40894256 bytes)");
+    p.job = 2;
+    p.status = "Waiting for the administrator network setup to finish\xE2\x80\xA6";
+    setup("setup-running-network", p);
+    p.checks = mixed();
+    p.openDetails = {"manifest", "network"};
+    p.busy = false;
+    p.job = -1;
+    p.guided = false;
+    p.status = "Some checks failed. Follow the fix under each, then press Check again.";
+    setup("setup-details-open", p);
+    p.openDetails.clear();
+    p.checks = ok;
+    p.celebrate = true;
+    p.status = "Everything is ready. Taking you to Play\xE2\x80\xA6";
+    setup("setup-done", p);
+    p.celebrate = false;
     p = {};
     p.game = "";
     p.data = "<LocalAppData>\\D1Reimagined";
@@ -168,10 +190,62 @@ std::vector<Shot> screens() {
     p.checks = {chk("pwsh", false, "PowerShell 7 (pwsh.exe) was not found.", "Install PowerShell 7 with the command below, then press Check again.")};
     p.status = "PowerShell 7 is needed first.";
     setup("setup-pwsh-missing", p);
+    p = {};
+    p.game = "";
+    p.data = "<LocalAppData>\\D1Reimagined";
+    p.dumpUsable = false;
+    p.busy = true;
+    p.job = 0;
+    p.guided = true;
+    p.status = "Looking for your game dump on this PC (up to about 20 seconds)\xE2\x80\xA6";
+    setup("setup-running-find", p);
+    p.busy = false;
+    p.job = -1;
+    p.guided = false;
+    p.needStep = 0;
+    p.found = foundTwo();
+    p.showFound = true;
+    p.message = "More than one supported dump was found.";
+    p.status = "Destiny could not find your game by itself. Press Browse and choose your dump folder, or pick one from the list.";
+    setup("setup-needs-you", p);
 
     list.push_back({"starting", [](ImVec2 size) {
                         d1ui::drawProgress("Starting the local servers\xE2\x80\xA6  12 s", "Orbit, with the Director open", size);
                     }});
+    list.push_back({"checking", [](ImVec2 size) { d1ui::drawProgress("Checking your files\xE2\x80\xA6", "Orbit, with the Director open", size); }});
+
+    const auto settings = [&list](const std::string& name, int tab, int capturing) {
+        list.push_back({name, [=](ImVec2 size) {
+                            d1l_settings::preview(tab, capturing);
+                            d1l_settings::draw(size);
+                        }});
+    };
+    settings("settings-display", 0, -1);
+    settings("settings-controls", 1, -1);
+    settings("settings-keys", 2, -1);
+    settings("settings-keys-capture", 2, 3);
+
+    // The message dialog, over the home screen as it appears in the real window.
+    const auto modal = [&list, ok](const std::string& name, const std::string& title, const std::string& body, d1ui::ModalKind kind, bool copy) {
+        list.push_back({name, [=](ImVec2 size) {
+                            bool animating = false;
+                            d1ui::HomeState st;
+                            for (int i = 0; i < 4; ++i) st.grow[i] = i == 0 ? 1.0f : 0.0f;
+                            ImGui::BeginDisabled();
+                            d1ui::drawHome(st, homeModel(true, summaryFor(ok)), size, 0.016f, animating);
+                            ImGui::EndDisabled();
+                            d1ui::modalShow(title, body, {{"OK", 1, true}}, kind, copy);
+                            d1ui::modalDraw(size);
+                        }});
+    };
+    modal("modal-problem", "Destiny could not start",
+          "The game could not start because the local network is not set up.\n\nRun Setup, then press Set up network. Windows asks for your permission once.\n\n"
+          "boot-refused.txt: Refusing to start: the lab adapter KM-TEST Loopback Adapter was not found.",
+          d1ui::ModalKind::Problem, true);
+    modal("modal-info", "Your bug report is on the Desktop",
+          "<Desktop>\\D1Reimagined-report-20261206-094100.zip\n\nIt holds the setup check results and the logs of the last run (errors first), with your home folder replaced by "
+          "%USERPROFILE%. It never holds game files, screenshots, the manifest or ELF, config.json or paths.json. Look through it, then attach it to your report.",
+          d1ui::ModalKind::Info, false);
     return list;
 }
 

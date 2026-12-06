@@ -47,6 +47,7 @@
 #include "resource.h"
 #include "setup_wizard.h"
 #include "snapshot.h"
+#include "ui_controls.h"
 #include "ui_draw.h"
 #include "ui_gfx.h"
 #include "win_util.h"
@@ -66,7 +67,6 @@ struct App {
     std::wstring pwsh;      // PowerShell 7
     std::wstring logPath;   // what the start script wrote
     HWND window = nullptr;
-    HFONT textFont = nullptr;  // for the classic Settings window
     HANDLE job = nullptr, process = nullptr;
     Phase phase = Phase::Choose;
     d1l::Session session = d1l::Session::Orbit;
@@ -238,7 +238,8 @@ void setStatus(const std::wstring& line, const std::wstring& detail = L"") {
 }
 void showChoice(bool) { invalidate(); }  // the phase picks the screen
 void fail(const std::wstring& text) {
-    MessageBoxW(app.window, text.c_str(), L"Destiny could not start", MB_OK | MB_ICONERROR);
+    d1ui::modalShow("Destiny could not start", narrow(text), {{"OK", 1, true}}, d1ui::ModalKind::Problem, true);
+    invalidate();
 }
 
 // A line in %LOCALAPPDATA%\d1reimagined\destiny-launcher-events.log (kept across sessions, unlike the start log).
@@ -501,7 +502,8 @@ void launch() {
 
 void start(d1l::Session s) {
     if (s == d1l::Session::Tower && d1l_wizard::testerMode()) {  // the release does not bring the Tower's setup yet
-        MessageBoxW(app.window, L"The Tower needs extra setup (coming later).", kTitle, MB_OK | MB_ICONINFORMATION);
+        d1ui::modalShow("The Tower is coming later", "The Tower needs extra setup that a tester release does not ship yet.", {{"OK", 1, true}});
+        invalidate();
         return;
     }
     if (app.phase != Phase::Choose || app.checking.exchange(true)) return;
@@ -638,10 +640,7 @@ void loadDiscordState() {
 }
 
 void openSettings() {
-    // The classic Settings window keeps its fixed pixel layout: it is created DPI-unaware so Windows scales it.
-    const DPI_AWARENESS_CONTEXT old = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_UNAWARE);
-    d1l_settings::open(app.window, app.root, app.pwsh, app.textFont);
-    if (old) SetThreadDpiAwarenessContext(old);
+    d1l_settings::open();
     invalidate();
 }
 
@@ -653,7 +652,7 @@ void renderFrame() {
     if (size.x < 1 || size.y < 1) return;
     d1ui::beginLayout(size);
     ImGuiIO& io = ImGui::GetIO();
-    io.ConfigFlags = d1l_wizard::isOpen() ? ImGuiConfigFlags_NavEnableKeyboard : ImGuiConfigFlags_None;
+    io.ConfigFlags = d1l_wizard::isOpen() || d1l_settings::isOpen() ? ImGuiConfigFlags_NavEnableKeyboard : ImGuiConfigFlags_None;
     if (!d1ui::gfxBegin()) {
         // The device was lost and could not be rebuilt (hardware or software): say so once and end cleanly.
         if (!app.gfxReported) {
@@ -674,9 +673,13 @@ void renderFrame() {
     ImGui::Begin("##root", nullptr, kRoot);
     d1ui::drawBackground(ImGui::GetWindowDrawList(), size);
     bool animating = false;
+    const bool blocked = d1ui::modalOpen();  // a message is up: the screen behind it takes no input
+    if (blocked) ImGui::BeginDisabled();
     if (d1l_wizard::isOpen()) {
         animating = d1l_wizard::draw(size);
-        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !io.WantTextInput) app.closeAsked = true;  // Esc closes the overlay
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !io.WantTextInput && !blocked) app.closeAsked = true;  // Esc closes the overlay
+    } else if (d1l_settings::isOpen()) {
+        animating = d1l_settings::draw(size);
     } else if (app.phase == Phase::Choose) {
         d1ui::HomeModel model;
         model.tester = d1l_wizard::testerMode();
@@ -689,6 +692,8 @@ void renderFrame() {
         if (d1ui::drawProgress(narrow(app.statusLine), narrow(app.detailLine), size)) PostMessageW(app.window, WM_CLOSE, 0, 0);  // Cancel
         animating = true;  // the spinner
     }
+    if (blocked) ImGui::EndDisabled();
+    if (d1ui::modalDraw(size) != 0) invalidate();
     ImGui::End();
     ImGui::PopStyleVar();
     if (d1ui::gfxEnd()) invalidate();  // a lost device is rebuilt by the next frame
@@ -704,6 +709,14 @@ void runPending() {
     app.pending = {};
     bool did = d1l_wizard::afterFrame(app.window);
     if (did) invalidate();
+    if (d1l_wizard::takePlayRequest()) {  // Setup is done (or the tester pressed Go to Play): Home, with Play ready
+        if (d1l_wizard::isOpen()) d1l_wizard::requestClose(app.window);
+        if (app.home.selected >= 3) app.home.selected = 0;
+        for (int i = 0; i < 4; ++i) app.home.grow[i] = i == app.home.selected ? 1.0f : 0.0f;
+        app.home.focus = 1;  // Play
+        app.home.focusVisible = true;
+        invalidate();
+    }
     if (app.closeAsked) {
         app.closeAsked = false;
         if (d1l_wizard::isOpen() && d1l_wizard::requestClose(app.window)) invalidate();
@@ -744,6 +757,7 @@ LRESULT CALLBACK wndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case d1l_wizard::kMsgDone:
         d1l_wizard::onWorkerDone();
+        if (const std::wstring found = d1l_wizard::pwshPath(); !found.empty()) app.pwsh = found;  // installed while Setup was open
         invalidate();
         return 0;
     case d1l_wizard::kMsgSummary:
@@ -794,6 +808,7 @@ LRESULT CALLBACK wndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         // A Setup step in progress is never abandoned: the same refusal as the Setup screen's own Close.
         if (d1l_wizard::busy() && !d1ui::gfxFailed()) {  // (no graphics left: close anyway; the kill-on-close jobs end the step)
             d1l_wizard::requestClose(w);
+            invalidate();
             return 0;
         }
         KillTimer(w, kTimer);
@@ -966,7 +981,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     if (smallIcon) SendMessageW(app.window, WM_SETICON, ICON_SMALL, reinterpret_cast<LPARAM>(smallIcon));
     const BOOL dark = TRUE;
     DwmSetWindowAttribute(app.window, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &dark, sizeof dark);
-    app.textFont = CreateFontW(18, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, L"Segoe UI");
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);  // the folder pickers
     const d1ui::GfxInit gfx = d1ui::gfxInit(app.window);
     if (gfx != d1ui::GfxInit::Ok) {
@@ -999,12 +1013,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
                 break;
             }
             if (d1l_settings::preTranslate(msg)) continue;
-            if (d1l_settings::window() && IsDialogMessageW(d1l_settings::window(), &msg)) continue;
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
         if (quit || !app.window) break;
-        const bool settingsOpen = d1l_settings::window() != nullptr;
+        const bool settingsOpen = d1l_settings::isOpen();
         if (app.wasSettingsOpen && !settingsOpen) {
             loadDiscordState();  // the Settings window may have changed D1_DISCORD
             invalidate();

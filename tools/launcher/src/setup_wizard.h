@@ -59,6 +59,11 @@ void onWorkerDone();
 // after the frame; true when something was done (draw again).
 bool afterFrame(HWND parent);
 
+// True once after Setup finished a guided run (or the tester pressed Go to Play): main closes Setup and puts the focus on Play.
+bool takePlayRequest();
+// PowerShell 7 as the Setup screen knows it (it may have been installed while the screen was open); "" when missing.
+std::wstring pwshPath();
+
 // True once, when the last check found no usable game dump: the first start should then open Setup and search for it.
 bool takeFirstRunFind();
 // The last check's results (empty before any).
@@ -78,6 +83,11 @@ struct Preview {
     bool dumpUsable = true;
     bool showFound = false;
     d1l::FindResult found;
+    int job = -1;       // the step running: 0 find, 1 prepare, 2 network, 3 check, 4 install PowerShell (with busy)
+    int needStep = -1;  // the step the tester has to act on
+    bool guided = false;
+    bool celebrate = false;
+    std::vector<std::string> openDetails;
 };
 void preview(const Preview& p);
 
