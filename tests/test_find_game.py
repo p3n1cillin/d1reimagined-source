@@ -179,6 +179,16 @@ class FindGame(unittest.TestCase):
                     self.assertEqual((c['title_id'], c['version'], c['supported'], c['reason']), (title, '01.33', True, ''))
                     self.assertEqual(Path(c['path']).name, title)   # the base: the folder the emulator is pointed at
 
+    def test_a_split_dump_whose_eboot_has_the_elf_size_but_another_hash_is_not_supported(self):
+        from test_tester_mode import ELF
+        bad = bytearray(ELF)
+        bad[-1] ^= 0xFF
+        base, upd = self.split('CUSA00568')
+        (upd / 'eboot.bin').write_bytes(bytes(bad))
+        out = self.find(self.tree)
+        self.assertEqual(len(out['candidates']), 1, out)
+        self.assertFalse(out['candidates'][0]['supported'], out)
+
     def test_a_split_dump_whose_update_is_not_named_for_the_emulator_is_supported_with_the_rename(self):
         self.split('CUSA00568', update_name='_patch_folder')
         c = self.find(self.tree)['candidates'][0]
