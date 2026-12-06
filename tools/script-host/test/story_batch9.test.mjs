@@ -257,7 +257,7 @@ for (const strike of STRIKES) {
     });
   });
 
-  describe(`the replay of ${strike.title} on the content export`, { skip: skipReplay }, () => {
+  describe(`the offline, synthetic replay of ${strike.title} on the content export`, { skip: skipReplay }, () => {
     it("binds every declared member to a row of its bundle, with the row's type", async () => {
       const bs = await loadBullshcript();
       const scripts = ScriptSet.fromDir(bs.api, FOLDER);
@@ -267,7 +267,7 @@ for (const strike of STRIKES) {
       assert.deepEqual(problems, []);
     });
 
-    it(`runs from phase 0 to activity_complete through the ${strike.phases.length} phases in order, every assist logged`, async () => {
+    it(`runs from phase 0 to activity_complete through the ${strike.phases.length} phases in order, every assist logged (offline, synthetic)`, async () => {
       const bs = await loadBullshcript();
       const bundles = readBundlesFile(bundlesFile);
       const setsOf = new Map();
