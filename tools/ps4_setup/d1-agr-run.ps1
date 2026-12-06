@@ -115,6 +115,8 @@ Start-Sleep 20
 if (-not (WaitFor "Entering state 'bootflow:start'" 300)) { exit 2 }
 # A cold host can finish its codec setup after the client reaches the title screen.
 # Starting the activity first produces Currant and leaves an error dialog waiting for input.
+# Start-D1ContainedBoot.ps1 -ActivityHost now waits for the host too before it starts the emulator,
+# so this wait is a second check (harmless) rather than the only one.
 if (-not (WaitForHost $HostTimeoutSeconds)) { exit 2 }
 Start-Sleep 6; & $pad -Keys NumPad2 | Out-Null
 if (WaitFor "Entering state 'character:prologue'" 300) {

@@ -86,8 +86,9 @@ before you start.
    the checks. **Games found** and **Show checks** switch the right-hand panel between the list of dumps and the
    checks.
 6. Press **Play** on the **Orbit** or **Mission 1** tile. The launcher remembers the last one you started and
-   selects it next time. It starts the local servers and the emulator for you. Leave the launcher open while you
-   play. Close the game, then the launcher, when you are done.
+   selects it next time. It starts the local servers, waits until the activity host is listening, and then starts
+   the emulator for you, so the title screen never reaches a host that is not up yet. Leave the launcher open
+   while you play. Close the game, then the launcher, when you are done.
 
 **Settings** (the gear at the top right, or **Options**) is a screen inside the launcher with three tabs: Display,
 Controls and Keys. **Save** keeps your changes and **Cancel** leaves without saving.
