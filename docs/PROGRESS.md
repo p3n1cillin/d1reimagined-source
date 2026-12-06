@@ -14,8 +14,8 @@ The tables under each image carry the same numbers as the image.
 | --- | --- | --- | --- | --- |
 | works in game | 3 | 0.5 | 3 | 5.6 |
 | partial | 55 | 8.4 | 25 | 46.3 |
-| offline only | 426 | 65.2 | 13 | 24.1 |
-| stub | 169 | 25.9 | 13 | 24.1 |
+| offline only | 443 | 67.8 | 13 | 24.1 |
+| stub | 152 | 23.3 | 13 | 24.1 |
 | missing | 0 | 0 | 0 | 0 |
 | total | 653 | 100 | 54 | 100 |
 
@@ -25,14 +25,14 @@ The tables under each image carry the same numbers as the image.
 
 | Kind | Activities | works in game | partial | offline only | stub | missing |
 | --- | --- | --- | --- | --- | --- | --- |
-| Story missions (`story`) | 158 | 0 (0%) | 33 (20.9%) | 104 (65.8%) | 21 (13.3%) | 0 (0%) |
+| Story missions (`story`) | 158 | 0 (0%) | 33 (20.9%) | 120 (75.9%) | 5 (3.2%) | 0 (0%) |
 | Strikes (`strike`) | 215 | 0 (0%) | 18 (8.4%) | 191 (88.8%) | 6 (2.8%) | 0 (0%) |
 | Raids (`raid`) | 17 | 0 (0%) | 4 (23.5%) | 13 (76.5%) | 0 (0%) | 0 (0%) |
 | Crucible (`crucible`) | 123 | 0 (0%) | 0 (0%) | 35 (28.5%) | 88 (71.5%) | 0 (0%) |
 | Patrols (`patrol`) | 10 | 0 (0%) | 0 (0%) | 9 (90%) | 1 (10%) | 0 (0%) |
 | Social spaces (`social`) | 20 | 0 (0%) | 0 (0%) | 20 (100%) | 0 (0%) | 0 (0%) |
 | Cinematics (`cinematic`) | 12 | 3 (25%) | 0 (0%) | 4 (33.3%) | 5 (41.7%) | 0 (0%) |
-| Quests (`quest`) | 38 | 0 (0%) | 0 (0%) | 0 (0%) | 38 (100%) | 0 (0%) |
+| Quests (`quest`) | 38 | 0 (0%) | 0 (0%) | 1 (2.6%) | 37 (97.4%) | 0 (0%) |
 | Strike playlists (`strike-playlist`) | 33 | 0 (0%) | 0 (0%) | 33 (100%) | 0 (0%) | 0 (0%) |
 | Arenas (`arena`) | 19 | 0 (0%) | 0 (0%) | 16 (84.2%) | 3 (15.8%) | 0 (0%) |
 | Credits (`credits`) | 8 | 0 (0%) | 0 (0%) | 1 (12.5%) | 7 (87.5%) | 0 (0%) |
@@ -62,7 +62,7 @@ One row per date, taken from ps4/status/progress-history.tsv. `A` columns count 
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 2026-12-04 | #493 | 3 | 26 | 305 | 206 | 113 | 3 | 25 | 12 | 9 | 5 |
 | 2026-12-05 | #528 | 3 | 51 | 430 | 169 | 0 | 3 | 25 | 13 | 13 | 0 |
-| 2026-12-06 | #531 | 3 | 55 | 426 | 169 | 0 | 3 | 25 | 13 | 13 | 0 |
+| 2026-12-06 | #531 | 3 | 55 | 443 | 152 | 0 | 3 | 25 | 13 | 13 | 0 |
 
 ## What the states mean
 
