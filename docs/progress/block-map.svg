@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="770" viewBox="0 0 880 770" role="img" aria-label="Block map: one square per activity, by kind and state" font-family='system-ui, -apple-system, "Segoe UI", sans-serif'>
 <title>Block map: one square per activity, by kind and state</title>
-<desc>One square per activity row (653), grouped by kind, ordered by activity index. States: works in game 3, partial 51, offline only 430, stub 169, missing 0.</desc>
+<desc>One square per activity row (653), grouped by kind, ordered by activity index. States: works in game 3, partial 55, offline only 426, stub 169, missing 0.</desc>
 <style>
 :root{--surface:#fcfcfb;--ink:#0b0b0b;--ink2:#52514e;--muted:#898781;--base:#c3c2b7;--grid:#e1e0d9;--stroke:#c3c2b7;--s0:#104281;--t0:#ffffff;--s1:#256abf;--t1:#ffffff;--s2:#5598e7;--t2:#0b0b0b;--s3:#86b6ef;--t3:#0b0b0b;--s4:#e1e0d9;--t4:#0b0b0b}
 @media (prefers-color-scheme: dark){:root{--surface:#1a1a19;--ink:#f0efec;--ink2:#c3c2b7;--muted:#898781;--base:#383835;--grid:#2c2c2a;--stroke:#383835;--s0:#cde2fb;--t0:#0b0b0b;--s1:#86b6ef;--t1:#0b0b0b;--s2:#3987e5;--t2:#0b0b0b;--s3:#1c5cab;--t3:#ffffff;--s4:#2c2c2a;--t4:#ffffff}}
@@ -25,7 +25,7 @@
 <text x="488" y="64" class="ink2" font-size="12">stub</text>
 <rect class="f4" x="620" y="54" width="12" height="12" rx="2"/>
 <text x="638" y="64" class="ink2" font-size="12">missing</text>
-<text x="20" y="106" class="ink" font-size="12" font-weight="bold">Story missions (158): 29 partial, 108 offline only, 21 stub</text>
+<text x="20" y="106" class="ink" font-size="12" font-weight="bold">Story missions (158): 33 partial, 104 offline only, 21 stub</text>
 <rect class="f1" x="20" y="116" width="12" height="12" rx="2" data-state="partial" data-id="164"><title>164 A Guardian Rises: partial</title></rect>
 <rect class="f1" x="34" y="116" width="12" height="12" rx="2" data-state="partial" data-id="166"><title>166 Restoration: partial</title></rect>
 <rect class="f1" x="48" y="116" width="12" height="12" rx="2" data-state="partial" data-id="168"><title>168 The Dark Within: partial</title></rect>
@@ -38,7 +38,7 @@
 <rect class="f2" x="146" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="175"><title>175 The Dark Beyond: offline only</title></rect>
 <rect class="f1" x="160" y="116" width="12" height="12" rx="2" data-state="partial" data-id="176"><title>176 The World's Grave: partial</title></rect>
 <rect class="f2" x="174" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="177"><title>177 The World's Grave: offline only</title></rect>
-<rect class="f2" x="188" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="178"><title>178 The Sword of Crota: offline only</title></rect>
+<rect class="f1" x="188" y="116" width="12" height="12" rx="2" data-state="partial" data-id="178"><title>178 The Sword of Crota: partial</title></rect>
 <rect class="f2" x="202" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="179"><title>179 The Sword of Crota: offline only</title></rect>
 <rect class="f1" x="216" y="116" width="12" height="12" rx="2" data-state="partial" data-id="180"><title>180 Chamber of Night: partial</title></rect>
 <rect class="f2" x="230" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="181"><title>181 Chamber of Night: offline only</title></rect>
@@ -68,7 +68,7 @@
 <rect class="f2" x="566" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="208"><title>208 Fist of Crota: offline only</title></rect>
 <rect class="f1" x="580" y="116" width="12" height="12" rx="2" data-state="partial" data-id="209"><title>209 Siege of the Warmind: partial</title></rect>
 <rect class="f2" x="594" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="210"><title>210 Siege of the Warmind: offline only</title></rect>
-<rect class="f2" x="608" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="211"><title>211 The Wakening: offline only</title></rect>
+<rect class="f1" x="608" y="116" width="12" height="12" rx="2" data-state="partial" data-id="211"><title>211 The Wakening: partial</title></rect>
 <rect class="f2" x="622" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="212"><title>212 The Wakening: offline only</title></rect>
 <rect class="f1" x="636" y="116" width="12" height="12" rx="2" data-state="partial" data-id="214"><title>214 A Kell Rising: partial</title></rect>
 <rect class="f2" x="650" y="116" width="12" height="12" rx="2" data-state="offline only" data-id="215"><title>215 A Kell Rising: offline only</title></rect>
@@ -98,9 +98,9 @@
 <rect class="f2" x="146" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="272"><title>272 Outbound Signal: offline only</title></rect>
 <rect class="f2" x="160" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="273"><title>273 Regicide: offline only</title></rect>
 <rect class="f2" x="174" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="274"><title>274 Regicide: offline only</title></rect>
-<rect class="f2" x="188" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="275"><title>275 The Dreadnaught: offline only</title></rect>
+<rect class="f1" x="188" y="130" width="12" height="12" rx="2" data-state="partial" data-id="275"><title>275 The Dreadnaught: partial</title></rect>
 <rect class="f2" x="202" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="276"><title>276 The Dreadnaught: offline only</title></rect>
-<rect class="f2" x="216" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="277"><title>277 The Promethean Code: offline only</title></rect>
+<rect class="f1" x="216" y="130" width="12" height="12" rx="2" data-state="partial" data-id="277"><title>277 The Promethean Code: partial</title></rect>
 <rect class="f2" x="230" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="278"><title>278 The Promethean Code: offline only</title></rect>
 <rect class="f2" x="244" y="130" width="12" height="12" rx="2" data-state="offline only" data-id="279"><title>279 The Promethean Code: offline only</title></rect>
 <rect class="f3" x="258" y="130" width="12" height="12" rx="2" data-state="stub" data-id="387"><title>387 King of the Mountain: stub</title></rect>
