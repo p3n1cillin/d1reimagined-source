@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "ui_controls.h"
 #include "ui_draw.h"
 
 namespace d1ui {
@@ -82,32 +83,6 @@ void clock(char* out, size_t n) {
     snprintf(out, n, "%02d:%02d", t.wHour, t.wMinute);
 }
 
-// A small bordered pill with optional icon, used for the release label and the status.
-struct PillLook {
-    ImU32 text, fill, border;
-};
-float pillWidth(const char* label, Icon icon, float px) { return textWidth(fonts.inter600, px, label) + S(28) + (icon == Icon::None ? 0.0f : S(24)); }
-void drawPill(ImDrawList* dl, ImVec2 pos, float h, const char* label, Icon icon, const PillLook& look, float px) {
-    const float w = pillWidth(label, icon, px);
-    dl->AddRectFilled(pos, ImVec2(pos.x + w, pos.y + h), look.fill, h * 0.5f);
-    dl->AddRect(pos, ImVec2(pos.x + w, pos.y + h), look.border, h * 0.5f, 0, S(1));
-    float x = pos.x + S(14);
-    if (icon != Icon::None) {
-        drawIcon(dl, icon, ImVec2(x + S(8), pos.y + h * 0.5f), S(15), look.text, S(1.8f));
-        x += S(24);
-    }
-    drawText(dl, fonts.inter600, px, ImVec2(x, pos.y + h * 0.5f - S(px) * 0.6f), look.text, label);
-}
-
-void keycap(ImDrawList* dl, float& x, float y, const char* key, const char* label) {
-    const float kw = textWidth(fonts.inter600, 11.5f, key) + S(18), kh = S(22);
-    dl->AddRect(ImVec2(x, y), ImVec2(x + kw, y + kh), rgba(255, 255, 255, 0.24f), S(6), 0, S(1));
-    drawText(dl, fonts.inter600, 11.5f, ImVec2(x + S(9), y + S(4)), colour::secondary, key);
-    x += kw + S(8);
-    drawText(dl, fonts.inter500, 12.5f, ImVec2(x, y + S(3)), colour::muted2, label);
-    x += textWidth(fonts.inter500, 12.5f, label);
-}
-
 }  // namespace
 
 HomeAct drawHome(HomeState& st, const HomeModel& m, ImVec2 size, float dt, bool& animating) {
@@ -120,7 +95,7 @@ HomeAct drawHome(HomeState& st, const HomeModel& m, ImVec2 size, float dt, bool&
 
     // --- keys: left/right choose, Tab walks the groups, Enter does the focused thing (a tile means Play).
     bool enter = false;
-    if (!io.WantTextInput) {
+    if (!io.WantTextInput && !modalOpen()) {
         if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow) && st.selected > 0) --st.selected;
         if (ImGui::IsKeyPressed(ImGuiKey_RightArrow) && st.selected + 1 < count) ++st.selected;
         if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow) || ImGui::IsKeyPressed(ImGuiKey_RightArrow)) {
@@ -152,24 +127,29 @@ HomeAct drawHome(HomeState& st, const HomeModel& m, ImVec2 size, float dt, bool&
         else animating = true;
     }
 
-    // --- top bar
-    const float side = S(56), barY = S(30);
-    drawMark(dl, ImVec2(side, barY), S(34));
-    float x = side + S(34) + S(12);
-    drawText(dl, fonts.sg600, 18, ImVec2(x, barY + S(17) - S(18) * 0.6f), colour::text, "D1 Reimagined");
-    x += textWidth(fonts.sg600, 18, "D1 Reimagined") + S(14);
+    // The window is at least the design area; a taller window (another aspect) gives the main block a little more air.
+    const float side = S(ds::margin);
+    const float extra = std::max(0.0f, size.y / S(1) - kDesignH) * 0.3f;
+
+    // --- top bar: everything on one centre line
+    const float barCy = S(46);
     {
+        const float mark = S(36);
+        drawMark(dl, ImVec2(side, barCy - mark * 0.5f), mark);
+        float x = side + mark + S(12);
+        drawTextMid(dl, fonts.sg600, 19, x, barCy, colour::text, "D1 Reimagined");
+        x += textWidth(fonts.sg600, 19, "D1 Reimagined") + S(16);
         const float h = S(28);
-        drawPill(dl, ImVec2(x, barY + S(17) - h * 0.5f), h, m.releaseLabel.c_str(), Icon::None,
-                 {colour::secondary, rgba(255, 255, 255, 0.05f), rgba(255, 255, 255, 0.14f)}, 12.5f);
+        drawPill(dl, ImVec2(x, barCy - h * 0.5f), h, m.releaseLabel.c_str(), Icon::None, pill::neutral(), 12.5f);
     }
-    char clockText[8];
-    clock(clockText, sizeof clockText);
-    const float clockW = textWidth(fonts.inter500, 15, clockText);
-    float rx = size.x - side - clockW;
-    drawText(dl, fonts.inter500, 15, ImVec2(rx, barY + S(17) - S(15) * 0.6f), colour::secondary, clockText);
-    rx -= S(18) + S(40);
-    if (button("Settings", ImVec2(rx, barY + S(17) - S(20)), ImVec2(S(40), S(40)), "", ButtonKind::Round, true, Icon::Gear, ring(kGear)).pressed) {
+    char clockBuf[8];
+    clock(clockBuf, sizeof clockBuf);
+    const char* clockText = m.clockText.empty() ? clockBuf : m.clockText.c_str();
+    float rx = size.x - side;
+    drawTextMidRight(dl, fonts.inter500, 15, rx, barCy, colour::secondary, clockText);
+    rx -= textWidth(fonts.inter500, 15, clockText) + S(20);
+    rx -= S(40);
+    if (button("Settings", ImVec2(rx, barCy - S(20)), ImVec2(S(40), S(40)), "", ButtonKind::Round, true, Icon::Gear, ring(kGear)).pressed) {
         act.kind = HomeKind::OpenSettings;
     }
     if (m.tester) {
@@ -178,33 +158,34 @@ HomeAct drawHome(HomeState& st, const HomeModel& m, ImVec2 size, float dt, bool&
                             : s.problem == d1l_wizard::Summary::Problem::ScriptMissing ? "Setup script missing"
                                                                                         : "Setup not checked";
         Icon icon = Icon::Bang;
-        PillLook look{colour::secondary, rgba(255, 255, 255, 0.06f), rgba(255, 255, 255, 0.2f)};
+        PillLook look = pill::neutral();
         if (s.state == d1l_wizard::Summary::State::Complete) {
             label = "Setup complete";
             icon = Icon::Check;
-            look = {colour::successText, rgba(16, 185, 129, 0.12f), rgba(110, 231, 183, 0.35f)};
+            look = pill::success();
         } else if (s.state == d1l_wizard::Summary::State::Needed) {
             label = "Setup needed";
-            look = {colour::warnText, rgba(251, 146, 60, 0.18f), rgba(251, 146, 60, 0.45f)};
+            look = pill::warn();
         } else if (s.state == d1l_wizard::Summary::State::Checking) {
             label = "Checking setup...";
             icon = Icon::None;
         }
         const float h = S(36), w = pillWidth(label, icon, 13);
         rx -= S(12) + w;
-        ImGui::SetCursorScreenPos(ImVec2(rx, barY + S(17) - h * 0.5f));
+        const ImVec2 pmin(rx, barCy - h * 0.5f);
+        ImGui::SetCursorScreenPos(pmin);
         const bool clicked = ImGui::InvisibleButton("##setup-pill", ImVec2(w, h));
         if (ImGui::IsItemHovered()) {
             ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
             look.border = fade(look.border, 1.6f);
         }
-        drawPill(dl, ImVec2(rx, barY + S(17) - h * 0.5f), h, label, icon, look, 13);
-        if (ring(kPill)) drawFocusRing(dl, ImVec2(rx, barY + S(17) - h * 0.5f), ImVec2(rx + w, barY + S(17) + h * 0.5f), h * 0.5f);
+        drawPill(dl, pmin, h, label, icon, look, 13);
+        if (ring(kPill)) drawFocusRing(dl, pmin, ImVec2(rx + w, pmin.y + h), h * 0.5f);
         if (clicked) act.kind = HomeKind::OpenSetup;
     }
 
-    // --- tiles, bottom aligned
-    const float bottom = S(360), gap = S(18);
+    // --- tiles, bottom aligned; each is a centred card: icon, name, tag
+    const float bottom = S(336) + S(extra), gap = S(20);
     float tx = side;
     for (int i = 0; i < count; ++i) {
         const Tile& t = tiles[i];
@@ -212,7 +193,7 @@ HomeAct drawHome(HomeState& st, const HomeModel& m, ImVec2 size, float dt, bool&
         const float sz = S(188.0f + 48.0f * g);
         const ImVec2 mn(tx, bottom - sz), mx(tx + sz, bottom);
         const float a = t.disabled ? 0.6f : 1.0f;
-        const float rounding = S(22);
+        const float rounding = S(ds::rCard);
         ImGui::SetCursorScreenPos(mn);
         const std::string id = std::string("##tile") + std::to_string(i);
         const bool clicked = ImGui::InvisibleButton(id.c_str(), ImVec2(sz, sz));
@@ -227,15 +208,18 @@ HomeAct drawHome(HomeState& st, const HomeModel& m, ImVec2 size, float dt, bool&
         if (g > 0.02f) {  // the glow ring and the 2 px cream border of the selected tile
             dl->AddRect(ImVec2(mn.x - S(3), mn.y - S(3)), ImVec2(mx.x + S(3), mx.y + S(3)), rgba(243, 240, 233, 0.10f * g * a), rounding + S(3), 0, S(6));
         }
-        const float bw = 1.0f + g;
-        dl->AddRect(mn, mx, g > 0.5f ? fade(colour::cream, a) : rgba(255, 255, 255, 0.12f * a), rounding, 0, S(bw));
-        const float pad = S(20);
-        const ImVec2 wmn(mn.x + pad, mn.y + pad), wmx(mn.x + pad + S(56), mn.y + pad + S(56));
-        dl->AddRectFilled(wmn, wmx, rgba(255, 255, 255, (0.08f + 0.06f * g) * a), S(16));
-        drawIcon(dl, t.icon, ImVec2((wmn.x + wmx.x) * 0.5f, (wmn.y + wmx.y) * 0.5f), S(28), fade(g > 0.5f ? colour::cream : colour::secondary, a), S(1.8f));
-        const float tagY = mx.y - pad - S(12) * 1.25f;
-        drawText(dl, fonts.inter400, 12, ImVec2(mn.x + pad, tagY), fade(colour::muted, a), t.tag.c_str());
-        drawText(dl, fonts.sg600, 17, ImVec2(mn.x + pad, tagY - S(5) - S(17) * 1.2f), fade(colour::text, a), t.name);
+        dl->AddRect(mn, mx, g > 0.5f ? fade(colour::cream, a) : rgba(255, 255, 255, 0.12f * a), rounding, 0, S(1.0f + g));
+        // The stack (icon well, name, tag) is centred in the tile, both ways.
+        const float well = S(56), stack = well + S(18) + S(22) + S(4) + S(16);
+        const float cx = (mn.x + mx.x) * 0.5f;
+        float y = mn.y + (sz - stack) * 0.5f;
+        const ImVec2 wmin(cx - well * 0.5f, y), wmax(cx + well * 0.5f, y + well);
+        dl->AddRectFilled(wmin, wmax, rgba(255, 255, 255, (0.08f + 0.06f * g) * a), S(16));
+        drawIcon(dl, t.icon, ImVec2(cx, y + well * 0.5f), S(28), fade(g > 0.5f ? colour::cream : colour::secondary, a), S(1.8f));
+        y += well + S(18);
+        drawTextCentre(dl, fonts.sg600, ds::subhead + 1, ImVec2(cx, y + S(11)), fade(colour::text, a), t.name);
+        y += S(22) + S(4);
+        drawTextCentre(dl, fonts.inter400, ds::caption, ImVec2(cx, y + S(8)), fade(colour::muted, a), t.tag.c_str());
         if (ring(kTiles) && i == st.selected) drawFocusRing(dl, mn, mx, rounding);
         tx += sz + gap;
     }
@@ -246,38 +230,45 @@ HomeAct drawHome(HomeState& st, const HomeModel& m, ImVec2 size, float dt, bool&
     const d1l::NextStep step = m.tester ? m.setup.next : d1l::NextStep::None;
     const bool stepPending = m.tester && m.setup.state == d1l_wizard::Summary::State::Needed && step != d1l::NextStep::Play &&
                              step != d1l::NextStep::Unknown && step != d1l::NextStep::None && step != d1l::NextStep::FixRelease;
+    const float heroW = S(640);
     float y = bottom + S(34);
     drawSpaced(dl, fonts.inter600, 12, ImVec2(side, y), colour::gold, sel.kicker, 2.4f);
-    y += S(24);
-    drawText(dl, fonts.sg700, 64, ImVec2(side, y), colour::text, sel.title);
-    y += S(64) * 1.2f + S(4);
-    y += drawText(dl, fonts.inter400, 17, ImVec2(side, y), colour::secondary, sel.body.c_str(), S(560)) + S(10);
+    y += S(26);
+    drawText(dl, fonts.sg700, ds::display, ImVec2(side, y), colour::text, sel.title);
+    y += S(ds::display) * 1.2f + S(6);
+    y += drawParagraph(dl, fonts.inter400, ds::body, ImVec2(side, y), colour::secondary, sel.body.c_str(), heroW, Align::Left, 1.5f);
     if (stepPending && !sel.isSetup && !sel.disabled) {
         const std::string hint = "Next: " + d1l::nextStepLabel(step) + ". " + d1l::nextStepHint(step);
-        y += drawText(dl, fonts.inter500, 14, ImVec2(side, y), colour::gold, hint.c_str(), S(560));
+        y += S(4) + drawParagraph(dl, fonts.inter500, ds::bodySm, ImVec2(side, y + S(4)), colour::gold, hint.c_str(), heroW, Align::Left, 1.45f);
     }
-    y += S(12);
-    const float bh = S(52);
-    const ImVec2 playAt(side, y);
+    y += S(18);
+    const float bh = S(ds::large);
     bool playPressed = false;
-    float endX = side;
+    float bx = side;
+    const float bgap = S(12);
     if (sel.isSetup) {
-        playPressed = button("Open Setup", playAt, ImVec2(S(190), bh), "Open Setup", ButtonKind::Primary, true, Icon::Checklist, ring(kPlay)).pressed;
-        endX = side + S(190);
+        const float w = std::max(S(190), buttonWidth("Open Setup", bh, Icon::Checklist));
+        playPressed = button("Open Setup", ImVec2(bx, y), ImVec2(w, bh), "Open Setup", ButtonKind::Primary, true, Icon::Checklist, ring(kPlay)).pressed;
+        bx += w + bgap;
     } else if (sel.disabled) {
-        button("Coming later", playAt, ImVec2(S(190), bh), "Coming later", ButtonKind::Outline, false, Icon::None, ring(kPlay));
-        endX = side + S(190);
+        const float w = std::max(S(190), buttonWidth("Coming later", bh));
+        button("Coming later", ImVec2(bx, y), ImVec2(w, bh), "Coming later", ButtonKind::Outline, false, Icon::None, ring(kPlay));
+        bx += w + bgap;
     } else {
         const std::string label = stepPending ? d1l::nextStepLabel(step) : std::string("Play");
-        const float pw = stepPending ? std::max(S(148), textWidth(fonts.inter600, 16, label.c_str()) + S(64)) : S(148);
-        playPressed = button("Play", playAt, ImVec2(pw, bh), label.c_str(), ButtonKind::Primary, true, stepPending ? Icon::Checklist : Icon::Play, ring(kPlay)).pressed;
-        if (button("Options", ImVec2(side + pw + S(14), y), ImVec2(S(148), bh), "Options", ButtonKind::Outline, true, Icon::None, ring(kOptions)).pressed) {
+        const Icon icon = stepPending ? Icon::Checklist : Icon::Play;
+        const float pw = std::max(S(156), buttonWidth(label.c_str(), bh, icon));
+        playPressed = button("Play", ImVec2(bx, y), ImVec2(pw, bh), label.c_str(), ButtonKind::Primary, true, icon, ring(kPlay)).pressed;
+        bx += pw + bgap;
+        const float ow = S(148);
+        if (button("Options", ImVec2(bx, y), ImVec2(ow, bh), "Options", ButtonKind::Outline, true, Icon::None, ring(kOptions)).pressed) {
             act.kind = HomeKind::OpenSettings;
         }
-        endX = side + pw + S(14 + 148);
+        bx += ow + bgap;
     }
-    if (m.tester && button("Save bug report", ImVec2(endX + S(14), y), ImVec2(S(190), bh), "Save bug report", ButtonKind::Outline, true).pressed) {
-        act.kind = HomeKind::BugReport;
+    if (m.tester) {
+        const float w = std::max(S(190), buttonWidth("Save bug report", bh));
+        if (button("Save bug report", ImVec2(bx, y), ImVec2(w, bh), "Save bug report", ButtonKind::Outline, true).pressed) act.kind = HomeKind::BugReport;
     }
 
     // --- what Enter does
@@ -304,52 +295,64 @@ HomeAct drawHome(HomeState& st, const HomeModel& m, ImVec2 size, float dt, bool&
         }
     }
 
-    // --- footer
-    const float footY = size.y - S(28) - S(13) * 1.2f;
-    if (!m.note.empty()) drawTextClipped(dl, fonts.inter400, 13, ImVec2(side, footY - S(30)), colour::warnText, m.note.c_str(), size.x - 2 * side);
+    // --- footer: a hairline, then one centre line
+    const float footTop = size.y - S(48), footCy = size.y - S(24);
+    drawDivider(dl, side, size.x - side, footTop);
     float fx = side;
     // The detected dump's title and region once a setup check has read it ("EU CUSA00568"); before that the supported US title.
     const char* detectedRegion = m.setup.dumpTitleId.empty() ? nullptr : d1l::knownTitleRegion(m.setup.dumpTitleId);
     const std::string build = std::string("Build 56578 \xC2\xB7 ") + (detectedRegion ? detectedRegion : "US") + " " +
                               (detectedRegion ? m.setup.dumpTitleId : std::string("CUSA00219")) + " \xC2\xB7 update 01.33";
-    drawText(dl, fonts.inter400, 12.5f, ImVec2(fx, footY), colour::muted2, build.c_str());
-    fx += textWidth(fonts.inter400, 12.5f, build.c_str()) + S(26);
-    const ImU32 dot = m.discordOn ? colour::successText : colour::muted2;
-    dl->AddCircleFilled(ImVec2(fx + S(3), footY + S(8)), S(3), dot);
-    drawText(dl, fonts.inter400, 12.5f, ImVec2(fx + S(14), footY), colour::muted2, m.discordOn ? "Discord status on" : "Discord status off");
+    drawTextMid(dl, fonts.inter400, ds::caption, fx, footCy, colour::muted2, build.c_str());
+    fx += textWidth(fonts.inter400, ds::caption, build.c_str()) + S(24);
+    dl->AddCircleFilled(ImVec2(fx + S(3), footCy), S(3), m.discordOn ? colour::successText : colour::muted2);
+    drawTextMid(dl, fonts.inter400, ds::caption, fx + S(14), footCy, colour::muted2, m.discordOn ? "Discord status on" : "Discord status off");
+    // Right side: the keys, laid out from the right edge so nothing depends on guessing their widths.
+    const char* keys[2][2] = {{"Enter", "Play"}, {"\xE2\x86\x90 \xE2\x86\x92", "Choose"}};
     float kw = 0;
-    kw += textWidth(fonts.inter600, 11.5f, "Enter") + S(18) + S(8) + textWidth(fonts.inter500, 12.5f, "Play") + S(24);
-    kw += textWidth(fonts.inter600, 11.5f, "\xE2\x86\x90 \xE2\x86\x92") + S(18) + S(8) + textWidth(fonts.inter500, 12.5f, "Choose");
-    float kx = size.x - side - kw;
-    keycap(dl, kx, footY - S(3), "Enter", "Play");
-    kx += S(24);
-    keycap(dl, kx, footY - S(3), "\xE2\x86\x90 \xE2\x86\x92", "Choose");
+    for (int i = 0; i < 2; ++i) {
+        kw += textWidth(fonts.inter600, 11.5f, keys[i][0]) + S(16) + S(8) + textWidth(fonts.inter500, ds::caption, keys[i][1]) + (i ? 0.0f : S(24));
+    }
+    const float keysLeft = size.x - side - kw;
+    float kx = keysLeft;
+    kx = drawKeycap(dl, kx, footCy, keys[0][0], keys[0][1]) + S(24);
+    drawKeycap(dl, kx, footCy, keys[1][0], keys[1][1]);
+    if (!m.note.empty()) {  // a note (a setup problem, a stale-file recovery): a pill in the footer, in the room between the two groups
+        const float nx = fx + textWidth(fonts.inter400, ds::caption, m.discordOn ? "Discord status on" : "Discord status off") + S(14 + 28);
+        const float room = keysLeft - S(24) - nx - S(52);
+        if (room > S(120)) {
+            const std::string note = clipText(fonts.inter500, ds::caption, m.note.c_str(), room);
+            const float h = S(28), w = textWidth(fonts.inter500, ds::caption, note.c_str()) + S(48);
+            const ImVec2 nmin(nx, footCy - h * 0.5f);
+            dl->AddRectFilled(nmin, ImVec2(nmin.x + w, nmin.y + h), rgba(251, 146, 60, 0.12f), h * 0.5f);
+            dl->AddRect(nmin, ImVec2(nmin.x + w, nmin.y + h), rgba(251, 146, 60, 0.4f), h * 0.5f, 0, S(1));
+            drawIcon(dl, Icon::Bang, ImVec2(nmin.x + S(17), footCy), S(13), colour::warnText, S(1.7f));
+            drawTextMid(dl, fonts.inter500, ds::caption, nmin.x + S(32), footCy, colour::warnText, note.c_str());
+        }
+    }
     return act;
 }
 
 bool drawProgress(const std::string& title, const std::string& detail, ImVec2 size) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float cx = size.x * 0.5f;
-    float y = size.y * 0.5f - S(150);
-    drawMark(dl, ImVec2(cx - S(32), y), S(64));
-    y += S(64 + 28);
-    const float tw = textWidth(fonts.sg700, 38, title.c_str());
-    drawText(dl, fonts.sg700, 38, ImVec2(cx - tw * 0.5f, y), colour::text, title.c_str());
-    y += S(38) * 1.2f + S(10);
-    if (!detail.empty()) {
-        const float wrap = S(720);
-        const ImVec2 sz = fonts.inter400->CalcTextSizeA(S(15), 100000.0f, wrap, detail.c_str());
-        y += drawText(dl, fonts.inter400, 15, ImVec2(cx - sz.x * 0.5f, y), colour::muted, detail.c_str(), wrap) + S(8);
-    }
-    y += S(18);
-    {  // a spinner
-        const float t = static_cast<float>(ImGui::GetTime()) * 5.0f;
-        const ImVec2 c(cx, y + S(14));
-        for (int i = 0; i < 12; ++i) dl->PathLineTo(ImVec2(c.x + std::cos(t - i * 0.22f) * S(13), c.y + std::sin(t - i * 0.22f) * S(13)));
-        dl->PathStroke(colour::gold, ImDrawFlags_None, S(2.4f));
-    }
-    y += S(28 + 34);
-    return button("Cancel", ImVec2(cx - S(70), y), ImVec2(S(140), S(48)), "Cancel", ButtonKind::Outline, true).pressed;
+    const float wrap = std::min(S(640), size.x - S(96));
+    const float detailH = detail.empty() ? 0.0f : paragraphHeight(fonts.inter400, ds::body, detail.c_str(), wrap, 1.5f);
+    // One centred stack: mark, title, detail, spinner, Cancel; the whole stack is centred a little above the middle.
+    const float markPx = S(72), spinner = S(34), btnH = S(ds::large);
+    const float titleH = S(34) * 1.2f;
+    const float stack = markPx + S(32) + titleH + S(12) + detailH + S(32) + spinner + S(36) + btnH;
+    float y = std::max(S(24), (size.y - stack) * 0.46f);
+    drawMark(dl, ImVec2(cx - markPx * 0.5f, y), markPx);
+    y += markPx + S(32);
+    drawTextCentre(dl, fonts.sg700, 34, ImVec2(cx, y + titleH * 0.5f), colour::text, title.c_str());
+    y += titleH + S(12);
+    if (!detail.empty()) y += drawParagraph(dl, fonts.inter400, ds::body, ImVec2(cx, y), colour::muted, detail.c_str(), wrap, Align::Centre, 1.5f);
+    y += S(32);
+    drawSpinner(dl, ImVec2(cx, y + spinner * 0.5f), S(13), colour::gold, S(2.4f));
+    y += spinner + S(36);
+    const float bw = S(160);
+    return button("Cancel", ImVec2(cx - bw * 0.5f, y), ImVec2(bw, btnH), "Cancel", ButtonKind::Outline, true).pressed;
 }
 
 }  // namespace d1ui

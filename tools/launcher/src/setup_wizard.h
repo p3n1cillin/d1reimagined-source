@@ -59,6 +59,11 @@ void onWorkerDone();
 // after the frame; true when something was done (draw again).
 bool afterFrame(HWND parent);
 
+// True once after Setup finished a guided run (or the tester pressed Go to Play): main closes Setup and puts the focus on Play.
+bool takePlayRequest();
+// PowerShell 7 as the Setup screen knows it (it may have been installed while the screen was open); "" when missing.
+std::wstring pwshPath();
+
 // True once, when the last check found no usable game dump: the first start should then open Setup and search for it.
 bool takeFirstRunFind();
 // The last check's results (empty before any).
@@ -67,6 +72,24 @@ std::vector<d1l::CheckResult> lastChecks();
 void setReleaseLabel(const std::string& label);
 // "Save bug report": writes the zip to the Desktop, opens the folder and says so (see bug_report.h). Shows its own messages.
 void bugReport(HWND parent, const std::wstring& root);
+
+// Snapshot mode only (snapshot.cpp): fills the Setup screen with sample data. Nothing is read from disk, no worker starts and
+// no paths are written; it is how every state of the screen is drawn for review.
+struct Preview {
+    std::vector<d1l::CheckResult> checks;
+    std::string game, data, status, message;
+    bool busy = false;
+    bool pwshMissing = false;
+    bool dumpUsable = true;
+    bool showFound = false;
+    d1l::FindResult found;
+    int job = -1;       // the step running: 0 find, 1 prepare, 2 network, 3 check, 4 install PowerShell (with busy)
+    int needStep = -1;  // the step the tester has to act on
+    bool guided = false;
+    bool celebrate = false;
+    std::vector<std::string> openDetails;
+};
+void preview(const Preview& p);
 
 // Runs the setup checks (d1-tester-setup.ps1 -Json) and returns the failed ones, each with its fix, except
 // emulator_config (a session start writes that file). "" when nothing blocks a start. Blocks: use a worker thread.

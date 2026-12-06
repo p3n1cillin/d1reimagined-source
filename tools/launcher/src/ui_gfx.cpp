@@ -5,6 +5,8 @@
 // follows Dear ImGui's own example_win32_directx11 (MIT, Omar Cornut).
 #include "ui_gfx.h"
 
+#include <cstring>
+
 #include <d3d11.h>
 #include <dxgi.h>
 
@@ -176,6 +178,51 @@ bool gfxEnd() {
     g_occluded = hr == DXGI_STATUS_OCCLUDED;
     if (deviceLost(hr)) g_needRecover = true;
     return g_needRecover;
+}
+
+bool gfxEndCapture(std::vector<unsigned char>& rgba, UINT& width, UINT& height) {
+    ImGui::Render();
+    if (!g_target || !g_device) return false;
+    const float clear[4] = {0.02f, 0.027f, 0.05f, 1.0f};
+    g_context->OMSetRenderTargets(1, &g_target, nullptr);
+    g_context->ClearRenderTargetView(g_target, clear);
+    ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+    ID3D11Resource* res = nullptr;
+    g_target->GetResource(&res);
+    ID3D11Texture2D* back = nullptr;
+    if (!res || FAILED(res->QueryInterface(IID_PPV_ARGS(&back)))) {
+        if (res) res->Release();
+        return false;
+    }
+    res->Release();
+    D3D11_TEXTURE2D_DESC desc{};
+    back->GetDesc(&desc);
+    desc.Usage = D3D11_USAGE_STAGING;
+    desc.BindFlags = 0;
+    desc.MiscFlags = 0;
+    desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    ID3D11Texture2D* staging = nullptr;
+    bool ok = false;
+    if (SUCCEEDED(g_device->CreateTexture2D(&desc, nullptr, &staging))) {
+        g_context->CopyResource(staging, back);
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        if (SUCCEEDED(g_context->Map(staging, 0, D3D11_MAP_READ, 0, &mapped))) {
+            width = desc.Width;
+            height = desc.Height;
+            rgba.resize(static_cast<size_t>(width) * height * 4);
+            for (UINT y = 0; y < height; ++y) {
+                const unsigned char* src = static_cast<const unsigned char*>(mapped.pData) + static_cast<size_t>(y) * mapped.RowPitch;
+                unsigned char* dst = rgba.data() + static_cast<size_t>(y) * width * 4;
+                std::memcpy(dst, src, static_cast<size_t>(width) * 4);
+                for (UINT x = 0; x < width; ++x) dst[x * 4 + 3] = 255;  // opaque
+            }
+            g_context->Unmap(staging, 0);
+            ok = true;
+        }
+        staging->Release();
+    }
+    back->Release();
+    return ok;
 }
 
 bool gfxWndProc(HWND window, UINT msg, WPARAM wparam, LPARAM lparam, LRESULT& result) {
