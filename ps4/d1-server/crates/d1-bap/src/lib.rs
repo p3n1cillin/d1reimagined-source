@@ -1789,7 +1789,7 @@ pub fn unlock_flags_in_shared_tail(tail: &[u8]) -> Option<Vec<(u16, u8)>> {
 // ── `0x80801941` field [1]: the unlock schedule clock - measured, then implemented ───────────────
 //
 // 56578's unlock builder (pass 0xC) applies schedule entries whose `time <= clock`, and the clock is
-// the s64 at `0x80801941 + 0x8` (`0x265100`), i.e. field [1]. Grammar MEASURED 2026-12-06 with the
+// the s64 at `0x80801941 + 0x8` (56578 getter `0x265100`), i.e. field [1]. Grammar MEASURED 2026-12-06 with the
 // client's own encoder, one object per probe (`d1-oracle message ...` as for the flag array, clock
 // written LE at 503 `+0x020` / 205 `+0x010`, everything else as the pinned count-0 objects):
 //
@@ -1826,7 +1826,7 @@ fn splice_clock(body: &[u8], tail_start: usize, clock: i64) -> Vec<u8> {
 /// field [1]. `clock` is Unix seconds. `None` returns the body unchanged.
 pub fn with_unlock_clock_503(body: &[u8], clock: Option<i64>) -> Vec<u8> {
     match clock {
-        Some(c) if body.len() >= 30 => splice_clock(body, 21, c),
+        Some(c) if body.len() >= 37 => splice_clock(body, 21, c), // bits up to 21*8+62+63
         _ => body.to_vec(),
     }
 }
@@ -1835,7 +1835,7 @@ pub fn with_unlock_clock_503(body: &[u8], clock: Option<i64>) -> Vec<u8> {
 /// the shared tail in agreement (`body_503[21..] == body_205[1..]`).
 pub fn with_unlock_clock_205(body: &[u8], clock: Option<i64>) -> Vec<u8> {
     match clock {
-        Some(c) if body.len() >= 10 => splice_clock(body, 1, c),
+        Some(c) if body.len() >= 17 => splice_clock(body, 1, c), // bits up to 1*8+62+63
         _ => body.to_vec(),
     }
 }
