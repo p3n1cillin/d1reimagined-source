@@ -46,6 +46,7 @@
 #include "home_ui.h"
 #include "resource.h"
 #include "setup_wizard.h"
+#include "snapshot.h"
 #include "ui_draw.h"
 #include "ui_gfx.h"
 #include "win_util.h"
@@ -894,17 +895,32 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 
     // Arguments.
     bool wantDry = false;
+    d1snap::Options snapshot;
+    bool wantSnapshot = false, badSnapshotArgs = false;
     std::vector<d1l::Session> picked;
     int autostart = 0;
     int argc = 0;
     if (LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc)) {
         for (int i = 1; i < argc; ++i) {
             if (_wcsicmp(argv[i], L"--dry-run") == 0) wantDry = true;
+            if (_wcsicmp(argv[i], L"--snapshot") == 0 && i + 1 < argc) { wantSnapshot = true; snapshot.outDir = argv[++i]; }
+            if (_wcsicmp(argv[i], L"--size") == 0 && i + 1 < argc) badSnapshotArgs |= !d1snap::parseSizes(argv[++i], snapshot.sizes);
+            if (_wcsicmp(argv[i], L"--scale") == 0 && i + 1 < argc) {
+                snapshot.scale = static_cast<float>(_wtof(argv[++i]));
+                badSnapshotArgs |= snapshot.scale < 0.5f || snapshot.scale > 4.0f;
+            }
             if (_wcsicmp(argv[i], L"--orbit") == 0) { picked.push_back(d1l::Session::Orbit); autostart = kIdOrbit; }
             if (_wcsicmp(argv[i], L"--mission1") == 0) { picked.push_back(d1l::Session::Mission1); autostart = kIdMission; }
             if (_wcsicmp(argv[i], L"--tower") == 0) { picked.push_back(d1l::Session::Tower); autostart = kIdTower; }
         }
         LocalFree(argv);
+    }
+    if (wantSnapshot) {  // draws every screen from sample data into PNG files and exits; starts and changes nothing
+        std::string log;
+        const int code = badSnapshotArgs ? 2 : d1snap::run(instance, snapshot, log);
+        if (code == 2) log = "usage: Destiny.exe --snapshot <folder> [--size WxH[,WxH...]] [--scale 1.0|1.5]\n";
+        emit(log);
+        return code;
     }
     if (wantDry) {
         if (picked.empty()) picked = {d1l::Session::Orbit, d1l::Session::Mission1, d1l::Session::Tower};

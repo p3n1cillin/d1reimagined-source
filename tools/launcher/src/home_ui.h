@@ -19,6 +19,7 @@ struct HomeModel {
     bool discordOn = true;          // launcher.env D1_DISCORD is not "0"
     d1l_wizard::Summary setup;      // the last setup check
     std::string note;               // a line above the footer (a setup problem, a stale-file recovery)
+    std::string clockText;          // snapshot mode: a fixed clock ("" = the PC clock)
 };
 
 struct HomeState {

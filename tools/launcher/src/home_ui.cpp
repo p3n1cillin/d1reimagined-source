@@ -163,8 +163,9 @@ HomeAct drawHome(HomeState& st, const HomeModel& m, ImVec2 size, float dt, bool&
         drawPill(dl, ImVec2(x, barY + S(17) - h * 0.5f), h, m.releaseLabel.c_str(), Icon::None,
                  {colour::secondary, rgba(255, 255, 255, 0.05f), rgba(255, 255, 255, 0.14f)}, 12.5f);
     }
-    char clockText[8];
-    clock(clockText, sizeof clockText);
+    char clockBuf[8];
+    clock(clockBuf, sizeof clockBuf);
+    const char* clockText = m.clockText.empty() ? clockBuf : m.clockText.c_str();
     const float clockW = textWidth(fonts.inter500, 15, clockText);
     float rx = size.x - side - clockW;
     drawText(dl, fonts.inter500, 15, ImVec2(rx, barY + S(17) - S(15) * 0.6f), colour::secondary, clockText);
