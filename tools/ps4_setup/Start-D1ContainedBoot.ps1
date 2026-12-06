@@ -484,6 +484,8 @@ $receipt.guestIpOverride = $env:D1_GUEST_IP
 # (The launcher saves config.json before this and restores it after the session, so these keys are set again each start.)
 if ($Tester -and -not $NoEmulator) {
     $receipt.emulatorConfig = Update-D1EmulatorConfig (Join-Path $userDir 'config.json')
+    # users.json: user 1000 signs in to the local shadNet (a fresh emulator has it off). Lab mode never touches it.
+    $receipt.emulatorUsers = Update-D1EmulatorUsers (Join-Path $userDir 'users.json')
 }
 $started = Get-Date
 $emu = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru `
