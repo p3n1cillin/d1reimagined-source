@@ -185,7 +185,7 @@ try {
     elseif ($out.elf.sha256 -eq $pin.eboot_sha256) { $cmp.result = 'same'; $cmp.text = 'same build as the supported US build' }
     elseif ($allLabels -contains $pin.build_label) { $cmp.result = 'same-label'; $cmp.text = 'same build label, different binary' }
     else { $cmp.result = 'different'; $cmp.text = 'different build' }
-    $cmp.eboot_bin_identical_to_pin = ($ebootSha -eq $pin.launch_sha256)
+    $cmp.eboot_bin_identical_to_pin = ($ebootSha -eq $pin.launch_sha256 -or $ebootSha -eq $pin.eboot_sha256)
 } catch { $cmp.text = 'cannot compare: no readable build registry' }
 $out.comparison = $cmp
 

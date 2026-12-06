@@ -69,6 +69,12 @@ class FindGame(unittest.TestCase):
         c = self.find(self.tree)['candidates'][0]
         self.assertEqual((c['title_id'], c['region'], c['supported'], c['reason']), ('CUSA00568', 'Europe/Germany', True, ''))
 
+    def test_a_plain_elf_eboot_of_the_supported_build_is_supported(self):
+        from test_tester_mode import ELF
+        make_dump(self.tree / 'eu', eboot=ELF, sfo=make_sfo(title_id='CUSA00568'))
+        c = self.find(self.tree)['candidates'][0]
+        self.assertEqual((c['title_id'], c['supported'], c['reason']), ('CUSA00568', True, ''))
+
     def test_other_regions_and_updates_are_listed_with_a_reason(self):
         make_dump(self.tree / 'eu', eboot=b'another executable', sfo=make_sfo(title_id='CUSA00568'))
         make_dump(self.tree / 'old', sfo=make_sfo(version='01.29'))
@@ -172,6 +178,16 @@ class FindGame(unittest.TestCase):
                     c = out['candidates'][0]
                     self.assertEqual((c['title_id'], c['version'], c['supported'], c['reason']), (title, '01.33', True, ''))
                     self.assertEqual(Path(c['path']).name, title)   # the base: the folder the emulator is pointed at
+
+    def test_a_split_dump_whose_eboot_has_the_elf_size_but_another_hash_is_not_supported(self):
+        from test_tester_mode import ELF
+        bad = bytearray(ELF)
+        bad[-1] ^= 0xFF
+        base, upd = self.split('CUSA00568')
+        (upd / 'eboot.bin').write_bytes(bytes(bad))
+        out = self.find(self.tree)
+        self.assertEqual(len(out['candidates']), 1, out)
+        self.assertFalse(out['candidates'][0]['supported'], out)
 
     def test_a_split_dump_whose_update_is_not_named_for_the_emulator_is_supported_with_the_rename(self):
         self.split('CUSA00568', update_name='_patch_folder')

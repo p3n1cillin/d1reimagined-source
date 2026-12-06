@@ -400,7 +400,7 @@ if ($registry) {
         if ($Tester) { $dumpInfo = Resolve-D1Dump (Get-D1Path Game); if ($dumpInfo.Kind -eq 'update-only') { Problem $dumpInfo.Error } }
         $eboot = if ($Tester) { Join-Path (Get-D1EbootDir (Get-D1Path Game)) 'eboot.bin' } else { Join-Path $loc.WORKSPACE $entry.launch }
         $ok = Test-Path -LiteralPath $eboot -PathType Leaf
-        $pin = if ($ok) { $i = Get-Item -LiteralPath $eboot; $i.Length -eq $entry.launch_bytes -and (Get-FileHash -LiteralPath $eboot).Hash.ToLowerInvariant() -eq $entry.launch_sha256 } else { $false }
+        $pin = if ($ok) { $i = Get-Item -LiteralPath $eboot; $h = (Get-FileHash -LiteralPath $eboot).Hash.ToLowerInvariant(); ($i.Length -eq $entry.launch_bytes -and $h -eq $entry.launch_sha256) -or ($Tester -and $entry.eboot_sha256 -and $i.Length -eq $entry.eboot_bytes -and $h -eq $entry.eboot_sha256) } else { $false }
         $sfo = Join-Path (Split-Path $eboot) 'sce_sys/param.sfo'
         $dumpMismatch = if ($Tester -and (Test-Path -LiteralPath $sfo -PathType Leaf)) { Get-D1DumpMismatch $sfo $entry } else { $null }
         $regionNote = if ($Tester -and (Test-Path -LiteralPath $sfo -PathType Leaf)) { Get-D1RegionNote $sfo $entry } else { $null }

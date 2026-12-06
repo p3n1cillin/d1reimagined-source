@@ -212,7 +212,7 @@ if ($Tester -and $dumpInfo.Kind -eq 'update-only') { Check 'base folder found fo
 if ($Tester -and $dumpInfo.Kind -eq 'split' -and -not $dumpInfo.Conventional) { Check 'update folder named for the emulator' $false "$($dumpInfo.Note). $($dumpInfo.Fix)" }
 $launchItem = Get-Item -LiteralPath $pinEboot
 $launchSha = (Get-FileHash -LiteralPath $pinEboot).Hash.ToLowerInvariant()
-Check "launch executable is build $Build" ($launchItem.Length -eq $entry.launch_bytes -and $launchSha -eq $entry.launch_sha256) "$($launchItem.Length) $launchSha"
+Check "launch executable is build $Build" (($launchItem.Length -eq $entry.launch_bytes -and $launchSha -eq $entry.launch_sha256) -or ($Tester -and $entry.eboot_sha256 -and $launchItem.Length -eq $entry.eboot_bytes -and $launchSha -eq $entry.eboot_sha256)) "$($launchItem.Length) $launchSha"
 $sfo = Join-Path $pinDir 'sce_sys\param.sfo'
 Check 'param.sfo beside the executable' (Test-Path -LiteralPath $sfo) $sfo
 $manifestItem = Get-Item -LiteralPath $Manifest -ErrorAction SilentlyContinue

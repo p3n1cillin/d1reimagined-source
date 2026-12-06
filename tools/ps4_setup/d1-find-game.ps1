@@ -148,9 +148,10 @@ foreach ($found1 in $found) {
                 # there is time left (the hash counts against the same budget as the search; "supported": null = not verified).
                 $eb = Join-Path $readDir 'eboot.bin'
                 $len = (Get-Item -LiteralPath $eb).Length
-                if ($entry.launch_bytes -and $len -ne $entry.launch_bytes) { $reason = "eboot.bin is $len bytes, not the supported build's image" }
+                $plainElf = [bool]($entry.eboot_bytes -and $len -eq $entry.eboot_bytes -and $entry.eboot_sha256)
+                if ($entry.launch_bytes -and $len -ne $entry.launch_bytes -and -not $plainElf) { $reason = "eboot.bin is $len bytes, not the supported build's image" }
                 elseif ($entry.launch_sha256 -and $deadline.Elapsed.TotalSeconds -gt $(if ($VerifyBudgetSeconds -ge 0) { $VerifyBudgetSeconds } else { $limit.TotalSeconds })) { $supported = $null; $reason = 'not verified (time limit)'; $script:timedOut = $true }
-                elseif ($entry.launch_sha256 -and (Get-FileHash -LiteralPath $eb -Algorithm SHA256).Hash.ToLowerInvariant() -ne $entry.launch_sha256) { $reason = 'eboot.bin is not the supported build''s image (see docs/REGIONS.md)' }
+                elseif ($entry.launch_sha256 -and (Get-FileHash -LiteralPath $eb -Algorithm SHA256).Hash.ToLowerInvariant() -ne $(if ($plainElf) { $entry.eboot_sha256 } else { $entry.launch_sha256 })) { $reason = 'eboot.bin is not the supported build''s image (see docs/REGIONS.md)' }
                 else { $supported = $true }
             }
         }
