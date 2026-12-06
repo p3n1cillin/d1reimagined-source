@@ -209,6 +209,14 @@ std::vector<Shot> screens() {
     p.status = "Destiny could not find your game by itself. Press Browse and choose your dump folder, or pick one from the list.";
     setup("setup-needs-you", p);
 
+    p.found = {};
+    p.showFound = false;
+    p.checks = mixed();
+    p.needStep = 2;
+    p.message = "The network setup did not finish: Windows permission was declined.";
+    p.status = "Setup stopped because a step did not finish. Read the message above, then press Set up everything to try again.";
+    setup("setup-stopped", p);
+
     list.push_back({"starting", [](ImVec2 size) {
                         d1ui::drawProgress("Starting the local servers\xE2\x80\xA6  12 s", "Orbit, with the Director open", size);
                     }});
