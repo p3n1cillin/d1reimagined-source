@@ -1,0 +1,48 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\quest_bonzo_dlc01\quest_bonzo_dlc01\quest_bonzo_dlc01_mission2.esp
+#
+# Phase 2, kill_bonzo_phase01: the grotto. Two objectives, po_approach and po_fight (rows with no
+# sub-rows of their own: the objective rows themselves), both active in slice 120 and going live
+# together in that run; they are scripted one after the other (ours): the approach first, done
+# when the phase's grotto trigger has fired (inferred from the row names; trigger firing is never
+# on the wire, so in game this wait would stall if the trigger never fires), then the fight, done
+# once the knight boss's squad is dead (ours: what counts is not observed). The grotto bundle
+# (bundle_02136f70, served on the entry to slice 120) places its squads as the approach starts, in
+# the order one run of the live capture shows them change (the knight boss, the hall thrall and
+# the shooters, the lake thrall, the two boomers). The mission completes once the fight is done:
+# the phase waits a short time and completes the activity, and the lifetime then ends the game
+# after the results (30 follows the #506 scripts' usage, unverified; the restored scripts were not
+# read for this folder). The phase's monitor and volume and its action point are not written.
+
+player_objective po_approach
+player_objective po_fight
+encounter_handle bundle_02136f70
+trigger_volume tv_grotto
+player_trigger pt_grotto bind(tv_grotto)
+
+script init(): pass
+
+script complete():
+    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)  # the #506 scripts' usage (e.g. cosmo_portal_2), unverified; the restored scripts were not read
+
+def show(o):
+    o.set_incoming()
+    o.set_active()
+
+def done(o):
+    o.set_complete()
+    o.clear()
+
+script main():
+    show(po_approach)
+    bundle_02136f70.begin_grotto()
+    sleep_until(pt_grotto.is_triggered())
+    done(po_approach)
+    show(po_fight)
+    bundle_02136f70.begin_fight()
+    sleep_until(bundle_02136f70.fight_cleared())
+    done(po_fight)
+    sleep(3)  # open value: ours
+    set_activity_complete()

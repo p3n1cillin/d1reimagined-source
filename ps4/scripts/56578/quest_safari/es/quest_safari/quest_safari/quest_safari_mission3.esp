@@ -1,0 +1,42 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\quest_safari\quest_safari\quest_safari_mission3.esp
+#
+# Phase 3, phase_raid_bridge: the bridge. Three objectives in the order one run of the live
+# capture shows them (that is not the order of their indices in the rows: the vault objective is
+# shown before the trough objective): vault_trigger_volume_objective and
+# trough_trigger_volume_objective (each a volume with its own trigger; done when its trigger has
+# fired is inferred from the row names, and trigger firing is never on the wire, so in game these
+# waits would stall if the triggers never fire) and kill_captain_generic_objective. The bridge
+# bundle (bundle_f300fb1f, served on the entry to slice 128) places its squads in the order that
+# run shows them change, split over the objectives by our reading of the names (ours): the intro
+# waves and snipers and the Fallen guards of the four outposts as the vault objective starts; the
+# spear captain and the three captains' adds as the trough objective starts; the left, right and
+# intro captains with their rush squads as the kill-captain objective starts, which is done once
+# the three captains' squads are dead (ours: what counts is not observed). The squads are not
+# waited on until then. The phase's player monitor, the Oracle navigation points and its other
+# volumes are not written.
+
+quest_safari_goto vault_trigger_volume_objective
+quest_safari_goto trough_trigger_volume_objective
+quest_safari_objective kill_captain_generic_objective
+encounter_handle bundle_f300fb1f
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    vault_trigger_volume_objective.announce()
+    bundle_f300fb1f.begin_approach()
+    sleep_until(vault_trigger_volume_objective.reached())
+    vault_trigger_volume_objective.finish()
+    trough_trigger_volume_objective.announce()
+    bundle_f300fb1f.begin_spear()
+    sleep_until(trough_trigger_volume_objective.reached())
+    trough_trigger_volume_objective.finish()
+    kill_captain_generic_objective.announce()
+    bundle_f300fb1f.begin_captains()
+    sleep_until(bundle_f300fb1f.captains_cleared())
+    kill_captain_generic_objective.finish()
