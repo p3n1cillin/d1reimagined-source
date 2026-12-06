@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es${world}${name}.esu
+#
+# The ritual prefab as the bundle keeps it (rows <name>.ritual_acolytes_squad,
+# .spawn_of_crota_squad and .wave_spawns_squad). The script places the squads; the prefab's
+# spawner object, objective, firing areas, timer, monitor and volume are not written. Our name for
+# the class.
+
+squad ritual_acolytes_squad
+squad spawn_of_crota_squad
+squad wave_spawns_squad
+
+def place_acolytes():
+    ritual_acolytes_squad.place()
+
+def place_spawn():
+    spawn_of_crota_squad.place()
+
+def place_waves():
+    wave_spawns_squad.place()

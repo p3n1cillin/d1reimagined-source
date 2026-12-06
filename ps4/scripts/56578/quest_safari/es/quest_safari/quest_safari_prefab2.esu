@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es${world}${name}.esu
+#
+# A prefab as the bundle keeps it (rows <name>._squad[0..1]). The script places the squads and
+# waits for them; the prefab's objective, monitor, trigger volume are not written. Our name for
+# the class.
+
+static_array<squad, 2> _squad
+
+def place_all():
+    for sq in _squad:
+        sq.place()
+
+def dead():
+    for sq in _squad:
+        if sq.alive_count() > 0:
+            return false
+    return true

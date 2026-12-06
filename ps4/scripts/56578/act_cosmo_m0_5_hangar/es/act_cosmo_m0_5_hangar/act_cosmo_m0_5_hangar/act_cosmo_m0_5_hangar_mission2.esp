@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_cosmo_m0_5_hangar\act_cosmo_m0_5_hangar\act_cosmo_m0_5_hangar_mission2.esp
+#
+# Phase 2, cosmo_m0_5_phase01_hangar: the hangar. Two objectives in the order one run of the live
+# capture shows them: obj_m0_5_goto_hangar (active in slice 56 and then in 104; a trigger of its
+# own with no volume row, bound to the phase's hangar location) and obj_m0_5_loot (active in 104).
+# That the first is done when its trigger has fired is inferred from the row names; trigger firing
+# is never on the wire, so in game this wait would stall if the trigger never fires. The hangar's
+# two bundles (bundle_7556a7bb and bundle_b41e2f1d, served by the mission host on the entry to
+# slice 104) place their squads as the loot objective starts (ours: which objective they belong to
+# is not observed; they are not waited on): bundle_7556a7bb the north and the south Fallen squads,
+# bundle_b41e2f1d the ultra and the first three Vandal squads, each in the order that run shows
+# them change. What completes the loot objective is not observed (its loot row is not written):
+# the wait is an open value of ours. The phase's other player monitor, volume and nav points are
+# not written.
+
+act_cosmo_m0_5_hangar_goto_area obj_m0_5_goto_hangar
+act_cosmo_m0_5_hangar_objective obj_m0_5_loot
+location hangar
+encounter_handle bundle_7556a7bb
+encounter_handle bundle_b41e2f1d
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    obj_m0_5_goto_hangar.bind_area(hangar)
+
+script main():
+    obj_m0_5_goto_hangar.announce()
+    sleep_until(obj_m0_5_goto_hangar.reached())
+    obj_m0_5_goto_hangar.finish()
+    obj_m0_5_loot.announce()
+    bundle_7556a7bb.begin_ambush()
+    bundle_b41e2f1d.begin_ambush()
+    sleep(10)  # open value: ours, nothing observed says what completes the loot objective
+    obj_m0_5_loot.finish()
