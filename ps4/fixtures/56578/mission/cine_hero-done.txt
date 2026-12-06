@@ -1,8 +1,6 @@
 # A Hero's Return (activity 206, world cine_end): one cinematic record 0x5c6751f4/6/0 (tag 0x8080254D) and the world
-# group 0x4786c0e0. The record's group and the one-cinematic count are the live host's (The-Black-Garden capture, activity-host
-# frames; slice set 17) and the content's (worlds/bundles.tsv: bundle 0x80c3e018 holds one 6:0 record, no other
-# cinematic in the world). The values are cine_speaker's, the record renamed (the same way cine_awoken's and
-# cine_speaker's were taken from cine_reveal's); the 21 world-group records are cine_speaker's (the live host's group has 21 records here too).
+# group 0x4786c0e0. Rows as cine_speaker-*.txt with the record group from worlds/bundles.tsv (bundle 0x80c3e018, one 6:0
+# record); slice set 17.
 # Done (state 4); lifetime phase 6.
 @phase 6
 0x5c6751f4 0x6 0 1 0 0x8080254D 000000000400000000000000c59d1c81ff00ffffff000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000010000000000000000000000d100000000000201000000000000000000000000000000000000000000000000000000000000000000000000
