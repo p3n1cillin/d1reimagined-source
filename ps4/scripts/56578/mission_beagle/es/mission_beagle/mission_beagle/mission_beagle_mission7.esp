@@ -1,0 +1,33 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_beagle\mission_beagle\mission_beagle_mission7.esp
+#
+# Phase 7, phase_siva_reveal: the end of the rocketyard (inferred last: its name says reveal). Two
+# objectives in the order of the names (ours): obj_sensor_grid (no trigger of its own; what
+# completes it is not known: an open value of ours) and obj_clear_out_hostiles (done once the
+# rocketyard bundle's Fallen squads, the Vandals, the three Fallen groups, the reinforcements and
+# the ambush Vandals, are dead, each group once the one before is dead; ours). The activity is
+# completed once they are dead: the phase waits a short time and completes the activity, and the
+# lifetime then ends the game after the results (30 follows the #506 scripts' usage, unverified;
+# the restored scripts were not read for this folder).
+
+mission_beagle_objective obj_sensor_grid
+mission_beagle_objective obj_clear_out_hostiles
+encounter_handle bundle_9cf102d4
+
+script init(): pass
+
+script complete():
+    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)  # the #506 scripts' usage (e.g. cosmo_portal_2), unverified; the restored scripts were not read
+
+script main():
+    obj_sensor_grid.announce()
+    sleep(10)  # open value: ours, nothing observed says what completes the sensor grid
+    obj_sensor_grid.finish()
+    obj_clear_out_hostiles.announce()
+    bundle_9cf102d4.begin_hostiles()
+    sleep_until(bundle_9cf102d4.hostiles_cleared())
+    obj_clear_out_hostiles.finish()
+    sleep(3)  # open value: ours
+    set_activity_complete()

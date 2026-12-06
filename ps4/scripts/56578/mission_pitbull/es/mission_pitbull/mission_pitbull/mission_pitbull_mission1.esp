@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_pitbull\mission_pitbull\mission_pitbull_mission1.esp
+#
+# Phase 1, pitbull_penthouse_goto_phase: the start (inferred), so once the party is ready the
+# activity goes live here. One objective, pitbull_penthouse_goto_objective (no trigger of its
+# own): done when the phase's penthouse monitor has a player inside it (inferred from the names:
+# the phase names the penthouse as its location). The courtyard bundle (bundle_b3107af0, slice 40)
+# places its eight squads as the objective starts, in the order of the names, not waited on
+# (ours). The phase's dialogue trigger is declared with its volume and not waited on.
+
+mission_pitbull_objective pitbull_penthouse_goto_objective
+player_monitor penthouse_monitor
+trigger_volume dialog_030_010_start_volume
+player_trigger dialog_030_010_start_trigger bind(dialog_030_010_start_volume)
+encounter_handle bundle_b3107af0
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    pitbull_penthouse_goto_objective.announce()
+    bundle_b3107af0.begin_courtyard()
+    sleep_until(penthouse_monitor.test_any_inside())
+    pitbull_penthouse_goto_objective.finish()

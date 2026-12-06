@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_mutt\mission_mutt\mission_mutt_mission9.esp
+#
+# Phase 9, mission_mutt_tomb_end_phase: the end of the mission (inferred last: its name says end).
+# The phase holds only a cinematic, black_screen_cinematic. The activity is completed as the phase
+# starts and the cinematic then plays (the order the earlier outro phases use; ours), and the
+# lifetime ends the game after the results (30 follows the #506 scripts' usage, unverified; the
+# restored scripts were not read for this folder). What the cinematic shows is not written.
+
+cinematic black_screen_cinematic
+
+script init(): pass
+
+script complete():
+    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)  # the #506 scripts' usage (e.g. cosmo_portal_2), unverified; the restored scripts were not read
+
+script main():
+    set_activity_complete()
+    black_screen_cinematic.start()
+    sleep_until(black_screen_cinematic.is_done())

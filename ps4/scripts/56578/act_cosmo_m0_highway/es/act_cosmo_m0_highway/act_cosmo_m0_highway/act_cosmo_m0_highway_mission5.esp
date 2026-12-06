@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_cosmo_m0_highway\act_cosmo_m0_highway\act_cosmo_m0_highway_mission5.esp
+#
+# Phase 5, cosmo_m0_phase02_graveyard: the graveyard. One objective, obj_m0_m04 (no trigger of its
+# own), active in slice 96. The graveyard bundle (bundle_9243dffb, served on the entry to slice
+# 96) places its six squads that one run of the live capture shows change (the first drop, the
+# sniper, the second drop and its b squad, the upgrade squad and the exit shanks), in that order,
+# as the objective starts (ours: that the steps are sequential is not observed); the objective is
+# done once they are dead (ours: what counts is not observed). The phase's backup trigger
+# (pt_obj_backup_adv) is declared and not waited on; its object row and nav point are not written.
+
+act_cosmo_m0_highway_objective obj_m0_m04
+encounter_handle bundle_9243dffb
+trigger_volume tv_obj_backup_adv
+player_trigger pt_obj_backup_adv bind(tv_obj_backup_adv)
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    obj_m0_m04.announce()
+    bundle_9243dffb.begin_graveyard()
+    sleep_until(bundle_9243dffb.graveyard_cleared())
+    obj_m0_m04.finish()

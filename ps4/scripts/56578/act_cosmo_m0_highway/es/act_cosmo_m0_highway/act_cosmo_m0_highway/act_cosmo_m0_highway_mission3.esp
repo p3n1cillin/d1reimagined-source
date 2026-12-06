@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_cosmo_m0_highway\act_cosmo_m0_highway\act_cosmo_m0_highway_mission3.esp
+#
+# Phase 3, cosmo_m0_phase01_breach: the wall and the weapon. Two objectives in the order one run
+# of the live capture shows them: obj_investigate_wall (a volume with its own trigger; active in
+# slice 112 and still active as the party enters slice 24) and obj_get_weapon (announced in that
+# run and never shown active: scripted as announced and then done, ours; whether it went active is
+# open). The first is done when its trigger has fired (inferred; in game this wait would stall if
+# the trigger never fires). The weapon object (o_weapon) is created with the second (that run
+# shows it change as the objective is announced). The phase's weapon-cinematic trigger, its gating
+# trigger and volume and the cinematic itself are not written.
+
+act_cosmo_m0_highway_goto obj_investigate_wall
+act_cosmo_m0_highway_goto obj_get_weapon
+object o_weapon
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    obj_investigate_wall.announce()
+    sleep_until(obj_investigate_wall.reached())
+    obj_investigate_wall.finish()
+    obj_get_weapon.announce()
+    o_weapon.create()
+    sleep(3)  # open value: ours, nothing observed says what completes the weapon objective
+    obj_get_weapon.finish()

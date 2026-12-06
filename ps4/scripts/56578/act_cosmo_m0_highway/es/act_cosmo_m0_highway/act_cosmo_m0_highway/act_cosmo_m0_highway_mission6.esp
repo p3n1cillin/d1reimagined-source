@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_cosmo_m0_highway\act_cosmo_m0_highway\act_cosmo_m0_highway_mission6.esp
+#
+# Phase 6, cosmo_m0_phase03_hangar: the hangar. Two objectives in the order one run of the live
+# capture shows them: obj_m0_m04a (a volume with its own trigger) and obj_m0_m04b (no trigger of
+# its own), active in slice 104. The first is done when its trigger has fired (inferred; in game
+# this wait would stall if the trigger never fires). The hangar bundle (bundle_062dd95d, served on
+# the entry to slice 104) places the mission's placement object (obj_placement_m0_m05) and the
+# gating squad and the three playership squads with the first (that run shows them change while it
+# is active), and the two hangar Fallen squads with the second, which is done once they are dead
+# (ours: what counts is not observed). The phase's go-to-the-hangar objective is never served in
+# that run and is not scripted (open); its action point and the other rows are not written.
+
+act_cosmo_m0_highway_goto obj_m0_m04a
+act_cosmo_m0_highway_objective obj_m0_m04b
+encounter_handle bundle_062dd95d
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    obj_m0_m04a.announce()
+    bundle_062dd95d.begin_gating()
+    sleep_until(obj_m0_m04a.reached())
+    obj_m0_m04a.finish()
+    obj_m0_m04b.announce()
+    bundle_062dd95d.begin_fallen()
+    sleep_until(bundle_062dd95d.fallen_cleared())
+    obj_m0_m04b.finish()

@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_cosmo_m0_highway\act_cosmo_m0_highway\act_cosmo_m0_highway_mission7.esp
+#
+# Phase 7, cosmo_m0_phase04_outro: the end of the mission. One run of the live capture shows the
+# party move to slice 105 after the last objective and the activity complete a second later; the
+# phase that holds the cinematic pf_105_cto is placed last for that reason and its name
+# (inferred). The hangar bundle's two initial squads (that run shows them change on the entry to
+# slice 105) are placed as the phase starts. The activity is completed, then the cinematic plays;
+# the lifetime then ends the game after the results (30 follows the #506 scripts' usage,
+# unverified; the restored scripts were not read for this folder). What the cinematic shows is not
+# written; playback is not observable.
+
+act_cosmo_m0_highway_cutscene pf_105_cto
+encounter_handle bundle_062dd95d
+
+script init(): pass
+
+script complete():
+    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)  # the #506 scripts' usage (e.g. cosmo_portal_2), unverified; the restored scripts were not read
+
+script main():
+    bundle_062dd95d.begin_outro()
+    set_activity_complete()
+    pf_105_cto.play()
+    sleep_until(pf_105_cto.done())

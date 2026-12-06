@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_hound\mission_hound\mission_hound_mission5.esp
+#
+# Phase 5, phase_trenches_infiltrate: the trenches. Two objectives in the order of their names
+# (ours): trenches_go_to_exterior_obj (a volume with its own trigger; done when it has fired,
+# inferred; in game this wait would stall if the trigger never fires) and
+# trenches_destroy_aaguns_generic_obj (no trigger of its own; done once the trench squads are
+# dead, inferred). The trenches bundle (bundle_56182075, slice 160) places its trench squads (the
+# dreg, captain, Vandal and Servitor squads) as the second objective starts, one group after the
+# other (ours); its tank, skiff, reinforcement and melee squads are placed by the next phase.
+
+mission_hound_goto trenches_go_to_exterior_obj
+mission_hound_objective trenches_destroy_aaguns_generic_obj
+encounter_handle bundle_56182075
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    trenches_go_to_exterior_obj.announce()
+    sleep_until(trenches_go_to_exterior_obj.reached())
+    trenches_go_to_exterior_obj.finish()
+    trenches_destroy_aaguns_generic_obj.announce()
+    bundle_56182075.begin_trenches()
+    sleep_until(bundle_56182075.trenches_cleared())
+    trenches_destroy_aaguns_generic_obj.finish()

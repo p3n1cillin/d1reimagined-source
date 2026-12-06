@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_pitbull\mission_pitbull\mission_pitbull_mission2.esp
+#
+# Phase 2, pitbull_penthouse_interact_phase: the penthouse. Two objectives in the order of their
+# names (ours): pitbull_penthouse_interactable_objective and pitbull_penthouse_terminal_objective
+# (neither has a trigger of its own). The penthouse bundle (bundle_88fb49f0, slice 136) places the
+# interactable's placement object and the breadcrumb, upper chokepoint, middle and courtyard
+# squads with the first, and the terminal's placement object and the lower squads with the second
+# (ours: inferred from the names). What completes each is not known: each wait is an open value of
+# ours.
+
+mission_pitbull_objective pitbull_penthouse_interactable_objective
+mission_pitbull_objective pitbull_penthouse_terminal_objective
+encounter_handle bundle_88fb49f0
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pitbull_penthouse_interactable_objective.announce()
+    bundle_88fb49f0.begin_upper()
+    sleep(10)  # open value: ours, nothing observed says what completes the interaction
+    pitbull_penthouse_interactable_objective.finish()
+    pitbull_penthouse_terminal_objective.announce()
+    bundle_88fb49f0.begin_lower()
+    sleep(10)  # open value: ours, nothing observed says what completes the terminal
+    pitbull_penthouse_terminal_objective.finish()

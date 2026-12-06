@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_beagle\mission_beagle\mission_beagle_mission1.esp
+#
+# Phase 1, phase_highway_intro: the start (inferred from its name), so once the party is ready the
+# activity goes live here. The phase has no objective or other row and ends at once; the intro's
+# cinematic and dialogue are not written.
+
+
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
