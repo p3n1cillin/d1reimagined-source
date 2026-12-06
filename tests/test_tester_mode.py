@@ -519,6 +519,29 @@ class TesterSetup(unittest.TestCase):
             self.assertTrue(c['eboot_pin']['ok'])
             self.assertNotIn('plain ELF', c['eboot_pin']['detail'])
 
+    def test_a_plain_elf_with_the_right_size_but_another_hash_is_refused(self):
+        bad = bytearray(ELF)
+        bad[-1] ^= 0xFF
+        bad = bytes(bad)
+        self.assertEqual(len(bad), len(ELF))
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = Layout(tmp, manifest=None, elf=None, eboot=bad)
+            c = self.checks(self.run_setup(lay, '-Json'))
+            self.assertFalse(c['eboot_pin']['ok'], c['eboot_pin'])
+            stub, payload = self.make_stub(tmp, MANIFEST)
+            r = self.run_setup(lay, '-MakeManifest', '-PkgExe', str(stub), env=lay.env(D1_STUB_PAYLOAD=str(payload)))
+            self.assertEqual(r.returncode, 2, r.stderr)
+            self.assertIn('refused', r.stderr)
+            self.assertFalse(lay.elf.exists())
+            self.assertFalse(Path(str(lay.elf) + '.new').exists())
+            self.assertFalse(lay.manifest.exists())
+
+    def test_a_truncated_plain_elf_fails_eboot_pin(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = Layout(tmp, eboot=ELF[:-8])
+            c = self.checks(self.run_setup(lay, '-Json'))
+            self.assertFalse(c['eboot_pin']['ok'], c['eboot_pin'])
+
     def test_make_manifest_refuses_and_deletes_a_mismatch(self):
         with tempfile.TemporaryDirectory() as tmp:
             lay = Layout(tmp, manifest=None, elf=None)
