@@ -773,15 +773,41 @@ class DumpRegion(unittest.TestCase):
         self.assertTrue(c['param_sfo']['ok'], c['param_sfo'])
         self.assertIn('CUSA00219, update 01.33', c['param_sfo']['detail'])
 
-    def test_eu_dump_is_named(self):
+    def test_eu_dump_passes_param_sfo(self):
+        # A known title at the supported update is fine; the executable pin decides whether it is the supported build.
         c = self.setup_checks(make_sfo(title_id='CUSA00568'))
-        self.assertFalse(c['param_sfo']['ok'])
-        self.assertEqual(c['param_sfo']['detail'], 'this dump is CUSA00568 (Europe/Germany); the project supports only the US release CUSA00219, update 01.33, for now')
-        self.assertEqual(c['param_sfo']['fix'], 'Use a dump of the US version (CUSA00219) with update 01.33.')
+        self.assertTrue(c['param_sfo']['ok'], c['param_sfo'])
+        self.assertIn('CUSA00568, update 01.33', c['param_sfo']['detail'])
 
-    def test_unknown_title_is_named_without_a_region(self):
+    def test_eu_dump_with_the_supported_eboot_passes_both_checks(self):
+        c = self.setup_checks(make_sfo(title_id='CUSA00568'))
+        self.assertTrue(c['eboot_pin']['ok'], c['eboot_pin'])
+        self.assertTrue(c['param_sfo']['ok'], c['param_sfo'])
+
+    def test_eu_dump_with_another_eboot_gets_the_build_message(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = Layout(tmp, eboot=b'some other build', sfo=make_sfo(title_id='CUSA00568'))
+            r = pwsh(['-File', str(TESTER_SETUP), '-Json'], lay.env())
+            c = {x['check']: x for x in (json.loads(l) for l in r.stdout.splitlines() if l.startswith('{'))}
+        self.assertTrue(c['param_sfo']['ok'], c['param_sfo'])
+        self.assertFalse(c['eboot_pin']['ok'])
+        d = c['eboot_pin']['detail']
+        self.assertIn('this dump is CUSA00568 (Europe/Germany); its executable differs from the supported build', d)
+        self.assertIn('region is not supported yet', d)
+        self.assertIn('d1-dump-id.ps1', d)
+
+    def test_us_dump_with_another_eboot_gets_no_region_note(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = Layout(tmp, eboot=b'some other build')
+            r = pwsh(['-File', str(TESTER_SETUP), '-Json'], lay.env())
+            c = {x['check']: x for x in (json.loads(l) for l in r.stdout.splitlines() if l.startswith('{'))}
+        self.assertFalse(c['eboot_pin']['ok'])
+        self.assertNotIn('region', c['eboot_pin']['detail'])
+
+    def test_unknown_title_is_refused(self):
         c = self.setup_checks(make_sfo(title_id='CUSA99999'))
-        self.assertTrue(c['param_sfo']['detail'].startswith('this dump is CUSA99999; the project supports only'))
+        self.assertFalse(c['param_sfo']['ok'])
+        self.assertEqual(c['param_sfo']['detail'], 'this dump is CUSA99999, which is not a known Destiny 1 PS4 title')
 
     def test_wrong_update_is_named_and_the_pin_failure_repeats_it(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -797,13 +823,163 @@ class DumpRegion(unittest.TestCase):
         self.assertFalse(c['param_sfo']['ok'])
         self.assertIn('unreadable param.sfo', c['param_sfo']['detail'])
 
-    def test_readiness_check_adds_the_title_to_a_pin_failure(self):
+    def test_readiness_check_names_a_known_region_on_a_pin_failure(self):
         with tempfile.TemporaryDirectory() as tmp:
             lay = Layout(tmp, eboot=b'some other build', sfo=make_sfo(title_id='CUSA00568'))
             r = pwsh(['-File', str(FULL_GAME), '-DryRun', '-Json', '-Profile', str(SESSION_PROFILE), '-Name', 'tester1'], lay.env())
             self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
             text = ' | '.join(json.loads(r.stdout)['problems'])
-            self.assertIn("not build later-56578's pinned image; this dump is CUSA00568 (Europe/Germany)", text)
+            self.assertIn("not build later-56578's pinned image; this dump is CUSA00568 (Europe/Germany); its executable differs", text)
+
+    def test_readiness_check_adds_the_title_to_a_pin_failure(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = Layout(tmp, eboot=b'some other build', sfo=make_sfo(title_id='CUSA99999'))
+            r = pwsh(['-File', str(FULL_GAME), '-DryRun', '-Json', '-Profile', str(SESSION_PROFILE), '-Name', 'tester1'], lay.env())
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            text = ' | '.join(json.loads(r.stdout)['problems'])
+            self.assertIn("not build later-56578's pinned image; this dump is CUSA99999, which is not a known Destiny 1 PS4 title", text)
+
+class SplitDump(unittest.TestCase):
+    """A dump that came as a base folder and an update (patch) folder: base category gd at VERSION 01.01 / APP_VER 01.00,
+    update category gp at APP_VER 01.33 (the shape of a console dump; synthetic files)."""
+
+    BASE = dict(version='01.01', app_ver='01.00', category='gd')
+    UPDATE = dict(version='01.00', app_ver='01.33', category='gp')
+
+    def build(self, tmp, title, update_name='-UPDATE', update_eboot=EBOOT, update=True):
+        lay = Layout(tmp, eboot=b'an older build, not the pinned one', sfo=make_sfo(title_id=title, **self.BASE))
+        if update:
+            upd = lay.game.parent / (lay.game.name + update_name)
+            (upd / 'sce_sys').mkdir(parents=True)
+            (upd / 'eboot.bin').write_bytes(update_eboot)
+            (upd / 'sce_sys' / 'param.sfo').write_bytes(make_sfo(title_id=title, **self.UPDATE))
+            lay.update = upd
+        return lay
+
+    def checks(self, lay, **env):
+        r = pwsh(['-File', str(TESTER_SETUP), '-Json'], lay.env(**env))
+        return {c['check']: c for c in (json.loads(l) for l in r.stdout.splitlines() if l.startswith('{'))}
+
+    def assert_passes(self, c, title):
+        self.assertTrue(c['game']['ok'], c['game'])
+        self.assertTrue(c['eboot_pin']['ok'], c['eboot_pin'])
+        self.assertTrue(c['param_sfo']['ok'], c['param_sfo'])
+        self.assertIn('%s, update 01.33' % title, c['param_sfo']['detail'])
+        self.assertTrue(c['packages']['ok'], c['packages'])   # the base's packages
+
+    def test_base_with_its_update_beside_it_passes_for_both_regions(self):
+        for title in ('CUSA00219', 'CUSA00568'):
+            for suffix in ('-UPDATE', '-patch'):
+                with tempfile.TemporaryDirectory() as tmp:
+                    c = self.checks(self.build(tmp, title, suffix))
+                    self.assert_passes(c, title)
+                    self.assertIn('split dump', c['param_sfo']['detail'])
+                    self.assertNotIn('rename', c['param_sfo']['detail'].lower())
+
+    def test_update_wins_when_both_update_and_patch_folders_exist(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = self.build(tmp, 'CUSA00568')   # '<base>-UPDATE' has the pinned executable
+            other = lay.game.parent / (lay.game.name + '-patch')
+            (other / 'sce_sys').mkdir(parents=True)
+            (other / 'eboot.bin').write_bytes(b'a stale patch executable')
+            (other / 'sce_sys' / 'param.sfo').write_bytes(make_sfo(title_id='CUSA00568', **self.UPDATE))
+            self.assert_passes(self.checks(lay), 'CUSA00568')
+
+    def test_full_game_readiness_refuses_an_update_without_its_base(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = self.build(tmp, 'CUSA00219')
+            shutil.rmtree(lay.game)
+            r = pwsh(['-File', str(FULL_GAME), '-DryRun', '-Json', '-Profile', str(SESSION_PROFILE), '-Name', 'tester1'], lay.env(D1_GAME=str(lay.update)))
+            self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+            self.assertIn('base folder was not found', ' | '.join(json.loads(r.stdout)['problems']))
+
+    def test_the_update_folder_alone_finds_its_base(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = self.build(tmp, 'CUSA00568')
+            self.assert_passes(self.checks(lay, D1_GAME=str(lay.update)), 'CUSA00568')
+
+    def test_the_update_folder_finds_a_base_that_is_not_named_for_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = self.build(tmp, 'CUSA00219', update_name='-other')
+            c = self.checks(lay, D1_GAME=str(lay.update))
+            self.assert_passes(c, 'CUSA00219')
+            self.assertIn("rename", c['param_sfo']['detail'].lower())
+
+    def test_a_parent_with_one_base_and_one_update_of_any_names_passes_with_the_rename_note(self):
+        for title in ('CUSA00219', 'CUSA00568'):
+            with tempfile.TemporaryDirectory() as tmp:
+                lay = self.build(tmp, title, update_name='-x')
+                parent = Path(tmp) / 'both'
+                parent.mkdir()
+                (parent / 'DUMP_A').mkdir()
+                lay.game.rename(parent / 'basefolder')
+                lay.update.rename(parent / 'patchfolder')
+                c = self.checks(lay, D1_GAME=str(parent))
+                self.assert_passes(c, title)
+                d = c['param_sfo']['detail']
+                self.assertIn("Rename the update folder 'patchfolder' to 'basefolder-UPDATE'", d)
+                self.assertIn('nothing was renamed for you', d)
+                # nothing moved or was created
+                self.assertEqual(sorted(x.name for x in parent.iterdir()), ['DUMP_A', 'basefolder', 'patchfolder'])
+
+    def test_a_merged_dump_still_passes_unchanged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            c = self.checks(Layout(tmp))
+            self.assertTrue(c['eboot_pin']['ok'] and c['param_sfo']['ok'], c)
+            self.assertIn('CUSA00219, update 01.33', c['param_sfo']['detail'])
+            self.assertNotIn('split', c['param_sfo']['detail'])
+
+    def test_a_base_without_its_update_is_named_an_old_update(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            c = self.checks(self.build(tmp, 'CUSA00568', update=False))
+            self.assertFalse(c['param_sfo']['ok'])
+            self.assertEqual(c['param_sfo']['detail'], 'update 01.01, the project needs 01.33')
+            self.assertIn('-UPDATE', c['param_sfo']['fix'])
+            self.assertFalse(c['eboot_pin']['ok'])
+
+    def test_an_update_with_another_executable_fails_the_pin(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            c = self.checks(self.build(tmp, 'CUSA00568', update_eboot=b'a different update executable'))
+            self.assertTrue(c['param_sfo']['ok'], c['param_sfo'])
+            self.assertFalse(c['eboot_pin']['ok'])
+            self.assertIn('CUSA00568 (Europe/Germany)', c['eboot_pin']['detail'])
+
+    def test_an_update_alone_without_a_base_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = self.build(tmp, 'CUSA00219')
+            shutil.rmtree(lay.game)
+            c = self.checks(lay, D1_GAME=str(lay.update))
+            self.assertFalse(c['param_sfo']['ok'])
+            self.assertIn('base folder was not found', c['param_sfo']['detail'])
+
+    def test_contained_boot_reads_the_update_and_launches_the_base(self):
+        # The boot script needs the lab firewall, so this reads its text: the pin and param.sfo come from the resolved
+        # (update) folder, the emulator's -g gets the base eboot, and an update not named for the emulator refuses the launch.
+        text = BOOT.read_text(encoding='utf-8')
+        self.assertIn('Resolve-D1Dump (Get-D1Path Game)', text)
+        self.assertIn(r"$sfo = Join-Path $pinDir 'sce_sys\param.sfo'", text)
+        self.assertIn('Get-Item -LiteralPath $pinEboot', text)
+        self.assertIn("'-g', \"`\"$launch`\"\"", text)
+        self.assertIn("Check 'update folder named for the emulator' $false", text)
+        r = pwsh(['-Command', "$e = $null; [void][Management.Automation.Language.Parser]::ParseFile('%s', [ref]$null, [ref]$e); $e.Count" % BOOT], dict(os.environ))
+        self.assertEqual(r.stdout.strip(), '0', r.stdout + r.stderr)
+
+    def test_make_manifest_reads_the_update_eboot_and_the_base_packages(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = Layout(tmp, elf=None, manifest=None)
+            # same split shape, with the pinned executable in the update only
+            base, upd = lay.game, lay.game.parent / (lay.game.name + '-UPDATE')
+            (upd / 'sce_sys').mkdir(parents=True)
+            (upd / 'sce_sys' / 'param.sfo').write_bytes(make_sfo(**self.UPDATE))
+            (upd / 'eboot.bin').write_bytes(EBOOT)
+            (base / 'eboot.bin').write_bytes(b'older')
+            (base / 'sce_sys' / 'param.sfo').write_bytes(make_sfo(**self.BASE))
+            stub, payload = TesterSetup.make_stub(self, tmp, MANIFEST)
+            r = pwsh(['-File', str(TESTER_SETUP), '-MakeManifest', '-PkgExe', str(stub)], lay.env(D1_STUB_PAYLOAD=str(payload)))
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual(lay.elf.read_bytes(), ELF)           # unwrapped from the update's eboot.bin
+            args = Path(str(lay.manifest) + '.new.args').read_text().strip()
+            self.assertIn(str(base / 'packages'), args)   # the base's packages, not the update folder
 
 
 if __name__ == '__main__':

@@ -215,6 +215,9 @@ void loadBoxes() {
     setBox(w.game, toBackslashes(game));
 }
 
+// The rename fix of the last picked split dump whose update folder is not named for the emulator (empty otherwise); shown as the message.
+std::string g_pickNote;
+
 // Validates the boxes and writes paths.json. Returns "" on success, else what is wrong.
 std::wstring savePaths() {
     const std::wstring dataRoot = widen(d1l::cleanPathInput(narrow(boxText(w.data))));
@@ -222,6 +225,7 @@ std::wstring savePaths() {
     if (!std::filesystem::path(dataRoot).is_absolute()) return L"Give the full path of the data folder (for example D:/D1Reimagined), not a relative one.";
     const d1l::DumpPick pick = d1l::pickDumpFolderText(narrow(boxText(w.game)));
     if (!pick.ok) return widen(pick.error);
+    g_pickNote = pick.note;
     const std::wstring file = pathsJsonFile();
     if (file.empty()) return L"%APPDATA% is not set, so paths.json cannot be written.";
     std::string existing;
@@ -414,7 +418,7 @@ void checkNow() {
         setStatus(L"Fix the folder, then press Check again.");
         return;
     }
-    w.message.clear();
+    w.message = g_pickNote;
     run(Job::Check, L"Checking\x2026");
 }
 
@@ -431,7 +435,7 @@ void startPrepare(const wchar_t* status) {
         setStatus(L"Fix the folder, then try again.");
         return;
     }
-    w.message.clear();
+    w.message = g_pickNote;
     run(Job::Prepare, status);
 }
 
@@ -469,6 +473,7 @@ Summary summary() {
         s.passed = static_cast<int>(d1l::passedCount(last.checks));
         for (const d1l::CheckResult& c : last.checks) {
             if (!c.ok) s.failed.push_back(d1l::plainCheckLabel(c.id));
+            if (c.ok && c.id == "param_sfo") s.dumpTitleId = d1l::titleIdFromParamSfoDetail(c.detail);
         }
         s.state = d1l::allChecksPassed(last.checks, last.exitCode) ? Summary::State::Complete : Summary::State::Needed;
     } else if (last.problem == Summary::Problem::ScriptMissing) {
@@ -710,7 +715,7 @@ bool afterFrame(HWND parent) {
     if (what == 1) {
         if (const std::wstring p = browse(parent, L"Choose the data folder (game data and run files are kept here)"); !p.empty()) setBox(w.data, p);
     } else {
-        if (const std::wstring p = browse(parent, L"Choose your game dump: the CUSA00219 folder, or the folder that contains it"); !p.empty()) {
+        if (const std::wstring p = browse(parent, L"Choose your game dump: the title folder (such as CUSA00219), or the folder that contains it"); !p.empty()) {
             setBox(w.game, p);
             if (d1l::pickDumpFolderText(narrow(p)).ok && !w.busy) useGame(p);  // a usable dump: save, check, prepare the data when needed
         }
@@ -926,7 +931,7 @@ bool draw(ImVec2 size) {
     y += S(30 + 30);
     y += drawText(dl, fonts.sg700, 44, ImVec2(x0, y), colour::text, "Let's get your game ready", leftW) + S(10);
     y += drawText(dl, fonts.inter400, 15.5f, ImVec2(x0, y), colour::secondary,
-                  "Point the launcher at your own dump of Destiny (US CUSA00219, update 01.33). Nothing from your dump ever leaves this PC.",
+                  "Point the launcher at your own dump of Destiny (update 01.33; US or a region whose executable matches). Nothing from your dump ever leaves this PC.",
                   leftW) + S(26);
 
     labelledInput("Game dump", "##game", w.game, x0, y, leftW, 2, !w.busy);

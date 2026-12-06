@@ -125,21 +125,28 @@ foreach ($pl in $places) {
 $entry = $null
 try { $entry = (Get-D1BuildRegistry).Entry } catch { }
 $candidates = [Collections.Generic.List[object]]::new()
-foreach ($dir in $found) {
+$seenBase = [Collections.Generic.HashSet[string]]::new()
+foreach ($found1 in $found) {
+    # A split dump (base folder + update folder) is one dump: the candidate is the base, read through the update (Resolve-D1Dump).
+    $dumpInfo = try { Resolve-D1Dump $found1 } catch { $null }
+    $dir = if ($dumpInfo -and $dumpInfo.Base) { [string]$dumpInfo.Base } else { $found1 }
+    if (-not $seenBase.Add($dir.ToLowerInvariant())) { continue }
+    $readDir = if ($dumpInfo -and $dumpInfo.EbootDir) { [string]$dumpInfo.EbootDir } else { $dir }
     $supported = $false; $reason = ''; $region = 'unknown'; $titleId = ''; $version = ''
     try {
-        $sfo = Read-D1Sfo (Join-Path $dir 'sce_sys\param.sfo')
-        $titleId = [string]$sfo.TitleId; $version = [string]$sfo.Version
-        if ($sfo.Ok -and $sfo.TitleId -and $script:D1KnownTitles.ContainsKey([string]$sfo.TitleId)) { $region = $script:D1KnownTitles[[string]$sfo.TitleId] }
+        $sfo = Read-D1Sfo (Join-Path $readDir 'sce_sys\param.sfo')
+        $titleId = [string]$sfo.TitleId; $version = Get-D1UpdateLevel $sfo
+        if ($sfo.Ok -and $sfo.TitleId -and $script:D1KnownTitles.Contains([string]$sfo.TitleId)) { $region = $script:D1KnownTitles[[string]$sfo.TitleId] }
         if (-not $sfo.Ok) { $reason = $sfo.Error }
+        elseif ($dumpInfo -and $dumpInfo.Kind -eq 'update-only') { $reason = $dumpInfo.Error }
         elseif (-not $entry) { $reason = 'no build registry entry to compare with' }
         else {
-            $mm = Get-D1DumpMismatch (Join-Path $dir 'sce_sys\param.sfo') $entry
+            $mm = Get-D1DumpMismatch (Join-Path $readDir 'sce_sys\param.sfo') $entry
             if ($mm) { $reason = $mm.Detail }
             else {
                 # The title and update match: the eboot's size is the cheap check, its hash only when the size fits and
                 # there is time left (the hash counts against the same budget as the search; "supported": null = not verified).
-                $eb = Join-Path $dir 'eboot.bin'
+                $eb = Join-Path $readDir 'eboot.bin'
                 $len = (Get-Item -LiteralPath $eb).Length
                 if ($entry.launch_bytes -and $len -ne $entry.launch_bytes) { $reason = "eboot.bin is $len bytes, not the supported build's image" }
                 elseif ($entry.launch_sha256 -and $deadline.Elapsed.TotalSeconds -gt $(if ($VerifyBudgetSeconds -ge 0) { $VerifyBudgetSeconds } else { $limit.TotalSeconds })) { $supported = $null; $reason = 'not verified (time limit)'; $script:timedOut = $true }
@@ -148,7 +155,8 @@ foreach ($dir in $found) {
             }
         }
     } catch { $supported = $false; $reason = 'could not read this dump (eboot.bin or param.sfo is unreadable)' }
-    if ($supported -eq $false -and $region -ne 'US' -and $region -ne 'unknown') { $reason = $reason.TrimEnd('.') + '. See docs/REGIONS.md for other regions.' }
+    if ($supported -eq $false -and $region -ne 'US' -and $region -ne 'unknown') { $reason = "$titleId ($region): " + $reason.TrimEnd('.') + '. See docs/REGIONS.md for other regions.' }
+    if ($supported -and $dumpInfo -and $dumpInfo.Kind -eq 'split' -and $dumpInfo.Note) { $reason = $dumpInfo.Fix }
     $candidates.Add([ordered]@{
         path = $dir; title_id = $titleId; version = $version; region = $region
         supported = $supported; reason = $reason.Trim()

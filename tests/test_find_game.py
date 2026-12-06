@@ -64,8 +64,13 @@ class FindGame(unittest.TestCase):
         self.assertFalse(out['timed_out'])
         self.assertEqual(len(out['searched']), 1)
 
-    def test_other_regions_and_updates_are_listed_with_a_reason(self):
+    def test_a_known_region_with_the_supported_executable_is_supported(self):
         make_dump(self.tree / 'eu', sfo=make_sfo(title_id='CUSA00568'))
+        c = self.find(self.tree)['candidates'][0]
+        self.assertEqual((c['title_id'], c['region'], c['supported'], c['reason']), ('CUSA00568', 'Europe/Germany', True, ''))
+
+    def test_other_regions_and_updates_are_listed_with_a_reason(self):
+        make_dump(self.tree / 'eu', eboot=b'another executable', sfo=make_sfo(title_id='CUSA00568'))
         make_dump(self.tree / 'old', sfo=make_sfo(version='01.29'))
         make_dump(self.tree / 'us')
         out = self.find(self.tree)
@@ -119,7 +124,7 @@ class FindGame(unittest.TestCase):
 
     def test_hashing_past_the_budget_gives_an_unverified_candidate(self):
         make_dump(self.tree / 'us')
-        make_dump(self.tree / 'eu', sfo=make_sfo(title_id='CUSA00568'))
+        make_dump(self.tree / 'eu', sfo=make_sfo(title_id='CUSA99999'))
         out = self.find(self.tree, extra=['-VerifyBudgetSeconds', '0'])
         by = {Path(c['path']).name: c for c in out['candidates']}
         self.assertIsNone(by['us']['supported'])
@@ -149,6 +154,31 @@ class FindGame(unittest.TestCase):
     def test_a_missing_root_is_skipped_and_nothing_found_is_an_empty_list(self):
         out = self.find(self.tree / 'nowhere')
         self.assertEqual((out['candidates'], out['searched'], out['timed_out']), ([], [], False))
+
+    def split(self, title, update_name='-UPDATE', update_packages=False):
+        base = make_dump(self.tree / 'games' / title, eboot=b'older build', sfo=make_sfo(title_id=title, version='01.01', app_ver='01.00', category='gd'))
+        upd = make_dump(self.tree / 'games' / (title + update_name), sfo=make_sfo(title_id=title, version='01.00', app_ver='01.33', category='gp'),
+                        packages=update_packages)
+        return base, upd
+
+    def test_a_split_dump_is_one_supported_candidate_for_both_regions(self):
+        for title in ('CUSA00219', 'CUSA00568'):
+            for packages in (False, True):
+                with self.subTest(title=title, update_has_packages=packages):
+                    shutil.rmtree(self.tree / 'games', ignore_errors=True)
+                    base, _ = self.split(title, update_packages=packages)
+                    out = self.find(self.tree)
+                    self.assertEqual(len(out['candidates']), 1, out)
+                    c = out['candidates'][0]
+                    self.assertEqual((c['title_id'], c['version'], c['supported'], c['reason']), (title, '01.33', True, ''))
+                    self.assertEqual(Path(c['path']).name, title)   # the base: the folder the emulator is pointed at
+
+    def test_a_split_dump_whose_update_is_not_named_for_the_emulator_is_supported_with_the_rename(self):
+        self.split('CUSA00568', update_name='_patch_folder')
+        c = self.find(self.tree)['candidates'][0]
+        self.assertTrue(c['supported'])
+        self.assertIn("Rename the update folder 'CUSA00568_patch_folder' to 'CUSA00568-UPDATE'", c['reason'])
+
 
     def test_the_tester_setup_script_delegates_with_find_game(self):
         make_dump(self.tree / 'dump')

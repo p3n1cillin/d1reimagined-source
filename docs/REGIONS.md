@@ -1,8 +1,10 @@
 # Other regions
 
-D1 Reimagined supports one build today: **US CUSA00219, update 01.33, build `56578.17.04.12.1251.evil`**.
-We want every region. Whether yours works depends on one question: is your region's executable the same
-build? One script answers it, and its output is safe to paste.
+D1 Reimagined supports one build today: **update 01.33, build `56578.17.04.12.1251.evil`**, confirmed with the US
+release (CUSA00219). We want every region. A region works when its executable is that build, and tester setup checks
+exactly that (the executable's size and SHA-256), not the title id. The title ids it knows are listed below; an id it
+does not know is refused. One script tells you whether your region's executable is the same build, and its output is
+safe to paste.
 
 ## Known so far
 
@@ -10,12 +12,22 @@ build? One script answers it, and its output is safe to paste.
 |---|---|---|
 | US | CUSA00219 | supported (update 01.33, build 56578); [PlayStation Store](https://store.playstation.com/en-us/product/UP0002-CUSA00219_00-DESTINYVANGUARD0) |
 | Asia, English | CUSA00219 | the Asia English edition ("Destiny: The Collection (English Ver.)") is listed under the same title id: [PlayStation Store](https://store.playstation.com/en-hk/product/UP0002-CUSA00219_00-ASIAOLLECTION001); not yet compared |
-| Europe | CUSA00568 | [PlayStation Store](https://store.playstation.com/en-om/product/EP0002-CUSA00568_00-DSTCOLLECTION001) (content id EP0002-CUSA00568); not yet compared |
-| Japan | unknown | not yet compared |
+| Europe | CUSA00568 | [PlayStation Store](https://store.playstation.com/en-om/product/EP0002-CUSA00568_00-DSTCOLLECTION001) (content id EP0002-CUSA00568); the final update 01.33 has the same executable as the US build (confirmed from a tester's `d1-dump-id` report, 5 Dec); needs the emulator region change before it runs |
+| Japan | CUSA01000 | content id JP9200-CUSA01000_00-DESTINYTHEGAME01 (public [ORBISPatches](https://orbispatches.com/CUSA01000) listing); setup and the emulator accept the title, and the executable check decides: if its update 01.33 is the same executable as the US and EU ones, it runs; not yet compared with a dump |
+
+A dump that came as a base folder and an update (patch) folder is supported (see [TESTING.md](TESTING.md)): the base
+holds the original files (category `gd`, VERSION 01.01, APP_VER 01.00 for Europe) and the update the final ones
+(category `gp`, APP_VER 01.33). A Europe tester's report showed the base's executable is an older build (`41375.14.07.03.1501.live`,
+not supported) while the update's executable is byte-identical to the supported US build (build 56578), so for a split dump
+the update's `eboot.bin` is the one that counts. `d1-dump-id.ps1` prints a `pair:` line when it sees both folders.
+
+The emulator is a separate step: the emulator fork gates on the game's serial, so a region other than the US one also
+needs the emulator updated before it can start, even when setup accepts the dump.
 
 ## What to run
 
-You need a PS4 dump of your own copy (the `CUSAxxxxx` folder, or its parent) and PowerShell 7.3 or newer:
+You need a PS4 dump of your own copy (the `CUSAxxxxx` folder, or its parent; for a base + update dump, either folder or the
+parent holding both) and PowerShell 7.3 or newer:
 
 ```powershell
 pwsh tools\ps4_setup\d1-dump-id.ps1 -Dump <your dump folder>
@@ -43,5 +55,12 @@ compared; the report says so, and you can still send it.
 
 Open a [region report](https://github.com/p3n1cillin/d1reimagined-source/issues/new?template=region-report.yml)
 and paste the output, or paste it in the Discord help forum. Your PS4's firmware version is not needed.
-If the verdict is "same build as the supported US build", your region should already work with the tester
-release ([docs/TESTING.md](TESTING.md)). Otherwise the report tells us what differs.
+If the verdict is "same build as the supported US build", setup accepts your dump (its executable is the
+supported build); the emulator also has to accept your region's serial (see above). Otherwise the report tells us what
+differs. The report also names the region of a known title id.
+
+## TODO
+
+- Emulator fork: the change to gate on any known Destiny 1 serial (`Core::IsDestiny1Serial`, fork branch
+  `d1-region-serials`) is in review. Until it is merged and deployed, other regions do not start; nothing here claims
+  Europe runs.

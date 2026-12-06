@@ -397,12 +397,14 @@ if ($registry) {
     if ($null -eq $entry) { Problem "the build registry has no build '$buildId'" }
     else {
         # Tester mode: the tester's own dump (D1_GAME) and the manifest file (D1_MANIFEST), checked against the same pins.
-        $eboot = if ($Tester) { Join-Path (Get-D1Path Game) 'eboot.bin' } else { Join-Path $loc.WORKSPACE $entry.launch }
+        if ($Tester) { $dumpInfo = Resolve-D1Dump (Get-D1Path Game); if ($dumpInfo.Kind -eq 'update-only') { Problem $dumpInfo.Error } }
+        $eboot = if ($Tester) { Join-Path (Get-D1EbootDir (Get-D1Path Game)) 'eboot.bin' } else { Join-Path $loc.WORKSPACE $entry.launch }
         $ok = Test-Path -LiteralPath $eboot -PathType Leaf
         $pin = if ($ok) { $i = Get-Item -LiteralPath $eboot; $i.Length -eq $entry.launch_bytes -and (Get-FileHash -LiteralPath $eboot).Hash.ToLowerInvariant() -eq $entry.launch_sha256 } else { $false }
         $sfo = Join-Path (Split-Path $eboot) 'sce_sys/param.sfo'
         $dumpMismatch = if ($Tester -and (Test-Path -LiteralPath $sfo -PathType Leaf)) { Get-D1DumpMismatch $sfo $entry } else { $null }
-        Need 'eboot' $eboot ($ok -and $pin) $(if (-not $ok) { "build $buildId" } elseif (-not $pin) { "not build $buildId's pinned image$(if ($dumpMismatch) { "; $($dumpMismatch.Hint)" })" } else { "build $buildId ($($entry.build_label)), pin ok" })
+        $regionNote = if ($Tester -and (Test-Path -LiteralPath $sfo -PathType Leaf)) { Get-D1RegionNote $sfo $entry } else { $null }
+        Need 'eboot' $eboot ($ok -and $pin) $(if (-not $ok) { "build $buildId" } elseif (-not $pin) { "not build $buildId's pinned image$(if ($dumpMismatch) { "; $($dumpMismatch.Hint)" } elseif ($regionNote) { "; $regionNote" })" } else { "build $buildId ($($entry.build_label)), pin ok" })
         Need 'content (param.sfo beside the eboot)' $sfo (Test-Path -LiteralPath $sfo -PathType Leaf)
         $man = if ($Tester) { Get-D1ManifestPath } else { Join-Path $loc.WORKSPACE $entry.manifest }
         $mok = Test-Path -LiteralPath $man -PathType Leaf

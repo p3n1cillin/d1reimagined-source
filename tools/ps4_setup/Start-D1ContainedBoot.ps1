@@ -116,6 +116,7 @@ $StartGraceSeconds = $resolved.Value; if ($resolved.Note) { $envNotes += $resolv
 # (-i): patches are address-specific. Evidence stays in private staging.
 
 . "$PSScriptRoot\D1Paths.ps1"
+. "$PSScriptRoot\D1Sfo.ps1"
 $Tester = (-not $Repo) -and (Test-D1TesterMode)
 if (-not $Repo -and -not $Tester) { $Repo = Get-D1Path Workspace }
 # Prebuilt servers (D1_SERVER_BIN) are used unless -ServerBin names a folder.
@@ -159,7 +160,12 @@ if ($registry.schema -ne 1) { throw 'Unsupported build registry schema' }
 if (-not $Build) { $Build = if ($env:D1_BUILD) { $env:D1_BUILD } else { $registry.default } }
 $entry = $registry.builds.$Build
 if ($null -eq $entry) { throw "Unknown build: $Build" }
-$launch = if ($Tester) { Join-Path (Get-D1Path Game) 'eboot.bin' } else { Join-Path $Repo $entry.launch }
+# A split dump (base folder + update folder, Resolve-D1Dump): the emulator is pointed at the BASE eboot.bin and overlays the update
+# from <base>-UPDATE / <base>-patch; the pin and param.sfo checks read the update's files (the final executable).
+$dumpInfo = if ($Tester) { Resolve-D1Dump (Get-D1Path Game) } else { $null }
+$launch = if ($Tester) { Join-Path $(if ($dumpInfo.Base) { $dumpInfo.Base } else { Get-D1Path Game }) 'eboot.bin' } else { Join-Path $Repo $entry.launch }
+$pinDir = if ($Tester -and $dumpInfo.EbootDir) { $dumpInfo.EbootDir } else { Split-Path $launch }
+$pinEboot = Join-Path $pinDir 'eboot.bin'
 if (-not $Manifest) { $Manifest = if ($Tester) { Get-D1ManifestPath } else { Join-Path $Repo $entry.manifest } }
 $stamp = (Get-Date).ToUniversalTime().ToString('yyyyMMdd-HHmmss')
 $out = if ($OutDir) { $OutDir } elseif ($Tester) { Join-Path (Get-D1Path Staging) "contained-boot\$stamp-$Name" } else { Join-Path $Repo "cfw-staging\contained-boot\$stamp-$Name" }
@@ -202,10 +208,12 @@ $running = @(Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Proce
 Check 'no emulator already running' ($running.Count -eq 0) (@($running.Id) -join ' ')
 
 # -- inputs ---------------------------------------------------------------------------------------
-$launchItem = Get-Item -LiteralPath $launch
-$launchSha = (Get-FileHash -LiteralPath $launch).Hash.ToLowerInvariant()
+if ($Tester -and $dumpInfo.Kind -eq 'update-only') { Check 'base folder found for the update' $false $dumpInfo.Error }
+if ($Tester -and $dumpInfo.Kind -eq 'split' -and -not $dumpInfo.Conventional) { Check 'update folder named for the emulator' $false "$($dumpInfo.Note). $($dumpInfo.Fix)" }
+$launchItem = Get-Item -LiteralPath $pinEboot
+$launchSha = (Get-FileHash -LiteralPath $pinEboot).Hash.ToLowerInvariant()
 Check "launch executable is build $Build" ($launchItem.Length -eq $entry.launch_bytes -and $launchSha -eq $entry.launch_sha256) "$($launchItem.Length) $launchSha"
-$sfo = Join-Path (Split-Path $launch) 'sce_sys\param.sfo'
+$sfo = Join-Path $pinDir 'sce_sys\param.sfo'
 Check 'param.sfo beside the executable' (Test-Path -LiteralPath $sfo) $sfo
 $manifestItem = Get-Item -LiteralPath $Manifest -ErrorAction SilentlyContinue
 $manifestSha = if ($manifestItem) { (Get-FileHash -LiteralPath $Manifest).Hash.ToLowerInvariant() } else { $null }
