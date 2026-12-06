@@ -552,6 +552,12 @@ void advanceGuided() {
     case d1l::GuidedDo::NeedsRelease:
         stopGuided(3, L"Something that should come with this release is missing. Download the release again, or save a bug report.");
         break;
+    case d1l::GuidedDo::StepFailed:
+        // The note under the status (kept as the message) says what happened (bug report saves it). UAC is never asked again here.
+        if (w.message.empty()) w.message = "A step ended without any results, so setup stopped instead of trying again.";
+        stopGuided(w.prog.networkTried ? 2 : w.prog.prepareTried ? 1 : 0,
+                   L"Setup stopped because a step did not finish. Read the message above, then press Set up everything to try again.");
+        break;
     }
 }
 
@@ -776,6 +782,7 @@ void onWorkerDone() {
     w.view = View::Checks;
     if (!j.warning.empty()) w.message += std::string(w.message.empty() ? "" : "\n") + narrow(j.warning);
     if (j.networkLeftRunning) w.networkLeftRunning = true;
+    if (w.guided && !j.note.empty()) w.prog.failed = true;  // timeout, no results, declined UAC, script error: the guided run stops and shows the note
     const bool prepareNext = w.autoPrepare && j.job == Job::Check && j.note.empty() &&
                              d1l::nextStepFor(j.checks, !w.pwsh.empty()) == d1l::NextStep::PrepareData;
     w.autoPrepare = false;

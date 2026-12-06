@@ -97,6 +97,7 @@ struct Modal {
     bool copyable = false;
     float scroll = 0.0f;
     bool copied = false;
+    int openedFrame = -1;  // Enter/Esc that opened or confirmed something on this frame must not also dismiss the dialog
 } m;
 }  // namespace
 
@@ -109,6 +110,7 @@ void modalShow(const std::string& title, const std::string& body, std::vector<Mo
     if (m.buttons.empty()) m.buttons.push_back({"OK", 1, true});
     m.kind = kind;
     m.copyable = copyable;
+    m.openedFrame = ImGui::GetFrameCount();
 }
 
 bool modalOpen() { return m.open; }
@@ -197,7 +199,8 @@ int modalDraw(ImVec2 size) {
             m.copied = true;
         }
     }
-    if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+    if (ImGui::GetFrameCount() > m.openedFrame &&
+        (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false) || ImGui::IsKeyPressed(ImGuiKey_Escape, false))) {
         pressed = primaryId;
     }
     if (pressed) m.open = false;
