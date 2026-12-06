@@ -21,8 +21,10 @@ holds the original files (category `gd`, VERSION 01.01, APP_VER 01.00 for Europe
 not supported) while the update's executable is byte-identical to the supported US build (build 56578), so for a split dump
 the update's `eboot.bin` is the one that counts. `d1-dump-id.ps1` prints a `pair:` line when it sees both folders.
 
-The emulator is a separate step: the emulator fork gates on the game's serial, so a region other than the US one also
-needs the emulator updated before it can start, even when setup accepts the dump.
+The emulator checks the region too. The emulator fork applies its D1 behaviour to the US, Europe and Japan title ids
+(CUSA00219, CUSA00568, CUSA01000) when the loaded executable passes its build 56578 check (fork PR 30; tester build
+0.1.1 and later). Tester build 0.1.0's emulator knew only the US title id, so a copy from another region ran there
+without the D1 fixes.
 
 ## What to run
 
@@ -56,7 +58,7 @@ compared; the report says so, and you can still send it.
 Open a [region report](https://github.com/p3n1cillin/d1reimagined-source/issues/new?template=region-report.yml)
 and paste the output, or paste it in the Discord help forum. Your PS4's firmware version is not needed.
 If the verdict is "same build as the supported US build", setup accepts your dump (its executable is the
-supported build); the emulator also has to accept your region's serial (see above). Otherwise the report tells us what
+supported build), and the emulator in tester build 0.1.1 or later accepts the US, Europe and Japan title ids (see above). Otherwise the report tells us what
 differs. The report also names the region of a known title id.
 
 ## TODO
