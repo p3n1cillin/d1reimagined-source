@@ -145,6 +145,27 @@ if ($RenameUpdate) {
     try { Rename-Item -LiteralPath $dump.Update -NewName $newName -ErrorAction Stop }
     catch { [Console]::Error.WriteLine("d1-tester-setup -RenameUpdate: could not rename '$($dump.Update)': $($_.Exception.Message)"); exit 1 }
     [Console]::Error.WriteLine("d1-tester-setup -RenameUpdate: renamed '$($dump.Update)' to '$newName'")
+    # The saved game folder may have been the update folder itself: it no longer exists, so point it at the base
+    # (the emulator is pointed at the base anyway). Only the value of "game" changes; the rest of the file stays as it was.
+    $norm = { param($x) [IO.Path]::GetFullPath([string]$x).TrimEnd('\', '/') }
+    $gameRef = $null
+    try { $gameRef = Resolve-D1Path 'Game' } catch { }
+    if ($gameRef -and $gameRef.Path -and (& $norm $gameRef.Path) -ieq (& $norm $dump.Update)) {
+        if ($gameRef.Source -eq 'env') {
+            [Console]::Error.WriteLine("d1-tester-setup -RenameUpdate: D1_GAME still names the old update folder; set D1_GAME to '$($dump.Base)' (the base folder), or to the folder holding both.")
+        } elseif ($gameRef.Source -eq 'config') {
+            $cfg = Get-D1PathConfigFile
+            $raw = [IO.File]::ReadAllText($cfg)
+            $bom = ([IO.File]::ReadAllBytes($cfg) | Select-Object -First 3) -join ',' -eq '239,187,191'
+            $new = ConvertTo-Json -InputObject ($dump.Base -replace '\\', '/') -Compress
+            $re = [regex]'("game"\s*:\s*)"(?:[^"\\]|\\.)*"'
+            if ($re.IsMatch($raw)) {
+                $raw = $re.Replace($raw, [Text.RegularExpressions.MatchEvaluator]{ param($m) $m.Groups[1].Value + $new }, 1)
+                [IO.File]::WriteAllText($cfg, $raw, [Text.UTF8Encoding]::new($bom))
+                [Console]::Error.WriteLine("d1-tester-setup -RenameUpdate: the saved game folder now names the base folder '$($dump.Base)'")
+            }
+        }
+    }
     exit 0
 }
 

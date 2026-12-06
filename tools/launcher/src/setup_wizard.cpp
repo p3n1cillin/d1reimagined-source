@@ -804,6 +804,8 @@ void onWorkerDone() {
         else w.guided = false;
         return;
     }
+    // The rename script moved the saved game folder from the update folder to the base (paths.json); show that, so the next save keeps it.
+    if (j.job == Job::RenameUpdate && j.note.empty()) loadBoxes();
     w.checks = j.checks;
     w.view = View::Checks;
     if (!j.warning.empty()) w.message += std::string(w.message.empty() ? "" : "\n") + narrow(j.warning);
