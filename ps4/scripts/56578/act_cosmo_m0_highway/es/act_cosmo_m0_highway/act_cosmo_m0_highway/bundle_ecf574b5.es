@@ -4,9 +4,9 @@
 # es\act_cosmo_m0_highway\act_cosmo_m0_highway\bundle_ecf574b5.es
 #
 # The highway: the bundle 0xecf574b5 (slice set 112; no name found for it). Written: the 22 pigeon
-# objects, which one run of the live capture shows change on the entry to slice 112. Not written:
-# the ghost objects and performance, the ghost squad, the four triggers (the bubble and a-b
-# triggers) and the rest: that run does not show them change.
+# objects, which one run of the live capture (Xbox 360, build 51539) shows change on the entry to
+# slice 112. Not written: the ghost objects and performance, the ghost squad, the four triggers
+# (the bubble and a-b triggers) and the rest: that run does not show them change.
 
 @activity_bundle(0xecf574b5)
 object pigeon_1

@@ -4,12 +4,12 @@
 # es\act_cosmo_m0_highway\act_cosmo_m0_highway\bundle_9243dffb.es
 #
 # The graveyard: the bundle 0x9243dffb (slice set 96; no name found for it). Written: the six
-# squads one run of the live capture shows change after the party enters slice 96, in that order:
-# the first drop, the sniper, the second drop and its b squad, the upgrade squad and the exit
-# shanks. Not written: the six squads that never change in that run (the four dropships, the tank
-# dropship and the drop-down), the ketch objects, the signal flare, the gantry, the ten triggers,
-# the skiff passenger, the objective and the cinematic: that run does not show them change or
-# nothing says what places them.
+# squads one run of the live capture (Xbox 360, build 51539) shows change after the party enters
+# slice 96, in that order: the first drop, the sniper, the second drop and its b squad, the
+# upgrade squad and the exit shanks. Not written: the six squads that never change in that run
+# (the four dropships, the tank dropship and the drop-down), the ketch objects, the signal flare,
+# the gantry, the ten triggers, the skiff passenger, the objective and the cinematic: that run
+# does not show them change or nothing says what places them.
 
 @activity_bundle(0x9243dffb)
 bool graveyard_done = false

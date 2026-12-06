@@ -24,9 +24,9 @@
 #
 # The encounters are the mission's own bundles; none has a name found, so each is a file named for
 # its group id. Which phase and objective a squad belongs to is ours; that one run of the live
-# capture serves it, and in which order, is capture (see the README). The dialogue and music
-# bundle (0x3c2f5ed5) and the other slice bundles (public or shared with other worlds) are not
-# written.
+# capture (Xbox 360, build 51539) serves it, and in which order, is from that run of the live
+# capture (Xbox 360, build 51539) (see the README). The dialogue and music bundle (0x3c2f5ed5) and
+# the other slice bundles (public or shared with other worlds) are not written.
 
 @activity_bundle("act_cosmo_m0_highway")
 # The regions are the slice sets' own (FNV-1 of the names equals the region hashes: highway is
@@ -35,8 +35,8 @@
 # capture) shows the party enter slice 113 first and then move 112, 24, 96, 104, 105 (the
 # completion). A phase's region here is the slice its first objective is served in: the first two
 # phases in highway, the walk to the graveyard in breach (24), the graveyard phase in graveyard
-# (96) and the hangar phases in hangar (104). The capture is of one run: it gives the order and
-# the slices, not timings, and no timing is taken from it.
+# (96) and the hangar phases in hangar (104). The live capture (Xbox 360, build 51539) is of one
+# run: it gives the order and the slices, not timings, and no timing is taken from it.
 # slices: one run of the live capture (Xbox 360, build 51539); test targets, not constants
 @activity("act_cosmo_m0_highway")
 @start_slice("highway", "cosmo_m0_phase00_highway_intro")

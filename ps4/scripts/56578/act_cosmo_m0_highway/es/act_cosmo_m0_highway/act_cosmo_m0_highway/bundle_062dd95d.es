@@ -4,13 +4,13 @@
 # es\act_cosmo_m0_highway\act_cosmo_m0_highway\bundle_062dd95d.es
 #
 # The hangar: the bundle 0x062dd95d (slice set 104; no name found for it). Written: the eight
-# squads one run of the live capture shows change, in that order: the gating squad and the three
-# playership squads (slice 104, while the first hangar objective is active), the first and second
-# hangar Fallen squads (slice 104), and the two initial squads (the entry to slice 105); and the
-# mission's placement (obj_placement_m0_m05), which that run shows change as the first hangar
-# objective starts. Not written: the placement's filter, the hangar objective, the gating, exit,
-# ship and wire objects, the four triggers: that run does not show them change or nothing says
-# what places them.
+# squads one run of the live capture (Xbox 360, build 51539) shows change, in that order: the
+# gating squad and the three playership squads (slice 104, while the first hangar objective is
+# active), the first and second hangar Fallen squads (slice 104), and the two initial squads (the
+# entry to slice 105); and the mission's placement (obj_placement_m0_m05), which that run shows
+# change as the first hangar objective starts. Not written: the placement's filter, the hangar
+# objective, the gating, exit, ship and wire objects, the four triggers: that run does not show
+# them change or nothing says what places them.
 
 @activity_bundle(0x062dd95d)
 bool fallen_done = false

@@ -4,13 +4,14 @@
 # es\act_cosmo_m0_highway\act_cosmo_m0_highway\act_cosmo_m0_highway_mission3.esp
 #
 # Phase 3, cosmo_m0_phase01_breach: the wall and the weapon. Two objectives in the order one run
-# of the live capture shows them: obj_investigate_wall (a volume with its own trigger; active in
-# slice 112 and still active as the party enters slice 24) and obj_get_weapon (announced in that
-# run and never shown active: scripted as announced and then done, ours; whether it went active is
-# open). The first is done when its trigger has fired (inferred; in game this wait would stall if
-# the trigger never fires). The weapon object (o_weapon) is created with the second (that run
-# shows it change as the objective is announced). The phase's weapon-cinematic trigger, its gating
-# trigger and volume and the cinematic itself are not written.
+# of the live capture (Xbox 360, build 51539) shows them: obj_investigate_wall (a volume with its
+# own trigger; active in slice 112 and still active as the party enters slice 24) and
+# obj_get_weapon (announced in that run and never shown active: scripted as announced and then
+# done, ours; whether it went active is open). The first is done when its trigger has fired
+# (inferred; in game this wait would stall if the trigger never fires). The weapon object
+# (o_weapon) is created with the second (that run shows it change as the objective is announced).
+# The phase's weapon-cinematic trigger, its gating trigger and volume and the cinematic itself are
+# not written.
 
 act_cosmo_m0_highway_goto obj_investigate_wall
 act_cosmo_m0_highway_goto obj_get_weapon

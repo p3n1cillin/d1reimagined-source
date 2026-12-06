@@ -5,11 +5,12 @@
 #
 # Phase 5, cosmo_m0_phase02_graveyard: the graveyard. One objective, obj_m0_m04 (no trigger of its
 # own), active in slice 96. The graveyard bundle (bundle_9243dffb, served on the entry to slice
-# 96) places its six squads that one run of the live capture shows change (the first drop, the
-# sniper, the second drop and its b squad, the upgrade squad and the exit shanks), in that order,
-# as the objective starts (ours: that the steps are sequential is not observed); the objective is
-# done once they are dead (ours: what counts is not observed). The phase's backup trigger
-# (pt_obj_backup_adv) is declared and not waited on; its object row and nav point are not written.
+# 96) places its six squads that one run of the live capture (Xbox 360, build 51539) shows change
+# (the first drop, the sniper, the second drop and its b squad, the upgrade squad and the exit
+# shanks), in that order, as the objective starts (ours: that the steps are sequential is not
+# observed); the objective is done once they are dead (ours: what counts is not observed). The
+# phase's backup trigger (pt_obj_backup_adv) is declared and not waited on; its object row and nav
+# point are not written.
 
 act_cosmo_m0_highway_objective obj_m0_m04
 encounter_handle bundle_9243dffb

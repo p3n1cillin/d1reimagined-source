@@ -40,7 +40,7 @@ Labels: **row** = a row of the 56578 content export (a name, a type, an index); 
 
 The squad and object rows the scripts place are rows of the 56578 export, in bundles served in one slice set of the world; the bundles the world shares with other worlds or serves publicly are not mission content and are not written.
 
-**No community source was consulted.** Every flow below is read from row names and the capture and is labelled ours or inferred.
+**No community source was consulted.** Every flow below is read from row names and one run of the live capture (Xbox 360, build 51539) and is labelled ours or inferred.
 
 ## Bundle names
 
@@ -58,7 +58,7 @@ The regions `highway` (slice sets 112 and 113), `breach` (24), `graveyard` (96) 
 
 ## Phases and objectives
 
-Order is `capture` except the intro's and the outro's places, which are inferred (above). The objectives of a phase are listed in the order of the phase files (the order one run of the live capture shows them, where it shows them).
+Order is `capture` except the intro's and the outro's places, which are inferred (above). The objectives of a phase are listed in the order of the phase files (the order one run of the live capture (Xbox 360, build 51539) shows them, where it shows them).
 
 | # | Phase row | Region (slice set) | Objectives (row group) | Encounter | The phase |
 |---|---|---|---|---|---|
@@ -86,7 +86,7 @@ The test also checks that every declared member (92 of them) is a row of its bun
 
 ## Not observable (open)
 
-Sequences, music and cinematic playback, trigger conditions, what causes a transition, counters, the objectives one run of the live capture never shows, failure and retry, checkpoints and rewards are in neither the rows nor the capture.
+Sequences, music and cinematic playback, trigger conditions, what causes a transition, counters, the objectives one run of the live capture (Xbox 360, build 51539) never shows, failure and retry, checkpoints and rewards are in neither the rows nor the live capture (Xbox 360, build 51539).
 Open: the go-to-the-hangar objective; whether the weapon objective goes active; the conditions of every trigger; the intro's and the weapon's cinematics; the squads and objects that run never shows change.
 Everything the scripts do about them is ours and labelled so above. Where a section waits on a trigger whose condition is inferred, it would stall in game if the trigger never fires.
 

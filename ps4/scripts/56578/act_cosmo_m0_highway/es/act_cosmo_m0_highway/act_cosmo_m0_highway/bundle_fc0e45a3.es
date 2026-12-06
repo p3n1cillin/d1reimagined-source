@@ -4,14 +4,14 @@
 # es\act_cosmo_m0_highway\act_cosmo_m0_highway\bundle_fc0e45a3.es
 #
 # The breach: the bundle 0xfc0e45a3 (slice set 24; no name found for it). Written: the 16 squads
-# one run of the live capture shows change after the party enters slice 24, in that order: the
-# first Vandal, the third bounce-down, the third left-wall, the fifth drop-down, the first and
-# second Fallen squads, the sixth drop-down, floor and right-wall squads, the seventh drop-down
-# and left-wall squads, the eighth Fallen squad, the second and third garage Vandal squads, the
-# garage melee squad and the garage exit. They are placed one after the other, not waited on
-# (ours). Not written: the 14 squads that never change in that run, the objects (the breach
-# controls, lights, cables, tripwires, grates and chest), the 21 triggers, the sequences and the
-# performances: that run does not show them change or nothing says what places them.
+# one run of the live capture (Xbox 360, build 51539) shows change after the party enters slice
+# 24, in that order: the first Vandal, the third bounce-down, the third left-wall, the fifth
+# drop-down, the first and second Fallen squads, the sixth drop-down, floor and right-wall squads,
+# the seventh drop-down and left-wall squads, the eighth Fallen squad, the second and third garage
+# Vandal squads, the garage melee squad and the garage exit. They are placed one after the other,
+# not waited on (ours). Not written: the 14 squads that never change in that run, the objects (the
+# breach controls, lights, cables, tripwires, grates and chest), the 21 triggers, the sequences
+# and the performances: that run does not show them change or nothing says what places them.
 
 @activity_bundle(0xfc0e45a3)
 bool breach_done = false
