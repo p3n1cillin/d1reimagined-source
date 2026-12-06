@@ -495,6 +495,30 @@ class TesterSetup(unittest.TestCase):
             self.assertIn('--dir', args)
             self.assertIn('packages', args)
 
+    def test_make_manifest_copies_an_already_plain_elf(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = Layout(tmp, manifest=None, elf=None, eboot=ELF)
+            stub, payload = self.make_stub(tmp, MANIFEST)
+            r = self.run_setup(lay, '-Json', '-MakeManifest', '-PkgExe', str(stub), env=lay.env(D1_STUB_PAYLOAD=str(payload)))
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertEqual(lay.elf.read_bytes(), ELF)
+            self.assertFalse(Path(str(lay.elf) + '.new').exists())
+            c = self.checks(r)
+            self.assertTrue(c['eboot_pin']['ok'], c['eboot_pin'])
+            self.assertIn('already a plain ELF', c['eboot_pin']['detail'])
+            self.assertTrue(c['eboot_elf']['ok'])
+
+    def test_plain_elf_dump_passes_eboot_pin_and_the_self_message_is_unchanged(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = Layout(tmp, eboot=ELF, sfo=make_sfo(title_id='CUSA00568'))
+            c = self.checks(self.run_setup(lay, '-Json'))
+            self.assertTrue(c['eboot_pin']['ok'], c['eboot_pin'])
+            self.assertNotIn('region', c['eboot_pin']['detail'])
+        with tempfile.TemporaryDirectory() as tmp:
+            c = self.checks(self.run_setup(Layout(tmp), '-Json'))
+            self.assertTrue(c['eboot_pin']['ok'])
+            self.assertNotIn('plain ELF', c['eboot_pin']['detail'])
+
     def test_make_manifest_refuses_and_deletes_a_mismatch(self):
         with tempfile.TemporaryDirectory() as tmp:
             lay = Layout(tmp, manifest=None, elf=None)

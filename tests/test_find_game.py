@@ -69,6 +69,12 @@ class FindGame(unittest.TestCase):
         c = self.find(self.tree)['candidates'][0]
         self.assertEqual((c['title_id'], c['region'], c['supported'], c['reason']), ('CUSA00568', 'Europe/Germany', True, ''))
 
+    def test_a_plain_elf_eboot_of_the_supported_build_is_supported(self):
+        from test_tester_mode import ELF
+        make_dump(self.tree / 'eu', eboot=ELF, sfo=make_sfo(title_id='CUSA00568'))
+        c = self.find(self.tree)['candidates'][0]
+        self.assertEqual((c['title_id'], c['supported'], c['reason']), ('CUSA00568', True, ''))
+
     def test_other_regions_and_updates_are_listed_with_a_reason(self):
         make_dump(self.tree / 'eu', eboot=b'another executable', sfo=make_sfo(title_id='CUSA00568'))
         make_dump(self.tree / 'old', sfo=make_sfo(version='01.29'))
