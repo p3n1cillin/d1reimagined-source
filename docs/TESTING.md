@@ -12,7 +12,8 @@ before you start.
 ## What you need
 
 - Windows 10 or 11, 64-bit, with a GPU that runs Vulkan.
-- PowerShell 7.3 or newer. Install it with:
+- PowerShell 7.3 or newer. You do not have to install it first: if it is missing, the Setup window shows an
+  **Install PowerShell 7** button (see below). To install it yourself, run:
 
   ```
   winget install --id Microsoft.PowerShell
@@ -30,41 +31,62 @@ before you start.
   `<base folder name>-patch`. You can pick the base, the update, or the folder holding both. If the two folders are named
   otherwise, setup still passes and tells you the exact rename (it never renames anything for you).
 - Plenty of free disk space: the dump, plus the prepared game data the Setup window writes.
-- Administrator rights, once, for the network setup.
+- Administrator rights, once, for the network setup. Windows asks you with its own permission prompt (UAC); the
+  launcher never asks a second time in the same run.
 
 ## Step by step
 
 1. Download `D1Reimagined-tester-<version>.zip` from the GitHub release and unzip it to a folder with a
    short path, on a normal drive (not a network or WSL path). `RELEASE.txt` inside lists the exact source
    and emulator commits and a SHA-256 for every program. `SHA256SUMS.txt` lets you check them.
-2. Run `Destiny.exe`. The first time, with no game dump set, the Setup window opens and looks for your dump by
-   itself (see "Finding your dump" below). The home screen and the Setup window always show **one** button for
-   the next step: **Find your game**, then **Prepare game data**, then **Set up the network (needs admin
-   once)**, then **Play**. Press the filled button.
-3. In the Setup window:
-   1. **Find my game** looks for your dump (below). One supported dump is filled in for you; if several are
-      found you pick one from a short list. You can also fill in the two boxes yourself (use **Browse** or
-      paste a path): the **data folder**, where game data and run files are kept, and **your game dump**, the
-      CUSA00219 folder or the folder that holds it. Choosing a supported dump saves your paths and runs the checks.
-   2. The window runs eleven checks and shows one row each: `pwsh`, `game`,
+2. Run `Destiny.exe`. The first time, with no game dump set, the Setup window opens by itself ("Let's get your
+   game ready"). The home screen has a **Setup** tile and a status pill at the top right ("Setup needed" or "Setup
+   complete") to open it again. Until setup is done, the home screen's main button names the next step: **Find your
+   game**, **Prepare game data**, **Set up the network (needs admin once)** (or **Open Setup** if something that
+   should come with the release is missing), then **Play**.
+3. In the Setup window, press the big button, **Set up everything**. It does four steps in order, and a row of four
+   marks under it shows where it is: **Find your game**, **Prepare game data**, **Set up the network**, **Check
+   everything**. The button reads **Setting up...** while it works.
+   1. **Find your game.** It looks for your dump (see "Finding your dump" below). One supported dump is filled in
+      for you. If several are found, it stops and asks you to pick one from the **Games found** list (press **Use this**).
+   2. **Prepare game data.** It writes two files into your data folder, from your dump: the manifest our servers
+      serve, and the plain ELF unwrapped from your `eboot.bin` (no keys, no decryption; an `eboot.bin` that is already
+      the decrypted ELF of the supported build is accepted and copied). Each is checked against the pinned build, and a
+      file that does not match is deleted. Both files are private to you: never post them. Your dump is not changed.
+      This can take a while: keep the window open. The files are about 30 MB; the window warns when the data
+      folder's drive has less than 1 GB free.
+   3. **Set up the network.** Windows asks for permission once (UAC). Setup waits up to ten minutes for it to
+      finish, then checks again. It adds the virtual network adapter itself; see below for what it changes.
+   4. **Check everything.** It runs the eleven checks and shows one row each: `pwsh`, `game`,
       `eboot_pin`, `param_sfo`, `packages`, `manifest`, `eboot_elf`, `emulator`, `emulator_config`,
-      `servers` and `network`. A failed row says how to fix it. Press **Check again** after
-      each fix. `emulator_config` passes when the emulator has no settings file yet: it is created the
-      first time you press Play. If it fails, press **Play** once (see "What the launcher changes in the
-      emulator's settings" below). If PowerShell 7 is missing, **How to install** shows the `winget` command
-      and the download page.
-   3. **Prepare game data** runs by itself after a supported dump is chosen and `manifest` or `eboot_elf` is
-      missing (you can also press it). It writes two files into
-      your data folder, from your dump: the manifest our servers serve, and the plain ELF unwrapped
-      from your `eboot.bin` (no keys, no decryption; an `eboot.bin` that is already the decrypted ELF of the supported build is accepted and copied). Each is checked against the pinned build, and a
-      file that does not match is deleted. Both files are private to you: never post them. Your dump
-      is not changed. This can take a while; the window stays responsive. The files are about 30 MB; the window
-      warns when the data folder's drive has less than 1 GB free.
-   4. **Set up the network (needs admin once)** appears only when `network` fails. Windows asks for permission
-      (UAC). The window waits up to ten minutes, then checks again. See below for what it changes.
-   5. When every row passes, close the window.
-4. Press **Play (orbit)** or **Mission 1**. The launcher remembers the last one you started and selects it next time. It starts the local servers and the emulator for you.
-   Leave the launcher open while you play. Close the game, then the launcher, when you are done.
+      `servers` and `network`. (`emulator_config` passes when the emulator has no settings file yet: it is created
+      the first time you press Play. If it fails, press **Play** once; see "What the launcher changes in the
+      emulator's settings" below.)
+   5. When every check passes, Setup shows "Everything is ready. Taking you to Play..." and opens the home screen with
+      **Play** selected. The big button reads **Go to Play** if you are still on the Setup screen.
+
+   If PowerShell 7 is missing, the big button reads **Install PowerShell 7** instead. It opens a visible console that
+   runs `winget`, and when that ends, Setup looks for PowerShell 7 again and checks everything by itself. Without
+   `winget` it opens the download page (https://aka.ms/powershell). Then press **Set up everything**.
+
+   If a step fails, setup stops and says why in one plain sentence. It does not try the same step twice in one run
+   and does not ask for administrator rights twice. Fix what it names, then press **Set up everything** again.
+4. If a check fails, the **Checks** panel on the right lists the failing rows first. Each row has one plain sentence,
+   one button that fixes it where the launcher can (**Install PowerShell 7**, **Find my game**, **Choose folder**,
+   **Prepare**, **Set up**) and **Details**, which shows what the script found and its fix text (**Copy** copies
+   it). Passing rows are listed below, one line each. Press **Check again** after a fix of your own.
+5. The manual route still works. Under the big button are the boxes **Game dump** (the CUSA00219 folder, or the
+   folder that holds it) and **Data folder** (where game data and run files are kept), each with **Browse...**, and
+   four single-step buttons: **Find my game**, **Prepare data**, **Set up network** and **Check again**. Use them if
+   **Set up everything** stops, or to choose a dump yourself. Choosing a supported dump saves your paths and runs
+   the checks. **Games found** and **Show checks** switch the right-hand panel between the list of dumps and the
+   checks.
+6. Press **Play** on the **Orbit** or **Mission 1** tile. The launcher remembers the last one you started and
+   selects it next time. It starts the local servers and the emulator for you. Leave the launcher open while you
+   play. Close the game, then the launcher, when you are done.
+
+**Settings** (the gear at the top right, or **Options**) is a screen inside the launcher with three tabs: Display,
+Controls and Keys. **Save** keeps your changes and **Cancel** leaves without saving.
 
 ## What the network setup changes
 
@@ -82,7 +104,7 @@ four things:
   `bin\shadPS4\shadPS4.exe` in the folder you unzipped to, from sending anything to any address except
   10.77.0.0/24. The emulator can only talk to the project's local servers. **If you move the folder or
   unzip a new release somewhere else, the rule no longer matches: undo the old setup first, then run
-  Set up network again.**
+  the network setup again.**
 - **Firewall rules for the release's servers.** The servers run from the release's own `bin\servers` folder,
   and Windows Firewall judges each program by its exact path. For `d1-responder.exe`, `d1-activity-host.exe`
   and `shadnet-server.exe` in that folder (found from the setup script's own location, never from an
@@ -105,10 +127,10 @@ Nothing is sent to the internet by this setup.
 
 If you start a session before running the setup, Windows may show an "allow public and private networks to
 access d1-responder.exe" prompt for a server. Choose **Cancel** (a cancelled prompt leaves a Block rule, which
-the setup removes), then run **Set up network (administrator)**. If you pick Allow instead, the game may
+the setup removes), then press **Set up everything** (or **Set up network**). If you pick Allow instead, the game may
 work, but the rule Windows makes belongs to that folder only. The game shows the error "chicken" (connection
 to the character servers lost) when the servers' ports are blocked. The Setup window's `network` check lists
-a server with no allow rule, or with a block rule, and says to run Set up network again.
+a server with no allow rule, or with a block rule, and says to run the network setup again (**Set up network**).
 
 ### Undo
 
@@ -158,16 +180,18 @@ For the current state see [STATUS.md](STATUS.md) and the [roadmap](../ps4/status
 This route has been tested end to end once: a release zip built by `tools/release/New-TesterRelease.ps1`,
 with a dump checked against the pins and the prebuilt servers, reached orbit on the project's own PC (run
 e2e1, 3 December 2026), using that PC's emulator folder and network setup. Not tested yet: a fresh PC with
-nothing of ours installed, the Setup window itself (its buttons were not pressed), and Mission 1 started
-from a release. The status page's other runs used scripts, not this launcher. Expect setup problems as
+nothing of ours installed, the Setup window itself (its buttons were not pressed; the new **Set up everything**
+flow has not yet been clicked through by a human on a fresh PC), and Mission 1 started from a release. The status page's other runs used scripts, not this launcher. Expect setup problems as
 well as game problems, and report both.
 
 Crashes, stalls and wrong pictures are expected. That is what the report is for.
 
 ## Discord status
 
-The emulator can show "In orbit" or "A Guardian Rises" as your Discord activity. It is on by default
-(`D1_DISCORD=1`). To turn it off, add this line to `launcher.env` and restart the launcher:
+The emulator can show your session on Discord. The header reads "Playing D1 Reimagined", the line under it says
+"In orbit" or "A Guardian Rises", and a picture goes with it. This needs tester build 0.1.3 or later (a build
+without it shows the emulator's own name). It is on by default (`D1_DISCORD=1`); the home screen's footer says
+"Discord status on" or "Discord status off". To turn it off, add this line to `launcher.env` and restart the launcher:
 
 ```
 D1_DISCORD=0
@@ -178,7 +202,7 @@ Discord's "Display current activity" setting must be on to see it. The launcher'
 
 ## Finding your dump
 
-**Find my game** (also `tools\ps4_setup\d1-tester-setup.ps1 -FindGame -Json`, or `d1-find-game.ps1`) looks for a
+**Find my game** (the first step of **Set up everything**; also `tools\ps4_setup\d1-tester-setup.ps1 -FindGame -Json`, or `d1-find-game.ps1`) looks for a
 folder that holds `eboot.bin`, `sce_sys\param.sfo` and `packages\`, to a depth of about three folders, in this order:
 the folder above the unzipped release and the release itself; your Desktop, Downloads and Documents; then the root of every
 fixed or removable drive (network and CD drives are never touched). It skips Windows, Program Files, ProgramData,
