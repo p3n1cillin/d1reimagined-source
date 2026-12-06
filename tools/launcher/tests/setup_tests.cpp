@@ -31,6 +31,29 @@ void makeDump(const fs::path& dir) {
     touch(dir / "eboot.bin");
     touch(dir / "sce_sys" / "param.sfo");
 }
+// A synthetic param.sfo with the three text entries the pick reads (the public SFO layout), no game bytes.
+void writeSfo(const fs::path& dir, const std::string& titleId, const std::string& category) {
+    const std::pair<std::string, std::string> rows[] = {{"CATEGORY", category}, {"TITLE_ID", titleId}};
+    std::string keys, data, ents;
+    const auto le = [](std::string& o, unsigned v, int n) { for (int i = 0; i < n; ++i) o += static_cast<char>((v >> (8 * i)) & 0xFF); };
+    for (const auto& [k, v] : rows) {
+        le(ents, static_cast<unsigned>(keys.size()), 2);
+        le(ents, 0x0204, 2);
+        le(ents, static_cast<unsigned>(v.size() + 1), 4);
+        le(ents, static_cast<unsigned>(v.size() + 1), 4);
+        le(ents, static_cast<unsigned>(data.size()), 4);
+        keys += k + '\0';
+        data += v + '\0';
+    }
+    std::string head("\0PSF", 4);
+    le(head, 0x101, 4);
+    le(head, static_cast<unsigned>(20 + ents.size()), 4);
+    le(head, static_cast<unsigned>(20 + ents.size() + keys.size()), 4);
+    le(head, 2, 4);
+    fs::create_directories(dir / "sce_sys");
+    std::ofstream(dir / "sce_sys" / "param.sfo", std::ios::binary) << head << ents << keys << data;
+    touch(dir / "eboot.bin");
+}
 }  // namespace
 
 int main() {
@@ -56,6 +79,19 @@ int main() {
     EXPECT(p.ok && p.folder == (tmp / "a" / "CUSA00219").generic_string());
     makeDump(tmp / "renamed");  // a folder with eboot.bin, whatever its name
     EXPECT(pickDumpFolder(tmp / "renamed").ok);
+    // Another known region's folder (Europe, CUSA00568) is picked the same way; an unknown id is not a title folder.
+    makeDump(tmp / "eu" / "CUSA00568");
+    p = pickDumpFolder(tmp / "eu");
+    EXPECT(p.ok && p.folder == (tmp / "eu" / "CUSA00568").generic_string());
+    EXPECT(pickDumpFolder(tmp / "eu" / "CUSA00568").ok);
+    makeDump(tmp / "unk" / "CUSA99999");
+    p = pickDumpFolder(tmp / "unk");
+    EXPECT(!p.ok && p.error.find("title folder") != std::string::npos);
+    EXPECT(std::string(knownTitleRegion("CUSA00568")) == "EU" && std::string(knownTitleRegion("cusa00219")) == "US");
+    EXPECT(knownTitleRegion("CUSA99999") == nullptr && knownTitleRegion("") == nullptr);
+    EXPECT(titleIdFromParamSfoDetail("D:/g/CUSA00568/sce_sys/param.sfo (CUSA00568, update 01.33)") == "CUSA00568");
+    EXPECT(titleIdFromParamSfoDetail("f (CUSA00568, update 01.33); split dump: ... Rename the update folder 'b' to 'a-UPDATE' (next to 'a'); nothing was renamed for you.") == "CUSA00568");
+    EXPECT(titleIdFromParamSfoDetail("x (CUSA99999, update 01.33)").empty() && titleIdFromParamSfoDetail("no parens").empty());
     // Parent with none, with two, and an incomplete one.
     fs::create_directories(tmp / "empty");
     p = pickDumpFolder(tmp / "empty");
@@ -74,6 +110,49 @@ int main() {
     EXPECT(!p.ok && p.error.find("eboot.bin") != std::string::npos);
     EXPECT(!pickDumpFolder(tmp / "does-not-exist").ok);
     EXPECT(!pickDumpFolder(fs::path()).ok);
+
+    // Split dumps (base category gd + update category gp, as a console dump comes), both regions.
+    for (const char* title : {"CUSA00219", "CUSA00568"}) {
+        const fs::path root = tmp / "split" / title;
+        for (const char* suffix : {"-UPDATE", "-patch"}) {
+            const fs::path r = root / suffix;
+            writeSfo(r / title, title, "gd");
+            writeSfo(r / (std::string(title) + suffix), title, "gp");
+            const std::string base = (r / title).generic_string(), upd = (r / (std::string(title) + suffix)).generic_string();
+            // (b) the base, and its parent
+            p = pickDumpFolder(r / title);
+            EXPECT(p.ok && p.folder == base && p.update == upd && p.note.empty());
+            p = pickDumpFolder(r);
+            EXPECT(p.ok && p.folder == base && p.update == upd && p.note.empty());
+            // (c) the update folder itself finds its base
+            p = pickDumpFolder(r / (std::string(title) + suffix));
+            EXPECT(p.ok && p.folder == base && p.update == upd && p.note.empty());
+        }
+    }
+    // (d) a parent with one base and one update of any names: ok, with the exact rename, nothing renamed.
+    writeSfo(tmp / "any" / "dumpA", "CUSA00568", "gd");
+    writeSfo(tmp / "any" / "dumpB", "CUSA00568", "gp");
+    p = pickDumpFolder(tmp / "any");
+    EXPECT(p.ok && p.folder == (tmp / "any" / "dumpA").generic_string() && p.update == (tmp / "any" / "dumpB").generic_string());
+    EXPECT(p.note.find("Rename it to 'dumpA-UPDATE'") != std::string::npos && p.note.find("nothing was renamed") != std::string::npos);
+    EXPECT(fs::exists(tmp / "any" / "dumpA") && fs::exists(tmp / "any" / "dumpB") && !fs::exists(tmp / "any" / "dumpA-UPDATE"));
+    p = pickDumpFolder(tmp / "any" / "dumpB");  // the update given: its only same-title base
+    EXPECT(p.ok && p.folder == (tmp / "any" / "dumpA").generic_string());
+    // An update with no base beside it, two updates, and different titles are not a pair.
+    writeSfo(tmp / "lone" / "CUSA00568-UPDATE", "CUSA00568", "gp");
+    p = pickDumpFolder(tmp / "lone" / "CUSA00568-UPDATE");
+    EXPECT(!p.ok && p.error.find("base folder was not found") != std::string::npos);
+    writeSfo(tmp / "two2" / "a", "CUSA00568", "gd");
+    writeSfo(tmp / "two2" / "b", "CUSA00568", "gp");
+    writeSfo(tmp / "two2" / "c", "CUSA00568", "gp");
+    EXPECT(!pickDumpFolder(tmp / "two2").ok);
+    writeSfo(tmp / "mixed" / "a", "CUSA00219", "gd");
+    writeSfo(tmp / "mixed" / "b", "CUSA00568", "gp");
+    EXPECT(!pickDumpFolder(tmp / "mixed").ok);
+    // A merged dump (one folder, category gd) has no update.
+    writeSfo(tmp / "merged" / "CUSA00219", "CUSA00219", "gd");
+    p = pickDumpFolder(tmp / "merged");
+    EXPECT(p.ok && p.update.empty() && p.note.empty());
 
     // Non-ASCII folders come back as UTF-8, whatever the ANSI code page (u-umlaut = C3 BC, e-acute = C3 A9).
     const fs::path uml = tmp / pathFromUtf8("J\xC3\xBCrgen") / "CUSA00219";

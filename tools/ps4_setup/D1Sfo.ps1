@@ -8,9 +8,12 @@
 # key_table_start + key_offset; data sits at data_table_start + data_offset. data_fmt 0x0004 and 0x0204
 # are UTF-8 text, 0x0404 is a u32. Nothing is read beyond the file; anything out of range is "unreadable".
 
-# Regions the project can name by title id (a hint for a tester, not a support list). From the public
-# PlayStation Store listings: UP0002-CUSA00219 (US; the Asia English edition uses it too), EP0002-CUSA00568 (Europe).
-$script:D1KnownTitles = @{ 'CUSA00568' = 'Europe/Germany'; 'CUSA00219' = 'US' }
+# The known Destiny 1 PS4 titles: title id -> region label. This is the one place to extend (setup, d1-find-game and
+# d1-dump-id read it; the launcher keeps a short-label copy in tools/launcher/src/setup.cpp, keep the ids in step).
+# A known title is not a support claim: the dump's executable (the eboot pin) decides that. From the public
+# PlayStation Store listings: UP0002-CUSA00219 (US; the Asia English edition uses it too), EP0002-CUSA00568 (Europe) and
+# JP9200-CUSA01000 (Japan, from the public ORBISPatches and SerialStation listings; its executable is not yet compared).
+$script:D1KnownTitles = [ordered]@{ 'CUSA00219' = 'US'; 'CUSA00568' = 'Europe/Germany'; 'CUSA01000' = 'Japan' }
 
 # Returns [pscustomobject]@{ Ok; Error; TitleId; Version; AppVer; Category; Values } (Values: key -> string or int).
 function Read-D1Sfo([string]$Path) {
@@ -49,24 +52,105 @@ function Read-D1Sfo([string]$Path) {
     $r
 }
 
-# Compares a dump's param.sfo with the registry entry. Returns $null when the dump is the supported
-# title and update (or the registry names none to compare), else [pscustomobject]@{ Detail; Fix; Hint }.
+# The update level of a dump's param.sfo: a merged or base dump (category gd) carries it in VERSION (the repack: 01.33),
+# an update folder (category gp) in APP_VER (the console's patch: APP_VER 01.33, VERSION 01.00).
+function Get-D1UpdateLevel($Sfo) { if ($Sfo.Category -eq 'gp') { [string]$Sfo.AppVer } else { [string]$Sfo.Version } }
+
+# One folder as a dump part: $null without eboot.bin, else @{ Dir; Name; Sfo } (Sfo.Ok is false when param.sfo is missing or bad).
+function Get-D1DumpPart([string]$Dir) {
+    if (-not (Test-Path -LiteralPath (Join-Path $Dir 'eboot.bin') -PathType Leaf)) { return $null }
+    $f = Join-Path $Dir 'sce_sys/param.sfo'
+    $sfo = if (Test-Path -LiteralPath $f -PathType Leaf) { Read-D1Sfo $f } else { [pscustomobject]@{ Ok = $false; Category = $null; TitleId = $null } }
+    [pscustomobject]@{ Dir = $Dir; Name = (Split-Path $Dir -Leaf); Sfo = $sfo }
+}
+# The folder names the emulator overlays: <base>-UPDATE or <base>-patch (fork src/core/file_sys/fs.cpp).
+function Test-D1UpdateName([string]$UpdateName, [string]$BaseName) { $UpdateName -ieq "$BaseName-UPDATE" -or $UpdateName -ieq "$BaseName-patch" }
+
+# What a game folder is: a merged dump, a base with its update beside it, an update folder (its base is found), or a
+# parent holding exactly one base and one update of the same known title (any names). Read only; nothing is moved or renamed.
+# Returns [pscustomobject]@{ Base; Update; EbootDir; Kind; Conventional; Note; Fix; Error }: Kind is none | merged | split |
+# update-only; EbootDir is the folder whose eboot.bin and param.sfo the checks read (the update when there is one, else the
+# base); Base is the folder the emulator is pointed at. Conventional is $false for a pair that the emulator would not overlay
+# by name (Note says so, Fix names the rename).
+function Resolve-D1Dump([string]$Path) {
+    $r = [pscustomobject]@{ Base = $null; Update = $null; EbootDir = $null; Kind = 'none'; Conventional = $true; Note = ''; Fix = ''; Error = '' }
+    $p = $Path.TrimEnd('\', '/')
+    if (-not $p -or -not (Test-Path -LiteralPath $p -PathType Container)) { return $r }
+    $parent = Split-Path $p -Parent
+    $siblings = { param($dir) if ($dir -and (Test-Path -LiteralPath $dir -PathType Container)) { @(Get-ChildItem -LiteralPath $dir -Directory -ErrorAction SilentlyContinue | ForEach-Object { Get-D1DumpPart $_.FullName } | Where-Object { $_ }) } else { @() } }
+    $here = Get-D1DumpPart $p
+    if ($here) {
+        $others = @(& $siblings $parent | Where-Object { $_.Name -ne $here.Name })
+        if ($here.Sfo.Ok -and $here.Sfo.Category -eq 'gp') {
+            $r.Update = $p
+            $base = @($others | Where-Object { $_.Sfo.Category -ne 'gp' -and (Test-D1UpdateName $here.Name $_.Name) }) | Select-Object -First 1
+            if (-not $base) {
+                $same = @($others | Where-Object { $_.Sfo.Ok -and $_.Sfo.Category -eq 'gd' -and $_.Sfo.TitleId -eq $here.Sfo.TitleId })
+                if ($same.Count -eq 1) { $base = $same[0] }
+            }
+            if ($base) { $r.Base = $base.Dir; $r.Kind = 'split' }
+            else { $r.Kind = 'update-only'; $r.Error = 'this folder is a game update (category gp) and its base folder was not found next to it; keep the base and the update dump folders side by side' }
+        } else {
+            $r.Base = $p; $r.Kind = 'merged'
+            # When both <base>-UPDATE and <base>-patch exist, -UPDATE wins (the emulator probes it first).
+            $upd = @($others | Where-Object { $_.Sfo.Category -eq 'gp' -and (Test-D1UpdateName $_.Name $here.Name) } | Sort-Object { if ($_.Name -ieq "$($here.Name)-UPDATE") { 0 } else { 1 } }) | Select-Object -First 1
+            if (-not $upd -and $here.Sfo.Ok -and $here.Sfo.Category -eq 'gd') {
+                $same = @($others | Where-Object { $_.Sfo.Ok -and $_.Sfo.Category -eq 'gp' -and $_.Sfo.TitleId -eq $here.Sfo.TitleId })
+                if ($same.Count -eq 1) { $upd = $same[0] }
+            }
+            if ($upd) { $r.Update = $upd.Dir; $r.Kind = 'split' }
+        }
+    } else {
+        $kids = @(& $siblings $p | Where-Object { $_.Sfo.Ok -and $script:D1KnownTitles.Contains([string]$_.Sfo.TitleId) })
+        $gd = @($kids | Where-Object { $_.Sfo.Category -eq 'gd' }); $gp = @($kids | Where-Object { $_.Sfo.Category -eq 'gp' })
+        if ($gd.Count -eq 1 -and $gp.Count -eq 1 -and $gd[0].Sfo.TitleId -eq $gp[0].Sfo.TitleId) { $r.Base = $gd[0].Dir; $r.Update = $gp[0].Dir; $r.Kind = 'split' }
+    }
+    if ($r.Kind -eq 'split') {
+        $r.EbootDir = $r.Update
+        $bn = Split-Path $r.Base -Leaf; $un = Split-Path $r.Update -Leaf
+        if (-not (Test-D1UpdateName $un $bn)) {
+            $r.Conventional = $false
+            $r.Note = "base folder '$bn' and update folder '$un' found; the emulator overlays an update only when it is named '$bn-UPDATE' or '$bn-patch'"
+            $r.Fix = "Rename the update folder '$un' to '$bn-UPDATE' (next to '$bn'); nothing was renamed for you."
+        }
+    } elseif ($r.Kind -eq 'update-only') { $r.EbootDir = $r.Update }
+    elseif ($r.Kind -eq 'merged') { $r.EbootDir = $r.Base }
+    $r
+}
+# The folder whose eboot.bin and param.sfo the checks read for a game folder as given (the folder itself when it is not recognised).
+function Get-D1EbootDir([string]$Path) { $d = Resolve-D1Dump $Path; if ($d.EbootDir) { $d.EbootDir } else { $Path } }
+# The folder the emulator is pointed at (the base of a split dump).
+function Get-D1BaseDir([string]$Path) { $d = Resolve-D1Dump $Path; if ($d.Base) { $d.Base } else { $Path } }
+
+# Compares a dump's param.sfo (the update's when the dump is split: pass that file) with the registry entry. Returns $null when the dump is a known Destiny 1 title at the
+# supported update (or the registry names none to compare), else [pscustomobject]@{ Detail; Fix; Hint }.
+# The region does not matter here: whether the dump's executable is the supported build is the eboot pin's job.
 # Hint is a short sentence for other failures (the eboot pin) to append. An unreadable file is a mismatch too.
 function Get-D1DumpMismatch([string]$SfoPath, $Entry) {
     $sfo = Read-D1Sfo $SfoPath
     if (-not $sfo.Ok) { return [pscustomobject]@{ Detail = $sfo.Error; Fix = 'Dump the game again; sce_sys\param.sfo must be the file from your console.'; Hint = $sfo.Error } }
-    $wantTitle = if ($Entry) { [string]$Entry.title_id } else { '' }
     $wantVer = if ($Entry) { [string]$Entry.package_version } else { '' }
-    $supported = "the project supports only the US release $wantTitle, update $wantVer, for now"
-    if ($wantTitle -and $sfo.TitleId -ne $wantTitle) {
-        $name = if ($script:D1KnownTitles.ContainsKey([string]$sfo.TitleId)) { " ($($script:D1KnownTitles[[string]$sfo.TitleId]))" } else { '' }
+    $known = ($script:D1KnownTitles.Keys -join ', ')
+    if ($Entry -and -not $script:D1KnownTitles.Contains([string]$sfo.TitleId)) {
         $id = if ($sfo.TitleId) { $sfo.TitleId } else { 'a dump with no TITLE_ID' }
-        $d = "this dump is $id$name; $supported"
-        return [pscustomobject]@{ Detail = $d; Fix = "Use a dump of the US version ($wantTitle) with update $wantVer."; Hint = $d }
+        $d = "this dump is $id, which is not a known Destiny 1 PS4 title"
+        return [pscustomobject]@{ Detail = $d; Fix = "Use a dump of Destiny 1 for the PS4 (known title ids: $known) with update $wantVer."; Hint = $d }
     }
-    if ($wantVer -and $sfo.Version -ne $wantVer) {
-        $d = "update $($sfo.Version), the project needs $wantVer"
-        return [pscustomobject]@{ Detail = $d; Fix = "Use a dump of the US version ($wantTitle) with update $wantVer."; Hint = $d }
+    $level = Get-D1UpdateLevel $sfo
+    if ($wantVer -and $level -ne $wantVer) {
+        $d = "update $level, the project needs $wantVer"
+        $fix = "Use a dump with update $wantVer."
+        if ($sfo.Category -ne 'gp') { $fix += ' If your dump came as a base folder and an update (patch) folder, keep both side by side (the update named <base folder>-UPDATE) so the update is found.' }
+        return [pscustomobject]@{ Detail = $d; Fix = $fix; Hint = $d }
     }
     $null
+}
+
+# For a known title other than the registry's own: a sentence for a failed eboot pin (its executable differs from the
+# supported build, so its region is not supported yet). $null for the registry's title, an unknown title or an unreadable file.
+function Get-D1RegionNote([string]$SfoPath, $Entry) {
+    $sfo = Read-D1Sfo $SfoPath
+    if (-not $sfo.Ok -or -not $Entry -or -not $sfo.TitleId) { return $null }
+    if (-not $script:D1KnownTitles.Contains([string]$sfo.TitleId) -or $sfo.TitleId -eq [string]$Entry.title_id) { return $null }
+    "this dump is $($sfo.TitleId) ($($script:D1KnownTitles[[string]$sfo.TitleId])); its executable differs from the supported build ($($Entry.title_id), update $($Entry.package_version)), so this region is not supported yet - run tools\ps4_setup\d1-dump-id.ps1 and file a region report (docs/REGIONS.md)"
 }

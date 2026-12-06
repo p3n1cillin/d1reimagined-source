@@ -308,9 +308,12 @@ HomeAct drawHome(HomeState& st, const HomeModel& m, ImVec2 size, float dt, bool&
     const float footY = size.y - S(28) - S(13) * 1.2f;
     if (!m.note.empty()) drawTextClipped(dl, fonts.inter400, 13, ImVec2(side, footY - S(30)), colour::warnText, m.note.c_str(), size.x - 2 * side);
     float fx = side;
-    const char* build = "Build 56578 \xC2\xB7 US CUSA00219 \xC2\xB7 update 01.33";
-    drawText(dl, fonts.inter400, 12.5f, ImVec2(fx, footY), colour::muted2, build);
-    fx += textWidth(fonts.inter400, 12.5f, build) + S(26);
+    // The detected dump's title and region once a setup check has read it ("EU CUSA00568"); before that the supported US title.
+    const char* detectedRegion = m.setup.dumpTitleId.empty() ? nullptr : d1l::knownTitleRegion(m.setup.dumpTitleId);
+    const std::string build = std::string("Build 56578 \xC2\xB7 ") + (detectedRegion ? detectedRegion : "US") + " " +
+                              (detectedRegion ? m.setup.dumpTitleId : std::string("CUSA00219")) + " \xC2\xB7 update 01.33";
+    drawText(dl, fonts.inter400, 12.5f, ImVec2(fx, footY), colour::muted2, build.c_str());
+    fx += textWidth(fonts.inter400, 12.5f, build.c_str()) + S(26);
     const ImU32 dot = m.discordOn ? colour::successText : colour::muted2;
     dl->AddCircleFilled(ImVec2(fx + S(3), footY + S(8)), S(3), dot);
     drawText(dl, fonts.inter400, 12.5f, ImVec2(fx + S(14), footY), colour::muted2, m.discordOn ? "Discord status on" : "Discord status off");

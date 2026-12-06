@@ -115,6 +115,11 @@ $entry = $null; $registryNote = ''
 try { $reg = Get-D1BuildRegistry; $entry = $reg.Entry; if ($null -eq $entry) { $registryNote = "the build registry has no build '$($reg.Build)'" } }
 catch { $registryNote = $_.Exception.Message }
 $game = Try-Path 'Game'
+# A split dump (a base folder and its update/patch folder) is read as the console shipped it: the update's eboot.bin and
+# param.sfo (the update has the final executable), the base's packages; the emulator is pointed at the base. See Resolve-D1Dump.
+$dump = if ($game -and (Test-Path -LiteralPath $game -PathType Container)) { Resolve-D1Dump $game } else { $null }
+$baseDir = if ($dump -and $dump.Base) { $dump.Base } else { $game }
+$ebootDir = if ($dump -and $dump.EbootDir) { $dump.EbootDir } else { $game }
 $manifestPath = try { Get-D1ManifestPath } catch { $null }
 $elfPath = Try-Path 'Elf'
 $serverBin = Try-Path 'ServerBin'
@@ -125,19 +130,19 @@ if ($MakeManifest) {
     if (-not $game) { $fail = 'D1_GAME is not set' }
     elseif (-not $entry) { $fail = "no build pins ($registryNote)" }
     elseif (-not $entry.manifest_sha256) { $fail = 'the registry has no manifest pin for this build' }
-    elseif (-not (Test-Path -LiteralPath (Join-Path $game 'packages') -PathType Container)) { $fail = "no packages folder in D1_GAME: $(Join-Path $game 'packages')" }
+    elseif (-not (Test-Path -LiteralPath (Join-Path $baseDir 'packages') -PathType Container)) { $fail = "no packages folder in D1_GAME: $(Join-Path $baseDir 'packages')" }
     elseif (-not $manifestPath -or -not $elfPath) { $fail = 'D1_MANIFEST is not set and there is no D1_ROOT to default below' }
     $pkg = if ($PkgExe) { $PkgExe } elseif ($serverBin) { Join-Path $serverBin "d1-pkg$Exe" } else { $null }
     if (-not $fail -and (-not $pkg -or -not (Test-Path -LiteralPath $pkg -PathType Leaf))) { $fail = "d1-pkg not found ($pkg): set D1_SERVER_BIN to the prebuilt servers" }
     if (-not $fail -and -not $entry.eboot_sha256) { $fail = 'the registry has no eboot pin for this build' }
-    if (-not $fail -and -not (Test-Path -LiteralPath (Join-Path $game 'eboot.bin') -PathType Leaf)) { $fail = "missing $(Join-Path $game 'eboot.bin')" }
+    if (-not $fail -and -not (Test-Path -LiteralPath (Join-Path $ebootDir 'eboot.bin') -PathType Leaf)) { $fail = "missing $(Join-Path $ebootDir 'eboot.bin')" }
     if ($fail) { [Console]::Error.WriteLine("d1-tester-setup -MakeManifest: $fail"); exit 1 }
     # The plain ELF first (no tools needed), checked against the registry's eboot pin.
     New-Item -ItemType Directory -Force (Split-Path $elfPath -Parent) | Out-Null
     $elfTmp = "$elfPath.new"
     Remove-Item -LiteralPath $elfTmp -Force -ErrorAction SilentlyContinue
     try {
-        $elfBytes = Convert-D1SelfToElf ([IO.File]::ReadAllBytes((Join-Path $game 'eboot.bin')))
+        $elfBytes = Convert-D1SelfToElf ([IO.File]::ReadAllBytes((Join-Path $ebootDir 'eboot.bin')))
         [IO.File]::WriteAllBytes($elfTmp, $elfBytes)
         $elfOk = $elfBytes.Length -eq $entry.eboot_bytes -and (Get-Sha $elfTmp) -eq $entry.eboot_sha256
         $elfWhy = 'the unwrapped ELF does not match the pin (a different build, or a dump that is not the final 56578 eboot)'
@@ -152,7 +157,7 @@ if ($MakeManifest) {
     New-Item -ItemType Directory -Force (Split-Path $manifestPath -Parent) | Out-Null
     $tmp = "$manifestPath.new"
     Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
-    & $pkg --dir (Join-Path $game 'packages') manifest --allow-overflow -o $tmp | ForEach-Object { [Console]::Error.WriteLine($_) }
+    & $pkg --dir (Join-Path $baseDir 'packages') manifest --allow-overflow -o $tmp | ForEach-Object { [Console]::Error.WriteLine($_) }
     $code = $LASTEXITCODE
     $made = Test-Path -LiteralPath $tmp -PathType Leaf
     $good = $code -eq 0 -and $made -and (Get-Item -LiteralPath $tmp).Length -eq $entry.manifest_bytes -and (Get-Sha $tmp) -eq $entry.manifest_sha256
@@ -179,34 +184,37 @@ else { Add-Check 'game' $true $game }
 $haveGame = $game -and (Test-Path -LiteralPath $game -PathType Container)
 
 # Which title and update the dump is (param.sfo), so a wrong region or update is named, not just a failed pin.
-$sfoPath = if ($haveGame) { Join-Path $game 'sce_sys/param.sfo' } else { $null }
+$sfoPath = if ($haveGame) { Join-Path $ebootDir 'sce_sys/param.sfo' } else { $null }
 $dumpMismatch = if ($sfoPath -and (Test-Path -LiteralPath $sfoPath -PathType Leaf)) { Get-D1DumpMismatch $sfoPath $entry } else { $null }
+$regionNote = if ($sfoPath -and (Test-Path -LiteralPath $sfoPath -PathType Leaf)) { Get-D1RegionNote $sfoPath $entry } else { $null }
 
 if (-not $entry) { Add-Check 'eboot_pin' $false $(if ($registryNote) { $registryNote } else { 'no build registry entry' }) 'Use the repository as released: ps4/capture-rig/builds.json holds the pins.' }
 elseif (-not $haveGame) { Add-Check 'eboot_pin' $false 'no D1_GAME folder to read eboot.bin from' $setGame }
 else {
-    $eboot = Join-Path $game 'eboot.bin'
+    $eboot = Join-Path $ebootDir 'eboot.bin'
     if (-not (Test-Path -LiteralPath $eboot -PathType Leaf)) { Add-Check 'eboot_pin' $false "missing $eboot" 'Dump your own copy of the game from your PS4; eboot.bin must sit directly in the D1_GAME folder.' }
     else {
         $len = (Get-Item -LiteralPath $eboot).Length
         $sha = Get-Sha $eboot
         $ok = $len -eq $entry.launch_bytes -and $sha -eq $entry.launch_sha256
-        Add-Check 'eboot_pin' $ok $(if ($ok) { "build $($reg.Build) ($($entry.build_label)): $len bytes, pin ok" } else { "not build $($reg.Build)'s pinned image: $len bytes, sha256 $sha (expected $($entry.launch_bytes) bytes, $($entry.launch_sha256))$(if ($dumpMismatch) { "; $($dumpMismatch.Hint)" })" }) `
-            "Only CUSA00219 build $($entry.build_label)$(if ($entry.package_version) { " (package version $($entry.package_version))" }) is supported. Update the game on your console to the final version and dump it again."
+        Add-Check 'eboot_pin' $ok $(if ($ok) { "build $($reg.Build) ($($entry.build_label)): $len bytes, pin ok$(if ($dump -and $dump.Kind -eq 'split') { ' (the update folder''s executable)' })" } else { "not build $($reg.Build)'s pinned image: $len bytes, sha256 $sha (expected $($entry.launch_bytes) bytes, $($entry.launch_sha256))$(if ($dumpMismatch) { "; $($dumpMismatch.Hint)" } elseif ($regionNote) { "; $regionNote" })" }) `
+            "Only the Destiny 1 PS4 executable of build $($entry.build_label)$(if ($entry.package_version) { " (package version $($entry.package_version))" }) is supported. Update the game on your console to the final version and dump it again."
     }
 }
 
-$sfo = if ($haveGame) { Join-Path $game 'sce_sys/param.sfo' } else { $null }
+$sfo = $sfoPath
 if ($sfo -and (Test-Path -LiteralPath $sfo -PathType Leaf)) {
-    if ($dumpMismatch) { Add-Check 'param_sfo' $false $dumpMismatch.Detail $dumpMismatch.Fix }
+    if ($dump -and $dump.Kind -eq 'update-only') { Add-Check 'param_sfo' $false $dump.Error 'Point D1_GAME at the base dump folder (or at the folder holding both); keep the update next to it named <base folder>-UPDATE.' }
+    elseif ($dumpMismatch) { Add-Check 'param_sfo' $false $dumpMismatch.Detail $dumpMismatch.Fix }
     else {
         $si = Read-D1Sfo $sfo
-        Add-Check 'param_sfo' $true "$sfo ($($si.TitleId), update $($si.Version))"
+        $splitNote = if ($dump -and $dump.Kind -eq 'split') { $(if ($dump.Note) { "; split dump: $($dump.Note). $($dump.Fix)" } else { '; split dump: base and update folders, the emulator overlays the update' }) } else { '' }
+        Add-Check 'param_sfo' $true "$sfo ($($si.TitleId), update $(Get-D1UpdateLevel $si))$splitNote"
     }
 }
 else { Add-Check 'param_sfo' $false $(if ($sfo) { "missing $sfo" } else { 'no D1_GAME folder' }) 'The dump must include its sce_sys folder (sce_sys\param.sfo) beside eboot.bin.' }
 
-$pkgDir = if ($haveGame) { Join-Path $game 'packages' } else { $null }
+$pkgDir = if ($haveGame) { Join-Path $baseDir 'packages' } else { $null }
 $pkgs = @(if ($pkgDir -and (Test-Path -LiteralPath $pkgDir -PathType Container)) { Get-ChildItem -LiteralPath $pkgDir -Filter '*.pkg' -File -ErrorAction SilentlyContinue })
 Add-Check 'packages' ($pkgs.Count -gt 0) $(if ($pkgs.Count) { "$($pkgs.Count) package file(s) in $pkgDir" } elseif ($pkgDir) { "no .pkg files in $pkgDir" } else { 'no D1_GAME folder' }) `
     'The dump must include its packages folder (the game''s .pkg content files) beside eboot.bin.'
