@@ -260,6 +260,22 @@ function Update-D1EmulatorUsers([string]$UsersPath) {
     if ($exists) { 'updated' } else { 'created' }
 }
 
+# Tester mode: the emulator's per-user home folders (user\home\1000-1003, each with savedata, trophy and inputs).
+# When home\1000 is missing, the fork (user_manager.cpp CreateDefaultUsers) creates it and then always shows a modal
+# "Save Migration" question (copy / move / do nothing from its old save location), whether or not any old saves exist.
+# Nobody may be there to answer it, and it can open behind other windows, so the game never starts. Creating the
+# folders first is the same as answering "Do nothing": saves from another shadPS4 stay where they are.
+# Folders that exist are left alone. Returns 'created' or 'unchanged'.
+function Initialize-D1EmulatorHome([string]$UserDir) {
+    if (Test-Path -LiteralPath (Join-Path $UserDir 'home\1000') -PathType Container) { return 'unchanged' }
+    foreach ($id in 1000..1003) {
+        foreach ($sub in 'savedata', 'trophy', 'inputs') {
+            New-Item -ItemType Directory -Force (Join-Path $UserDir "home\$id\$sub") | Out-Null
+        }
+    }
+    'created'
+}
+
 # Called (not dot-sourced) with a name: print that location, e.g. & D1Paths.ps1 Staging 'x.txt'.
 # Called with no arguments: list every location and its source.
 if ($MyInvocation.InvocationName -ne '.') {
