@@ -142,8 +142,15 @@ if ($MakeManifest) {
     $elfTmp = "$elfPath.new"
     Remove-Item -LiteralPath $elfTmp -Force -ErrorAction SilentlyContinue
     try {
-        $elfBytes = Convert-D1SelfToElf ([IO.File]::ReadAllBytes((Join-Path $ebootDir 'eboot.bin')))
-        [IO.File]::WriteAllBytes($elfTmp, $elfBytes)
+        $srcEboot = Join-Path $ebootDir 'eboot.bin'
+        if ((Get-Item -LiteralPath $srcEboot).Length -eq $entry.eboot_bytes -and (Get-Sha $srcEboot) -eq $entry.eboot_sha256) {
+            # The dump's eboot.bin is already the plain ELF of the supported build: copy it, no unwrapping.
+            Copy-Item -LiteralPath $srcEboot -Destination $elfTmp -Force
+            $elfBytes = [IO.File]::ReadAllBytes($elfTmp)
+        } else {
+            $elfBytes = Convert-D1SelfToElf ([IO.File]::ReadAllBytes($srcEboot))
+            [IO.File]::WriteAllBytes($elfTmp, $elfBytes)
+        }
         $elfOk = $elfBytes.Length -eq $entry.eboot_bytes -and (Get-Sha $elfTmp) -eq $entry.eboot_sha256
         $elfWhy = 'the unwrapped ELF does not match the pin (a different build, or a dump that is not the final 56578 eboot)'
     } catch { $elfOk = $false; $elfWhy = $_.Exception.Message }
@@ -196,8 +203,10 @@ else {
     else {
         $len = (Get-Item -LiteralPath $eboot).Length
         $sha = Get-Sha $eboot
-        $ok = $len -eq $entry.launch_bytes -and $sha -eq $entry.launch_sha256
-        Add-Check 'eboot_pin' $ok $(if ($ok) { "build $($reg.Build) ($($entry.build_label)): $len bytes, pin ok$(if ($dump -and $dump.Kind -eq 'split') { ' (the update folder''s executable)' })" } else { "not build $($reg.Build)'s pinned image: $len bytes, sha256 $sha (expected $($entry.launch_bytes) bytes, $($entry.launch_sha256))$(if ($dumpMismatch) { "; $($dumpMismatch.Hint)" } elseif ($regionNote) { "; $regionNote" })" }) `
+        $isSelf = $len -eq $entry.launch_bytes -and $sha -eq $entry.launch_sha256
+        $isElf = [bool]$entry.eboot_sha256 -and $len -eq $entry.eboot_bytes -and $sha -eq $entry.eboot_sha256
+        $ok = $isSelf -or $isElf
+        Add-Check 'eboot_pin' $ok $(if ($ok) { "build $($reg.Build) ($($entry.build_label)): $len bytes, pin ok$(if ($isElf -and -not $isSelf) { ' (already a plain ELF)' })$(if ($dump -and $dump.Kind -eq 'split') { ' (the update folder''s executable)' })" } else { "not build $($reg.Build)'s pinned image: $len bytes, sha256 $sha (expected $($entry.launch_bytes) bytes, $($entry.launch_sha256))$(if ($dumpMismatch) { "; $($dumpMismatch.Hint)" } elseif ($regionNote) { "; $regionNote" })" }) `
             "Only the Destiny 1 PS4 executable of build $($entry.build_label)$(if ($entry.package_version) { " (package version $($entry.package_version))" }) is supported. Update the game on your console to the final version and dump it again."
     }
 }
