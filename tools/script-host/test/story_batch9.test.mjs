@@ -31,6 +31,7 @@ const SCRIPTS = resolve(HERE, "../../../ps4/scripts/56578");
 // with the region each plays in, the objectives each phase announces in order (one run of the live capture), the encounter
 // bundles (the file name of each is its bundle name) and the slice sets each region name must be. Phases that run never
 // shows are placed by inference; the README says which.
+// The start slices, slice sets and regions below are the values of one run of the live capture (Xbox 360, build 51539): test targets, not constants.
 const STRIKES = [
   {
     world: "act_cosmo_m0_5_hangar",

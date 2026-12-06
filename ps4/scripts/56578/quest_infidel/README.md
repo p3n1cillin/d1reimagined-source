@@ -33,9 +33,9 @@ its values are test targets, not constants, and no timing is taken from it (ever
 **ours** = an arrangement we chose; **inferred** = a reading of ours with the way to confirm it; **open value** = a number that no row or source gives, a placeholder of ours (each is marked
 `# open value: ours` in the script).
 
-**The start slice is `capture`: slice set 96** (`graveyard`, public), which matches the fixture. The slice-96 content is the public instance's, not ours.
+**One run of the live capture (Xbox 360, build 51539) shows slice set 96 as the start** (`graveyard`, public), which matches the fixture. The slice-96 content is the public instance's, not ours.
 
-**The slice sequence is `capture`:** 96, 24, 112 (`graveyard` is slice set 96, `breach` 24, `highway` 112). The objective order in that run is `capture`: the breach phase's cliff objective (active in 96 and shown again later: re-armed); the highway phase's cliff objective; the kill-captain objective (112); the final wave (112; announced only); then the activity completes.
+**One run of the live capture (Xbox 360, build 51539) shows the slice sequence:** 96, 24, 112 (`graveyard` is slice set 96, `breach` 24, `highway` 112). The objective order in that run is `capture`: the breach phase's cliff objective (active in 96 and shown again later: re-armed); the highway phase's cliff objective; the kill-captain objective (112); the final wave (112; announced only); then the activity completes.
 
 **The phase order is `capture` for the middle two phases; the first and the last are inferred.** The type-60 rows are the graveyard phase (placed first, inferred: it has no objective and ends at once), the breach phase, the highway phase and the end phase (placed last, inferred).
 
@@ -72,7 +72,7 @@ Regions: a phase's region is the slice its first objective is served in in that 
 
 ## Offline replay against the content export (synthetic, the offline replay's assist release (20 s, ours, a test value); script seconds)
 
-`phase_breach` begins at 1 s, `phase_highway` 24, `phase_highway_end` 156, `activity_complete` at about 159 s with 7 assists (the first phase begins at 0 s). Most of it is assist waits where a player would be the real wait. This is a unit test on the content export, not a play.
+`phase_breach` begins at 1 s, `phase_highway` 24, `phase_highway_end` 156, `activity_complete` at about 159 s with 7 assist releases in that replay (the placeholder assist's own output) (the first phase begins at 0 s). Most of it is assist waits where a player would be the real wait. This is a unit test on the content export, not a play.
 The test also checks that every declared member (38 of them) is a row of its bundle with the row type of its native type, that the phases begin once each in the order above, that the start region holds the start slice, that every squad and object the encounter scripts declare is placed (its rows change in the replay; every element of an array and every member of a prefab instance), and that the objectives are announced in the order one run of the live capture shows.
 
 ## Values that are not content rows

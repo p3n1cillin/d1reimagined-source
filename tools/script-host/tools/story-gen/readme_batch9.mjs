@@ -104,9 +104,9 @@ const RESTORATION = {
   activity: 166,
   spec: "restoration.mjs",
   extraClass: "the placement class",
-  provenance: `**The start slice is \`capture\`: slice set 56** (\`delta_s\`, public), which matches the fixture.
+  provenance: `**One run of the live capture (Xbox 360, build 51539) shows slice set 56 as the start** (\`delta_s\`, public), which matches the fixture.
 
-**The slice sequence is \`capture\`:** 56, then 104 (\`delta_s\` is slice set 56, \`hangar\` 104). The mission host serves the phase bundle and the slice-104 content. The objective order in that run is \`capture\`: the first and second opening objectives (slice 56); the go-to-the-hangar objective (56, then 104); the loot objective (104); then the activity completes. Never served in that run: the third opening objective (\`obj_m0_5_o3\`) and the last phase's only objective (\`obj_m0_5_generic\`); they are not scripted (open).
+**One run of the live capture (Xbox 360, build 51539) shows the slice sequence:** 56, then 104 (\`delta_s\` is slice set 56, \`hangar\` 104). The mission host serves the phase bundle and the slice-104 content. The objective order in that run is \`capture\`: the first and second opening objectives (slice 56); the go-to-the-hangar objective (56, then 104); the loot objective (104); then the activity completes. Never served in that run: the third opening objective (\`obj_m0_5_o3\`) and the last phase's only objective (\`obj_m0_5_generic\`); they are not scripted (open).
 
 **The phase order is \`capture\` for the first two phases; the last is inferred.** The type-60 rows are the opening phase (\`cosmo_m0_5_phase00_delta_s\`), the hangar phase and a last hangar phase (\`cosmo_m0_5_phase02_hangar\`), which is placed last because its one objective is never served and ends at once.
 
@@ -130,7 +130,7 @@ const RESTORATION = {
     ["3", "`cosmo_m0_5_phase02_hangar`", "`hangar` (104)", "none (inferred)", "none", "a 3 s wait (open value, ours), then `set_activity_complete()` and the lifetime's `end_game(30)`"],
   ],
   regionNote: "Regions: a phase's region is the slice its first objective is served in in that run.",
-  replay: "`cosmo_m0_5_phase01_hangar` begins at 26 s, `cosmo_m0_5_phase02_hangar` 60, `activity_complete` at about 63 s with 1 assist (the first phase begins at 0 s)",
+  replay: "`cosmo_m0_5_phase01_hangar` begins at 26 s, `cosmo_m0_5_phase02_hangar` 60, `activity_complete` at about 63 s with 1 assist release in that replay (the placeholder assist's own output) (the first phase begins at 0 s)",
   members: 25,
   openValues: "- 10 s (three times): what completes the two opening objectives and the loot objective. Nothing in the rows or the live capture says. Open value, placeholder of ours.\n- 3 s: the wait before the activity completes. Open value, ours.\n- Which objective each placement and squad belongs to, and that the squads are not waited on, are ours.\n",
   openList: "Open: the third opening objective and the last phase's objective; what completes the opening and loot objectives; the conditions of every trigger; the hangar's other squads; the cinematics.",
@@ -149,9 +149,9 @@ const FIST = {
   activity: 207,
   spec: "bonzo.mjs",
   extraClass: "the thrall spawner and ritual prefab classes",
-  provenance: `**The start slice is \`capture\`: slice set 16** (\`blast\`, private), which matches the fixture.
+  provenance: `**One run of the live capture (Xbox 360, build 51539) shows slice set 16 as the start** (\`blast\`, private), which matches the fixture.
 
-**The slice sequence is \`capture\`:** 16, 152, 120 (\`blast\` is slice set 16, \`refinery\` 152, \`hive_shore\` 120). The objective order in that run is \`capture\`: go to the grotto (active from slice 16; it completes near the move from 152 to 120); then the approach and the fight objectives of the kill phase (slice 120; both go live together; the fight completes); then the activity completes. Never crossed in that run: the phase's grotto start trigger (\`pt_grotto_start\`); it is not written (open).
+**One run of the live capture (Xbox 360, build 51539) shows the slice sequence:** 16, 152, 120 (\`blast\` is slice set 16, \`refinery\` 152, \`hive_shore\` 120). The objective order in that run is \`capture\`: go to the grotto (active from slice 16; it completes near the move from 152 to 120); then the approach and the fight objectives of the kill phase (slice 120; both go live together; the fight completes); then the activity completes. Never crossed in that run: the phase's grotto start trigger (\`pt_grotto_start\`); it is not written (open).
 
 **The phase order is \`capture\`.** The type-60 rows are the go-to-Bonzo phase and the kill-Bonzo phase. In that run the Omnigul, ritual and Bonzo fights all happen inside the first phase across slices 16, 152 and 120; which squads belong to which objective is ours.
 
@@ -170,7 +170,7 @@ const FIST = {
     ["2", "`kill_bonzo_phase01`", "`hive_shore` (120)", "`po_approach`, `po_fight` (rows of their own)", "`bundle_02136f70`", "the grotto squads; the grotto trigger (inferred); done once the knight boss's squad is dead (ours); a 3 s wait (open value, ours), then `set_activity_complete()` and the lifetime's `end_game(30)`"],
   ],
   regionNote: "Regions: a phase's region is the slice its first objective is served in in that run; slice 152 is passed through and has no phase of its own.",
-  replay: "`kill_bonzo_phase01` begins at 23 s, `activity_complete` at about 68 s with 4 assists (the first phase begins at 0 s)",
+  replay: "`kill_bonzo_phase01` begins at 23 s, `activity_complete` at about 68 s with 4 assist releases in that replay (the placeholder assist's own output) (the first phase begins at 0 s)",
   members: 69,
   openValues: "- 3 s: the wait before the activity completes. Open value, ours.\n- Which objective each squad belongs to, that the blast and refinery squads are placed together and not waited on, and that the knight boss's squad is what the fight counts are ours.\n",
   openList: "Open: the grotto start trigger; what completes the approach objective; the conditions of every trigger; the squads and objects no run of the capture shows change; the cinematics.",
@@ -190,9 +190,9 @@ const FANG = {
   activity: 220,
   spec: "infidel.mjs",
   extraClass: "the prefab classes of the highway's drops",
-  provenance: `**The start slice is \`capture\`: slice set 96** (\`graveyard\`, public), which matches the fixture. The slice-96 content is the public instance's, not ours.
+  provenance: `**One run of the live capture (Xbox 360, build 51539) shows slice set 96 as the start** (\`graveyard\`, public), which matches the fixture. The slice-96 content is the public instance's, not ours.
 
-**The slice sequence is \`capture\`:** 96, 24, 112 (\`graveyard\` is slice set 96, \`breach\` 24, \`highway\` 112). The objective order in that run is \`capture\`: the breach phase's cliff objective (active in 96 and shown again later: re-armed); the highway phase's cliff objective; the kill-captain objective (112); the final wave (112; announced only); then the activity completes.
+**One run of the live capture (Xbox 360, build 51539) shows the slice sequence:** 96, 24, 112 (\`graveyard\` is slice set 96, \`breach\` 24, \`highway\` 112). The objective order in that run is \`capture\`: the breach phase's cliff objective (active in 96 and shown again later: re-armed); the highway phase's cliff objective; the kill-captain objective (112); the final wave (112; announced only); then the activity completes.
 
 **The phase order is \`capture\` for the middle two phases; the first and the last are inferred.** The type-60 rows are the graveyard phase (placed first, inferred: it has no objective and ends at once), the breach phase, the highway phase and the end phase (placed last, inferred).
 
@@ -212,7 +212,7 @@ const FANG = {
     ["4", "`phase_highway_end`", "`highway` (112)", "none (inferred)", "none", "a 3 s wait (open value, ours), then `set_activity_complete()` and the lifetime's `end_game(30)`"],
   ],
   regionNote: "Regions: a phase's region is the slice its first objective is served in in that run; the slice of the highway phase's cliff objective is not stated, so the phase is in the slice its later objectives are served in (open).",
-  replay: "`phase_breach` begins at 1 s, `phase_highway` 24, `phase_highway_end` 156, `activity_complete` at about 159 s with 7 assists (the first phase begins at 0 s)",
+  replay: "`phase_breach` begins at 1 s, `phase_highway` 24, `phase_highway_end` 156, `activity_complete` at about 159 s with 7 assist releases in that replay (the placeholder assist's own output) (the first phase begins at 0 s)",
   members: 38,
   openValues: "- 3 s: the wait before the activity completes. Open value, ours.\n- Which objective each squad belongs to, that the drop prefabs are placed one after the other and that the objectives are done once their squads are dead are ours.\n",
   openList: "Open: the slice of the highway phase's cliff objective; what the captain's own squad does; whether the final wave goes active; the breach trigger; the conditions of every trigger; the cinematics.",
@@ -231,9 +231,9 @@ const WOLVES = {
   activity: 223,
   spec: "safari.mjs",
   extraClass: "the intro prefab classes",
-  provenance: `**The start slice is \`capture\`: slice set 80** (\`headlands\`, public), which matches the fixture. The slice-80 content came from another player's public instance in that run, not ours.
+  provenance: `**One run of the live capture (Xbox 360, build 51539) shows slice set 80 as the start** (\`headlands\`, public), which matches the fixture. The slice-80 content came from another player's public instance in that run, not ours.
 
-**The slice sequence is \`capture\`:** 80, 224, 16, 128 (\`headlands\` is slice set 80, \`warp_ruins\` 224, \`baby_ruins\` 16, \`raid_bridge\` 128). The objective order in that run is \`capture\`: the baby ruins' trough objective; the bridge phase's vault objective, trough objective and kill-captain objective (the vault objective is shown before the trough objective although its row index is higher); the boss phase's kill-all objective; then the activity completes. The overlapping objectives of the bridge phase are scripted one after the other (ours).
+**One run of the live capture (Xbox 360, build 51539) shows the slice sequence:** 80, 224, 16, 128 (\`headlands\` is slice set 80, \`warp_ruins\` 224, \`baby_ruins\` 16, \`raid_bridge\` 128). The objective order in that run is \`capture\`: the baby ruins' trough objective; the bridge phase's vault objective, trough objective and kill-captain objective (the vault objective is shown before the trough objective although its row index is higher); the boss phase's kill-all objective; then the activity completes. The overlapping objectives of the bridge phase are scripted one after the other (ours).
 
 **The phase order is \`capture\` for the middle three phases; the first and the last are inferred.** The type-60 rows are the headlands phase (placed first, inferred: it has no objective and ends at once), the baby ruins, bridge and boss phases and the end phase (placed last, inferred).
 
@@ -253,7 +253,7 @@ const WOLVES = {
     ["5", "`phase_raid_bridge_end`", "`raid_bridge` (128)", "none (inferred)", "none", "a 3 s wait (open value, ours), then `set_activity_complete()` and the lifetime's `end_game(30)`"],
   ],
   regionNote: "Regions: a phase's region is the slice set named like its phase; slice 224 (`warp_ruins`) has no phase of its own.",
-  replay: "`phase_baby_ruins` begins at 1 s, `phase_raid_bridge` 24, `phase_raid_bridge_boss` 92, `phase_raid_bridge_end` 117, `activity_complete` at about 120 s with 5 assists (the first phase begins at 0 s)",
+  replay: "`phase_baby_ruins` begins at 1 s, `phase_raid_bridge` 24, `phase_raid_bridge_boss` 92, `phase_raid_bridge_end` 117, `activity_complete` at about 120 s with 5 assist releases in that replay (the placeholder assist's own output) (the first phase begins at 0 s)",
   members: 55,
   openValues: "- 3 s: the wait before the activity completes. Open value, ours.\n- Which objective each squad belongs to and which squads an objective counts are ours.\n",
   openList: "Open: the slice each objective is first served in outside slice 128; what the spear captain's squad is; the conditions of every trigger; the squads no run of the capture shows change; the cinematics.",
