@@ -231,8 +231,10 @@ if ($Mode -eq 'apply') {
         # Add the virtual adapter ourselves (D1Loopback.ps1); only when that fails, fall back to the hardware wizard.
         Write-Host 'Adding the virtual network adapter (Microsoft KM-TEST Loopback Adapter)...' -ForegroundColor Yellow
         $installError = $null
+        $installed = $false
         try {
             $reboot = Install-D1LoopbackAdapter
+            $installed = $true
             if ($reboot) { Write-Host 'Windows says a restart is needed to finish the adapter; continuing, restart if the network check still fails.' -ForegroundColor Yellow }
             for ($i = 0; $i -lt 30 -and -not $nic; $i++) {
                 $nic = Get-NetAdapter -IncludeHidden -ErrorAction SilentlyContinue | Where-Object { $_.InterfaceDescription -like 'Microsoft KM-TEST Loopback Adapter*' } | Select-Object -First 1
@@ -240,6 +242,11 @@ if ($Mode -eq 'apply') {
             }
             if (-not $nic) { $installError = 'the adapter did not appear within 30 seconds' }
         } catch { $installError = $_.Exception.Message }
+        if (-not $nic -and $installed) {
+            # Windows installed the device but has not brought it up yet: adding another by hand would make a second one.
+            Write-Host 'The adapter was added, but Windows has not finished setting it up. Restart the PC, then run the network setup again (do not add another adapter).' -ForegroundColor Yellow
+            Read-Host 'Enter to close'; exit 2
+        }
         if (-not $nic) {
             Write-Host "Could not add the adapter automatically: $installError" -ForegroundColor Red
             Write-Host 'Add it by hand in the Add Hardware wizard (opening now; if it does not open, press Win+R, type hdwwiz and press Enter):' -ForegroundColor Yellow
