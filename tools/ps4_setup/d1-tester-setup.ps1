@@ -16,11 +16,13 @@ inbound Allow rule covering 10.77.0.2 (made by d1-lab-net.ps1) and no enabled in
 
 One check per line; -Json prints each as {"check","ok","detail","fix"}. Exit 0 when all eleven pass, else 1.
 The checks are: pwsh, game, eboot_pin, param_sfo, packages, manifest, eboot_elf, emulator, emulator_config, servers, network.
-Nothing on the system is changed, except by -MakeManifest, which writes the manifest file.
+Nothing on the system is changed, except by -MakeManifest, which writes the manifest file and the ELF, and by
+-RenameUpdate, which renames a split dump's update folder.
 
   d1-tester-setup.ps1                 # readable lines
   d1-tester-setup.ps1 -Json           # one JSON object per line
   d1-tester-setup.ps1 -MakeManifest   # d1-pkg writes the served manifest from Game\packages, then checks its pin
+  d1-tester-setup.ps1 -RenameUpdate   # renames the update folder of a split dump to '<base folder>-UPDATE' (only that, only when its name is not an overlay name)
   d1-tester-setup.ps1 -FindGame -Json # looks for the dump (d1-find-game.ps1): {"candidates":[...],"searched":[...],"timed_out":bool}
 
 -MakeManifest ("Prepare game data") does two things from the tester's own dump:
@@ -28,17 +30,21 @@ Nothing on the system is changed, except by -MakeManifest, which writes the mani
     this script's own SELF unwrapper (Convert-D1SelfToElf: the public SELF layout, no keys, no
     decryption; an encrypted or compressed dump is refused), and checks it against the registry's
     eboot_sha256 and eboot_bytes;
-  - runs ServerBin\d1-pkg.exe (`d1-pkg --dir <Game\packages> manifest --allow-overflow -o <file>`, the default
+  - runs ServerBin\d1-pkg.exe (`d1-pkg --dir <Game\packages> [--dir <update>\packages] manifest --allow-overflow -o <file>`, the default
     policy the registry's manifest pin was made with) and checks the manifest pin. --allow-overflow is
     needed: the pinned manifest itself has 1392 entries, above the 1325-descriptor cap d1-pkg checks (that cap
     was measured on the 01.29 client; 56578's is not measured, see manifest_note in the registry), so
     d1-pkg refuses without it. The pin check, not the cap, decides whether the output is right.
+  A split dump (base folder plus update folder) passes both packages folders, base first: the update's packages
+  replace the base's of the same name, which is how the console reads them.
 A file that does not match its pin is deleted and the script exits 2; a good one replaces the old file.
 #>
 [CmdletBinding()]
 param(
     [switch]$Json,
     [switch]$MakeManifest,
+    # Renames a split dump's update folder to '<base folder>-UPDATE' beside the base, so the emulator overlays it. Changes nothing else.
+    [switch]$RenameUpdate,
     # Looks for the game dump instead of checking (d1-find-game.ps1; with -Json prints its one JSON object).
     [switch]$FindGame,
     # The d1-pkg to run for -MakeManifest (default: ServerBin\d1-pkg.exe).
@@ -124,6 +130,24 @@ $manifestPath = try { Get-D1ManifestPath } catch { $null }
 $elfPath = Try-Path 'Elf'
 $serverBin = Try-Path 'ServerBin'
 
+# -- -RenameUpdate ----------------------------------------------------------------------------------
+if ($RenameUpdate) {
+    $why = $null
+    if (-not $dump -or $dump.Kind -ne 'split') { $why = 'D1_GAME is not a split dump (a base folder with its update folder beside it)' }
+    elseif ($dump.Conventional) { $why = 'the update folder already has a name the emulator overlays; nothing to rename' }
+    elseif (-not (Test-Path -LiteralPath $dump.Base -PathType Container) -or -not (Test-Path -LiteralPath $dump.Update -PathType Container)) { $why = 'the base or the update folder is missing' }
+    else {
+        $newName = "$(Split-Path $dump.Base -Leaf)-UPDATE"
+        $target = Join-Path (Split-Path $dump.Base -Parent) $newName
+        if (Test-Path -LiteralPath $target) { $why = "'$target' already exists; move it away first" }
+    }
+    if ($why) { [Console]::Error.WriteLine("d1-tester-setup -RenameUpdate: $why"); exit 1 }
+    try { Rename-Item -LiteralPath $dump.Update -NewName $newName -ErrorAction Stop }
+    catch { [Console]::Error.WriteLine("d1-tester-setup -RenameUpdate: could not rename '$($dump.Update)': $($_.Exception.Message)"); exit 1 }
+    [Console]::Error.WriteLine("d1-tester-setup -RenameUpdate: renamed '$($dump.Update)' to '$newName'")
+    exit 0
+}
+
 # -- -MakeManifest ----------------------------------------------------------------------------------
 if ($MakeManifest) {
     $fail = $null
@@ -164,7 +188,10 @@ if ($MakeManifest) {
     New-Item -ItemType Directory -Force (Split-Path $manifestPath -Parent) | Out-Null
     $tmp = "$manifestPath.new"
     Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
-    & $pkg --dir (Join-Path $baseDir 'packages') manifest --allow-overflow -o $tmp | ForEach-Object { [Console]::Error.WriteLine($_) }
+    # A split dump: base first, update second (the update's package wins a name clash).
+    $pkgDirs = @('--dir', (Join-Path $baseDir 'packages'))
+    if ($dump -and $dump.Kind -eq 'split' -and $dump.Update -and (Test-Path -LiteralPath (Join-Path $dump.Update 'packages') -PathType Container)) { $pkgDirs += @('--dir', (Join-Path $dump.Update 'packages')) }
+    & $pkg @pkgDirs manifest --allow-overflow -o $tmp | ForEach-Object { [Console]::Error.WriteLine($_) }
     $code = $LASTEXITCODE
     $made = Test-Path -LiteralPath $tmp -PathType Leaf
     $good = $code -eq 0 -and $made -and (Get-Item -LiteralPath $tmp).Length -eq $entry.manifest_bytes -and (Get-Sha $tmp) -eq $entry.manifest_sha256
@@ -217,15 +244,19 @@ if ($sfo -and (Test-Path -LiteralPath $sfo -PathType Leaf)) {
     elseif ($dumpMismatch) { Add-Check 'param_sfo' $false $dumpMismatch.Detail $dumpMismatch.Fix }
     else {
         $si = Read-D1Sfo $sfo
-        $splitNote = if ($dump -and $dump.Kind -eq 'split') { $(if ($dump.Note) { "; split dump: $($dump.Note). $($dump.Fix)" } else { '; split dump: base and update folders, the emulator overlays the update' }) } else { '' }
-        Add-Check 'param_sfo' $true "$sfo ($($si.TitleId), update $(Get-D1UpdateLevel $si))$splitNote"
+        $splitNote = if ($dump -and $dump.Kind -eq 'split') { $(if ($dump.Note) { "; split dump: $($dump.Note)" } else { '; split dump: base and update folders, the emulator overlays the update' }) } else { '' }
+        # A split dump whose update folder is not named as an overlay fails: the emulator would run the base without its update.
+        $splitOk = -not ($dump -and $dump.Kind -eq 'split' -and -not $dump.Conventional)
+        Add-Check 'param_sfo' $splitOk "$sfo ($($si.TitleId), update $(Get-D1UpdateLevel $si))$splitNote" $(if ($dump -and $dump.Fix) { "$($dump.Fix -replace '; nothing was renamed for you\.', '.') Run Set up again after, or press Rename update folder (d1-tester-setup.ps1 -RenameUpdate)." } else { '' })
     }
 }
 else { Add-Check 'param_sfo' $false $(if ($sfo) { "missing $sfo" } else { 'no D1_GAME folder' }) 'The dump must include its sce_sys folder (sce_sys\param.sfo) beside eboot.bin.' }
 
 $pkgDir = if ($haveGame) { Join-Path $baseDir 'packages' } else { $null }
 $pkgs = @(if ($pkgDir -and (Test-Path -LiteralPath $pkgDir -PathType Container)) { Get-ChildItem -LiteralPath $pkgDir -Filter '*.pkg' -File -ErrorAction SilentlyContinue })
-Add-Check 'packages' ($pkgs.Count -gt 0) $(if ($pkgs.Count) { "$($pkgs.Count) package file(s) in $pkgDir" } elseif ($pkgDir) { "no .pkg files in $pkgDir" } else { 'no D1_GAME folder' }) `
+$updPkgDir = if ($haveGame -and $dump -and $dump.Kind -eq 'split' -and $dump.Update) { Join-Path $dump.Update 'packages' } else { $null }
+$updPkgs = @(if ($updPkgDir -and (Test-Path -LiteralPath $updPkgDir -PathType Container)) { Get-ChildItem -LiteralPath $updPkgDir -Filter '*.pkg' -File -ErrorAction SilentlyContinue })
+Add-Check 'packages' (($pkgs.Count + $updPkgs.Count) -gt 0) $(if ($updPkgDir -and ($pkgs.Count -or $updPkgs.Count)) { "$($pkgs.Count) in base + $($updPkgs.Count) in update (split dump; $pkgDir$(if ($updPkgs.Count) { " and $updPkgDir" }))" } elseif ($pkgs.Count) { "$($pkgs.Count) package file(s) in $pkgDir" } elseif ($pkgDir) { "no .pkg files in $pkgDir" } else { 'no D1_GAME folder' }) `
     'The dump must include its packages folder (the game''s .pkg content files) beside eboot.bin.'
 
 # -- the served manifest ----------------------------------------------------------------------------

@@ -111,6 +111,8 @@ constexpr const char* kInstallPwshWingetCommand = "winget install --id Microsoft
 // `<pwsh> -NoProfile -ExecutionPolicy Bypass -File <script> -Json`, or with -MakeManifest (progress text, not check lines) to prepare the game data.
 Command setupCheckCommand(std::string_view pwsh, std::string_view script);
 Command setupMakeManifestCommand(std::string_view pwsh, std::string_view script);
+// With -RenameUpdate: renames a split dump's update folder to `<base folder>-UPDATE` so the emulator overlays it (nothing else changes).
+Command setupRenameUpdateCommand(std::string_view pwsh, std::string_view script);
 
 // --- finding the dump -----------------------------------------------------------------------------------------
 
@@ -149,8 +151,16 @@ std::string nextStepHint(NextStep s);
 // --- what fixes a failed check ---------------------------------------------------------------------------------------
 
 // The one button a failed check gets, when the launcher can fix it (the Setup screen puts it on the row).
-enum class FixAction { None, InstallPowerShell, FindGame, ChooseFolder, PrepareData, SetupNetwork };
+enum class FixAction { None, InstallPowerShell, FindGame, ChooseFolder, PrepareData, SetupNetwork, RenameUpdate };
 FixAction fixActionFor(std::string_view checkId);
+// The text d1-tester-setup.ps1 puts in a failed param_sfo detail when a split dump's update folder has a name the emulator does not overlay.
+constexpr const char* kRenameUpdateMarker = "overlays an update only when it is named";
+// True for that failed param_sfo row (read from its detail).
+bool needsUpdateRename(const CheckResult& c);
+// fixActionFor by id, except that the failed split-dump param_sfo row gets RenameUpdate ("Rename update folder") instead of ChooseFolder.
+FixAction fixActionFor(const CheckResult& c);
+// plainProblem by id, except for that row, which says the update folder needs a new name.
+std::string plainProblem(const CheckResult& c);
 std::string fixActionLabel(FixAction a);
 // One plain sentence for a failed check, for someone who is not technical; "" for an id the launcher does not know (the script's own
 // text is shown then).
@@ -165,9 +175,10 @@ bool guidedStepDone(const std::vector<CheckResult>& checks, GuidedStep step);
 // What the guided run does next. `tried` says which jobs already ran in this run, so one that did not fix its step is never run again.
 struct GuidedProgress {
     bool findTried = false, checked = false, prepareTried = false, networkTried = false;
+    bool renameTried = false;  // the update folder rename ran (it is never run twice in one guided run)
     bool failed = false;  // the last step ended with a failure note (timeout, no results, declined, error): stop, do not retry
 };
-enum class GuidedDo { Find, Check, Prepare, Network, Done, NeedsPowerShell, NeedsGame, NeedsData, NeedsNetwork, NeedsRelease, StepFailed };
+enum class GuidedDo { Find, Check, Prepare, Network, RenameUpdate, Done, NeedsPowerShell, NeedsGame, NeedsData, NeedsNetwork, NeedsRelease, StepFailed };
 GuidedDo guidedNext(const std::vector<CheckResult>& checks, bool pwshFound, bool dumpUsable, const GuidedProgress& tried);
 
 // --- before Prepare game data ---------------------------------------------------------------------------------

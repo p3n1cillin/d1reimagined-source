@@ -43,7 +43,7 @@ using d1lw::exists;
 using d1lw::narrow;
 using d1lw::widen;
 
-enum class Job { Check, Prepare, Network, Find, InstallPwsh };
+enum class Job { Check, Prepare, Network, Find, InstallPwsh, RenameUpdate };
 enum class View { Checks, Found };  // what the right-hand panel lists
 
 // What one worker produces. Owned by shared_ptr so a worker never touches memory the screen has dropped.
@@ -368,6 +368,26 @@ void workPrepare(JobState& j) {
     if (j.note.empty()) workCheck(j);
 }
 
+// Renames a split dump's update folder (d1-tester-setup.ps1 -RenameUpdate), then re-checks.
+void workRenameUpdate(JobState& j) {
+    const std::wstring script = j.root + L"\\tools\\ps4_setup\\d1-tester-setup.ps1";
+    if (!exists(script)) {
+        j.note = L"The setup script is missing: " + script;
+        return;
+    }
+    std::string out;
+    DWORD code = 1;
+    const d1l::Command cmd = d1l::setupRenameUpdateCommand(narrow(j.pwsh), narrow(script));
+    const bool finished = d1lw::runCapture(widen(cmd.line()), j.root, 60000, out, code, checkJob());
+    out = utf8Output(out);
+    if (!finished) {
+        j.note = L"Renaming the update folder did not finish in time.\n" + widen(d1l::lastLines(out, 8));
+    } else if (code != 0) {
+        j.note = L"The update folder was not renamed.\n" + widen(d1l::lastLines(out, 8));
+    }
+    if (j.note.empty()) workCheck(j);
+}
+
 void workNetwork(JobState& j) {
     const std::wstring cmd = j.root + L"\\tools\\ps4_setup\\d1-lab-net.cmd";
     if (!exists(cmd)) {
@@ -452,6 +472,7 @@ void run(Job job, const std::wstring& status) {
         if (job == Job::Check) w.prog.checked = true;
         if (job == Job::Prepare) w.prog.prepareTried = true;
         if (job == Job::Network) w.prog.networkTried = true;
+        if (job == Job::RenameUpdate) w.prog.renameTried = true;
     }
     setStatus(status);
     HWND hwnd = w.notify;
@@ -459,6 +480,7 @@ void run(Job job, const std::wstring& status) {
         if (job == Job::Check) workCheck(*st);
         if (job == Job::Prepare) workPrepare(*st);
         if (job == Job::Network) workNetwork(*st);
+        if (job == Job::RenameUpdate) workRenameUpdate(*st);
         if (job == Job::Find) workFind(*st);
         if (job == Job::InstallPwsh) workInstallPwsh(*st);
         PostMessageW(hwnd, kMsgDone, 0, 0);
@@ -530,6 +552,9 @@ void advanceGuided() {
     case d1l::GuidedDo::Network:
         run(Job::Network, L"Waiting for the administrator network setup to finish\x2026");
         break;
+    case d1l::GuidedDo::RenameUpdate:
+        run(Job::RenameUpdate, L"Giving the update folder the name the emulator looks for\x2026");
+        break;
     case d1l::GuidedDo::Done:
         w.guided = false;
         w.needStep = -1;
@@ -554,6 +579,7 @@ void advanceGuided() {
         break;
     case d1l::GuidedDo::StepFailed:
         // The note under the status (kept as the message) says what happened (bug report saves it). UAC is never asked again here.
+        if (w.message.empty() && w.prog.renameTried) w.message = "The update folder still does not have a name the emulator uses. Rename it by hand to the base folder's name plus -UPDATE.";
         if (w.message.empty()) w.message = "A step ended without any results, so setup stopped instead of trying again.";
         stopGuided(w.prog.networkTried ? 2 : w.prog.prepareTried ? 1 : 0,
                    L"Setup stopped because a step did not finish. Read the message above, then press Set up everything to try again.");
@@ -906,6 +932,7 @@ Job currentJob() { return w.preview ? w.previewJob : (w.state ? w.state->job : J
 int stepOfJob(Job j) {
     switch (j) {
     case Job::Find:
+    case Job::RenameUpdate:
     case Job::InstallPwsh: return 0;
     case Job::Prepare: return 1;
     case Job::Network: return 2;
@@ -979,6 +1006,7 @@ void runFix(d1l::FixAction a) {
     case d1l::FixAction::ChooseFolder: w.pendingBrowse = 2; break;
     case d1l::FixAction::PrepareData: startPrepare(L"Preparing the game data: this can take a while. Keep this window open\x2026"); break;
     case d1l::FixAction::SetupNetwork: run(Job::Network, L"Waiting for the administrator network setup to finish\x2026"); break;
+    case d1l::FixAction::RenameUpdate: run(Job::RenameUpdate, L"Renaming the update folder\x2026"); break;
     case d1l::FixAction::None: break;
     }
 }
@@ -1089,9 +1117,9 @@ void checksPanel(ImDrawList* dl, ImVec2 min, ImVec2 max) {
         }
         RowLayout r;
         r.c = &c;
-        r.sentence = d1l::plainProblem(c.id);
+        r.sentence = d1l::plainProblem(c);
         if (r.sentence.empty()) r.sentence = !c.fix.empty() ? c.fix : c.detail;
-        r.action = d1l::fixActionFor(c.id);
+        r.action = d1l::fixActionFor(c);
         if (gameMissing && (c.id == "eboot_pin" || c.id == "param_sfo" || c.id == "packages")) {
             r.sentence = "Waiting for your game dump.";
             r.action = d1l::FixAction::None;
