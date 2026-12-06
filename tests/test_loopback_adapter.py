@@ -26,6 +26,17 @@ def apply_block():
 
 
 class Structure(unittest.TestCase):
+    def test_every_adapter_lookup_works_on_any_windows_language(self):
+        # The description is localized on non-English Windows (a Russian Windows lists a translated model too); the
+        # ComponentID is the hardware id and the same everywhere. Every lookup accepts it, so setup never misses the
+        # adapter it just added and never adds a second one.
+        for name, count in (('d1-lab-net.ps1', 2), ('Start-D1ContainedBoot.ps1', 1), ('d1-tester-setup.ps1', 1),
+                            ('d1-two-clients.ps1', 1)):
+            text = (SETUP / name).read_text(encoding='utf-8-sig')
+            with self.subTest(name=name):
+                self.assertEqual(text.count("ComponentID -eq '*msloop'"), count)
+                self.assertNotIn("InterfaceDescription -notlike 'Microsoft KM-TEST", text)
+
     def test_installer_before_wizard(self):
         block = apply_block()
         self.assertIn('Install-D1LoopbackAdapter', block)
