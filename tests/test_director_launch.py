@@ -129,6 +129,13 @@ class Core(unittest.TestCase):
         self.assertEqual(dl.cursor_after(planet), (400, 500))
         node = [s for s in steps if s.get("node") == 0][0]
         self.assertTrue(node["pans"])
+        # Select returns to orbit with the cursor at its start, so LAUNCH is planned from there, not from the node.
+        cal["cursor"]["start"] = {"x": 960, "y": 540}
+        node = [s for s in dl.plan(self.res(0), cal) if s.get("node") == 0][0]
+        self.assertEqual(dl.cursor_after(node), (960, 540))
+        cal["cursor"]["start"] = {"x": None, "y": None}
+        node = [s for s in dl.plan(self.res(0), cal) if s.get("node") == 0][0]
+        self.assertEqual(dl.cursor_after(node), node["move_to"])
 
     def test_calibrated_plan_gives_screen_target_and_holds(self):
         cal = json.loads(json.dumps(self.cal))

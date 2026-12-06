@@ -32,7 +32,8 @@ DEFAULT_ACTIVITIES = REPO / 'ps4' / 'fixtures' / '56578' / 'worlds' / 'activitie
 PAD = REPO / 'tools' / 'ps4_setup' / 'd1-pad.ps1'
 UNCAL = 'UNCALIBRATED'
 
-# Node-state bytes at *(eboot + 0x26BC830) + 0x5E8 + row * 0x4C + node (probe-director-readonly.py).
+# Node-state bytes at *(eboot + 0x26BC830) + 0x5E8 + row * 0x4C + node (probe-director-readonly.py). Build 56578
+# addresses only: not valid for any other build.
 STATE_NAMES = {0: 'hidden', 1: 'locked', 2: 'locked', 3: 'available', 4: 'new'}
 
 
@@ -251,6 +252,9 @@ def plan(res, cal, cursor_from=None):
     elif cm.get('start', {}).get('x') is not None and cm['start'].get('y') is not None:
         cur = (cm['start']['x'], cm['start']['y'])
 
+    # Select on a node returns to orbit with the cursor back at its start position (run dc166c, twice).
+    st = cm.get('start', {})
+    cur0 = (st['x'], st['y']) if st.get('x') is not None and st.get('y') is not None else None
     add('Dismiss orbit notices: Cross on each; Circle for the Destiny 2 pre-order panel. Check a frame before every press.',
         keys=['Cross/Circle'], frame=True)
     sd = cal['buttons']['set_destination']
@@ -284,7 +288,7 @@ def plan(res, cal, cursor_from=None):
     add(f"Select node {node['index']} (canvas {node['x']},{node['y']}): move the cursor there and press Cross"
         + (f' -> screen {target[0]:.0f},{target[1]:.0f}' if tf else f' [book transform {UNCAL}]'),
         move_to=target, keys=['Cross'], frame=True, uncalibrated=tf is None, node=node['index'],
-        pans=not p['overview'])
+        pans=not p['overview'], **({'cursor_after': cur0} if cur0 else {}))
     if tf:
         cur = target
     if len(p['cards']) > 1:

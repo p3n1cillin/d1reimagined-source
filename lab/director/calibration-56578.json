@@ -1,5 +1,5 @@
 {
-  "_readme": "PARTIAL: the frame, cursor speed and start, the map pan, SET DESTINATION, LAUNCH, the overview planet buttons and the Earth and Reef book transforms were measured in one lab session (run dc166b, 6 Dec 2026); the other books, the node-state rows and the card-cycle key are still null. Nothing else was measured.",
+  "_readme": "PARTIAL: the frame, cursor speed and start, the map pan, SET DESTINATION, LAUNCH, the overview planet buttons and the Earth and Reef book transforms were measured in one lab session (run dc166b, 6 Dec 2026) and the same holds were used again in run dc166c (the Reef cursor_on_open, the Tower card, SET DESTINATION and LAUNCH repeated); the other books, the node-state rows and the card-cycle key are still null. One session's values are test targets: re-measure them if a hover misses.",
   "status": "PARTIAL: see per-book values",
   "canvas": {
     "width": 1920,
