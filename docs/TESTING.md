@@ -129,7 +129,8 @@ It does **not** delete the adapter, the hosts block or the emulator's firewall r
 3. Remove the adapter, which the setup may have added for you: in Device Manager, under Network adapters,
    uninstall "Microsoft KM-TEST Loopback Adapter" (it is named "D1 Lab" in the network connections). Or,
    in an administrator PowerShell, find its instance id with
-   `Get-PnpDevice -FriendlyName '*KM-TEST*'` and run `pnputil /remove-device "<InstanceId>"`.
+   `Get-PnpDevice | Where-Object { $_.HardwareID -contains '*MSLOOP' }` (it works on any Windows language;
+   the name can be translated) and run `pnputil /remove-device "<InstanceId>"`.
 
 ## What the launcher changes in the emulator's settings
 
