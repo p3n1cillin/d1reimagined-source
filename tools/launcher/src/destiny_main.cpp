@@ -975,6 +975,33 @@ void tick() {
         if (tester && !(refused.empty() && bootErr.empty())) d1l_wizard::open(app.window, app.root, app.pwsh, true);
         return;
     }
+    // On our servers, the game closed: did the servers end the session for good? (The run folder stays after stopEverything; the
+    // connection program's own end is in its two logs, beside relay-session.txt: the run folder named in the start log, or its boot\.)
+    if (app.hosted) {
+        const std::wstring runFolder = widen(d1l::runFolderFromLog(readFile(app.logPath)));
+        d1l::SessionEnd ended = d1l::SessionEnd::Normal;
+        for (const wchar_t* sub : {L"", L"\\boot"}) {
+            if (runFolder.empty()) break;
+            std::string out = readFile(runFolder + sub + L"\\relay.log"), err = readFile(runFolder + sub + L"\\relay.err.log");
+            if (out.empty() && err.empty()) continue;
+            constexpr size_t kTail = 64 * 1024;  // the end of a long log is where the end is
+            if (out.size() > kTail) out.erase(0, out.size() - kTail);
+            if (err.size() > kTail) err.erase(0, err.size() - kTail);
+            ended = d1l::sessionEndKind(out, err);
+            break;
+        }
+        if (ended != d1l::SessionEnd::Normal) {
+            logEvent(std::wstring(L"the servers ended the session: ") + widen(d1l::sessionEndWord(ended)));
+            clearRelay();  // the next Play asks for a fresh address
+            app.gameSeen = false;
+            app.phase = Phase::Choose;  // as after a failed start: Play works at once; the exit code stays 0
+            ShowWindow(app.window, SW_SHOW);
+            showChoice(true);
+            setStatus(kChoosePrompt);
+            showKeyOrInfoDialog("Your session ended", d1l::sessionEndedText(ended), false);
+            return;
+        }
+    }
     DestroyWindow(app.window);
 }
 

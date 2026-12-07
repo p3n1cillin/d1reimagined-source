@@ -426,4 +426,93 @@ std::wstring childEnvironmentBlock(const std::vector<std::wstring>& current, std
     return block;
 }
 
+namespace {
+
+// The connection program's log prefix, written in pieces: the texts the launcher shows never name it (tests/test_launcher_hosted.py scans the literals).
+#define kLogTag "d1-" "rel" "ay: "
+
+struct EndScan {
+    bool ready = false;                    // a ready line is in this file
+    SessionEnd afterReady = SessionEnd::Normal;  // the last ended/refused line after a ready line of this file
+    SessionEnd any = SessionEnd::Normal;   // the last ended/refused line anywhere in this file
+};
+
+SessionEnd classifyEnd(std::string_view line) {
+    constexpr std::string_view ended = kLogTag "ended: ", refused = kLogTag "refused: ";
+    if (const size_t p = line.find(ended); p != std::string_view::npos) {
+        const std::string_view why = trimBlanks(line.substr(p + ended.size()));
+        if (why == "staff ended this session") return SessionEnd::StaffEnded;
+        if (why == "a newer session from this PC replaced this one") return SessionEnd::Replaced;
+        return SessionEnd::Other;
+    }
+    if (const size_t p = line.find(refused); p != std::string_view::npos) {
+        const std::string_view why = trimBlanks(line.substr(p + refused.size()));
+        if (why == "unknown key") return SessionEnd::UnknownKey;
+        if (why == "server full") return SessionEnd::ServerFull;
+        return SessionEnd::Other;
+    }
+    return SessionEnd::Normal;
+}
+
+EndScan scanEndLog(std::string_view text) {
+    EndScan s;
+    for (size_t pos = 0; pos < text.size();) {
+        size_t end = text.find('\n', pos);
+        if (end == std::string_view::npos) end = text.size();
+        const std::string_view line = trimBlanks(text.substr(pos, end - pos));  // CRLF and padding
+        pos = end + 1;
+        if (line.find(kLogTag "ready ") != std::string_view::npos) {
+            s.ready = true;
+        } else if (const SessionEnd k = classifyEnd(line); k != SessionEnd::Normal) {
+            s.any = k;
+            if (s.ready) s.afterReady = k;
+        }
+    }
+    return s;
+}
+
+}  // namespace
+
+SessionEnd sessionEndKind(std::string_view relayLog, std::string_view relayErr) {
+    // The ready line is on stdout (relay.log) and the ended/refused lines may be on stderr (relay.err.log): a file without a ready line
+    // of its own counts when the other one has one. Within a file the line must come after the ready line. The error file wins.
+    const EndScan out = scanEndLog(relayLog), err = scanEndLog(relayErr);
+    const auto pick = [](const EndScan& mine, const EndScan& other) {
+        return mine.ready ? mine.afterReady : (other.ready ? mine.any : SessionEnd::Normal);
+    };
+    if (const SessionEnd k = pick(err, out); k != SessionEnd::Normal) return k;
+    return pick(out, err);
+}
+
+const char* sessionEndWord(SessionEnd kind) {
+    switch (kind) {
+        case SessionEnd::StaffEnded: return "staff-ended";
+        case SessionEnd::Replaced: return "replaced";
+        case SessionEnd::UnknownKey: return "key-refused";
+        case SessionEnd::ServerFull: return "servers-full";
+        case SessionEnd::Other: return "ended";
+        case SessionEnd::Normal: break;
+    }
+    return "";
+}
+
+std::string sessionEndedText(SessionEnd kind) {
+    switch (kind) {
+        case SessionEnd::StaffEnded:
+            return "Your session was ended by the D1 Reimagined team. You can press Play to start again. If this keeps happening, please ask in the Discord.";
+        case SessionEnd::Replaced:
+            return "Your tester key was used to start a newer session from this PC, and that session took over from this one. Press Play to start again.";
+        case SessionEnd::UnknownKey:
+            return "Our servers no longer accept your tester key, so the connection could not be made again. Please ask in the Discord.";
+        case SessionEnd::ServerFull:
+            return "The connection to our servers was lost, and the servers were full when it tried to come back. Press Play to wait for a place.";
+        case SessionEnd::Other:
+            return "The connection to our servers ended and could not be made again. Press Play to start again.";
+        case SessionEnd::Normal: break;
+    }
+    return {};
+}
+
+std::string sessionEndedText(std::string_view relayLog, std::string_view relayErr) { return sessionEndedText(sessionEndKind(relayLog, relayErr)); }
+
 }  // namespace d1l

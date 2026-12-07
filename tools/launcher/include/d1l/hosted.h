@@ -116,4 +116,17 @@ std::string windowFailureText(std::string_view refused, std::string_view bootErr
 // The dry-run problem lines of the preflight dialog: secrets hidden; in hosted mode also without a line that names the servers.
 std::string windowProblemLines(std::string_view lines, bool hostedMode, const std::vector<std::string>& secrets);
 
+// --- why a session on our servers ended -------------------------------------------------------------------------------------
+// After the game closed: what the connection program (d1-relay) wrote to relay.log and relay.err.log says whether the servers ended
+// the session for good. The outcome is the last "d1-relay: ended: ..." or "d1-relay: refused: ..." line that comes after a
+// "d1-relay: ready ..." line (a refusal before any ready line is a failed start, which has its own dialogs). No such line: a normal end.
+// Only fixed words are ever shown: nothing from the logs is echoed.
+enum class SessionEnd { Normal, StaffEnded, Replaced, UnknownKey, ServerFull, Other };
+SessionEnd sessionEndKind(std::string_view relayLog, std::string_view relayErr);
+// A fixed word for the launcher's event log ("" for Normal).
+const char* sessionEndWord(SessionEnd kind);
+// The dialog text for the player ("" for Normal).
+std::string sessionEndedText(SessionEnd kind);
+std::string sessionEndedText(std::string_view relayLog, std::string_view relayErr);
+
 }  // namespace d1l
