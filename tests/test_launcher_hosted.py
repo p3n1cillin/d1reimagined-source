@@ -55,6 +55,12 @@ class HostedSecrets(unittest.TestCase):
         self.assertIn("D:P(A;;FA;;;", win)
         self.assertIn("tester-key.txt", win)
 
+    def test_the_window_shows_script_output_only_through_the_hiding_functions(self):
+        main = CODE["destiny_main.cpp"]
+        for call in ("windowLogLine(", "windowFailureText(", "windowProblemLines("):
+            self.assertIn("d1l::" + call, main)
+        self.assertNotIn("startFailureText(", main)
+
     def test_reports_hide_the_key_and_the_address(self):
         self.assertIn("secretsForRedaction", CODE["bug_report.cpp"])
         report = CODE["report.cpp"]
