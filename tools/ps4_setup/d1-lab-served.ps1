@@ -16,8 +16,8 @@ param(
     [string[]]$Extra = @(),
     # Hosted servers (Start-D1Session.ps1 with D1_SERVERS=hosted): the relay is started instead of the servers. The relay's
     # settings are passed explicitly (never read from the environment); the tester key is a file path, never the key.
+    # The relay's address is not a parameter: it travels in the environment (D1_LAUNCHER_RELAY_URL), never as an argument.
     [switch]$Hosted,
-    [string]$RelayUrl = '',
     [string]$RelayKeyFile = '',
     [string]$RelayInstallId = '',
     [string]$RelayRelease = '',
@@ -56,7 +56,7 @@ $bootBin = @{}; $serverBin = Get-D1ServerBin
 if ($serverBin) { $bootBin = @{ ServerBin = $serverBin } }
 if ($Hosted) {
     # Hosted servers (Start-D1Session.ps1 mission1 with D1_SERVERS=hosted): the relay stands in for the servers.
-    $relayBoot = @{ RelayUrl = $RelayUrl; RelayKeyFile = $RelayKeyFile; RelayInstallId = $RelayInstallId; RelaySession = $RelaySession }
+    $relayBoot = @{ RelayKeyFile = $RelayKeyFile; RelayInstallId = $RelayInstallId; RelaySession = $RelaySession }
     if ($RelayRelease) { $relayBoot.RelayRelease = $RelayRelease }
     & (Join-Path $PSScriptRoot 'Start-D1ContainedBoot.ps1') -Name $Name -LabIp 10.77.0.2 -Minutes $Minutes -OperatorInput -Hosted `
         -ClientPatch $ClientPatch @bootBin @relayBoot *> "$S\$Name.console"

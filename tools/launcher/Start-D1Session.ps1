@@ -79,8 +79,8 @@ function Show-Command([string]$Why, [string[]]$Words) {
 # -- the settings -----------------------------------------------------------------------------------
 $knobs = [ordered]@{}
 $own = [ordered]@{}
-# Where the servers run (D1_SERVERS: local, the default, or hosted) and the relay's address (D1_RELAY_URL): the
-# session's own choice, never an emulator knob.
+# Where the servers run (D1_SERVERS: local or hosted) and the relay's address (D1_RELAY_URL, the older way to give it):
+# the session's own choice, never an emulator knob.
 $hosting = [ordered]@{}
 # Why a numeric knob's value cannot be used ('' = fine); the same ranges as the launcher's own check (session.cpp).
 function Get-KnobProblem([string]$Key, [string]$Value) {
@@ -173,15 +173,24 @@ $profilePath = Resolve-Profile $Profile
 
 $pwsh = (Get-Process -Id $PID).Path
 
-# -- hosted servers: the relay stands in for the local servers (D1_SERVERS=hosted) ---------------------------
-# Hosted mode starts d1-relay client (Start-D1ContainedBoot.ps1 -Hosted) instead of the servers; the lab network,
-# the emulator and its config are the same. Local mode (D1_SERVERS missing, empty or local) takes none of this.
-$serversMode = if ($hosting.Contains('D1_SERVERS')) { $hosting['D1_SERVERS'].ToLowerInvariant() } else { '' }
-if ($serversMode -notin '', 'local', 'hosted') { throw "D1_SERVERS must be local or hosted (launcher.env says '$($hosting['D1_SERVERS'])')." }
-$Hosted = $serversMode -eq 'hosted'
-# The mode is decided by launcher.env alone: an ambient D1_SERVERS or D1_RELAY_* in this environment is neither read nor passed on
-# to the emulator or the servers.
+# -- hosted servers: the relay stands in for the local servers (hosted servers, "the VPS") ---------------------
+# Hosted mode starts d1-relay client (Start-D1ContainedBoot.ps1 -Hosted) instead of the servers. Where the emulator's exe carries its
+# own contained network the boot uses that (no lab adapter, firewall rule or hosts entry); an older one takes the lab network as before.
+# The mode: launcher.env's D1_SERVERS (local or hosted) if it is there and not empty; otherwise hosted in tester mode and local
+# in the lab (Resolve-D1ServersMode, D1Paths.ps1: the same rule the launcher uses).
+$Hosted = (Resolve-D1ServersMode $(if ($hosting.Contains('D1_SERVERS')) { $hosting['D1_SERVERS'] } else { '' })) -eq 'hosted'
+# The mode is decided by launcher.env and tester mode alone: an ambient D1_SERVERS or D1_RELAY_* in this environment is neither read nor
+# passed on to the emulator or the servers.
 foreach ($ambient in @(Get-ChildItem env: | Where-Object { $_.Name -eq 'D1_SERVERS' -or $_.Name -like 'D1_RELAY_*' })) { Remove-Item -Path "env:$($ambient.Name)" }
+# The relay's address: D1_LAUNCHER_RELAY_URL in this script's environment (the launcher sets it for this script only), else launcher.env's
+# D1_RELAY_URL. It goes on from script to script in the environment under that name, never as an argument, -Set value, profile, receipt,
+# dry-run line, log or error text: only d1-relay.exe's own command line carries it, and the contained boot takes it out of the
+# environment before the emulator starts. Everywhere else it is shown as (hidden).
+$relayUrl = if ($env:D1_LAUNCHER_RELAY_URL) { $env:D1_LAUNCHER_RELAY_URL } elseif ($hosting['D1_RELAY_URL']) { $hosting['D1_RELAY_URL'] } else { '' }
+Remove-Item -Path env:D1_LAUNCHER_RELAY_URL -ErrorAction SilentlyContinue
+# The boot reports the outcome of a hosted start here (ready, server-full, unknown-key or failed); this script reads it after the start
+# (Wait-HostedOutcome), so that the relay's exact refusals end this script with their own code (Exit-Session's table), whatever session it is.
+$statusFile = ''
 # The install id: one lowercase UUIDv4 line, made once and kept. -NoWrite (a dry run) makes none.
 function Get-D1InstallId([string]$Path, [switch]$NoWrite) {
     if (Test-Path -LiteralPath $Path -PathType Leaf) {
@@ -204,14 +213,14 @@ function Get-D1ReleaseVersion([string]$ReleaseFile) {
 }
 $relay = $null
 if ($Hosted) {
-    if (-not $hosting['D1_RELAY_URL']) { throw 'Hosted servers: no relay address set.' }
+    if (-not $relayUrl) { throw 'Hosted servers: no relay address set.' }
     $appData = Join-Path $env:LOCALAPPDATA 'd1reimagined'
     $keyFile = Join-Path $appData 'tester-key.txt'
     # The key is only checked for being there; it is never printed, logged or copied, and the relay gets the file's path.
     $keyLine = if (Test-Path -LiteralPath $keyFile -PathType Leaf) { @(Get-Content -LiteralPath $keyFile -TotalCount 1)[0] } else { '' }
     if (-not $keyLine -or -not $keyLine.Trim()) { throw 'Hosted servers: no tester key. Get one with /tester-key in the Discord.' }
     $relay = [ordered]@{
-        Url = $hosting['D1_RELAY_URL']; KeyFile = $keyFile; Session = $Session
+        KeyFile = $keyFile; Session = $Session
         InstallId = (Get-D1InstallId (Join-Path $appData 'install-id.txt') -NoWrite:$DryRun)
         Release = (Get-D1ReleaseVersion (Join-Path $Repo 'RELEASE.txt'))
     }
@@ -222,13 +231,50 @@ if (-not $DryRun) {
     if ($Hosted) { $running += @(Get-Process d1-relay -ErrorAction SilentlyContinue) }
     if ($running.Count) { throw "A lab run is active (process ids $($running.Id -join ', ')). Close the game window and wait a few seconds." }
 }
+if ($Hosted -and -not $DryRun) {
+    # The address and the status file travel in the environment to the boot (see above); nothing else carries them.
+    $env:D1_LAUNCHER_RELAY_URL = $relayUrl
+    $statusFile = Join-Path ([IO.Path]::GetTempPath()) "d1-hosted-status-$PID.txt"
+    Remove-Item -LiteralPath $statusFile -Force -ErrorAction SilentlyContinue
+    $env:D1_LAUNCHER_STATUS_FILE = $statusFile
+}
+# Hosted: how the start ended, from the boot's status file ('' = not written). Waits up to $Seconds for it (the relay answers in
+# seconds; 420 covers the relay's up to 300 s for a cold hosted set, and the emulator's 30 s for its network line). 'server-full' is the relay's exact refusal: this script then ends with 75
+# ("wait and start again"), with the relay stopped by the boot. Any other outcome keeps the exit code and text it always had.
+function Wait-HostedOutcome([int]$Seconds) {
+    $deadline = (Get-Date).AddSeconds($Seconds)
+    do {
+        if ($statusFile -and (Test-Path -LiteralPath $statusFile -PathType Leaf)) {
+            Start-Sleep -Milliseconds 200   # the boot writes it whole (a rename); this is for the file system's sake
+            return ((@(Get-Content -LiteralPath $statusFile -TotalCount 1 -ErrorAction SilentlyContinue)[0]) + '').Trim()
+        }
+        if ($Seconds -le 0) { break }
+        Start-Sleep -Milliseconds 500
+    } while ((Get-Date) -lt $deadline)
+    ''
+}
+# Status word the boot wrote -> exit code: 75 the relay said "refused: server full" (wait and start again), 76 "refused: unknown key".
+$D1OutcomeExit = New-Object 'Collections.Generic.Dictionary[string,int]' ([StringComparer]::Ordinal)
+$D1OutcomeExit['server-full'] = 75
+$D1OutcomeExit['unknown-key'] = 76
+function Exit-Session([int]$Code, [int]$WaitSeconds = 0) {
+    if ($Hosted -and $statusFile) {
+        $outcome = Wait-HostedOutcome $WaitSeconds
+        Remove-Item -LiteralPath $statusFile -Force -ErrorAction SilentlyContinue
+        if ($D1OutcomeExit.ContainsKey($outcome)) { exit $D1OutcomeExit[$outcome] }
+        # The boot reported a failure (the relay or the emulator's contained network): an error code, whatever the script before returned.
+        # So did a boot that said nothing in all that time: the launcher then stops what is still there.
+        if ($Code -eq 0 -and ($outcome -ceq 'failed' -or ($WaitSeconds -gt 0 -and $outcome -eq ''))) { exit 1 }
+    }
+    exit $Code
+}
 
 # -- orbit and tower: the lab's own launcher, d1-full-game.ps1 ------------------------------------------------
 if ($Session -in 'orbit', 'tower') {
     $stage = Join-Path (Get-Loc Staging) 'launcher'
     $set = @()
     if ($Hosted) {
-        $set += @('launch:HOSTED=1', "launch:RELAY_URL=$($relay.Url)", "launch:RELAY_KEY_FILE=$($relay.KeyFile)",
+        $set += @('launch:HOSTED=1', "launch:RELAY_KEY_FILE=$($relay.KeyFile)",
             "launch:RELAY_INSTALL_ID=$($relay.InstallId)", "launch:RELAY_RELEASE=$($relay.Release)", "launch:RELAY_SESSION=$($relay.Session)")
     }
     $planned = @()   # what a dry run says it would write
@@ -333,7 +379,7 @@ if ($Session -in 'orbit', 'tower') {
         $fullArgs += @('-Set', ($set -join ','))
         if ($DryRun) {
             $planned
-            if ($Hosted) { "hosted servers: d1-relay.exe client --url $($relay.Url) --key-file $($relay.KeyFile) --install-id $($relay.InstallId) --release `"$($relay.Release)`" --session $($relay.Session) (no local server starts; the tester key is not printed)" }
+            if ($Hosted) { "hosted servers: d1-relay.exe client --url (hidden) --key-file $($relay.KeyFile) --install-id $($relay.InstallId) --release `"$($relay.Release)`" --session $($relay.Session) (no local server starts; the tester key is not printed)" }
             "would write: $gen, a profile of the settings' knobs (all optional) with '@include $includeName' (a relative name, so a repository path with blanks works)"
             Show-Command $Session (@($pwsh) + $fullArgs + '-DryRun')
             ''
@@ -341,7 +387,9 @@ if ($Session -in 'orbit', 'tower') {
             exit $LASTEXITCODE
         }
         & $pwsh @fullArgs
-        exit $LASTEXITCODE
+        $code = $LASTEXITCODE
+        # d1-full-game.ps1 returns once the boot is started: hosted, wait here for the relay's answer (ready, or the refusal) before the session is over.
+        if ($code -eq 0) { Exit-Session 0 420 } else { Exit-Session $code }
     }
     finally { Remove-Item -LiteralPath $gen -Force -ErrorAction SilentlyContinue }   # read once at the start: nothing is left in the repository
 }
@@ -390,6 +438,10 @@ $extra = @(
     "D1_PROFILE_PUSH_FILE=$S\profile-push.bin",
     'D1_INACTIVITY_MS=86400000',
     "D1_AH_SENSOR_CACHE=$S\sensor-cache",
+    # #317 The activity host encodes the mission's 36 step lists before the game can start. Through the client's own codec that is
+    # about 12 s each, so the first start (no cache yet) took 7 minutes and more. The native encoder writes the same 78 frames in
+    # seconds. The host's other messages go through it too, as they already do for orbit and tower (full-game.env).
+    'D1_RSAT_NATIVE=1',
     # #474 Discord presence: the servers write the player's status into the run folder (d1-agr-run.ps1's: staging\<Name>).
     "D1_DISCORD_STATUS_FILE=$S\$Name\discord-status.json"
 )
@@ -406,7 +458,7 @@ $agr = @($pwsh, '-NoProfile', '-File', (Join-Path $SetupRun 'd1-agr-run.ps1'), '
     '-UnlockFlags', $unlock, '-Extra', ($extra -join ','), '-Steps', $steps, '-HostTimeoutSeconds', '1800')
 if ($Hosted) {
     # d1-agr-run.ps1 passes these on to d1-lab-served.ps1 unquoted, so the key file is given by its 8.3 name when its path has a blank.
-    $agr += @('-Hosted', '-RelayUrl', $relay.Url, '-RelayKeyFile', (Get-ShortPath $relay.KeyFile), '-RelayInstallId', $relay.InstallId, '-RelaySession', $relay.Session)
+    $agr += @('-Hosted', '-RelayKeyFile', (Get-ShortPath $relay.KeyFile), '-RelayInstallId', $relay.InstallId, '-RelaySession', $relay.Session)
     if ($relay.Release) { $agr += @('-RelayRelease', $relay.Release) }
 }
 if (Test-D1TesterMode) { $agr += '-NoAutoSkip' }   # tester sessions: cutscenes play and the player skips (the lab keeps auto-skipping)
@@ -423,7 +475,7 @@ if ($DryRun) {
     'session mission1 (A Guardian Rises, hand-played)'
     'emulator environment (profile ' + (Split-Path $profilePath -Leaf) + ', then the settings; empty = unset):'
     $env_.GetEnumerator() | ForEach-Object { '  {0,-26} {1}' -f $_.Key, $(if ($_.Value -eq '') { '(unset)' } else { $_.Value }) }
-    if ($Hosted) { "hosted servers: d1-relay.exe client --url $($relay.Url) --key-file $($relay.KeyFile) --install-id $($relay.InstallId) --release `"$($relay.Release)`" --session $($relay.Session) (started by d1-lab-served.ps1 instead of the servers; the tester key is not printed)" }
+    if ($Hosted) { "hosted servers: d1-relay.exe client --url (hidden) --key-file $($relay.KeyFile) --install-id $($relay.InstallId) --release `"$($relay.Release)`" --session $($relay.Session) (started by d1-lab-served.ps1 instead of the servers; the tester key is not printed)" }
     "would remove before the start: $S\profile-push.bin, .item, .soid, $S\ah-control.txt, $S\account-push.bin"
     if ($Hosted) { 'post-game screens: not started (the hosted servers run their own copy)' } else { Show-Command 'background, hidden: the post-game screens' $watch }
     Show-Command 'waits for "in gameplay (112)"' $agr
@@ -450,4 +502,4 @@ if (-not $Hosted) {
     Start-Process -FilePath $watch[0] -WindowStyle Hidden -ArgumentList ($watch[1..($watch.Count - 1)] | ForEach-Object { if ($_ -match '\s') { "`"$_`"" } else { $_ } }) | Out-Null
 }
 & $agr[0] $agr[1..($agr.Count - 1)]
-exit $LASTEXITCODE
+Exit-Session $LASTEXITCODE
