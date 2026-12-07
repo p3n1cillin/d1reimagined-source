@@ -757,6 +757,7 @@ void beginWait(d1l::RetryKind kind) {
 void tickWaiting() {
     const int left = d1l::secondsLeft(app.waitSeconds, static_cast<long long>(GetTickCount64() - app.waitStart));
     if (left <= 0) {
+        stopEverything();  // nothing of the failed attempt may be left before the next one
         launch();
         return;
     }

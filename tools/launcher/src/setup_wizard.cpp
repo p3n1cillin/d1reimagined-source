@@ -1421,7 +1421,7 @@ bool draw(ImVec2 size) {
     y += drawParagraph(dl, fonts.inter400, 15, ImVec2(x0, y), colour::secondary,
                        w.hosted ? "Point Destiny at your own dump of the game (update 01.33) and paste your tester key. Nothing from your dump leaves this PC."
                                 : "Point the launcher at your own dump of Destiny (update 01.33; US or a region whose executable matches). Nothing from your dump ever leaves this PC.",
-                       leftW, Align::Left, 1.5f) + S(w.hosted ? 14 : 20);
+                       leftW, Align::Left, 1.5f) + S(w.hosted ? 14.0f : 20.0f);
 
     // The one primary path: Set up everything (or what is left to do once it has been done).
     const bool allPassed = d1l::allChecksPassed(w.checks, 0) && (!w.hosted || w.keySaved);
