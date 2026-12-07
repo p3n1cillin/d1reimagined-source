@@ -42,6 +42,9 @@ struct Redaction {
 std::string redactUserPaths(std::string_view text, const Redaction& what);
 std::string redactUserPaths(std::string_view text, std::string_view userProfile);
 
+// Only the secrets step of the redaction: the given values, then anything shaped like a tester key or a wss:// address.
+std::string hideSecretsIn(std::string_view text, const std::vector<std::string>& secrets);
+
 // True when `child` is below `parent` (not equal), after making both absolute and removing . and .. , ignoring case.
 bool pathInside(const std::filesystem::path& child, const std::filesystem::path& parent);
 

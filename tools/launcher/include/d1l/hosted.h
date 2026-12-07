@@ -107,4 +107,13 @@ constexpr const wchar_t* kRelayUrlEnv = L"D1_LAUNCHER_RELAY_URL";
 // own environment is never changed.
 std::wstring childEnvironmentBlock(const std::vector<std::wstring>& current, std::wstring_view name, std::wstring_view value);
 
+// --- text from the script's output that a window shows ------------------------------------------------------------------------
+// The start screen's last log line: nothing in hosted mode (the caller shows its own words), the line with the secrets hidden otherwise.
+std::string windowLogLine(std::string_view line, bool hostedMode, const std::vector<std::string>& secrets);
+// The start-failure dialog: in hosted mode one plain sentence and no log text; otherwise startFailureText with the secrets hidden.
+std::string windowFailureText(std::string_view refused, std::string_view bootErr, std::string_view logTail, std::string_view logPath,
+                              bool tester, bool hostedMode, const std::vector<std::string>& secrets);
+// The dry-run problem lines of the preflight dialog: secrets hidden; in hosted mode also without a line that names the servers.
+std::string windowProblemLines(std::string_view lines, bool hostedMode, const std::vector<std::string>& secrets);
+
 }  // namespace d1l

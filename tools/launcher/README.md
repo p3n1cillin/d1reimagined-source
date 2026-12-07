@@ -46,7 +46,9 @@ no network setup, no game-data preparation and no PowerShell install (`bin\pwsh`
    launcher's own rule). Nothing else is listed or offered: **Prepare data** and **Set up network** appear only when the list has
    a `manifest`/`eboot_elf` or `network` check (an older emulator), and an id the launcher does not know is shown as a plain row
    (`relay` is "Server connection program"). Counts such as "9 of 9 checks" are the number of checks returned plus one for the key.
-4. **Play** asks `GET https://d1reimagined.com/api/tester/relay` (`Authorization: Bearer <key>`; `src/hosted_win.cpp`, WinHTTP
+4. **Play** first runs the checks that need no address (PowerShell, leftovers of an earlier start, the game and emulator folders, the
+   setup's own checks), so a broken game folder spends no request; the session's `-DryRun` needs the address (it is given it in its
+   environment), so it runs after the request. Then it asks `GET https://d1reimagined.com/api/tester/relay` (`Authorization: Bearer <key>`; `src/hosted_win.cpp`, WinHTTP
    with TLS checks, no redirects, the answer read up to 16 KB, off the UI thread; **Cancel** returns to Home). `relay_url` is taken
    only when it starts with `wss://`, is at most 512 characters and has no blanks, quotes or control characters. It is handed to
    `Start-D1Session.ps1` as `D1_LAUNCHER_RELAY_URL` in that child's environment block alone (and to the preflight's `-DryRun`), kept in

@@ -156,7 +156,11 @@ d1l::RelayAnswer fetchRelay(const std::string& key) {
     if (!session.h) return fail;
     WinHttpSetTimeouts(session.h, 10000, 10000, 15000, 15000);
     DWORD protocols = 0x00000800 /* TLS 1.2 */ | 0x00002000 /* TLS 1.3 */;
-    WinHttpSetOption(session.h, WINHTTP_OPTION_SECURE_PROTOCOLS, &protocols, sizeof protocols);  // best effort: older Windows lacks TLS 1.3
+    // Older Windows lacks TLS 1.3: then TLS 1.2 alone. If that is refused too the request fails; the default protocols are never used.
+    if (!WinHttpSetOption(session.h, WINHTTP_OPTION_SECURE_PROTOCOLS, &protocols, sizeof protocols)) {
+        protocols = 0x00000800;
+        if (!WinHttpSetOption(session.h, WINHTTP_OPTION_SECURE_PROTOCOLS, &protocols, sizeof protocols)) return fail;
+    }
     Handle connect(WinHttpConnect(session.h, host.c_str(), u.nPort, 0));
     if (!connect.h) return fail;
     Handle request(WinHttpOpenRequest(connect.h, L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE));

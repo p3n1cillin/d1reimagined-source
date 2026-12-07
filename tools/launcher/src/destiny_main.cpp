@@ -112,7 +112,8 @@ struct App {
     // The hosted servers. The address lives in memory only: never shown, logged, stored, put in a report or in this process' environment.
     bool hosted = false;           // this start plays on the hosted servers
     std::string relayUrl;          // the address of this Play, kept for the 75 and 76 retries
-    bool relayStage = false;       // Checking: the address is being asked for (Cancel goes back to Home)
+    bool localChecked = false;     // the checks that need no address are done (the hosted start asks for the address after them)
+    bool relayStage = false;      // Checking: the address is being asked for (Cancel goes back to Home)
     std::atomic<unsigned> relayGen{0};  // which address request counts; a cancelled one is ignored when it ends
     std::mutex relayLock;
     d1l::RelayAnswer relayAnswer;  // the answer of request relayAnswerGen (relayLock)
@@ -440,10 +441,12 @@ const wchar_t* describe(d1l::Session s) {
     }
 }
 
-// Everything that can be checked before anything is started. Empty = ready. Runs on a worker thread:
-// it starts PowerShell a few times (the lab's own path resolver, then the session's -DryRun, which
-// checks every input the scripts need).
-std::wstring preflight(d1l::Session s, std::wstring root, std::wstring pwsh) {
+// Script or relay output that a window shows: the secrets (the tester key, the relay address) hidden as in a bug report.
+std::string shown(const std::string& text) { return d1l::hideSecretsIn(text, d1_hosted::secretsForRedaction()); }
+
+// The checks that need no relay address: PowerShell, running leftovers, the folders, the emulator, the setup's own checks. Empty = ready.
+// Runs on a worker thread, before the address is asked for (so a broken game folder spends no request).
+std::wstring localChecks(std::wstring root, std::wstring pwsh) {
     // In tester mode a failure of the setup (not "already running") opens the setup window instead of an error dialog.
     app.setupNeeded = false;
     const bool tester = d1l_wizard::testerMode();
@@ -466,7 +469,7 @@ std::wstring preflight(d1l::Session s, std::wstring root, std::wstring pwsh) {
         const std::string tail = d1l::lastLines(out, 6);
         return needsSetup(L"The D1 folders are not set up.\n\nSet the environment variable D1_ROOT to your lab folder, or create "
                L"%APPDATA%\\d1reimagined\\paths.json (see \"Local paths\" in ps4\\README.md and tools\\ps4_setup\\README.md).\n\n" +
-               widen(tail));
+               widen(shown(tail)));
     }
     std::wstring emulatorDir = widen(d1l::lastLines(out, 1));
     if (!exists(emulatorDir + L"\\shadPS4.exe")) {
@@ -483,8 +486,20 @@ std::wstring preflight(d1l::Session s, std::wstring root, std::wstring pwsh) {
             return needsSetup(L"The setup is not finished.\n\n" + setupProblems);
         }
     }
+    return {};
+}
+
+// The session's own -DryRun. On the hosted servers it needs the relay address in its environment (contract rule B), so it runs
+// only once the address is known.
+std::wstring dryRunChecks(d1l::Session s, std::wstring root, std::wstring pwsh) {
+    const bool tester = d1l_wizard::testerMode();
+    const auto needsSetup = [tester](std::wstring message) {
+        app.setupNeeded = tester;
+        return message;
+    };
+    std::string out;
+    DWORD code = 0;
     // The session's own dry run lists every input it needs and says MISSING or NOT READY for the ones it lacks.
-    out.clear();
     const d1l::Command dry = d1l::sessionCommand(s, narrow(pwsh), narrow(root + kScriptRel), nowName(),
                                                  exists(settingsFile()) ? narrow(settingsFile()) : std::string(), true);
     // On the hosted servers the script's own dry run is given the address too (its environment alone), as the real start is.
@@ -492,7 +507,8 @@ std::wstring preflight(d1l::Session s, std::wstring root, std::wstring pwsh) {
     const bool dryFinished = d1lw::runCapture(widen(dry.line()), root, 240000, out, code, nullptr, app.hosted ? &hostedEnv : nullptr);
     if (!hostedEnv.empty()) SecureZeroMemory(hostedEnv.data(), hostedEnv.size() * sizeof(wchar_t));
     if (!dryFinished) {
-        return L"Checking the files for this start did not finish in four minutes.\n\n" + widen(d1l::lastLines(out, 8));
+        return L"Checking the files for this start did not finish in four minutes.\n\n" +
+               widen(d1l::windowProblemLines(d1l::lastLines(out, 8), app.hosted, d1_hosted::secretsForRedaction()));
     }
     std::string problems;
     size_t pos = 0;
@@ -508,10 +524,23 @@ std::wstring preflight(d1l::Session s, std::wstring root, std::wstring pwsh) {
     }
     if (code != 0 && problems.empty()) problems = d1l::lastLines(out, 10);
     if (!problems.empty()) {
-        return needsSetup(L"Something this start needs is missing.\n\n" + widen(d1l::lastLines(problems, 14)) +
+        return needsSetup(L"Something this start needs is missing.\n\n" +
+                          widen(d1l::windowProblemLines(d1l::lastLines(problems, 14), app.hosted, d1_hosted::secretsForRedaction())) +
                           L"\n\nThe lab network is set up once with tools\\ps4_setup\\d1-lab-net.cmd (see docs\\full-game-test.md).");
     }
     return {};
+}
+
+// Everything that can be checked before anything is started. Empty = ready. Runs on a worker thread. The local checks come first; on
+// the hosted servers the run then pauses (empty result, localChecked set) until the address is known, and the dry run follows.
+std::wstring preflight(d1l::Session s, std::wstring root, std::wstring pwsh) {
+    if (!app.localChecked) {
+        const std::wstring problem = localChecks(root, pwsh);
+        if (!problem.empty()) return problem;
+        app.localChecked = true;
+        if (app.hosted && app.relayUrl.empty()) return {};
+    }
+    return dryRunChecks(s, root, pwsh);
 }
 
 // What a session changes in the emulator's folder, all of it undone when the session ends (FileGuard): the render
@@ -681,30 +710,46 @@ void start(d1l::Session s) {
             invalidate();
             return;
         }
-        app.session = s;
-        saveLastSession(s);
+        d1_hosted::wipe(key);
         app.retriesFull = app.retriesKey = 0;
         app.retryKind = d1l::RetryKind::None;
-        app.relayStage = true;
-        app.phase = Phase::Checking;
-        showChoice(false);
-        setStatus(L"Connecting to our servers\x2026", describe(s));
-        const unsigned gen = ++app.relayGen;
-        HWND window = app.window;
-        // Off the UI thread. A Cancel makes this request's answer count for nothing (the generation moves on).
-        std::thread([gen, window, key = std::move(key)]() mutable {
-            d1l::RelayAnswer answer = d1_hosted::fetchRelay(key);
-            d1_hosted::wipe(key);
-            {
-                std::lock_guard<std::mutex> g(app.relayLock);
-                app.relayAnswer = std::move(answer);
-                app.relayAnswerGen = gen;
-            }
-            PostMessageW(window, kMsgRelay, gen, 0);
-        }).detach();
+        app.relayUrl.clear();
+    }
+    // The checks that need no address run first (a broken game folder must not spend a request); the address follows (checked()).
+    app.localChecked = false;
+    beginChecks(s);
+}
+
+// Asks for the relay address, off the UI thread. A Cancel makes this request's answer count for nothing (the generation moves on).
+void requestAddress() {
+    std::string key = d1_hosted::loadKey();
+    if (key.empty()) {
+        app.hosted = false;
+        app.phase = Phase::Choose;
+        showChoice(true);
+        setStatus(kChoosePrompt);
+        d1l_wizard::open(app.window, app.root, app.pwsh, false, d1l::NextStep::EnterKey);
+        invalidate();
         return;
     }
-    beginChecks(s);
+    app.relayStage = true;
+    app.phase = Phase::Checking;
+    showChoice(false);
+    setStatus(L"Connecting to our servers\x2026", describe(app.session));
+    const unsigned gen = ++app.relayGen;
+    HWND window = app.window;
+    std::thread([gen, window, key = std::move(key)]() mutable {
+        d1l::RelayAnswer answer = d1_hosted::fetchRelay(key);
+        d1_hosted::wipe(key);
+        {
+            // One answer slot: an answer is stored only while its request is still the current one (same lock as the read).
+            std::lock_guard<std::mutex> g(app.relayLock);
+            if (gen != app.relayGen.load()) return;
+            app.relayAnswer = std::move(answer);
+            app.relayAnswerGen = gen;
+        }
+        PostMessageW(window, kMsgRelay, gen, 0);
+    }).detach();
 }
 
 // Everything that can be checked before anything is started, on a worker thread (the local servers' path, and the hosted one once the
@@ -827,6 +872,10 @@ void checked() {
         }
         return;
     }
+    if (app.hosted && app.relayUrl.empty()) {  // the local checks passed: now the address, then the dry run
+        requestAddress();
+        return;
+    }
     launch();
 }
 
@@ -834,7 +883,9 @@ void checked() {
 std::wstring lastLogLine() {
     std::string text = readFile(app.logPath);
     if (text.size() > 8192) text.erase(0, text.size() - 8192);
-    std::wstring line = widen(d1l::lastLines(text, 1));
+    // Redacted like a bug report; on the hosted servers no script line is shown at all.
+    std::wstring line = widen(d1l::windowLogLine(d1l::lastLines(text, 1), app.hosted, d1_hosted::secretsForRedaction()));
+    if (line.empty() && app.hosted) line = describe(app.session);
     if (line.size() > 70) line = line.substr(0, 67) + L"...";
     return line;
 }
@@ -912,7 +963,8 @@ void tick() {
             bootErr = readFile(runFolder + L"\\boot.err");
         }
         const bool tester = d1l_wizard::testerMode();
-        const std::string text = d1l::startFailureText(refused, bootErr, tail, narrow(app.logPath), tester);
+        const std::string text =
+            d1l::windowFailureText(refused, bootErr, tail, narrow(app.logPath), tester, app.hosted, d1_hosted::secretsForRedaction());
         ShowWindow(app.window, SW_SHOW);
         app.exitCode = 1;
         app.phase = Phase::Choose;  // let the player fix the cause and try again
