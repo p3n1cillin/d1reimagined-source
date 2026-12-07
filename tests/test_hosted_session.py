@@ -489,14 +489,15 @@ New-Item -ItemType File (Join-Path $b 'd1-relay.exe') | Out-Null
 
 
 class ListenerScope(unittest.TestCase):
-    """The hosted relay gets the checks the local servers get (they share the same functions)."""
+    """Both modes scope their listeners; hosted relies on the relay's actual binds."""
 
-    def test_both_branches_use_the_same_port_and_listener_checks(self):
+    def test_both_branches_check_listener_scope_and_only_local_preflights_ports(self):
         text = BOOT.read_text(encoding='utf-8')
         hosted = text[text.index('} elseif ($Hosted) {'):text.index('} elseif ($LabIp) {')]
         local = text[text.index('} elseif ($LabIp) {'):text.index('$linuxOut = Linux $out')]
+        self.assertIn('Assert-D1ServerPortsFree', local)
+        self.assertNotIn('Assert-D1ServerPortsFree', hosted)
         for branch in (hosted, local):
-            self.assertIn('Assert-D1ServerPortsFree', branch)
             self.assertIn('Get-D1ListenerScope', branch)
             self.assertIn("listeners.txt", branch)
             self.assertIn('a server listener is outside loopback/lab', branch)
@@ -507,7 +508,6 @@ class ListenerScope(unittest.TestCase):
         # the relay is checked by its own pid, before the emulator, and stopped by it when it is outside
         self.assertIn('Get-D1ListenerScope @($relayRun.Process.Id)', hosted)
         self.assertRegex(hosted, r'if \(\$scope\.Outside\.Count\) \{ Stop-WinServers; throw')
-        self.assertLess(hosted.index('Assert-D1ServerPortsFree'), hosted.index('$relayRun = Start-D1Relay'))
         self.assertLess(hosted.index('Get-D1ListenerScope'), hosted.index("servers.ready"))
 
     @unittest.skipUnless(PWSH, 'pwsh is not installed')

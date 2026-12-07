@@ -241,13 +241,18 @@ fn client_cfg(r: &Rig, key: &str) -> ClientConfig {
         loop_addr: ip(CLIENT_LOOP),
         ports: r.ports.clone(),
         port_offset: 0,
+        loop_ports: None,
     }
 }
 
 /// Start the client in-process and wait for its ready event.
 async fn start_client(r: &Rig) -> (tokio::task::JoinHandle<client::ClientError>, String, u32) {
+    start_client_with_config(client_cfg(r, KEY)).await
+}
+
+async fn start_client_with_config(cfg: ClientConfig) -> (tokio::task::JoinHandle<client::ClientError>, String, u32) {
     let (tx, mut rx) = mpsc::unbounded_channel();
-    let mut h = tokio::spawn(client::run(client_cfg(r, KEY), tx));
+    let mut h = tokio::spawn(client::run(cfg, tx));
     let ev = tokio::select! {
         ev = tokio::time::timeout(Duration::from_secs(10), rx.recv()) => ev.expect("client not ready in 10 s"),
         res = &mut h => panic!("client ended before Ready: {:?}", res),
@@ -1194,6 +1199,7 @@ async fn other_install_gets_session_busy_after_the_wait_and_the_client_gives_up(
             role1: RolePorts::default(),
         }),
         port_offset: 0,
+        loop_ports: None,
     };
     let (tx, mut rx) = mpsc::unbounded_channel();
     let err = tokio::time::timeout(Duration::from_secs(30), client::run(cfg, tx)).await.unwrap();
@@ -1614,6 +1620,7 @@ fn plain_client_cfg(url: &str, port: u16) -> ClientConfig {
         loop_addr: ip(CLIENT_LOOP),
         ports: Arc::new(Allowlist { role0: RolePorts { tcp: vec![port], udp: vec![] }, role1: RolePorts::default() }),
         port_offset: 0,
+        loop_ports: None,
     }
 }
 
@@ -2071,4 +2078,66 @@ async fn a_dead_set_restart_maps_to_the_session_that_started_the_new_set() {
     assert_eq!(map_entry(&dir, &second)["log_session"], second.as_str());
     let _ = std::fs::remove_file(&m.log);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+fn loop_ports_cfg(url: &str, a: u16, b: u16, only: Option<Vec<u16>>) -> ClientConfig {
+    let mut cfg = plain_client_cfg(url, free_port());
+    cfg.ports = Arc::new(Allowlist {
+        role0: RolePorts::default(),
+        role1: RolePorts { tcp: vec![a, b], udp: vec![free_port()] },
+    });
+    cfg.loop_ports = only;
+    cfg
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn loop_ports_binds_only_the_named_tcp_ports_and_no_udp() {
+    let (url, _count) = fake_server(None, false).await;
+    let occupied = std::net::TcpListener::bind((ip(CLIENT_LOOP), 0)).unwrap();
+    let b = occupied.local_addr().unwrap().port();
+    let a = free_port();
+    let udp = std::net::UdpSocket::bind((ip(CLIENT_LOOP), 0)).unwrap();
+    let mut cfg = loop_ports_cfg(&url, a, b, Some(vec![a]));
+    Arc::get_mut(&mut cfg.ports).unwrap().role1.udp = vec![udp.local_addr().unwrap().port()];
+    let (h, _, _) = start_client_with_config(cfg).await;
+    let _named_connection = app_connect(CLIENT_LOOP, a).await;
+    h.abort();
+    drop((occupied, udp));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn loop_ports_absent_binds_everything() {
+    let (url, _count) = fake_server(None, false).await;
+    let (a, b) = (free_port(), free_port());
+    let cfg = loop_ports_cfg(&url, a, b, None);
+    let udp = cfg.ports.role1.udp[0];
+    let (h, _, _) = start_client_with_config(cfg).await;
+    let _a = app_connect(CLIENT_LOOP, a).await;
+    let _b = app_connect(CLIENT_LOOP, b).await;
+    assert!(std::net::UdpSocket::bind((ip(CLIENT_LOOP), udp)).is_err());
+    h.abort();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn loop_ports_outside_the_allowlist_is_an_error_before_any_bind() {
+    let (url, _count) = fake_server(None, false).await;
+    let (a, b) = (free_port(), free_port());
+    let cfg = loop_ports_cfg(&url, a, b, Some(vec![a, 9]));
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let e = tokio::time::timeout(Duration::from_secs(5), client::run(cfg, tx)).await.unwrap();
+    assert_eq!(e.exit_code(), 2);
+    assert!(e.to_string().contains("--loop-ports: 9 "), "{e}");
+    assert!(std::net::TcpListener::bind((ip(CLIENT_LOOP), a)).is_ok(), "nothing was bound");
+}
+
+#[test]
+fn binary_refuses_a_loop_port_outside_the_allowlist() {
+    let out = Command::new(env!("CARGO_BIN_EXE_d1-relay"))
+        .args(["client", "--url", "ws://127.0.0.1:1", "--install-id", "i", "--release", "t", "--session", "orbit"])
+        .args(["--loop-ports", "31313,9"])
+        .env("D1_RELAY_KEY", "k")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("--loop-ports: 9 "));
 }

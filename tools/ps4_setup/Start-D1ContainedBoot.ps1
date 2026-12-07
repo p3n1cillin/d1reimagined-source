@@ -406,8 +406,8 @@ function Stop-WinServers {
 # Hosted servers: starts d1-relay client and waits for its ready line. Returns the relay's process and session id.
 # On a refusal, a bind failure, an early exit or the timeout it stops the relay by its exact PID and throws the
 # reason line from the relay's log (the relay never prints the tester key; only its own refusal lines are shown).
-# The ports the servers need free before they start, and what a started server's process ids listen on (the lab address
-# and loopback only are allowed). Used by the local servers and by the hosted relay alike.
+# Local servers check their ports before starting. For the hosted relay, its socket binds check
+# for collisions on the addresses it uses, and the same listener scope check runs after startup.
 function Assert-D1ServerPortsFree {
     $busy = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalPort -in 80,443,8080,8788,3075,31313,31315,32556 })
     if ($busy.Count) { throw "Refusing: server ports already in use: $(@($busy | ForEach-Object { "$($_.LocalAddress):$($_.LocalPort)" }) -join ' ')" }
@@ -424,7 +424,10 @@ function Start-D1Relay([string]$Exe, [string]$Url, [string]$KeyFile, [string]$In
     function Format-RelayArg([string]$v) { if ($v -eq '') { '""' } elseif ($v -match '[\s"]') { '"' + $v.Replace('"', '\"') + '"' } else { $v } }
     # The address $Url is on this command line and nowhere else. $LabAddr (the contained network's host side) is given only when the emulator has one.
     $relayWords = @('client', '--url', $Url, '--key-file', $KeyFile, '--install-id', $InstallId, '--release', $Release, '--session', $Session)
-    if ($LabAddr) { $relayWords += @('--lab-addr', $LabAddr) }
+    if ($LabAddr) {
+        # The contained game talks to the lab address. Only shadPS4's shadnet and WebAPI use host loopback.
+        $relayWords += @('--lab-addr', $LabAddr, '--loop-ports', '31313,31315')
+    }
     $relayArgs = $relayWords | ForEach-Object { Format-RelayArg $_ }
     $outLog = Join-Path $RunDir 'relay.log'; $errLog = Join-Path $RunDir 'relay.err.log'
     $p = Start-Process -FilePath $Exe -ArgumentList ($relayArgs -join ' ') -PassThru -WindowStyle Hidden `
@@ -480,7 +483,6 @@ if ($NoServers) {
             throw 'Hosted servers: re-run setup (the relay has no firewall rule yet).'
         }
     }
-    Assert-D1ServerPortsFree
     $receipt.serverBin = $bin
     # The relay's address is never written down (it is on d1-relay's own command line only).
     $receipt.hosted = [ordered]@{ relayUrl = '(hidden)'; release = $RelayRelease; session = $RelaySession }
