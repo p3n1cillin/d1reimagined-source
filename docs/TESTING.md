@@ -133,6 +133,13 @@ four things:
 
 Nothing is sent to the internet by this setup.
 
+If a step of the setup fails, the window names the step and the reason, says where the log is, and waits for Enter.
+The same text is saved in `d1-lab-net.log` (in the staging folder, or your temp folder if that is not set; each run
+overwrites it). Exit codes: 0 done, 1 not run as administrator, 2 the adapter needs a restart or manual steps, 3 an
+error in a step, 4 the server firewall rules had problems (the emulator block and the lab address are in place).
+When it replaces the emulator's block rule it creates the new rule first and removes the old one after, so a failure
+never leaves the emulator unblocked.
+
 If you start a session before running the setup, Windows may show an "allow public and private networks to
 access d1-responder.exe" prompt for a server. Choose **Cancel** (a cancelled prompt leaves a Block rule, which
 the setup removes), then press **Set up everything** (or **Set up network**). If you pick Allow instead, the game may

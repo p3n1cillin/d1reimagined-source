@@ -206,9 +206,62 @@ function Resolve-D1OwnServerBin([string]$ScriptRoot, [string]$Requested = '') {
     [pscustomobject]@{ Path = $long; Refused = $false; Messages = $msg.ToArray() }
 }
 if ($MyInvocation.InvocationName -eq '.') { return }
-if (-not ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-    Write-Host 'Right-click the .cmd and choose Run as administrator.' -ForegroundColor Red; Read-Host 'Enter to close'; exit 1
+function Write-Hosts([string]$target) {
+    $lines = @(Get-Content -LiteralPath $hosts)
+    $keep = New-Object System.Collections.Generic.List[string]; $skip = $false
+    foreach ($l in $lines) { if ($l -eq $begin) { $skip = $true; continue }; if ($l -eq $end) { $skip = $false; continue }; if (-not $skip) { $keep.Add($l) } }
+    Copy-Item -LiteralPath $hosts -Destination "$hosts.d1-backup-$(Get-Date -Format yyyyMMdd-HHmmss)"
+    $keep.Add($begin); $names | ForEach-Object { $keep.Add(('{0,-11} {1}' -f $target, $_)) }; $keep.Add($end)
+    $tmp = Join-Path $env:TEMP "hosts.d1.$PID.tmp"
+    [IO.File]::WriteAllLines($tmp, [string[]]$keep, [Text.Encoding]::ASCII)
+    for ($i = 1; $i -le 10; $i++) { try { Copy-Item -LiteralPath $tmp -Destination $hosts -Force -ErrorAction Stop; Remove-Item -LiteralPath $tmp; return } catch { Start-Sleep -Milliseconds 500 } }
+    throw "Could not write $hosts; previous content is in $tmp"
 }
+function Set-Block([string[]]$remote) {
+    # Create the new rule first, then remove the older ones (by name, so the new one stays): a failure in between never
+    # leaves the emulator without a block rule. The old rules still block until they are removed.
+    $old = @(Get-NetFirewallRule -DisplayName $rule -ErrorAction SilentlyContinue)
+    $new = New-NetFirewallRule -DisplayName $rule -Direction Outbound -Program $exe -Action Block -Profile Any `
+        -RemoteAddress $remote -Description 'Destiny 1 preservation: the emulator may only talk to local servers.'
+    if (-not $new -or -not $new.Name) { throw "the block rule '$rule' was not created" }
+    foreach ($o in $old) { if ($o.Name -ne $new.Name) { Remove-NetFirewallRule -Name $o.Name } }
+}
+# Where the log of removed rules goes: the staging folder when it resolves, else the temp folder.
+function Get-RemovedRulesLog {
+    $dir = try { Get-D1Path Staging } catch { $null }
+    if (-not $dir -or -not (Test-Path -LiteralPath $dir -PathType Container)) { $dir = $env:TEMP }
+    Join-Path $dir 'd1-lab-net-removed-rules.log'
+}
+# The run's own log (overwritten per run), in the same folder. Everything the script prints, and the failing step, goes in.
+function Get-D1LabNetLog { Join-Path (Split-Path (Get-RemovedRulesLog)) 'd1-lab-net.log' }
+function Add-D1LabNetLog([string]$Text) {
+    if (-not $script:labNetLog) { return }
+    try { Add-Content -LiteralPath $script:labNetLog -Value "$(Get-Date -Format s) $Text" -Encoding UTF8 } catch { }
+}
+function Write-Host {
+    param([Parameter(Position = 0)][object]$Object = '', [ConsoleColor]$ForegroundColor, [switch]$NoNewline)
+    Add-D1LabNetLog "$Object"
+    $p = @{ Object = $Object }
+    if ($PSBoundParameters.ContainsKey('ForegroundColor')) { $p.ForegroundColor = $ForegroundColor }
+    Microsoft.PowerShell.Utility\Write-Host @p
+}
+function Set-D1LabNetStep([string]$Name) { $script:labNetStep = $Name; Add-D1LabNetLog "STEP: $Name" }
+# Defined only when the caller has not (the tests run this script under stand-ins for it and for the network cmdlets).
+if (-not (Test-Path -LiteralPath Function:\Test-D1Administrator)) {
+function Test-D1Administrator { ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) }
+}
+
+$script:labNetLog = $null
+$script:labNetStep = 'start'
+try { $script:labNetLog = Get-D1LabNetLog; Set-Content -LiteralPath $script:labNetLog -Value "$(Get-Date -Format s) d1-lab-net -Mode $Mode" -Encoding UTF8 } catch { $script:labNetLog = $null }
+Set-D1LabNetStep 'check administrator'
+if (-not (Test-D1Administrator)) {
+    Write-Host 'Right-click the .cmd and choose Run as administrator.' -ForegroundColor Red
+    if ($script:labNetLog) { Write-Host "The same text is saved in $script:labNetLog" }
+    Read-Host 'Enter to close'; exit 1
+}
+try {
+Set-D1LabNetStep 'read the settings'
 $labIp   = '10.77.0.2'
 $alias   = 'D1 Lab'
 $exe     = Get-D1Path ShadPS4 'shadPS4.exe'
@@ -218,30 +271,8 @@ $begin   = "# >>> D1 local redirects ($(Get-D1Path Tools 'contain-d1.ps1'))"
 $end     = '# <<< D1 local redirects'
 $names   = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'd1-hosts.txt') | Where-Object { $_ -match '^\s*127\.0\.0\.1\s' } | ForEach-Object { ($_ -split '\s+')[1] }
 
-function Write-Hosts([string]$target) {
-    $lines = @(Get-Content -LiteralPath $hosts)
-    $keep = New-Object System.Collections.Generic.List[string]; $skip = $false
-    foreach ($l in $lines) { if ($l -eq $begin) { $skip = $true; continue }; if ($l -eq $end) { $skip = $false; continue }; if (-not $skip) { $keep.Add($l) } }
-    Copy-Item -LiteralPath $hosts -Destination "$hosts.d1-backup-$(Get-Date -Format yyyyMMdd-HHmmss)"
-    $keep.Add($begin); $names | ForEach-Object { $keep.Add(('{0,-11} {1}' -f $target, $_)) }; $keep.Add($end)
-    $tmp = Join-Path $env:TEMP "hosts.d1.$PID.tmp"
-    [IO.File]::WriteAllLines($tmp, [string[]]$keep, [Text.Encoding]::ASCII)
-    for ($i = 1; $i -le 10; $i++) { try { Copy-Item -LiteralPath $tmp -Destination $hosts -Force -ErrorAction Stop; Remove-Item $tmp; return } catch { Start-Sleep -Milliseconds 500 } }
-    throw "Could not write $hosts; previous content is in $tmp"
-}
-function Set-Block([string[]]$remote) {
-    Get-NetFirewallRule -DisplayName $rule -ErrorAction SilentlyContinue | Remove-NetFirewallRule
-    New-NetFirewallRule -DisplayName $rule -Direction Outbound -Program $exe -Action Block -Profile Any `
-        -RemoteAddress $remote -Description 'Destiny 1 preservation: the emulator may only talk to local servers.' | Out-Null
-}
-# Where the log of removed rules goes: the staging folder when it resolves, else the temp folder.
-function Get-RemovedRulesLog {
-    $dir = try { Get-D1Path Staging } catch { $null }
-    if (-not $dir -or -not (Test-Path -LiteralPath $dir -PathType Container)) { $dir = $env:TEMP }
-    Join-Path $dir 'd1-lab-net-removed-rules.log'
-}
-
 if ($Mode -eq 'apply') {
+    Set-D1LabNetStep 'find the virtual network adapter'
     $nic = Get-NetAdapter -IncludeHidden | Where-Object { ($_.ComponentID -eq '*msloop' -or $_.InterfaceDescription -like 'Microsoft KM-TEST Loopback Adapter*') } | Select-Object -First 1
     if (-not $nic) {
         # Add the virtual adapter ourselves (D1Loopback.ps1); only when that fails, fall back to the hardware wizard.
@@ -276,19 +307,24 @@ if ($Mode -eq 'apply') {
         }
         Write-Host 'The virtual network adapter is installed.' -ForegroundColor Green
     }
+    Set-D1LabNetStep 'rename the adapter'
     if ($nic.Name -ne $alias) { Rename-NetAdapter -Name $nic.Name -NewName $alias; $nic = Get-NetAdapter -Name $alias }
+    Set-D1LabNetStep 'set the lab address 10.77.0.2'
     Get-NetIPAddress -InterfaceAlias $alias -AddressFamily IPv4 -ErrorAction SilentlyContinue | Remove-NetIPAddress -Confirm:$false -ErrorAction SilentlyContinue
     Set-NetIPInterface -InterfaceAlias $alias -AddressFamily IPv4 -Dhcp Disabled -InterfaceMetric 9999
     New-NetIPAddress -InterfaceAlias $alias -IPAddress $labIp -PrefixLength 24 | Out-Null   # no DefaultGateway
     Set-DnsClient -InterfaceAlias $alias -RegisterThisConnectionsAddress $false
     Set-DnsClientServerAddress -InterfaceAlias $alias -ResetServerAddresses
     Disable-NetAdapterBinding -Name $alias -ComponentID ms_tcpip6 -ErrorAction SilentlyContinue
+    Set-D1LabNetStep 'write the hosts redirects'
     Write-Hosts $labIp
+    Set-D1LabNetStep 'set the emulator outbound block'
     # The emulator's outbound block first, so nothing below can leave it unblocked.
     # Block every remote address except the lab /24 (block rules beat allow rules, so carve it out).
     Set-Block @('0.0.0.0-10.76.255.255', '10.78.0.0-255.255.255.255', '::-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff')
     # This release's own servers: exact-program inbound allow rules on the lab address. Order keeps a failure safe:
     # create the new rules, then remove our older ones, then Windows' cancelled-prompt Blocks.
+    Set-D1LabNetStep 'create the server firewall rules'
     $script:serverProblems = $false
     try {
         $own = Resolve-D1OwnServerBin $PSScriptRoot $(try { Get-D1ServerBin } catch { '' })
@@ -333,12 +369,29 @@ if ($Mode -eq 'apply') {
     if ($script:serverProblems) { Write-Host "$summary The server rules had problems (above): run this again." -ForegroundColor Yellow }
     else { Write-Host $summary -ForegroundColor Green }
 } else {
+    Set-D1LabNetStep 'remove the lab address'
     Get-NetIPAddress -InterfaceAlias $alias -AddressFamily IPv4 -ErrorAction SilentlyContinue | Remove-NetIPAddress -Confirm:$false -ErrorAction SilentlyContinue
+    Set-D1LabNetStep 'write the hosts redirects'
     Write-Hosts '127.0.0.1'
+    Set-D1LabNetStep 'set the emulator outbound block'
     Set-Block @('Any')
+    Set-D1LabNetStep 'remove the server firewall rules'
     $mine = @(Get-NetFirewallRule -Group $D1ServerGroup -ErrorAction SilentlyContinue)
     if ($mine.Count) { Write-Host "Removing the firewall group '$D1ServerGroup': $(($mine | ForEach-Object DisplayName) -join ', ')"; $mine | Remove-NetFirewallRule }
     Write-Host "Removed the lab address; redirects back to 127.0.0.1; full shadPS4 outbound block restored." -ForegroundColor Green
 }
+Set-D1LabNetStep 'flush the DNS cache'
 ipconfig /flushdns | Out-Null
+} catch {
+    $why = $_.Exception.Message
+    Add-D1LabNetLog "FAILED in step '$script:labNetStep': $why"
+    Add-D1LabNetLog "$($_.InvocationInfo.PositionMessage)"
+    Add-D1LabNetLog "$($_.ScriptStackTrace)"
+    Write-Host "The network setup failed in this step: $script:labNetStep" -ForegroundColor Red
+    Write-Host "Reason: $why" -ForegroundColor Red
+    if ($script:labNetLog) { Write-Host "The same text is saved in $script:labNetLog" -ForegroundColor Red }
+    Write-Host 'The emulator''s outbound block is never removed before its new rule exists. Fix the reason above, then run this again.' -ForegroundColor Yellow
+    Read-Host 'Enter to close'; exit 3
+}
 Read-Host 'Enter to close'
+if ($script:serverProblems) { exit 4 }
