@@ -269,6 +269,9 @@ HomeAct drawHome(HomeState& st, const HomeModel& m, ImVec2 size, float dt, bool&
     if (m.tester) {
         const float w = std::max(S(190), buttonWidth("Save bug report", bh));
         if (button("Save bug report", ImVec2(bx, y), ImVec2(w, bh), "Save bug report", ButtonKind::Outline, true).pressed) act.kind = HomeKind::BugReport;
+        bx += w + bgap;
+        const float sw = std::max(S(190), buttonWidth("Send report…", bh));
+        if (button("Send report", ImVec2(bx, y), ImVec2(sw, bh), "Send report…", ButtonKind::Outline, true).pressed) act.kind = HomeKind::SendReport;
     }
 
     // --- what Enter does
