@@ -255,6 +255,42 @@ class ModeRule(unittest.TestCase):
         self.assertNotIn(SENTINEL, b.stdout + b.stderr)
 
 
+@unittest.skipUnless(PWSH and WINDOWS, 'pwsh on Windows')
+class ReleaseDefault(unittest.TestCase):
+    """A fresh release (RELEASE.txt at its root) with no game chosen yet is hosted already; a source checkout without a game is local."""
+
+    def make_root(self, tmp, release):
+        root = Path(tmp) / 'root'
+        shutil.copytree(SETUP, root / 'tools' / 'ps4_setup')
+        (root / 'ps4' / 'capture-rig').mkdir(parents=True)
+        shutil.copy(REPO / 'ps4' / 'capture-rig' / 'builds.json', root / 'ps4' / 'capture-rig' / 'builds.json')
+        if release:
+            (root / 'RELEASE.txt').write_text('D1 Reimagined tester release 0.1.5' + chr(10))
+        return root
+
+    def env(self, tmp):
+        e = {k: v for k, v in os.environ.items() if not k.startswith('D1_')}
+        e.update(APPDATA=str(Path(tmp) / 'appdata'), D1_PATHS_CONFIG=str(Path(tmp) / 'none.json'))
+        return e
+
+    def test_mode_by_release_checkout_and_settings(self):
+        for release, setting, want in ((True, '', 'hosted'), (False, '', 'local'), (True, 'local', 'local'), (False, 'hosted', 'hosted')):
+            with self.subTest(release=release, setting=setting), tempfile.TemporaryDirectory() as tmp:
+                root = self.make_root(tmp, release)
+                r = run_pwsh(['-Command', f'. "{root / "tools" / "ps4_setup" / "D1Paths.ps1"}"; Resolve-D1ServersMode "{setting}"'], self.env(tmp))
+                self.assertEqual(r.stdout.strip(), want, r.stdout + r.stderr)
+
+    def test_a_fresh_unzip_prints_the_hosted_checks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = self.make_root(tmp, True)
+            r = run_pwsh(['-File', str(root / 'tools' / 'ps4_setup' / 'd1-tester-setup.ps1'), '-Json'], self.env(tmp))
+            lines = [json.loads(l) for l in r.stdout.splitlines() if l.strip()]
+            self.assertEqual(lines[0], {'servers': 'hosted'}, r.stdout + r.stderr)
+            self.assertEqual([l['check'] for l in lines[1:]], TesterSetupLists.HOSTED + (['network'] if any(l['check'] == 'network' for l in lines[1:]) else []))
+            self.assertEqual(r.returncode, 1)   # no game chosen yet: those checks fail, but they are the hosted ones (no network, no servers)
+            print('fresh unzip:', [(l.get('check'), l.get('ok')) for l in lines[1:]])
+
+
 class BootBase(Base):
     """A tester layout (tests/test_tester_mode.py's) with the stand-in relay and emulator, and the boot run against the double cmdlets."""
 
@@ -279,7 +315,7 @@ class BootBase(Base):
         self.status = self.tmp / 'status.txt'
         self.relay_env = self.tmp / 'relay-env.txt'
 
-    def boot(self, emu, relay_mode='ready', hosted=True, line='1', life=1500, listen='', line_seconds=4, extra_env=None, session='orbit'):
+    def boot(self, emu, relay_mode='ready', hosted=True, line='1', life=1500, listen='', line_seconds=4, extra_env=None, session='orbit', extra_args=()):
         shutil.copy(emu, self.lay.emu / 'shadPS4.exe')
         exe = self.lay.emu / 'shadPS4.exe'
         env = self.lay.env()
@@ -293,6 +329,7 @@ class BootBase(Base):
         args = ['-File', str(self.driver), '-Name', 't-boot', '-Emulator', str(exe), '-LabIp', '10.77.0.2', '-Minutes', '1', '-OperatorInput',
                 '-OutDir', str(self.out), '-ServerBin', str(self.lay.bin), '-SystemHosts', str(self.hosts), '-AllowUnredirected',
                 '-ContainedLineSeconds', str(line_seconds)]
+        args += list(extra_args)
         if hosted:
             args += ['-Hosted', '-RelayKeyFile', str(self.key), '-RelayInstallId', '0b8f7a52-1111-4222-8333-444455556666', '-RelaySession', session]
         r = run_pwsh(args, env, timeout=300)
@@ -366,6 +403,31 @@ class ContainedBoot(BootBase):
         self.assertEqual(self.receipt()['network']['kind'], 'lab adapter')
         self.assert_address_only_in_relay_args(out)
 
+    def test_an_emulator_that_is_not_contained_never_inherits_the_contained_variables(self):
+        ambient = {'D1_NET_CONTAINED': '9.9.9.9', 'D1_NET_HOSTS': 'somewhere.txt'}
+        r, out = self.boot(self.emu_plain, extra_env=ambient)
+        self.assertEqual(r.returncode, 0, out)
+        seen = self.seen.read_text()
+        self.assertIn('D1_NET_CONTAINED=<unset>', seen)
+        self.assertIn('D1_NET_HOSTS=<unset>', seen)
+        self.assertEqual(self.status.read_text().strip(), 'ready')   # the lab network's gates were passed: ready once the emulator started
+
+    def test_the_hosts_list_reaches_the_emulator_as_an_ascii_path_or_the_start_stops_clearly(self):
+        odd = self.tmp / ('caf' + chr(0xe9) + '-' + chr(0x436) + chr(0x438))   # an e-acute and Cyrillic letters in the folder name
+        odd.mkdir()
+        hosts = odd / 'd1-hosts.txt'
+        shutil.copy(SETUP / 'd1-hosts.txt', hosts)
+        r, out = self.boot(self.emu_capable, extra_args=['-HostsList', str(hosts)])
+        if r.returncode == 0:
+            seen = self.seen.read_text(encoding='utf-8')
+            value = re.search(r'D1_NET_HOSTS=(.*)', seen).group(1).strip()
+            self.assertTrue(value.isascii(), value)
+            self.assertEqual(Path(value).read_bytes(), hosts.read_bytes())
+        else:
+            self.assertIn('ASCII', out)
+            self.assertFalse(self.seen.exists(), 'the emulator started')
+            self.assertFalse(self.args_file.exists(), 'the relay started')
+
     def test_an_older_emulator_without_the_firewall_block_is_refused_before_anything_starts(self):
         # the gates of an older emulator still bite: no relay and no emulator when the block is missing
         stub = STUBS.replace("else { [pscustomobject]@{ Name = 'emu-block'", "elseif ($false) { [pscustomobject]@{ Name = 'emu-block'")
@@ -394,7 +456,7 @@ class ContainedBoot(BootBase):
         self.assertFalse(alive(relay_pid), 'the relay was left running')
         self.assertFalse(self.receipt()['containedNetworkConfirmed'])
         self.assertTrue((self.out / 'servers-stopped.txt').exists())
-        self.assertEqual(self.status.read_text().strip(), 'ready')   # the relay was ready; the emulator's own gate failed after it
+        self.assertEqual(self.status.read_text().strip(), 'failed')   # the relay was up, but 'ready' waits for the network line: a failure is reported as one
         self.assert_address_only_in_relay_args(out)
 
     def test_a_listener_outside_loopback_and_the_contained_address_is_refused(self):
@@ -507,7 +569,7 @@ class SessionExitCodes(unittest.TestCase):
         r = self.session('orbit', 'ready')
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         r = self.session('orbit', 'failed')
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)   # d1-full-game returned 0 and the boot's refusal is read by the launcher, as before
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)   # d1-full-game returned 0, but the boot reported a failure: an error code
         r = self.session('mission1', 'failed')
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
         r = self.session('mission1', 'ready')
@@ -660,6 +722,25 @@ class FailurePaths(unittest.TestCase):
         self.assertIn('Stop-Process -Id $sp.Id', trap)
         self.assertLess(trap.index('Stop-Process -Id $sp.Id'), trap.index('Write-D1Status'))
         self.assertNotRegex(text, r'Stop-Process -Name|taskkill')
+
+    def test_the_trap_changes_nothing_for_local_and_lab_runs(self):
+        text = BOOT.read_text(encoding='utf-8').replace(chr(13) + chr(10), chr(10))
+        trap = text[text.index('trap {'):text.index('if ($NoEmulator -and $NoServers)')]
+        self.assertIn('if ($Hosted -and $emu', trap)
+        self.assertIn('if ($Hosted -and $sp', trap)
+
+    def test_ready_is_reported_only_after_the_emulator_has_a_checked_network(self):
+        text = BOOT.read_text(encoding='utf-8').replace(chr(13) + chr(10), chr(10))
+        self.assertEqual(text.count("Write-D1Status 'ready'"), 2)
+        confirmed = text.index('$receipt.containedNetworkConfirmed = $true')
+        self.assertGreater(text.index("Write-D1Status 'ready'", confirmed), confirmed)
+        self.assertGreater(text.index("Write-D1Status 'ready'"), text.index('$emu = Start-Process'))
+        session = SESSION.read_text(encoding='utf-8')
+        self.assertIn('Exit-Session 0 360', session)   # the relay's up to 300 s plus the emulator's 30 s
+
+    def test_agr_run_waits_longer_than_the_boot_trap_can_take(self):
+        text = (SETUP / 'd1-agr-run.ps1').read_text(encoding='utf-8')
+        self.assertRegex(text, r'\$servedProc\.WaitForExit\(90000\)')
 
     def test_agr_run_stops_the_script_it_started_by_pid_when_it_gives_up(self):
         text = (SETUP / 'd1-agr-run.ps1').read_text(encoding='utf-8')

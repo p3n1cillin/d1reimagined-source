@@ -126,9 +126,9 @@ function Stop-IfHostedFailed {
     if (-not $why -and $servedProc.HasExited) { $why = "Hosted servers: the session script ended (exit $($servedProc.ExitCode)) before the game started; see $(Get-D1Path Staging)\$Name.console" }
     if ($why) {
         Say "REFUSED: $why"
-        # What this script started is stopped by its pid (the boot ends itself right after it wrote the refusal; the wait is for that).
+        # What this script started is stopped by its pid (the boot stops its emulator and relay by pid, up to 15 s plus 10 s each, then ends itself; the wait is for that).
         if ($servedProc -and -not $servedProc.HasExited) {
-            $servedProc.WaitForExit(15000) | Out-Null
+            $servedProc.WaitForExit(90000) | Out-Null   # longer than the boot's own stops can take (emulator 15 s, each server 10 s)
             if (-not $servedProc.HasExited) { Stop-Process -Id $servedProc.Id -Force -ErrorAction SilentlyContinue }
         }
         exit 2
