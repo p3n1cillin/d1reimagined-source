@@ -398,7 +398,9 @@ std::string plainCheckLabel(std::string_view id) {
                    {"emulator", "Emulator"},
                    {"emulator_config", "Emulator settings"},
                    {"servers", "Servers"},
-                   {"network", "Network"}};
+                   {"network", "Network"},
+                   {"relay", "Server connection program"},
+                   {kKeyCheckId, "Your tester key"}};
     for (const auto& l : kLabels) {
         if (l.id == id) return std::string(l.label);
     }
@@ -525,8 +527,26 @@ NextStep nextStepFor(const std::vector<CheckResult>& checks, bool pwshFound) {
     return NextStep::Play;
 }
 
+NextStep nextStepFor(const std::vector<CheckResult>& checks, bool pwshFound, bool keyMissing) {
+    const NextStep base = nextStepFor(checks, pwshFound);
+    if (!keyMissing) return base;
+    switch (base) {
+    case NextStep::Unknown:
+    case NextStep::InstallPowerShell:
+    case NextStep::FindGame:
+    case NextStep::None:
+    case NextStep::EnterKey: return base;
+    case NextStep::PrepareData:
+    case NextStep::SetupNetwork:
+    case NextStep::FixRelease:
+    case NextStep::Play: break;
+    }
+    return NextStep::EnterKey;
+}
+
 std::string nextStepLabel(NextStep s) {
     switch (s) {
+    case NextStep::EnterKey: return "Add your tester key";
     case NextStep::InstallPowerShell: return "Install PowerShell 7";
     case NextStep::FindGame: return "Find your game";
     case NextStep::PrepareData: return "Prepare game data";
@@ -541,6 +561,7 @@ std::string nextStepLabel(NextStep s) {
 
 std::string nextStepHint(NextStep s) {
     switch (s) {
+    case NextStep::EnterKey: return "Paste the key from our Discord once. Destiny keeps it for next time.";
     case NextStep::InstallPowerShell: return "Destiny needs PowerShell 7 to run its checks. A message shows how to install it.";
     case NextStep::FindGame: return "The launcher looks for your own dump of Destiny (update 01.33; US or a region whose executable matches) on this PC.";
     case NextStep::PrepareData: return "Makes the files the local servers read from your dump. It runs once, on this PC.";
@@ -589,7 +610,9 @@ std::string plainProblem(std::string_view id) {
         {"emulator", "The emulator that comes with this release is missing."},
         {"emulator_config", "The emulator's settings file is not ready."},
         {"servers", "The local game servers that come with this release are missing."},
-        {"network", "The private game network is not set up yet."}};
+        {"network", "The private game network is not set up yet."},
+        {"relay", "The program that connects Destiny to our servers is missing from this release."},
+        {kKeyCheckId, "Destiny needs your tester key to connect to our servers."}};
     for (const auto& s : kSentences) {
         if (s.id == id) return std::string(s.sentence);
     }
@@ -632,7 +655,7 @@ bool guidedStepDone(const std::vector<CheckResult>& checks, GuidedStep step) {
     return false;
 }
 
-GuidedDo guidedNext(const std::vector<CheckResult>& checks, bool pwshFound, bool dumpUsable, const GuidedProgress& tried) {
+GuidedDo guidedNext(const std::vector<CheckResult>& checks, bool pwshFound, bool dumpUsable, const GuidedProgress& tried, bool keyMissing) {
     if (!pwshFound) return GuidedDo::NeedsPowerShell;
     if (!dumpUsable) return tried.findTried ? GuidedDo::NeedsGame : GuidedDo::Find;
     if (tried.failed) return GuidedDo::StepFailed;                   // a step ended with a failure note: stop, never retry (or re-ask for UAC)
@@ -642,7 +665,8 @@ GuidedDo guidedNext(const std::vector<CheckResult>& checks, bool pwshFound, bool
         // The update folder's name: rename it once; a still-failing row after that stops the run (never a second rename or a loop).
         if (needsUpdateRename(c)) return tried.renameTried ? GuidedDo::StepFailed : GuidedDo::RenameUpdate;
     }
-    switch (nextStepFor(checks, true)) {
+    switch (nextStepFor(checks, true, keyMissing)) {
+    case NextStep::EnterKey: return GuidedDo::NeedsKey;
     case NextStep::InstallPowerShell: return GuidedDo::NeedsPowerShell;
     case NextStep::FindGame: return GuidedDo::NeedsGame;
     case NextStep::PrepareData: return tried.prepareTried ? GuidedDo::NeedsData : GuidedDo::Prepare;
@@ -653,6 +677,37 @@ GuidedDo guidedNext(const std::vector<CheckResult>& checks, bool pwshFound, bool
     case NextStep::None: break;
     }
     return GuidedDo::StepFailed;  // nothing known to do: stop rather than re-check forever
+}
+
+bool hasCheck(const std::vector<CheckResult>& checks, std::string_view id) {
+    return std::any_of(checks.begin(), checks.end(), [&](const CheckResult& c) { return c.id == id; });
+}
+
+std::vector<StepMark> hostedSteps(const std::vector<CheckResult>& checks, bool keyOk) {
+    std::vector<StepMark> steps;
+    steps.push_back({"Find your game", guidedStepDone(checks, GuidedStep::FindGame)});
+    steps.push_back({"Your tester key", keyOk});
+    steps.push_back({"Check everything", keyOk && nextStepFor(checks, true) == NextStep::Play});
+    return steps;
+}
+
+ExtraButtons extraButtonsFor(const std::vector<CheckResult>& checks) {
+    ExtraButtons b;
+    b.prepareData = hasCheck(checks, "manifest") || hasCheck(checks, "eboot_elf");
+    b.network = hasCheck(checks, "network");
+    return b;
+}
+
+CheckCount countChecks(const std::vector<CheckResult>& checks, bool hosted, bool keyOk) {
+    CheckCount n;
+    if (checks.empty()) return n;
+    n.passed = static_cast<int>(passedCount(checks));
+    n.total = static_cast<int>(checks.size());
+    if (hosted) {
+        n.total += 1;
+        n.passed += keyOk ? 1 : 0;
+    }
+    return n;
 }
 
 std::string lowDiskWarning(unsigned long long freeBytes, std::string_view drive) {
