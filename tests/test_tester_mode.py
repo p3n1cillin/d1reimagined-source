@@ -180,11 +180,18 @@ class Layout:
                 'manifest': 'm.bin', 'manifest_bytes': len(MANIFEST), 'manifest_sha256': sha(MANIFEST),
                 'addresses_valid': False}}}), encoding='utf-8')
 
+        # The servers run locally in these tests: tester mode would default to the hosted servers without this launcher.env
+        # (tests/test_hosted_contained.py covers the hosted lists).
+        settings = self.tmp / 'appdata' / 'd1reimagined' / 'launcher.env'
+        settings.parent.mkdir(parents=True)
+        settings.write_text('D1_SERVERS=local' + chr(10))
+
     def env(self, **extra):
         env = {k: v for k, v in os.environ.items() if not k.startswith('D1_') and k not in ('CARGO_TARGET_DIR', 'APPDATA')}
         env.update(D1_PATHS_CONFIG=str(self.tmp / 'cfg' / 'paths.json'), D1_GAME=str(self.game),
                    D1_SERVER_BIN=str(self.bin), D1_SHADPS4=str(self.emu), D1_MANIFEST=str(self.manifest),
                    D1_BUILDS=str(self.registry))
+        env['APPDATA'] = str(self.tmp / 'appdata')
         env.update(extra)
         return env
 
@@ -336,7 +343,7 @@ class OrbitDryRun(unittest.TestCase):
         launcher = REPO / 'tools' / 'launcher' / 'Start-D1Session.ps1'
         with tempfile.TemporaryDirectory() as tmp:
             lay = Layout(tmp)
-            r = pwsh(['-File', str(launcher), '-Session', 'mission1', '-Name', 'tester2', '-DryRun'], lay.env())
+            r = pwsh(['-File', str(launcher), '-Session', 'mission1', '-Name', 'tester2', '-Settings', str(lay.tmp / 'appdata' / 'd1reimagined' / 'launcher.env'), '-DryRun'], lay.env())
             self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
             self.assertNotIn('MISSING', r.stdout)
             self.assertRegex(r.stdout, r'(?m)^\s*ok\s+d1-oracle \(vendor purchases\)')
@@ -418,7 +425,7 @@ class TesterSetup(unittest.TestCase):
         return pwsh(['-File', str(TESTER_SETUP), *args], env or lay.env())
 
     def checks(self, r):
-        return {c['check']: c for c in (json.loads(l) for l in r.stdout.splitlines() if l.strip())}
+        return {c['check']: c for c in (j for j in (json.loads(l) for l in r.stdout.splitlines() if l.strip()) if 'check' in j)}
 
     def test_eleven_checks_as_json_lines(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -751,7 +758,7 @@ class EmulatorConfig(unittest.TestCase):
 
             def check():
                 r = pwsh(['-File', str(TESTER_SETUP), '-Json'], lay.env())
-                return {c['check']: c for c in (json.loads(l) for l in r.stdout.splitlines() if l.strip())}['emulator_config']
+                return {c['check']: c for c in (j for j in (json.loads(l) for l in r.stdout.splitlines() if l.strip()) if 'check' in j)}['emulator_config']
             absent = check()
             self.assertTrue(absent['ok'])
             self.assertIn('created', absent['detail'])
@@ -800,7 +807,7 @@ class DumpRegion(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             lay = Layout(tmp, sfo=sfo)
             r = pwsh(['-File', str(TESTER_SETUP), '-Json'], lay.env())
-            return {c['check']: c for c in (json.loads(l) for l in r.stdout.splitlines() if l.startswith('{'))}
+            return {c['check']: c for c in (j for j in (json.loads(l) for l in r.stdout.splitlines() if l.startswith('{')) if 'check' in j)}
 
     def test_reader_reads_the_four_fields(self):
         v = self.read(make_sfo())
@@ -835,7 +842,7 @@ class DumpRegion(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             lay = Layout(tmp, eboot=b'some other build', sfo=make_sfo(title_id='CUSA00568'))
             r = pwsh(['-File', str(TESTER_SETUP), '-Json'], lay.env())
-            c = {x['check']: x for x in (json.loads(l) for l in r.stdout.splitlines() if l.startswith('{'))}
+            c = {x['check']: x for x in (j for j in (json.loads(l) for l in r.stdout.splitlines() if l.startswith('{')) if 'check' in j)}
         self.assertTrue(c['param_sfo']['ok'], c['param_sfo'])
         self.assertFalse(c['eboot_pin']['ok'])
         d = c['eboot_pin']['detail']
@@ -847,7 +854,7 @@ class DumpRegion(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             lay = Layout(tmp, eboot=b'some other build')
             r = pwsh(['-File', str(TESTER_SETUP), '-Json'], lay.env())
-            c = {x['check']: x for x in (json.loads(l) for l in r.stdout.splitlines() if l.startswith('{'))}
+            c = {x['check']: x for x in (j for j in (json.loads(l) for l in r.stdout.splitlines() if l.startswith('{')) if 'check' in j)}
         self.assertFalse(c['eboot_pin']['ok'])
         self.assertNotIn('region', c['eboot_pin']['detail'])
 
@@ -860,7 +867,7 @@ class DumpRegion(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             lay = Layout(tmp, sfo=make_sfo(version='01.32'), eboot=b'other')
             r = pwsh(['-File', str(TESTER_SETUP), '-Json'], lay.env())
-            c = {x['check']: x for x in (json.loads(l) for l in r.stdout.splitlines() if l.startswith('{'))}
+            c = {x['check']: x for x in (j for j in (json.loads(l) for l in r.stdout.splitlines() if l.startswith('{')) if 'check' in j)}
             self.assertEqual(c['param_sfo']['detail'], 'update 01.32, the project needs 01.33')
             self.assertFalse(c['eboot_pin']['ok'])
             self.assertTrue(c['eboot_pin']['detail'].endswith('; update 01.32, the project needs 01.33'), c['eboot_pin']['detail'])
@@ -905,7 +912,7 @@ class SplitDump(unittest.TestCase):
 
     def checks(self, lay, **env):
         r = pwsh(['-File', str(TESTER_SETUP), '-Json'], lay.env(**env))
-        return {c['check']: c for c in (json.loads(l) for l in r.stdout.splitlines() if l.startswith('{'))}
+        return {c['check']: c for c in (j for j in (json.loads(l) for l in r.stdout.splitlines() if l.startswith('{')) if 'check' in j)}
 
     def assert_passes(self, c, title):
         self.assertTrue(c['game']['ok'], c['game'])
@@ -1067,7 +1074,7 @@ class SplitDump(unittest.TestCase):
             long_game = os.path.realpath(lay.game).replace('\\', '/')
             self.assertEqual(after, before.replace(str(lay.update).replace('\\', '/'), long_game))
             r = pwsh(['-File', str(TESTER_SETUP), '-Json'], env)
-            c = {x['check']: x for x in (json.loads(l) for l in r.stdout.splitlines() if l.startswith('{'))}
+            c = {x['check']: x for x in (j for j in (json.loads(l) for l in r.stdout.splitlines() if l.startswith('{')) if 'check' in j)}
             self.assertTrue(c['game']['ok'] and c['param_sfo']['ok'] and c['eboot_pin']['ok'], c)
 
     def test_rename_with_d1_game_naming_the_update_folder_says_what_to_set(self):

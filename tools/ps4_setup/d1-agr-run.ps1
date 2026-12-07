@@ -33,8 +33,8 @@ param(
     [switch]$NoAutoSkip,
     # Hosted servers (Start-D1Session.ps1 with D1_SERVERS=hosted): the relay is started instead of the servers. The relay's
     # settings are passed explicitly (never read from the environment); the tester key is a file path, never the key.
+    # The relay's address is not a parameter: it travels in the environment (D1_LAUNCHER_RELAY_URL), never as an argument.
     [switch]$Hosted,
-    [string]$RelayUrl = '',
     [string]$RelayKeyFile = '',
     [string]$RelayInstallId = '',
     [string]$RelayRelease = '',
@@ -96,7 +96,7 @@ $served = @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'd1-lab-served.ps1')
 if ($ClientPatch) { $served += '-ClientPatch', $ClientPatch }
 if ($Hosted) {
     # The key file's path has no blanks here (Start-D1Session.ps1 gives its 8.3 name): Start-Process joins these with blanks.
-    $served += @('-Hosted', '-RelayUrl', $RelayUrl, '-RelayKeyFile', $RelayKeyFile, '-RelayInstallId', $RelayInstallId, '-RelaySession', $RelaySession)
+    $served += @('-Hosted', '-RelayKeyFile', $RelayKeyFile, '-RelayInstallId', $RelayInstallId, '-RelaySession', $RelaySession)
     if ($RelayRelease) { $served += @('-RelayRelease', $RelayRelease) }
 }
 $servedProc = Start-Process pwsh -WindowStyle Hidden -ArgumentList $served -PassThru
@@ -113,6 +113,15 @@ function Publish-BootFolder {
         Say "run folder: $($dirs[0].FullName) (manifest.json is not copied; the servers', relay and emulator logs of this start, relay-session.txt)" | Out-Host
     }
 }
+function Stop-HostedStart($why) {
+    Say "REFUSED: $why"
+    # What this script started is stopped by its pid (the boot stops its emulator and relay by pid, up to 15 s plus 10 s each, then ends itself; the wait is for that).
+    if ($servedProc -and -not $servedProc.HasExited) {
+        $servedProc.WaitForExit(90000) | Out-Null   # longer than the boot's own stops can take (emulator 15 s, each server 10 s)
+        if (-not $servedProc.HasExited) { Stop-Process -Id $servedProc.Id -Force -ErrorAction SilentlyContinue }
+    }
+    exit 2
+}
 function Stop-IfHostedFailed {
     Publish-BootFolder
     if (-not $Hosted) { return }
@@ -124,7 +133,7 @@ function Stop-IfHostedFailed {
         if (Test-Path -LiteralPath $f -PathType Leaf) { $why = (@(Get-Content -LiteralPath $f -TotalCount 1)[0]); break }
     }
     if (-not $why -and $servedProc.HasExited) { $why = "Hosted servers: the session script ended (exit $($servedProc.ExitCode)) before the game started; see $(Get-D1Path Staging)\$Name.console" }
-    if ($why) { Say "REFUSED: $why"; exit 2 }
+    if ($why) { Stop-HostedStart $why }
 }
 function WaitFor($pattern, $seconds) {
     $t = 0
@@ -160,7 +169,16 @@ function WaitForHost($seconds) {
 }
 Start-Sleep 20
 Publish-BootFolder   # the boot's folder usually exists by now; the waits below ask again
-if (-not (WaitFor "Entering state 'bootflow:start'" 300)) { exit 2 }
+if ($Hosted) {
+    # The relay may need 300 s for a cold set of servers, the emulator 30 s for its network line, then the game has to start.
+    if (@(WaitFor "Entering state 'bootflow:start'" 480)[-1] -ne $true) {
+        # The boot ends itself, its emulator and its relay when its stop file appears.
+        Get-ChildItem -LiteralPath (Get-D1Path Staging 'contained-boot') -Directory -Filter "*-$Name" -ErrorAction SilentlyContinue |
+            Where-Object { $_.CreationTime -ge $runStartedAt.AddSeconds(-5) } |
+            ForEach-Object { New-Item -ItemType File -Path (Join-Path $_.FullName 'stop') -Force | Out-Null }
+        Stop-HostedStart 'Hosted servers: the game did not start in time'
+    }
+} elseif (-not (WaitFor "Entering state 'bootflow:start'" 300)) { exit 2 }
 # A cold host can finish its codec setup after the client reaches the title screen.
 # Starting the activity first produces Currant and leaves an error dialog waiting for input.
 # Start-D1ContainedBoot.ps1 -ActivityHost now waits for the host too before it starts the emulator,
