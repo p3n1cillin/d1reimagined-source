@@ -526,6 +526,21 @@ int main() {
         // anything else is returned as it is (a few NUL bytes in text are not UTF-16)
         EXPECT(toUtf8Text("plain text\n") == "plain text\n" && toUtf8Text(std::string("ab\0cd", 5)) == std::string("ab\0cd", 5) && toUtf8Text("").empty());
         EXPECT(!looksUtf16("plain text that is long enough to look at") && !looksUtf16(""));
+        // the file's head decides for its tail: a tail that is mostly CJK text has no zero bytes to show it is UTF-16, so on its own it
+        // would be taken for bytes and its user name would stay unreadable to the redaction
+        const std::string head = utf16(std::string(300, 'a') + "\n", false, true);
+        std::string tail;
+        for (int i = 0; i < 60; ++i) tail += std::string("\xE5\x65\x2C\x67\x9E\x8A", 6);  // three CJK characters, little endian
+        tail += utf16(" someone says hi\n", false, false);
+        EXPECT(sniffEncoding(head) == TextEncoding::Utf16LE && sniffEncoding(tail) == TextEncoding::Utf8);
+        EXPECT(!has(toUtf8Text(tail), "someone"));  // alone, the tail is taken for bytes
+        const std::string viaHead = toUtf8Text(tail, sniffEncoding(head));
+        EXPECT(has(viaHead, "someone says hi") && has(viaHead, "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E"));
+        const std::string hiddenTail = redactUserPaths(viaHead, hide);
+        EXPECT(!has(hiddenTail, "someone") && has(hiddenTail, "%USERNAME% says hi"));
+        EXPECT(sniffEncoding(utf16("x", true, true)) == TextEncoding::Utf16BE && toUtf8Text("abc", TextEncoding::Utf8) == "abc");
+        // the order given wins over what the bytes look like, and a mark of the same order at the start is dropped once
+        EXPECT(toUtf8Text(utf16("ab", true, true), TextEncoding::Utf16BE) == "ab" && toUtf8Text(utf16("ab", false, false), TextEncoding::Utf16LE) == "ab");
     }
 
     // --- keys glued to each other or to other text are each hidden whole (no "_<body>" is left behind).
@@ -551,7 +566,7 @@ int main() {
         const std::string spaced = redactUserPaths("D%3A%5CFake%20Home%5Csome%20one%5Cdoc.txt and D:\\Fake Home\\some one\\a", hide);
         EXPECT(!has(spaced, "some%20one") && !has(spaced, "Fake%20Home") && !has(spaced, "some one") && has(spaced, "%DOCUMENTS%"));
         // another user's folder, written encoded
-        for (const char* text : {"C%3A%5CUsers%5Cjane%20doe%5CDesktop%5Cx", "file:///C:/Users/jane/x", "c%3a%2fusers%2fjane"}) {
+        for (const char* text : {"C%3A%5CUs" "ers%5Cjane%20doe%5CDesktop%5Cx", "file:///C:/Us" "ers/jane/x", "c%3a%2fus" "ers%2fjane"}) {
             const std::string out = redactUserPaths(text, hide);
             EXPECT(!has(out, "jane") && has(out, "%USERPROFILE%"));
         }

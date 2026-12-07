@@ -62,7 +62,8 @@ std::string readTail(const fs::path& p, size_t maxBytes) {
     char head[4096];
     DWORD headGot = 0;
     if (!ReadFile(f, head, sizeof head, &headGot, nullptr)) headGot = 0;
-    const bool wide = d1l::looksUtf16(std::string_view(head, headGot));  // two bytes a character: read and cut on an even offset
+    const d1l::TextEncoding encoding = d1l::sniffEncoding(std::string_view(head, headGot));  // decided once, from the head; the tail follows it
+    const bool wide = encoding != d1l::TextEncoding::Utf8;  // two bytes a character: read and cut on an even offset
     const unsigned long long window = (wide ? 2ull * maxBytes : maxBytes) + 4096;
     LARGE_INTEGER to{};
     bool began = false;
@@ -77,7 +78,7 @@ std::string readTail(const fs::path& p, size_t maxBytes) {
     DWORD got = 0;
     while (ReadFile(f, buf, sizeof buf, &got, nullptr) && got) raw.append(buf, got);
     CloseHandle(f);
-    std::string text = d1l::toUtf8Text(raw);
+    std::string text = d1l::toUtf8Text(raw, encoding);
     if (began) text = d1l::dropFirstPartialLine(text);
     return d1l::tailBytes(text, maxBytes);
 }
@@ -350,6 +351,65 @@ std::string relaySessionOf(const std::wstring& runFolder) {
     return {};
 }
 
+// The folders the network setup may have written its logs to: D1Paths.ps1's Staging (rules in d1l::networkSetupLogFolders), else TEMP.
+std::vector<std::wstring> networkSetupLogFolders() {
+    d1l::StagingInputs in;
+    std::wstring config = d1lw::envVar(L"D1_PATHS_CONFIG");
+    if (config.empty()) {
+        const std::wstring appdata = d1lw::envVar(L"APPDATA");
+        if (!appdata.empty()) config = appdata + L"\\d1reimagined\\paths.json";
+    }
+    d1l::Json j;
+    std::string err;
+    const std::string text = config.empty() ? std::string() : readLocal(config);
+    const bool haveConfig = !text.empty() && d1l::Json::parse(text, j, err) && j.isObject();
+    const auto key = [&](const char* name) {
+        const d1l::Json* v = haveConfig ? j.find(name) : nullptr;
+        return v && v->isString() ? v->asString() : std::string();
+    };
+    in.envStaging = narrow(d1lw::envVar(L"D1_STAGING"));
+    in.envWorkspace = narrow(d1lw::envVar(L"D1_WORKSPACE"));
+    in.envRoot = narrow(d1lw::envVar(L"D1_ROOT"));
+    in.envGame = narrow(d1lw::envVar(L"D1_GAME"));
+    in.cfgStaging = key("staging");
+    in.cfgWorkspace = key("workspace");
+    in.cfgRoot = key("root");
+    in.cfgGame = key("game");
+    if (!config.empty()) in.pathsJsonFolder = narrow(fs::path(config).parent_path().wstring());
+    in.defaultRoot = d1l::defaultDataRoot(narrow(d1lw::envVar(L"LOCALAPPDATA")));
+    in.tempFolder = narrow(d1lw::envVar(L"TEMP"));
+    std::vector<std::wstring> folders;
+    for (const std::string& f : d1l::networkSetupLogFolders(in)) folders.push_back(widen(f));
+    return folders;
+}
+
+std::wstring newestNetworkSetupLog(const wchar_t* name, unsigned long long* writeTime) {
+    std::wstring best;
+    unsigned long long bestTime = 0;
+    for (const std::wstring& dir : networkSetupLogFolders()) {
+        const fs::path file = fs::path(dir) / name;
+        if (!isPlainFolder(fs::path(dir)) || !isPlainFile(file)) continue;  // never through a link, as the script itself refuses
+        WIN32_FILE_ATTRIBUTE_DATA info{};
+        if (!GetFileAttributesExW(file.c_str(), GetFileExInfoStandard, &info)) continue;
+        const unsigned long long t = (static_cast<unsigned long long>(info.ftLastWriteTime.dwHighDateTime) << 32) | info.ftLastWriteTime.dwLowDateTime;
+        if (best.empty() || t > bestTime) {
+            best = file.wstring();
+            bestTime = t;
+        }
+    }
+    if (writeTime) *writeTime = bestTime;
+    return best;
+}
+
+std::string networkSetupLogText(unsigned long long notBefore, bool& fresh) {
+    fresh = false;
+    unsigned long long t = 0;
+    const std::wstring file = newestNetworkSetupLog(L"d1-lab-net.log", &t);
+    if (file.empty()) return {};
+    fresh = t >= notBefore;
+    return readTail(file, 256 * 1024);  // refuses an online-only file; converts UTF-16 and drops a byte order mark
+}
+
 void setEmulatorFolder(const std::wstring& folder) {
     std::lock_guard<std::mutex> guard(emulatorFolderLock());
     emulatorFolderStore() = folder;
@@ -448,6 +508,17 @@ std::wstring collect(const std::wstring& root, const std::string& releaseLabel, 
         const fs::path p = fs::path(launcherLogFolder()) / name;
         std::error_code ec;
         if (!launcherLogFolder().empty() && fs::is_regular_file(p, ec)) sources.push_back({"launcher/" + narrow(name), p, kLogMax});
+    }
+    // The network setup's own logs (d1-lab-net.ps1): the newest of each, from the staging folder or the temp folder.
+    {
+        bool any = false;
+        for (const wchar_t* name : {L"d1-lab-net.log", L"d1-lab-net-removed-rules.log"}) {
+            const std::wstring found = newestNetworkSetupLog(name, nullptr);
+            if (found.empty()) continue;
+            sources.push_back({"setup/" + narrow(name), fs::path(found), kLogMax});
+            any = true;
+        }
+        if (!any) notes.push_back("no network setup log was found (the network setup has not been run, or its log was removed)");
     }
 
     std::vector<d1l::ReportFile> logs;

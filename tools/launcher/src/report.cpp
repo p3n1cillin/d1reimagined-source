@@ -335,27 +335,26 @@ void appendUtf8(std::string& out, unsigned cp) {
 
 }  // namespace
 
-bool looksUtf16(std::string_view head) {
-    bool be = false;
-    if (head.size() >= 2 && ((uc(head[0]) == 0xFF && uc(head[1]) == 0xFE) || (uc(head[0]) == 0xFE && uc(head[1]) == 0xFF))) return true;
-    return utf16Pattern(head, be);
+TextEncoding sniffEncoding(std::string_view head) {
+    if (head.size() >= 2 && uc(head[0]) == 0xFF && uc(head[1]) == 0xFE) return TextEncoding::Utf16LE;
+    if (head.size() >= 2 && uc(head[0]) == 0xFE && uc(head[1]) == 0xFF) return TextEncoding::Utf16BE;
+    bool big = false;
+    if (utf16Pattern(head, big)) return big ? TextEncoding::Utf16BE : TextEncoding::Utf16LE;
+    return TextEncoding::Utf8;
 }
 
-std::string toUtf8Text(std::string_view b) {
-    size_t skip = 0;
-    bool utf16 = false, big = false;
-    if (b.size() >= 2 && uc(b[0]) == 0xFF && uc(b[1]) == 0xFE) {
-        utf16 = true;
-        skip = 2;
-    } else if (b.size() >= 2 && uc(b[0]) == 0xFE && uc(b[1]) == 0xFF) {
-        utf16 = big = true;
-        skip = 2;
-    } else if (b.size() >= 3 && uc(b[0]) == 0xEF && uc(b[1]) == 0xBB && uc(b[2]) == 0xBF) {
-        return std::string(b.substr(3));  // a UTF-8 byte order mark would hide the first line from the redaction's word rules
-    } else if (utf16Pattern(b, big)) {
-        utf16 = true;
+bool looksUtf16(std::string_view head) { return sniffEncoding(head) != TextEncoding::Utf8; }
+
+std::string toUtf8Text(std::string_view b, TextEncoding encoding) {
+    if (encoding == TextEncoding::Auto) encoding = sniffEncoding(b);
+    if (encoding == TextEncoding::Utf8) {
+        if (b.size() >= 3 && uc(b[0]) == 0xEF && uc(b[1]) == 0xBB && uc(b[2]) == 0xBF) return std::string(b.substr(3));  // a UTF-8 mark would hide the first line from the redaction's word rules
+        return std::string(b);
     }
-    if (!utf16) return std::string(b);
+    const bool big = encoding == TextEncoding::Utf16BE;
+    size_t skip = 0;
+    // the byte order mark of this very order, at the start
+    if (b.size() >= 2 && ((!big && uc(b[0]) == 0xFF && uc(b[1]) == 0xFE) || (big && uc(b[0]) == 0xFE && uc(b[1]) == 0xFF))) skip = 2;
     std::string out;
     out.reserve(b.size() / 2 + 16);
     const auto unit = [&](size_t i) -> unsigned { return big ? (uc(b[i]) << 8 | uc(b[i + 1])) : (uc(b[i + 1]) << 8 | uc(b[i])); };

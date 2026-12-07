@@ -464,6 +464,9 @@ void workNetwork(JobState& j) {
     sei.lpFile = cmd.c_str();
     sei.lpDirectory = j.root.c_str();
     sei.nShow = SW_SHOWNORMAL;
+    FILETIME startedAt{};
+    GetSystemTimeAsFileTime(&startedAt);
+    const unsigned long long notBefore = (static_cast<unsigned long long>(startedAt.dwHighDateTime) << 32) | startedAt.dwLowDateTime;
     if (!ShellExecuteExW(&sei) || !sei.hProcess) {
         const DWORD e = GetLastError();
         j.note = e == ERROR_CANCELLED ? L"The administrator prompt was declined, so the network was not set up. Press \"Set up network\" to try again."
@@ -480,7 +483,11 @@ void workNetwork(JobState& j) {
                      L"When it has finished, press Check again. To run it again, restart Destiny.";
         } else {
             workCheck(j);
-            if (code != 0 && j.note.empty()) j.note = L"The network setup ended with exit code " + std::to_wstring(code) + L".";
+            if (code != 0 && j.note.empty()) {
+                bool fresh = false;
+                const std::string log = d1_report::networkSetupLogText(notBefore, fresh);
+                j.note = widen(d1l::networkSetupNote(code, log, fresh));
+            }
         }
     }
     if (com) CoUninitialize();

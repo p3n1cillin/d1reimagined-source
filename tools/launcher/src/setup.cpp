@@ -740,4 +740,100 @@ std::string lowDiskWarning(unsigned long long freeBytes, std::string_view drive)
            ". Preparing the game data needs about 30 MB, and each run folder more. Free some space or choose another data folder.";
 }
 
+// --- after the network setup ended ----------------------------------------------------------------------------------
+
+namespace {
+
+// A line of the setup's log without the time stamp ("2026-12-07T09:05:03 ") the script puts in front of it.
+std::string_view withoutStamp(std::string_view line) {
+    if (line.size() > 20 && line[4] == '-' && line[7] == '-' && line[10] == 'T' && line[13] == ':' && line[16] == ':' && line[19] == ' ') return line.substr(20);
+    return line;
+}
+
+bool beginsWith(std::string_view s, std::string_view p) { return s.size() >= p.size() && s.compare(0, p.size(), p) == 0; }
+
+// One line of text for a window: no control characters, at most `max` bytes (not cut inside a UTF-8 character).
+std::string oneLine(std::string_view s, size_t max) {
+    std::string out;
+    for (const char c : s) out.push_back(static_cast<unsigned char>(c) < 0x20 ? ' ' : c);
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    if (out.size() > max) {
+        size_t cut = max;
+        while (cut > 0 && (static_cast<unsigned char>(out[cut]) & 0xC0) == 0x80) --cut;
+        out.resize(cut);
+    }
+    return out;
+}
+
+}  // namespace
+
+NetworkFailure parseNetworkSetupLog(std::string_view log) {
+    constexpr std::string_view kStep = "The network setup failed in this step: ", kReason = "Reason: ";
+    if (beginsWith(log, "\xEF\xBB\xBF")) log.remove_prefix(3);
+    NetworkFailure found;
+    size_t pos = 0;
+    while (pos < log.size()) {
+        size_t end = log.find('\n', pos);
+        if (end == std::string_view::npos) end = log.size();
+        std::string_view line = log.substr(pos, end - pos);
+        pos = end + 1;
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.remove_suffix(1);
+        line = withoutStamp(line);
+        if (beginsWith(line, kStep)) {
+            found.step = oneLine(line.substr(kStep.size()), 120);
+            found.reason.clear();  // a reason belongs to the step line before it
+        } else if (beginsWith(line, kReason) && !found.step.empty()) {
+            found.reason = oneLine(line.substr(kReason.size()), 300);
+        }
+    }
+    return found;
+}
+
+std::string networkSetupNote(unsigned long exitCode, std::string_view log, bool logIsFromThisSetup) {
+    const std::string code = " [exit code " + std::to_string(exitCode) + "]";
+    const std::string again = "Press \"Set up network\" to try again. If it fails again, press \"Save bug report\" and send us the file.";
+    switch (exitCode) {
+    case 1: return "The network setup was not run as administrator. Press \"Set up network\" and say yes when Windows asks for permission." + code;
+    case 2:
+        return "The network setup needs the PC to restart first. Restart the PC, then press \"Set up network\" again, or follow the steps in its window." + code;
+    case 4: return "The network setup made the address, but some firewall rules could not be made. Press \"Set up network\" again." + code;
+    case 3: {
+        const NetworkFailure failure = logIsFromThisSetup ? parseNetworkSetupLog(log) : NetworkFailure{};
+        if (failure.step.empty()) return "A step of the network setup did not work. " + again + code;
+        std::string text = "The network setup stopped at: " + failure.step + ".";
+        if (!failure.reason.empty()) text += "\nReason: " + failure.reason;
+        if (failure.step == "write the hosts redirects") text += "\nAn antivirus may be protecting the Windows hosts file.";
+        return text + "\n" + again + code;
+    }
+    default: return "The network setup ended with exit code " + std::to_string(exitCode) + ".";
+    }
+}
+
+std::vector<std::string> networkSetupLogFolders(const StagingInputs& in) {
+    std::vector<std::string> out;
+    const auto add = [&out](std::string folder) {
+        while (folder.size() > 3 && (folder.back() == '\\' || folder.back() == '/')) folder.pop_back();
+        if (!folder.empty() && std::find(out.begin(), out.end(), folder) == out.end()) out.push_back(folder);
+    };
+    const auto first = [](std::string a, const std::string& b) {
+        if (a.empty()) a = b;
+        while (a.size() > 3 && (a.back() == '\\' || a.back() == '/')) a.pop_back();
+        return a;
+    };
+    const std::string staging = first(in.envStaging, in.cfgStaging);
+    const std::string workspace = first(in.envWorkspace, in.cfgWorkspace);
+    const std::string game = first(in.envGame, in.cfgGame);
+    if (!staging.empty()) {
+        add(staging);
+    } else if (!game.empty() && workspace.empty()) {
+        if (!in.pathsJsonFolder.empty()) add(in.pathsJsonFolder + "\\staging");  // tester mode: beside paths.json
+    } else {
+        const std::string root = first(first(in.envRoot, in.cfgRoot), in.defaultRoot);
+        const std::string base = !workspace.empty() ? workspace : (root.empty() ? std::string() : root + "\\d1preservation-main");
+        if (!base.empty()) add(base + "\\cfw-staging");
+    }
+    add(in.tempFolder);
+    return out;
+}
+
 }  // namespace d1l

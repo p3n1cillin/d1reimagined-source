@@ -219,4 +219,32 @@ constexpr unsigned long long kLowDiskBytes = 1ull << 30;  // 1 GiB
 // "" when `freeBytes` is enough, else a warning naming the drive ("D:") and the need (the ELF and manifest are ~30 MB, run folders more).
 std::string lowDiskWarning(unsigned long long freeBytes, std::string_view drive);
 
+// --- after the network setup (d1-lab-net.ps1, run elevated) ended --------------------------------------------------
+
+// The step the network setup names in its log ("The network setup failed in this step: <step>") and the reason line after it; both ""
+// when the log has no such line. `log` is the setup's own log (UTF-8, with or without a byte order mark; each line starts with a
+// time stamp the script adds). The last such lines count.
+struct NetworkFailure {
+    std::string step, reason;
+};
+NetworkFailure parseNetworkSetupLog(std::string_view log);
+// What the Setup window says when the network setup ended with `exitCode` (not 0): plain words for 1, 2, 3 and 4, with the step and the
+// reason for 3 when the log was written by this setup run (`logIsFromThisSetup`) and names one, always ending with the exit code in
+// brackets. Any other code: "The network setup ended with exit code N." The buttons it names are on the Setup screen.
+std::string networkSetupNote(unsigned long exitCode, std::string_view log, bool logIsFromThisSetup);
+
+// Where d1-lab-net.ps1 writes its logs: the Staging location of tools/ps4_setup/D1Paths.ps1 when that folder exists, else %TEMP%.
+// Staging is (first match): D1_STAGING; the "staging" key of paths.json; with a game folder set (D1_GAME or "game") and no workspace
+// set (D1_WORKSPACE or "workspace"): <folder of paths.json>\staging; else <workspace>\cfw-staging, where workspace is D1_WORKSPACE,
+// the "workspace" key, or <root>\d1preservation-main (root: D1_ROOT, the "root" key, else the launcher's data folder). Empty = unset.
+struct StagingInputs {
+    std::string envStaging, envWorkspace, envRoot, envGame;  // D1_STAGING, D1_WORKSPACE, D1_ROOT, D1_GAME
+    std::string cfgStaging, cfgWorkspace, cfgRoot, cfgGame;  // keys of paths.json
+    std::string pathsJsonFolder;                             // the folder holding paths.json (D1_PATHS_CONFIG decides which file)
+    std::string defaultRoot;                                 // the launcher's data folder, used when no root is set
+    std::string tempFolder;                                  // %TEMP%
+};
+// The folders to look in, most likely first, without duplicates: the staging folder (when it can be worked out), then the temp folder.
+std::vector<std::string> networkSetupLogFolders(const StagingInputs& in);
+
 }  // namespace d1l

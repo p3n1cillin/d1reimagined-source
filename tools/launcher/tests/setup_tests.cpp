@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <vector>
 
 #include "d1l/json.h"
 #include "d1l/setup.h"
@@ -438,6 +439,89 @@ int main() {
         EXPECT(lowDiskWarning(0, "").find("data folder") != std::string::npos);
     }
 
+
+    // Network setup note: plain words per exit code, from the setup's own log.
+    {
+        const std::string stamp = "2026-12-07T09:05:03 ";
+        const std::string log = stamp + "Adding the address\n" + stamp + "The network setup failed in this step: write the hosts redirects\n" +
+                                stamp + "Reason: Access to the path is denied.\n";
+        const NetworkFailure f = parseNetworkSetupLog(log);
+        EXPECT(f.step == "write the hosts redirects" && f.reason == "Access to the path is denied.");
+        // The last failure wins; a reason belongs to the step before it.
+        const std::string two = log + stamp + "The network setup failed in this step: add the firewall rule\n";
+        EXPECT(parseNetworkSetupLog(two).step == "add the firewall rule" && parseNetworkSetupLog(two).reason.empty());
+        // UTF-8 BOM, CRLF lines, lines without a time stamp.
+        const std::string bom = "\xEF\xBB\xBF" "The network setup failed in this step: make the address\r\nReason: no adapter\r\n";
+        EXPECT(parseNetworkSetupLog(bom).step == "make the address" && parseNetworkSetupLog(bom).reason == "no adapter");
+        EXPECT(parseNetworkSetupLog("").step.empty() && parseNetworkSetupLog("nothing useful\n").step.empty());
+
+        const std::string n3 = networkSetupNote(3, log, true);
+        EXPECT(n3.find("The network setup stopped at: write the hosts redirects.") != std::string::npos);
+        EXPECT(n3.find("Reason: Access to the path is denied.") != std::string::npos);
+        EXPECT(n3.find("antivirus") != std::string::npos);
+        EXPECT(n3.find("\"Save bug report\"") != std::string::npos && n3.size() > 12 && n3.substr(n3.size() - 14) == " [exit code 3]");
+        EXPECT(networkSetupNote(3, two, true).find("antivirus") == std::string::npos);
+        EXPECT(networkSetupNote(3, bom, true).find("stopped at: make the address.") != std::string::npos);
+        // No log, or a log from an earlier setup: no step is claimed.
+        for (const std::string& n : {networkSetupNote(3, "", true), networkSetupNote(3, log, false)}) {
+            EXPECT(n.find("A step of the network setup did not work.") == 0 && n.find("stopped at") == std::string::npos);
+            EXPECT(n.find("[exit code 3]") != std::string::npos && n.find("Save bug report") != std::string::npos);
+        }
+        EXPECT(networkSetupNote(1, "", false).find("administrator") != std::string::npos && networkSetupNote(1, "", false).find("[exit code 1]") != std::string::npos);
+        EXPECT(networkSetupNote(2, "", false).find("restart") != std::string::npos && networkSetupNote(2, "", false).find("[exit code 2]") != std::string::npos);
+        EXPECT(networkSetupNote(4, "", false).find("firewall rules") != std::string::npos && networkSetupNote(4, "", false).find("[exit code 4]") != std::string::npos);
+        EXPECT(networkSetupNote(9, log, true) == "The network setup ended with exit code 9.");
+    }
+
+    // Where the network setup's logs are: D1Paths.ps1's Staging order, then the temp folder. Made-up folders; nothing is read.
+    {
+        using V = std::vector<std::string>;
+        StagingInputs in;
+        in.pathsJsonFolder = "X:\\sample-config\\d1reimagined";
+        in.defaultRoot = "X:\\sample-data";
+        in.tempFolder = "X:\\sample-temp";
+        // Nothing set but the default root: <root>\d1preservation-main\cfw-staging.
+        EXPECT((networkSetupLogFolders(in) == V{"X:\\sample-data\\d1preservation-main\\cfw-staging", "X:\\sample-temp"}));
+        // A root in paths.json or D1_ROOT replaces the default; the environment wins over the file.
+        in.cfgRoot = "X:\\cfg-root";
+        EXPECT(networkSetupLogFolders(in)[0] == "X:\\cfg-root\\d1preservation-main\\cfw-staging");
+        in.envRoot = "X:\\env-root\\";
+        EXPECT(networkSetupLogFolders(in)[0] == "X:\\env-root\\d1preservation-main\\cfw-staging");
+        // A workspace only (the file, then the environment): <workspace>\cfw-staging.
+        in.cfgWorkspace = "X:\\cfg-work";
+        EXPECT(networkSetupLogFolders(in)[0] == "X:\\cfg-work\\cfw-staging");
+        in.envWorkspace = "X:\\env-work";
+        EXPECT(networkSetupLogFolders(in)[0] == "X:\\env-work\\cfw-staging");
+        // An explicit staging key beats a workspace; D1_STAGING beats the key.
+        in.cfgStaging = "X:\\cfg-staging";
+        EXPECT((networkSetupLogFolders(in) == V{"X:\\cfg-staging", "X:\\sample-temp"}));
+        in.envStaging = "X:\\env-staging";
+        EXPECT(networkSetupLogFolders(in)[0] == "X:\\env-staging");
+        // Tester mode: a game folder and no workspace: beside paths.json (which D1_PATHS_CONFIG may have moved: the caller passes its folder).
+        StagingInputs t;
+        t.cfgGame = "X:\\sample-dump";
+        t.pathsJsonFolder = "X:\\moved-config";
+        t.defaultRoot = "X:\\sample-data";
+        t.tempFolder = "X:\\sample-temp";
+        EXPECT((networkSetupLogFolders(t) == V{"X:\\moved-config\\staging", "X:\\sample-temp"}));
+        t.cfgGame.clear();
+        t.envGame = "X:\\sample-dump";
+        EXPECT(networkSetupLogFolders(t)[0] == "X:\\moved-config\\staging");
+        // A game folder with a workspace set is the lab layout, not tester mode.
+        t.envWorkspace = "X:\\lab";
+        EXPECT(networkSetupLogFolders(t)[0] == "X:\\lab\\cfw-staging");
+        // A game folder with an explicit staging key: the key.
+        t.cfgStaging = "X:\\kept";
+        EXPECT(networkSetupLogFolders(t)[0] == "X:\\kept");
+        // The temp folder is never listed twice, and an empty one not at all.
+        StagingInputs d;
+        d.envStaging = "X:\\sample-temp";
+        d.tempFolder = "X:\\sample-temp";
+        EXPECT(networkSetupLogFolders(d).size() == 1);
+        d.tempFolder.clear();
+        EXPECT(networkSetupLogFolders(d).size() == 1);
+        EXPECT(networkSetupLogFolders(StagingInputs{}).empty());
+    }
     fs::remove_all(tmp);
     if (failures) {
         std::fprintf(stderr, "%d failure(s)\n", failures);
