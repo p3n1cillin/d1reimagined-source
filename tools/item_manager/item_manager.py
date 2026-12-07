@@ -1,0 +1,1129 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+# D1 item manager, stage 1: a local web page that lists the game's items, gives one to the Guardian
+# of the running session, and equips an item it already carries.
+#
+# It changes nothing in the game's memory. A grant is the same thing a vendor purchase is: the
+# Guardian's profile with one more inventory entry, plus the new item's element, both encoded with
+# the game's own codec (d1-oracle) and handed to the responder through its on-demand push file
+# (D1_PROFILE_PUSH_FILE). The responder sends it to the game on the next keep-alive and records it
+# in the player store.
+#
+# An equip writes one 8-byte entry of the profile's 20-entry equipped array - the single field the
+# responder itself edits when it applies an in-game 403 equip (vendor::apply_equip) - and pushes the
+# profile the same way. The item stays in the inventory slot it already occupies; the array is what
+# names it as worn. Every equip copies the player store to saved-guardian-backups first.
+#
+# Run:  python item_manager.py     (then open http://127.0.0.1:8777)
+import base64
+import json
+import os
+import shutil
+import struct
+import subprocess
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))  # tools/item_manager -> the repository
+sys.path.insert(0, os.path.join(REPO, "tools", "ps4_setup"))
+import d1paths  # noqa: E402
+
+
+def _local(*parts):
+    """A folder under the per-user data folder (%LOCALAPPDATA%/d1reimagined), as the store's default."""
+    base = os.environ.get("LOCALAPPDATA") or os.path.join(os.path.expanduser("~"), ".local", "share")
+    return os.path.join(base, "d1reimagined", *parts)
+
+
+def _location(name, default=""):
+    """A d1paths location (environment variable or paths.json), or `default` when it is not set."""
+    try:
+        return str(d1paths.get(name))
+    except SystemExit:
+        return default
+
+
+def _oracle():
+    if os.environ.get("D1_ORACLE"):
+        return os.environ["D1_ORACLE"]
+    exe = "d1-oracle.exe" if os.name == "nt" else "d1-oracle"
+    if d1paths.is_set("server_bin"):
+        return os.path.join(_location("server_bin"), exe)
+    return os.path.join(REPO, "ps4", "d1-server", "target", "release", exe)
+
+
+# Everything this tool downloads or caches: the item database, icons, codec work files, backups.
+DATA = os.environ.get("D1_ITEM_MANAGER_DATA", _local("item-manager"))
+ORACLE = _oracle()
+# What d1-oracle reads the game's content from: the dump's eboot.bin and packages/ folder (D1_GAME,
+# the tester setup's dump), unless D1_EBOOT and D1_PKGDIR name them.
+EBOOT = os.environ.get("D1_EBOOT") or os.path.join(_location("game", DATA), "eboot.bin")
+PKGDIR = os.environ.get("D1_PKGDIR") or os.path.join(os.path.dirname(EBOOT), "packages")
+STAGING = _location("staging", os.path.join(DATA, "staging"))
+# The responder's player store and its control and push files: set these to the values the
+# responder runs with (D1_STORE_DIR, D1_STORE_CONTROL, D1_PROFILE_PUSH_FILE).
+STORE_DIR = os.environ.get("D1_STORE_DIR") or _local("player-store")
+CONTROL = os.environ.get("D1_STORE_CONTROL", "")
+PUSH = os.environ.get("D1_PROFILE_PUSH_FILE", "")
+SAVED_DIR = os.path.join(DATA, "saved-guardian")
+BACKUPS = os.path.join(DATA, "saved-guardian-backups")
+# content index -> item hash (the names come from the item database)
+NAMES = os.path.join(REPO, "ps4", "fixtures", "56578", "items", "item-content-index.tsv")
+SOCIAL = os.path.join(REPO, "ps4", "d1-server", "crates", "d1-responder", "data", "social")
+WORK = os.path.join(DATA, "work")
+PORT = int(os.environ.get("D1_ITEM_MANAGER_PORT", "8777"))
+
+PROFILE_TAG, ITEM_TAG = "0x80801743", "0x80801732"
+PROFILE_BYTES, ELEMENT_BYTES = 29560, 184
+SLOTS, EQUIPPED = 0x38, 0x2B80
+# The client's bucket table (the responder's vendor::BUCKETS): ordinal -> (first slot, count, scope).
+BUCKETS = {
+    0x05: (0, 20, 0), 0x01: (20, 20, 0), 0x06: (40, 3, 0), 0x07: (43, 10, 0), 0x08: (53, 10, 0),
+    0x09: (63, 10, 0), 0x0A: (73, 10, 0), 0x0B: (83, 10, 0), 0x02: (93, 10, 0), 0x03: (103, 10, 0),
+    0x04: (113, 10, 0), 0x0C: (123, 10, 0), 0x0F: (133, 10, 0), 0x0D: (143, 10, 0), 0x0E: (153, 10, 0),
+    0x11: (163, 5, 0), 0x12: (168, 1, 0), 0x10: (169, 20, 0), 0x14: (189, 20, 0), 0x15: (0, 20, 1),
+    0x16: (20, 108, 1), 0x17: (128, 72, 1), 0x18: (200, 108, 1), 0x13: (209, 1, 0), 0x19: (210, 10, 0),
+    0x1B: (220, 10, 0), 0x1C: (230, 10, 0), 0x1E: (240, 10, 0), 0x1D: (250, 12, 0), 0x1A: (262, 16, 0),
+    0x1F: (308, 1, 1), 0x20: (278, 1, 0), 0x21: (279, 1, 0), 0x22: (309, 1, 1), 0x23: (310, 1, 1),
+    0x24: (280, 10, 0), 0x25: (290, 32, 0), 0x26: (311, 1, 1), 0x27: (312, 6, 1),
+}
+BUCKET_NAMES = {
+    1: "Consumables", 2: "Primary Weapons", 3: "Special Weapons", 4: "Heavy Weapons", 5: "Materials",
+    6: "Subclass", 7: "Helmet", 8: "Gauntlets", 9: "Chest Armor", 10: "Leg Armor", 11: "Class Armor",
+    12: "Ships", 13: "Vehicle", 14: "Ghost", 15: "Mission", 25: "Emblems", 26: "Bounties",
+    27: "Shaders", 28: "Emotes", 29: "Ornaments", 30: "Horns",
+    31: "Glimmer", 32: "Vanguard Marks", 33: "Crucible Marks", 34: "Silver", 35: "Legendary Marks", 36: "Artifacts", 37: "Ornaments",
+}
+TIERS = {2: "Basic", 3: "Common", 4: "Rare", 5: "Legendary", 6: "Exotic"}
+CLASSES = {0: "Titan", 1: "Hunter", 2: "Warlock", 3: "Any"}
+
+# ── the Library places ──────────────────────────────────────────────────────────────────────
+# Classified from the item's own type and Bungie's own bucket, never from the container it is
+# served in: a vendor's page files shaders, sparrows and even armour under "Emotes", which is
+# what puts things in the wrong place.
+WEAPON_TYPES = {
+    "Auto Rifle", "Scout Rifle", "Hand Cannon", "Pulse Rifle", "Sniper Rifle", "Shotgun",
+    "Fusion Rifle", "Rocket Launcher", "Machine Gun", "Sidearm", "Sword",
+}
+ARMOR_TYPES = {"Helmet", "Gauntlets", "Chest Armor", "Leg Armor", "Titan Mark", "Warlock Bond", "Hunter Cloak"}
+CONSUMABLE_TYPES = {
+    "Consumable", "Material", "Material Exchange", "Currency", "Vehicle Upgrade", "Summoning Rune",
+    "Sweets", "Candy", "Candy Satchel", "Junk", "Mystery Bag", "Buff", "Silver Dust",
+}
+CONSUMABLE_BUCKETS = {
+    "BUCKET_CONSUMABLES", "BUCKET_MATERIALS", "BUCKET_HIDDEN", "BUCKET_CURRENCY_GLIMMER",
+    "BUCKET_CURRENCY_FACTION_PVE", "BUCKET_CURRENCY_FACTION_PVP", "BUCKET_CURRENCY_SILVER",
+    "BUCKET_CURRENCY_LEGENDARY",
+}
+EMOTE_TYPES = {"Emote", "Emote Bundle"}
+QUESTS_TYPES = {
+    "Package", "Bounty Reward", "Crucible Bounty", "Exotic Weapon Bounty", "Reef Bounty",
+    "Completed Crucible Bounty", "Completed Vanguard Bounty", "Completed Iron Banner Bounty",
+    "Completed Reef Bounty", "Treasure Map", "Mission Reward", "Invitation", "Quest Step",
+    "Daily Reward", "Trials of Osiris", "Trials Reward", "Commendation", "Faction Badge",
+    "Armsday Order", "Bribe", "Camera", "Refer-a-Friend Package", "Weapons Package", "Equipment",
+    "Curio", "Relic", "Scorecard", "Book", "Vex Technology", "Queen's Orders", "Armor Package",
+    "Message from Special Orders", "Message from Bungie", "Message from Zavala",
+    "Message from Cayde-6", "Message from Ikora Rey",
+}
+
+
+def place_of(item):
+    """Which Library place an item belongs to."""
+    t, name, b = item.get("type") or "", item.get("name") or "", item.get("item_bucket") or ""
+    low = (t + " " + name).lower()
+    if t == "Mask":
+        return "masks"
+    if t in EMOTE_TYPES or b == "BUCKET_EMOTES":
+        return "emotes"
+    if "engram" in low:
+        return "engrams"
+    if t in WEAPON_TYPES or b in ("BUCKET_PRIMARY_WEAPON", "BUCKET_SPECIAL_WEAPON", "BUCKET_HEAVY_WEAPON"):
+        return "weapons"
+    if t in ARMOR_TYPES or b in ("BUCKET_HEAD", "BUCKET_ARMS", "BUCKET_CHEST", "BUCKET_LEGS", "BUCKET_CLASS_ITEMS"):
+        return "armour"
+    if t == "Ship" or b == "BUCKET_SHIP":
+        return "ships"
+    if t == "Vehicle" or t == "Horn" or b in ("BUCKET_VEHICLE", "BUCKET_HORN"):
+        return "sparrows"
+    if t == "Emblem" or b == "BUCKET_EMBLEM":
+        return "emblems"
+    if t in ("Armor Shader", "Restore Defaults") or b == "BUCKET_SHADER":
+        return "shaders"
+    if t in ("Armor Ornament", "Weapon Ornament", "Armor Ornament Token") or b == "BUCKET_MODS":
+        return "ornaments"
+    if t == "Ghost Shell" or b == "BUCKET_GHOST":
+        return "ghosts"
+    if t in ("Artifact", "Titan Artifact", "Hunter Artifact", "Warlock Artifact") or b == "BUCKET_ARTIFACT":
+        return "artifacts"
+    if t in ("Titan Subclass", "Hunter Subclass", "Warlock Subclass") or b == "BUCKET_BUILD":
+        return "gear"
+    if t in CONSUMABLE_TYPES or b in CONSUMABLE_BUCKETS:
+        if b == "BUCKET_HIDDEN" and ("curio" in name.lower() or "relic" in name.lower()):
+            return "quests"
+        return "consumables"
+    if t in QUESTS_TYPES or b in ("BUCKET_BOUNTIES", "BUCKET_MISSION", "BUCKET_TEMPORARY",
+                                  "BUCKET_BOOK_SMALL", "BUCKET_BOOK_LARGE"):
+        return "quests"
+    return "gear"
+
+
+# Bucket -> index in the profile's 20 x u64 equipped array. This is the responder's measured
+# mapping (d1-responder vendor::equipped_index) from the geared fixture; buckets it does not list
+# have no known slot and are refused rather than guessed.
+EQUIP_INDEX = {0x06: 0, 0x07: 1, 0x08: 2, 0x09: 3, 0x0A: 4, 0x0B: 5,
+               0x02: 6, 0x03: 7, 0x04: 8, 0x0D: 10, 0x0E: 11,
+               # From the items' own definitions (art-arrangement equip_slot): ship 9, emblem 12,
+               # shader 13, emote 14, horn 15, artifact 16.
+               0x0C: 9, 0x19: 12, 0x1B: 13, 0x1C: 14, 0x1E: 15, 0x24: 16}
+WEAPON_BUCKETS = range(0x02, 0x05)
+ARMOR_BUCKETS = range(0x07, 0x0C)
+# Equipping a subclass also changes the ability block on the peer card, which a profile push does
+# not carry: the screen would name the new subclass while the old abilities stayed in play.
+SUBCLASS = 0x06
+FIRST_SOID = 0xD100_0000_0001_0001  # this tool's own range, away from the vendors' (…0601)
+LOCK = threading.Lock()
+
+
+class Refused(Exception):
+    pass
+
+
+# ── the codec ───────────────────────────────────────────────────────────────────────────────
+class _Ran:
+    def __init__(self, stdout, returncode, stderr=""):
+        self.stdout, self.returncode, self.stderr = stdout, returncode, stderr
+
+
+_SERVE = {"proc": None}
+_SERVE_LOCK = threading.Lock()
+_SERVE_END = "\x01D1-ORACLE-END"
+
+
+def _served(argv):
+    """Run one oracle command in a long-lived `d1-oracle serve` (it keeps the game's executable
+    loaded: ~0.2 s a call instead of ~2 s). None when serving is not possible."""
+    with _SERVE_LOCK:
+        p = _SERVE["proc"]
+        try:
+            if p is None or p.poll() is not None:
+                p = subprocess.Popen([ORACLE, "serve"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                     stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
+                                     env=dict(os.environ, D1_EBOOT=EBOOT),
+                                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                _SERVE["proc"] = p
+            p.stdin.write(json.dumps({"args": argv, "cwd": os.getcwd()}) + "\n")
+            p.stdin.flush()
+            out = []
+            while True:
+                line = p.stdout.readline()
+                if not line:
+                    raise OSError("the oracle stopped")
+                if _SERVE_END in line:
+                    head, _, tail = line.partition(_SERVE_END)
+                    out.append(head)
+                    code, _, err = tail.strip().partition(" ")
+                    if "unrecognized subcommand 'serve'" in err:
+                        return None
+                    return _Ran("".join(out), int(code or 1), err)
+                out.append(line)
+        except (OSError, ValueError):
+            _SERVE["proc"] = None
+            return None
+
+
+def _oracle(args):
+    ran = _served(["object"] + args)
+    if ran is not None:
+        return ran
+    env = dict(os.environ, D1_EBOOT=EBOOT)
+    return subprocess.run([ORACLE, "object"] + args, capture_output=True, text=True, env=env,
+                          creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+
+
+CACHE = {}
+
+
+def decode(tag, payload, name, size):
+    """Decode with the game's codec. Each call starts the codec (about two seconds), so results are kept."""
+    key = (tag, bytes(payload))
+    if key not in CACHE:
+        if len(CACHE) > 400:
+            CACHE.clear()
+        CACHE[key] = bytes(_decode(tag, payload, name, size))
+    return bytearray(CACHE[key])
+
+
+def _decode(tag, payload, name, size):
+    src, obj = os.path.join(WORK, name + ".bin"), os.path.join(WORK, name + ".obj")
+    with open(src, "wb") as f:
+        f.write(payload)
+    if os.path.exists(obj):
+        os.remove(obj)
+    _oracle(["--tag", tag, "--decode-file", src, "--out-obj", obj])
+    if not os.path.exists(obj):
+        raise Refused(f"the game's codec could not read the {name}")
+    with open(obj, "rb") as f:
+        o = f.read()
+    if len(o) != size:
+        raise Refused(f"the decoded {name} is {len(o)} bytes, expected {size}")
+    return bytearray(o)
+
+
+def encode(tag, obj, name):
+    src, out = os.path.join(WORK, name + "-new.obj"), os.path.join(WORK, name + "-new.bin")
+    with open(src, "wb") as f:
+        f.write(obj)
+    if os.path.exists(out):
+        os.remove(out)
+    r = _oracle(["--tag", tag, "--obj-file", src, "--out", out])
+    # The oracle decodes its own output again and says IDENTICAL when it gives the same object.
+    if "IDENTICAL" not in r.stdout or not os.path.exists(out):
+        last = (r.stdout.strip().splitlines() or ["no output"])[-1]
+        raise Refused(f"the game's codec refused the new {name}: {last}")
+    with open(out, "rb") as f:
+        return f.read()
+
+
+# ── tables ──────────────────────────────────────────────────────────────────────────────────
+MANIFEST = os.environ.get("D1_DIM_MANIFEST_DIR", os.path.join(DATA, "manifest"))
+ICONS = os.path.join(DATA, "icons")
+DAMAGE = {1: "Kinetic", 2: "Arc", 3: "Solar", 4: "Void"}
+# Stats shown on the detail panel, in this order when the item has them.
+SHOWN_STATS = ["Attack", "Defense", "Light", "Impact", "Rate of Fire", "Range", "Stability", "Reload", "Magazine",
+               "Charge Rate", "Blast Radius", "Velocity", "Speed", "Efficiency", "Energy", "Intellect", "Discipline",
+               "Strength", "Durability", "Boost"]
+
+
+def load_manifest():
+    """Bungie's public Destiny 1 item database (DIM's archive), when it has been downloaded: by item hash."""
+    import gzip
+    try:
+        with gzip.open(os.path.join(MANIFEST, "d1-manifest-base.json.gz")) as f:
+            base = json.load(f)
+        with gzip.open(os.path.join(MANIFEST, "d1-manifest-strings-en.json.gz")) as f:
+            text = json.load(f)
+    except OSError:
+        return {}
+    stat_names = {int(k): v.get("statName", "") for k, v in text.get("DestinyStatDefinition", {}).items()}
+    buckets = {int(k): v.get("bucketIdentifier") or ""
+               for k, v in base.get("DestinyInventoryBucketDefinition", {}).items()}
+    out = {}
+    for key, d in base["DestinyInventoryItemDefinition"].items():
+        t = text["DestinyInventoryItemDefinition"].get(key, {})
+        stats = {}
+        for h, v in (d.get("stats") or {}).items():
+            n = stat_names.get(int(h))
+            if n in SHOWN_STATS and (v.get("value") or v.get("maximum")):
+                lo, hi = v.get("minimum", 0), v.get("maximum", 0)
+                stats[n] = f"{lo}-{hi}" if lo != hi else str(v.get("value", hi))
+        icon = os.path.basename(d.get("icon") or "") if d.get("hasIcon") else ""
+        banner = os.path.basename(d.get("secondaryIcon") or "")  # an emblem's full banner
+        if banner == "missing_icon.png":  # Bungie's placeholder for items that have no banner
+            banner = ""
+        out[int(key)] = {
+            "banner": banner,
+            "name": (t.get("itemName") or "").strip(), "type": t.get("itemTypeName") or "",
+            "about": t.get("itemDescription") or "", "icon": icon,
+            "damage": next((DAMAGE[x] for x in d.get("damageTypes") or [] if x in DAMAGE), ""),
+            "stats": [[n, stats[n]] for n in SHOWN_STATS if n in stats],
+            # The item's own bucket, from Bungie's data. The container it is served in
+            # (items.tsv) is a vendor page, not the item's kind.
+            "bucket": buckets.get(d.get("bucketTypeHash"), ""),
+            "bucket_hash": d.get("bucketTypeHash") or 0,
+        }
+    return out
+
+
+FIXTURES = os.path.join(REPO, "ps4", "fixtures", "56578")
+
+
+def client_buckets(names, manifest):
+    """Where the game keeps each item: the responder's own rule (d1-responder content::bucket_of).
+
+    items.tsv's bucket column disagrees with the game for about half of the items vendors sell, so
+    it is not used for placement. The game's bucket is taken where a vendor sale (or its price) or
+    the starting kit states it; otherwise Bungie's bucket is translated to the game's number through
+    the pairs those rows give, kept only where every pair agrees. Anything else is not placed."""
+    by_content = {}
+    with open(os.path.join(FIXTURES, "vendor", "vendor-sales.tsv"), encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("#") or line.startswith("vendor"):
+                continue
+            p = line.rstrip("\n").split("\t")
+            if len(p) != 7:
+                continue
+            try:
+                by_content[int(p[3])] = int(p[4], 16)
+            except ValueError:
+                continue
+            for cost in p[6].split(","):
+                q = cost.split(":")
+                if cost != "-" and len(q) >= 3:
+                    try:
+                        by_content[int(q[0])] = int(q[2], 16)
+                    except ValueError:
+                        pass
+    with open(os.path.join(FIXTURES, "characters", "starting-kit-lists.json"), encoding="utf-8") as f:
+        for cls in json.load(f)["data"]:
+            for i in cls["items"] + cls["alternate_items"]:
+                by_content.setdefault(i["index"], i["bucket"])
+    pairs = {}
+    for c, b in by_content.items():
+        h = names.get(c, ("", ""))[0]
+        mb = manifest.get(int(h, 16), {}).get("bucket_hash") if h else None
+        if not mb:
+            continue
+        pairs[mb] = b if pairs.get(mb, b) == b else None  # disagreeing rows: no translation
+    by_manifest = {mb: b for mb, b in pairs.items() if b is not None}
+
+    def bucket_of(content, bucket_hash):
+        if content in by_content:
+            return by_content[content]
+        return by_manifest.get(bucket_hash)
+    return bucket_of
+
+
+def load_items():
+    manifest = load_manifest()
+    names = {}
+    with open(NAMES, encoding="utf-8") as f:
+        for line in f:
+            p = line.rstrip("\n").split("\t")
+            if len(p) > 1 and p[1].isdigit():
+                names[int(p[1])] = (p[0], "")
+    bucket_of = client_buckets(names, manifest)
+    items = {}
+    with open(os.path.join(SOCIAL, "items.tsv"), encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("#") or line.startswith("content"):
+                continue
+            p = line.rstrip("\n").split("\t")
+            c, bucket, tier, cls, flags, stack, kind = (int(x) for x in p[:7])
+            h, name = names.get(c, ("", ""))
+            m = manifest.get(int(h, 16), {}) if h else {}
+            bucket = bucket_of(c, m.get("bucket_hash"))  # None: the game's bucket is not known
+            first, count, scope = BUCKETS.get(bucket, (0, 0, -1))
+            icon = m.get("icon", "")
+            items[c] = {
+                "content": c, "hash": h, "name": m.get("name") or name, "bucket": bucket,
+                "slot": BUCKET_NAMES.get(bucket, "Unknown slot" if bucket is None else f"Other ({bucket})"), "tier": tier,
+                "rarity": TIERS.get(tier, "None"), "cls": CLASSES.get(cls, "Any"),
+                "instanced": bool(flags & 4), "equippable": bool(flags & 2), "stack": stack,
+                "kind": kind, "givable": (scope == 0 and bucket in BUCKET_NAMES) or bucket in (31, 34, 35),
+                "type": m.get("type", ""), "about": m.get("about", ""), "damage": m.get("damage", ""),
+                "stats": m.get("stats", []), "icon_file": icon, "banner_file": m.get("banner", ""),
+                "item_bucket": m.get("bucket", ""),
+            }
+            items[c]["place"] = place_of(items[c])
+            # Horns are single items in the game (the stored Duck Horn is an instance, and the
+            # responder's character_create notes the manifest's storage for the horn is stale).
+            if items[c]["type"] == "Horn":
+                items[c]["instanced"] = True
+                items[c]["equippable"] = True
+    # audit_weapons.py / audit_items.py: what the game's own data says about each weapon and each
+    # other equippable item (slot, model, object record, dyes, grid).
+    for audit in ("weapon-audit.json", "item-audit.json"):
+        try:
+            with open(os.path.join(WORK, audit), encoding="utf-8") as f:
+                for c, a in json.load(f).items():
+                    if int(c) in items:
+                        items[int(c)]["works"] = a["ok"]
+                        items[int(c)]["problems"] = a["problems"]
+                        # Not real equipment: the game gives it no equip slot (unreleased
+                        # "Classified" entries) or it is an engram placeholder filed under an
+                        # armour bucket (no model). Giving one only clutters the inventory.
+                        it = items[int(c)]
+                        if any("equipment entry 255" in p for p in a["problems"]) or (
+                                "Engram" in (it["name"] or "") and any(p.startswith("no model") for p in a["problems"])):
+                            it["givable"] = False
+                            it["blocked"] = "The game can't equip this (no slot or no model in its data), so it isn't offered."
+
+        except (OSError, ValueError):
+            pass
+    return items
+
+
+ITEMS = {}
+
+
+# ── the store ───────────────────────────────────────────────────────────────────────────────
+def store_file():
+    files = [f for f in os.listdir(STORE_DIR) if f.startswith("account-") and f.endswith(".json")] if os.path.isdir(STORE_DIR) else []
+    if not files:
+        raise Refused("no Guardian yet: launch the game and sign in first")
+    return os.path.join(STORE_DIR, sorted(files)[0])
+
+
+def read_store():
+    for _ in range(5):  # the responder replaces the file by rename; a read in between retries
+        try:
+            with open(store_file(), encoding="utf-8") as f:
+                return json.load(f)
+        except (json.JSONDecodeError, PermissionError, FileNotFoundError):
+            time.sleep(0.2)
+    raise Refused("the player store could not be read")
+
+
+# The character the page shows (the picker), and the one signed in to the game: the responder writes
+# the signed-on character to store-control.state.json beside its control file (D1_STORE_CONTROL).
+# Changes go to the game only for the signed-in character, so none reaches the wrong one.
+STATE = os.path.splitext(CONTROL)[0] + ".state.json" if CONTROL else ""
+SELECTED = {"key": None}
+RACES = {0: "Human", 1: "Awoken", 2: "Exo"}
+GENDERS = {0: "Male", 1: "Female"}
+
+
+def signed_in():
+    """The character signed in to the game (its SOID as the store writes it), or None."""
+    try:
+        with open(STATE, encoding="utf-8") as f:
+            key = json.load(f).get("character")
+    except (OSError, ValueError):
+        return None
+    return key.lower() if key else None
+
+
+def character(rec):
+    if not rec.get("characters"):
+        raise Refused("the store has no character yet")
+    keys = {k.lower(): k for k in rec["characters"]}
+    want = SELECTED["key"] or signed_in()
+    key = keys.get(want.lower()) if want else None
+    key = key or sorted(rec["characters"])[0]
+    return key, rec["characters"][key]
+
+
+def require_signed_in(rec):
+    """Changes only for the character signed in to the game."""
+    key, _ = character(rec)
+    on = signed_in()
+    if on and key.lower() != on:
+        raise Refused(f"that change is for {key}, but the game is signed in as {on}: "
+                      "sign in as this character to change it (changes only go to the character you are playing)")
+    return key
+
+
+def characters():
+    """Every stored character: identity, level, Light and emblem from its character record."""
+    import dress_guardian as d
+    rec = read_store()
+    on = signed_in()
+    sel, _ = character(rec)
+    out = []
+    for key, c in sorted(rec.get("characters", {}).items()):
+        row = {"key": key, "signed_in": key.lower() == on, "selected": key == sel}
+        try:
+            card = d.decode_any(d.CARD_TAG, base64.b64decode(c["character"]), "pick-card")
+            race, gender, cls = card[0x08], card[0x09], card[0x0A]
+            row.update(race=RACES.get(race, f"race {race}"), gender=GENDERS.get(gender, ""), cls=CLASSES.get(cls, f"class {cls}"),
+                       level=struct.unpack_from("<I", card, 0x68)[0])
+            light = next((struct.unpack_from("<I", card, 0x870 + 8 * i + 4)[0] for i in range(16) if card[0x870 + 8 * i] == 0), None)
+            row["light"] = light
+            emblem = struct.unpack_from("<H", card, 0x250 + 64 * 12 + 8)[0]
+            e = ITEMS.get(emblem, {})
+            row.update(emblem=emblem, emblem_name=e.get("name", ""), emblem_icon=e.get("icon_file", ""), emblem_banner=e.get("banner_file", ""))
+        except Exception as ex:  # a character without a record yet still shows
+            row["error"] = str(ex)[:120]
+        out.append(row)
+    return {"characters": out, "signed_in": on}
+
+
+# Guardians kept aside: the responder saves the Guardian a create replaces (player-store/guardians/),
+# and the launch setup (dress_guardian.py) puts a chosen one back at the next launch, keeping the one
+# it replaces there in turn. GUARDIAN_SWAP names the file to put back.
+GUARDIANS = os.path.join(STORE_DIR, "guardians")
+GUARDIAN_SWAP = os.path.join(STORE_DIR, "guardian-swap.json")
+
+
+def saved_guardians():
+    import dress_guardian as d
+    out = []
+    try:
+        pending = json.load(open(GUARDIAN_SWAP, encoding="utf-8")).get("file")
+    except (OSError, ValueError):
+        pending = None
+    for name in sorted(os.listdir(GUARDIANS), reverse=True) if os.path.isdir(GUARDIANS) else []:
+        if not name.endswith(".json"):
+            continue
+        row = {"file": name, "pending": name == pending}
+        try:
+            with open(os.path.join(GUARDIANS, name), encoding="utf-8") as f:
+                c = json.load(f)
+            card = d.decode_any(d.CARD_TAG, base64.b64decode(c["character"]), "saved-card")
+            row.update(race=RACES.get(card[0x08], ""), gender=GENDERS.get(card[0x09], ""), cls=CLASSES.get(card[0x0A], ""),
+                       level=struct.unpack_from("<I", card, 0x68)[0],
+                       saved=time.strftime("%d %b %H:%M", time.localtime(int(name.split("-")[0]))))
+        except Exception as ex:
+            row["error"] = str(ex)[:120]
+        out.append(row)
+    return {"guardians": out}
+
+
+def choose_saved_guardian(name):
+    if not name or os.path.basename(name) != name or not os.path.exists(os.path.join(GUARDIANS, name)):
+        raise Refused("no such saved Guardian")
+    with open(GUARDIAN_SWAP, "w", encoding="utf-8") as f:
+        json.dump({"file": name}, f)
+    return {"ok": True, "message": "That Guardian comes back at the next launch; the current one is kept in the saved list."}
+
+
+def control(command):
+    """One store command to the responder (D1_STORE_CONTROL); waits until it has taken it."""
+    if not CONTROL:
+        raise Refused("D1_STORE_CONTROL is not set: set it to the responder's store control file")
+    if not responder_running():
+        raise Refused("the game's servers are not running: launch the game first")
+    with open(CONTROL, "a", encoding="utf-8") as f:
+        f.write(command + "\n")
+    for _ in range(20):
+        time.sleep(0.25)
+        if not os.path.exists(CONTROL) or os.path.getsize(CONTROL) == 0:
+            return {"ok": True, "message": f"{command}: sent to the game"}
+    return {"ok": True, "message": f"{command}: written; the servers will apply it within a few seconds"}
+
+
+NAME_FILE = os.path.join(STORE_DIR, "guardian-name.json")
+
+
+def get_name():
+    try:
+        with open(NAME_FILE, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {"name": "", "clan": ""}
+
+
+def set_name(name, clan):
+    """The display name and clan tag (roster card), applied by the launch setup."""
+    name, clan = (name or "").strip()[:26], (clan or "").strip()[:4]
+    if not name:
+        raise Refused("enter a name (up to 26 characters)")
+    with open(NAME_FILE, "w", encoding="utf-8") as f:
+        json.dump({"name": name, "clan": clan}, f)
+    return {"ok": True, "message": f"Display name saved as {name}" + (f" [{clan}]" if clan else "") + ": it shows from the next launch."}
+
+
+def set_xp(kind, value):
+    rec = read_store()
+    require_signed_in(rec)
+    value = max(0, int(value))
+    if kind == "guardian":
+        return control(f"set-xp {value}")
+    if kind == "subclass":
+        return control(f"subclass-xp {value}")
+    raise Refused("unknown XP kind")
+
+
+def xp_state(rec, obj):
+    """Guardian XP (progression 117) and the equipped subclass's XP, with their caps and levels."""
+    import dress_guardian as d
+    out = {}
+    n = struct.unpack_from("<I", obj, d.PROG_COUNT)[0] & 0x7F
+    prog = {struct.unpack_from("<H", obj, d.PROG_AT + d.PROG_STRIDE * k + 12)[0]: struct.unpack_from("<I", obj, d.PROG_AT + d.PROG_STRIDE * k)[0] for k in range(n)}
+    with open(d.CURVES, encoding="utf-8") as f:
+        steps = next(([int(x) for x in l.rstrip(chr(10)).split(chr(9))[-1].split(",")] for l in f if chr(9) + "character_level" + chr(9) in l), [])
+    xp = prog.get(117, 0)
+    total, level = 0, 0
+    for st in steps:
+        total += st
+        if xp < total:
+            break
+        level += 1
+    out["guardian"] = {"xp": xp, "cap": sum(steps), "level": level}
+    _, c = character(rec)
+    sub = equipped(obj)[0]
+    item = next((i for i in c.get("items", []) if int(i["soid"], 16) == sub), None)
+    if item:
+        el = decode(ITEM_TAG, base64.b64decode(item["element"]), "item", ELEMENT_BYTES)
+        content = struct.unpack_from("<H", el, 0x24)[0]
+        got = d.grid_progression(int(ITEMS.get(content, {}).get("hash", "0"), 16))
+        out["subclass"] = {"xp": struct.unpack_from("<I", el, 0x38)[0], "cap": got[1] if got else None,
+                           "name": ITEMS.get(content, {}).get("name", ""), "index": struct.unpack_from("<H", el, 0x44)[0]}
+    return out
+
+
+def current_profile(rec):
+    _, c = character(rec)
+    if not c.get("profile"):
+        raise Refused("the store has no profile yet: sign in first")
+    return decode(PROFILE_TAG, base64.b64decode(c["profile"]), "profile", PROFILE_BYTES)
+
+
+def entry(obj, slot):
+    e = SLOTS + 32 * slot
+    return struct.unpack_from("<H", obj, e)[0], struct.unpack_from("<Q", obj, e + 8)[0], struct.unpack_from("<I", obj, e + 0x10)[0]
+
+
+def equipped(obj):
+    return [struct.unpack_from("<Q", obj, EQUIPPED + 8 * i)[0] for i in range(20)]
+
+
+# ── equip checks ────────────────────────────────────────────────────────────────────────────
+def bucket_of_slot(slot):
+    """The character bucket a profile inventory slot belongs to, or None for the vault's."""
+    for b, (first, count, scope) in BUCKETS.items():
+        if scope == 0 and first <= slot < first + count:
+            return b
+    return None
+
+
+def instance_slot(obj, inst):
+    """The inventory slot an instance occupies, or None (the game can leave an equipped item unslotted)."""
+    for s in range(340):
+        if entry(obj, s)[1] == inst:
+            return s
+    return None
+
+
+def guardian_class(obj):
+    """The Guardian's class from an equipped class-locked piece (subclass first, then armour)."""
+    for inst in equipped(obj)[:6]:
+        if not inst:
+            continue
+        s = instance_slot(obj, inst)
+        if s is None:
+            continue
+        cls = ITEMS.get(entry(obj, s)[0], {}).get("cls")
+        if cls in ("Titan", "Hunter", "Warlock"):
+            return cls
+    return None
+
+
+def check_equip(obj, slot, mine=None):
+    """The array index, instance and table row for a carried slot, or Refused with the reason.
+
+    Mirrors the responder's own in-game equip rules (d1-responder inventory_ops::equip): it must be
+    a carried, instanced, equippable item whose bucket has a known equipped index, of the Guardian's
+    class, and the game allows one exotic weapon and one exotic armour piece at a time.
+    """
+    if not 0 <= slot < 340:
+        raise Refused("no such slot")
+    content, inst, _ = entry(obj, slot)
+    if content == 0xFFFF or not inst:
+        raise Refused("that slot holds no instanced item")
+    d = ITEMS.get(content)
+    if not d:
+        raise Refused(f"item {content} is not in the item table")
+    label = d["name"] or f"Item #{content}"
+    if not d["equippable"]:
+        raise Refused(f"{label} is not equippable")
+    bucket = bucket_of_slot(slot)
+    if bucket is None:
+        raise Refused(f"slot {slot} is not a character bucket")
+    if bucket == SUBCLASS:
+        raise Refused("equip subclasses in the game's subclass screen: the server then rebuilds your abilities from it")
+    index = EQUIP_INDEX.get(bucket)
+    if index is None:
+        raise Refused(f"{d['slot']} has no known equipment slot yet")
+    cls = d.get("cls")
+    if cls in ("Titan", "Hunter", "Warlock"):
+        mine = mine or guardian_class(obj)
+        if mine is None:
+            raise Refused("cannot tell your Guardian's class yet (no class gear is equipped)")
+        if mine != cls:
+            raise Refused(f"{label} is {cls} gear; your Guardian is a {mine}")
+    if d["tier"] == 6 and (bucket in WEAPON_BUCKETS or bucket in ARMOR_BUCKETS):
+        kind = WEAPON_BUCKETS if bucket in WEAPON_BUCKETS else ARMOR_BUCKETS
+        for other in equipped(obj):
+            if not other or other == inst:
+                continue
+            s = instance_slot(obj, other)
+            if s is None or bucket_of_slot(s) not in kind:
+                continue
+            od = ITEMS.get(entry(obj, s)[0], {})
+            if od.get("tier") == 6:
+                raise Refused(f"only one exotic {'weapon' if kind is WEAPON_BUCKETS else 'armour piece'} at a time: "
+                              f"{od['name'] or 'another exotic'} is equipped")
+    return index, inst, d
+
+
+def responder_running():
+    r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq d1-responder.exe", "/NH"], capture_output=True, text=True,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    return "d1-responder.exe" in r.stdout
+
+
+def guardian():
+    rec = read_store()
+    key, c = character(rec)
+    obj = current_profile(rec)
+    worn = set(equipped(obj)) - {0}
+    levels = {}
+    for it in c.get("items", []):
+        try:
+            el = decode(ITEM_TAG, base64.b64decode(it["element"]), "item", ELEMENT_BYTES)
+            levels[int(it["soid"], 16)] = struct.unpack_from("<i", el, 0x18)[0]
+        except Refused:
+            pass
+    mine = guardian_class(obj)
+    held = []
+    for bucket, (first, count, scope) in BUCKETS.items():
+        if scope != 0:
+            continue
+        for slot in range(first, first + count):
+            content, inst, qty = entry(obj, slot)
+            if content == 0xFFFF:
+                continue
+            d = ITEMS.get(content, {})
+            try:
+                check_equip(obj, slot, mine)
+                can, why = True, ""
+            except Refused as e:
+                can, why = False, str(e)
+            held.append({
+                "slot": slot, "content": content, "name": d.get("name") or f"Item #{content}",
+                "where": BUCKET_NAMES.get(bucket, f"Bucket {bucket}"), "rarity": d.get("rarity", "None"),
+                "instance": f"{inst:#x}" if inst else "", "quantity": qty, "equipped": inst in worn,
+                "level": levels.get(inst), "can_equip": can, "equip_reason": why,
+            })
+    held.sort(key=lambda h: h["slot"])
+    try:
+        xp = xp_state(rec, obj)
+    except Exception as e:
+        xp = {"error": str(e)[:160]}
+    on = signed_in()
+    return {"character": key, "signed_in": on, "editable": not on or key.lower() == on, "xp": xp, "display": get_name(),
+            "revision": rec.get("revision"), "held": held, "running": responder_running(),
+            "pending": bool(PUSH) and os.path.exists(PUSH), "saved": os.path.isdir(SAVED_DIR)}
+
+
+# ── changes ─────────────────────────────────────────────────────────────────────────────────
+def next_soid(rec, obj):
+    _, c = character(rec)
+    seen = [int(i["soid"], 16) for i in c.get("items", [])]
+    seen += [entry(obj, s)[1] for s in range(340)]
+    state = os.path.join(HERE, "state.json")
+    last = 0
+    if os.path.exists(state):
+        with open(state) as f:
+            last = int(json.load(f).get("last_soid", "0"), 16)
+    soid = max([FIRST_SOID - 1, last] + [s for s in seen if s >= FIRST_SOID]) + 1
+    with open(state, "w") as f:
+        json.dump({"last_soid": f"{soid:#x}"}, f)
+    return soid
+
+
+_GRIDS = None
+
+
+def grid_for(item_hash):
+    """(grid index, active nodes) for an item hash string, or None (no grid, or not readable)."""
+    global _GRIDS
+    if not item_hash:
+        return None
+    try:
+        import grids
+        if _GRIDS is None:
+            _GRIDS = grids.Grids(os.path.join(MANIFEST, "d1-manifest-base.json.gz"))
+        return _GRIDS.for_item(int(item_hash, 16))
+    except Exception as e:  # a grid that cannot be read leaves the item bare, as before
+        print(f"grid for {item_hash}: {e}")
+        return None
+
+
+def element_template(rec):
+    """A decoded item element to start from: one of the Guardian's own without a talent grid."""
+    _, c = character(rec)
+    for it in c.get("items", []):
+        el = decode(ITEM_TAG, base64.b64decode(it["element"]), "template", ELEMENT_BYTES)
+        if struct.unpack_from("<H", el, 0x58)[0] == 0xFFFF:
+            return el
+    raise Refused("the Guardian has no item to model a new one on")
+
+
+def push(profile_obj, item, what):
+    """Encode and hand to the responder; wait for the game to take it."""
+    if not PUSH:
+        raise Refused("D1_PROFILE_PUSH_FILE is not set: set it to the responder's profile push file")
+    if not responder_running():
+        raise Refused("the game's servers are not running: launch the game first")
+    if os.path.exists(PUSH):
+        raise Refused("the last change is still waiting for the game (is it signed in?). Try again in a moment")
+    profile = encode(PROFILE_TAG, profile_obj, "profile")
+    base = os.path.splitext(PUSH)[0]
+    if item:
+        soid, el = item
+        with open(base + ".item", "wb") as f:
+            f.write(encode(ITEM_TAG, el, "item"))
+        with open(base + ".soid", "w") as f:
+            f.write(f"{soid:#x}")
+    tmp = PUSH + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(profile)
+    os.replace(tmp, PUSH)
+    for _ in range(40):  # the game's keep-alive comes every few seconds
+        if not os.path.exists(PUSH):
+            return {"ok": True, "delivered": True, "message": what + ": sent to the game"}
+        time.sleep(0.5)
+    return {"ok": True, "delivered": False,
+            "message": what + ": written, but the game has not picked it up yet (it will when it next talks to the server)"}
+
+
+def backup_store(tag):
+    """Copy the player store before a write, keeping the ten most recent copies of this kind."""
+    root = BACKUPS
+    dest = os.path.join(root, time.strftime(f"{tag}-%Y%m%d-%H%M%S"))
+    os.makedirs(dest, exist_ok=True)
+    for f in os.listdir(STORE_DIR):
+        if f.endswith(".json"):
+            shutil.copy2(os.path.join(STORE_DIR, f), os.path.join(dest, f))
+    old = sorted(d for d in (os.listdir(root) if os.path.isdir(root) else []) if d.startswith(tag + "-"))
+    for d in old[:-10]:
+        shutil.rmtree(os.path.join(root, d), ignore_errors=True)
+    return dest
+
+
+def equip(slot):
+    """Point the item's equipped-array entry at it, exactly as the responder does for an in-game equip."""
+    rec = read_store()
+    require_signed_in(rec)
+    obj = current_profile(rec)
+    index, inst, d = check_equip(obj, slot)
+    label = d["name"] or f"Item #{d['content']}"
+    if equipped(obj)[index] == inst:
+        return {"ok": True, "message": f"{label} is already equipped"}
+    if not responder_running():
+        raise Refused("the game's servers are not running: launch the game first")
+    if os.path.exists(PUSH):
+        raise Refused("the last change is still waiting for the game (is it signed in?). Try again in a moment")
+    backup = backup_store("pre-equip")
+    struct.pack_into("<Q", obj, EQUIPPED + 8 * index, inst)
+    result = push(obj, None, f"{label} equipped in {d['slot']} (slot {slot})")
+    result["backup"] = backup
+    return result
+
+
+# Account currencies: bucket -> the account inventory slot (the client's bucket table, scope 1).
+# Given through the responder's `account-stack` control command, which sets the slot and pushes the
+# account. Vanguard (32) and Crucible (33) Marks are character slots 278/279, given as stacks.
+ACCOUNT_CURRENCY = {31: 308, 34: 309, 35: 310}
+
+
+def give_currency(d, quantity):
+    rec = read_store()
+    require_signed_in(rec)
+    slot = ACCOUNT_CURRENCY[d["bucket"]]
+    held = rec.get("account", {}).get("slots", {}).get(str(slot))
+    have = held[1] if held and held[0] == d["content"] else 0
+    total = max(0, min(int(d["stack"]) if d["stack"] > 1 else 2_000_000_000, have + int(quantity)))
+    r = control(f"account-stack {slot} {d['content']} {total}")
+    r["message"] = f"{d['name']}: {have:,} -> {total:,}. " + r["message"]
+    return r
+
+
+def give(content, quantity, level):
+    d = ITEMS.get(content)
+    if not d:
+        raise Refused(f"item {content} is not in the item table")
+    if d.get("bucket") in ACCOUNT_CURRENCY:
+        return give_currency(d, quantity)
+    if d.get("blocked"):
+        raise Refused(d["blocked"])
+    if not d["givable"]:
+        raise Refused(f"{d['slot']} items cannot be given yet (stage 1 covers what the character carries)")
+    rec = read_store()
+    require_signed_in(rec)
+    obj = current_profile(rec)
+    first, count, _ = BUCKETS[d["bucket"]]
+    slots = range(first, first + count)
+    label = d["name"] or f"Item #{content}"
+    # Class-locked gear (subclasses, class armour, class weapons) belongs to one class:
+    # never put a Hunter's cloak or subclass on a Titan (user, 15 Nov).
+    cls = d.get("cls")
+    if cls in ("Titan", "Hunter", "Warlock"):
+        mine = guardian_class(obj)
+        if mine and mine != cls:
+            what = "subclass" if d["slot"] == "Subclass" else "gear"
+            raise Refused(f"{label} is {cls} {what}; your Guardian is a {mine}")
+    if d["instanced"]:
+        slot = next((s for s in slots if entry(obj, s)[0] == 0xFFFF), None)
+        if slot is None:
+            raise Refused(f"{d['slot']} is full: remove something first")
+        soid = next_soid(rec, obj)
+        el = element_template(rec)
+        struct.pack_into("<Q", el, 0x00, soid)
+        struct.pack_into("<i", el, 0x18, level)
+        struct.pack_into("<H", el, 0x24, content)
+        # Its talent grid with the default nodes: sights, scope, intrinsic trait (grids.py).
+        g = grid_for(d.get("hash"))
+        if g:
+            import grids
+            grids.apply(el, *g)
+        if g:
+            # A given item starts at its grid progression's cap (subclass, weapon or armour XP), so
+            # every node can be chosen: with 0 XP a gun's other sights and barrels stayed locked
+            # (user, 14 Nov). Index from the game's progression table.
+            import dress_guardian
+            got = dress_guardian.grid_progression(int(d.get("hash") or "0", 16))
+            if got:
+                struct.pack_into("<I", el, 0x38, got[1])
+                struct.pack_into("<H", el, 0x44, got[0])
+        e = SLOTS + 32 * slot
+        struct.pack_into("<H", obj, e, content)
+        struct.pack_into("<Q", obj, e + 8, soid)
+        # An instanced item's slot carries quantity 0, as the game's own profiles, the starter kit
+        # and the Breach rifle pickup all have it (notes/ps4-56578-equip-2026-11-01.md).
+        struct.pack_into("<I", obj, e + 0x10, 0)
+        return push(obj, (soid, el), f"{label} given ({d['slot']}, slot {slot})")
+    slot = next((s for s in slots if entry(obj, s)[0] == content), None)
+    have = entry(obj, slot)[2] if slot is not None else 0
+    if slot is None:
+        slot = next((s for s in slots if entry(obj, s)[0] == 0xFFFF), None)
+    if slot is None:
+        raise Refused(f"{d['slot']} is full: remove something first")
+    total = min(have + max(1, quantity), max(1, d["stack"]))
+    e = SLOTS + 32 * slot
+    struct.pack_into("<H", obj, e, content)
+    struct.pack_into("<Q", obj, e + 8, 0)
+    struct.pack_into("<I", obj, e + 0x10, total)
+    return push(obj, None, f"{label} x{total} ({d['slot']})")
+
+
+def remove(slot):
+    rec = read_store()
+    require_signed_in(rec)
+    obj = current_profile(rec)
+    if not 0 <= slot < 340:
+        raise Refused("no such slot")
+    content, inst, _ = entry(obj, slot)
+    if content == 0xFFFF:
+        raise Refused("that slot is already empty")
+    if inst and inst in equipped(obj):
+        raise Refused("that item is equipped: equip something else in the game first")
+    empty = next((s for s in range(340) if entry(obj, s)[0] == 0xFFFF), None)
+    e = SLOTS + 32 * slot
+    if empty is not None:  # an empty slot exactly as the game's own profile has it
+        x = SLOTS + 32 * empty
+        obj[e:e + 32] = obj[x:x + 32]
+    else:
+        obj[e:e + 32] = b"\xff\xff" + bytes(30)
+    name = ITEMS.get(content, {}).get("name") or f"Item #{content}"
+    return push(obj, None, f"{name} removed")
+
+
+def keep():
+    """Copy the current Guardian's store files into the saved copy (the previous copy is backed up first)."""
+    if os.path.exists(PUSH):
+        raise Refused("a change is still waiting for the game: keep it once it has been delivered")
+    read_store()
+    if os.path.isdir(SAVED_DIR):
+        backup = os.path.join(BACKUPS, time.strftime("%Y%m%d-%H%M%S"))
+        shutil.copytree(SAVED_DIR, backup)
+    os.makedirs(SAVED_DIR, exist_ok=True)
+    for f in os.listdir(STORE_DIR):
+        if f.endswith(".json"):
+            shutil.copy2(os.path.join(STORE_DIR, f), os.path.join(SAVED_DIR, f))
+    return {"ok": True, "message": "Kept: this Guardian is copied to saved-guardian (the previous copy is in saved-guardian-backups)"}
+
+
+# ── the page ────────────────────────────────────────────────────────────────────────────────
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+    def _send(self, code, body, kind="application/json"):
+        data = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def _local(self):
+        return self.headers.get("Host", "") in (f"127.0.0.1:{PORT}", f"localhost:{PORT}")
+
+    def do_GET(self):
+        if not self._local():
+            return self._send(403, {"error": "local only"})
+        try:
+            if self.path in ("/", "/index.html"):
+                with open(os.path.join(HERE, "index.html"), "rb") as f:
+                    return self._send(200, f.read(), "text/html; charset=utf-8")
+            if self.path.startswith("/icon/"):
+                name = os.path.basename(self.path)
+                path = os.path.join(ICONS, name)
+                if not os.path.isfile(path):
+                    return self._send(404, {"error": "no icon"})
+                with open(path, "rb") as f:
+                    return self._send(200, f.read(), "image/png" if name.endswith(".png") else "image/jpeg")
+            if self.path == "/api/items":
+                have = set(os.listdir(ICONS)) if os.path.isdir(ICONS) else set()  # icons downloaded since the start show on a refresh
+                rows = [dict(i, icon=i["icon_file"] if i["icon_file"] in have else "",
+                             banner=i.get("banner_file", "") if i.get("banner_file", "") in have else "") for i in ITEMS.values()]
+                return self._send(200, sorted(rows, key=lambda i: (999 if i["bucket"] is None else i["bucket"], -i["tier"], i["name"])))
+            if self.path == "/api/guardian":
+                with LOCK:
+                    return self._send(200, guardian())
+            if self.path == "/api/guardians":
+                return self._send(200, saved_guardians())
+            if self.path == "/api/characters":
+                with LOCK:
+                    return self._send(200, characters())
+            self._send(404, {"error": "not found"})
+        except Refused as e:
+            self._send(200, {"error": str(e), "running": responder_running()})
+        except Exception as e:  # shown on the page rather than lost in a console
+            self._send(500, {"error": f"{type(e).__name__}: {e}"})
+
+    def do_POST(self):
+        origin = self.headers.get("Origin", "")
+        if not self._local() or (origin and origin not in (f"http://127.0.0.1:{PORT}", f"http://localhost:{PORT}")):
+            return self._send(403, {"error": "local only"})
+        try:
+            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))) or b"{}")
+            with LOCK:
+                if self.path == "/api/give":
+                    level = max(1, min(80, int(body.get("level", 40))))
+                    return self._send(200, give(int(body["content"]), int(body.get("quantity", 1)), level))
+                if self.path == "/api/remove":
+                    return self._send(200, remove(int(body["slot"])))
+                if self.path == "/api/equip":
+                    return self._send(200, equip(int(body["slot"])))
+                if self.path == "/api/keep":
+                    return self._send(200, keep())
+                if self.path == "/api/guardians/restore":
+                    return self._send(200, choose_saved_guardian(body.get("file")))
+                if self.path == "/api/select":
+                    SELECTED["key"] = body.get("key") or None
+                    return self._send(200, {"ok": True, "selected": SELECTED["key"]})
+                if self.path == "/api/name":
+                    return self._send(200, set_name(body.get("name"), body.get("clan")))
+                if self.path == "/api/xp":
+                    return self._send(200, set_xp(body.get("kind"), body.get("value", 0)))
+            self._send(404, {"error": "not found"})
+        except Refused as e:
+            self._send(200, {"ok": False, "error": str(e)})
+        except Exception as e:
+            self._send(500, {"ok": False, "error": f"{type(e).__name__}: {e}"})
+
+
+def main():
+    os.makedirs(WORK, exist_ok=True)
+    ITEMS.update(load_items())
+    print(f"{len(ITEMS)} items, {sum(1 for i in ITEMS.values() if i['name'])} named")
+    if "--check" in sys.argv:
+        g = guardian()
+        print(json.dumps(g, indent=1)[:3000])
+        return
+    server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
+
+    def warm():  # the first read of the Guardian decodes every item once
+        try:
+            with LOCK:
+                guardian()
+        except Exception:
+            pass
+    threading.Thread(target=warm, daemon=True).start()
+    print(f"D1 item manager: http://127.0.0.1:{PORT}  (close this window to stop)")
+    if "--no-browser" not in sys.argv:
+        import webbrowser
+        webbrowser.open(f"http://127.0.0.1:{PORT}")
+    server.serve_forever()
+
+
+if __name__ == "__main__":
+    main()
