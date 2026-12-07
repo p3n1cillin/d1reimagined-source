@@ -492,11 +492,6 @@ std::wstring localChecks(std::wstring root, std::wstring pwsh) {
 // The session's own -DryRun. On the hosted servers it needs the relay address in its environment (contract rule B), so it runs
 // only once the address is known.
 std::wstring dryRunChecks(d1l::Session s, std::wstring root, std::wstring pwsh) {
-    const bool tester = d1l_wizard::testerMode();
-    const auto needsSetup = [tester](std::wstring message) {
-        app.setupNeeded = tester;
-        return message;
-    };
     std::string out;
     DWORD code = 0;
     // The session's own dry run lists every input it needs and says MISSING or NOT READY for the ones it lacks.
@@ -524,9 +519,15 @@ std::wstring dryRunChecks(d1l::Session s, std::wstring root, std::wstring pwsh) 
     }
     if (code != 0 && problems.empty()) problems = d1l::lastLines(out, 10);
     if (!problems.empty()) {
-        return needsSetup(L"Something this start needs is missing.\n\n" +
-                          widen(d1l::windowProblemLines(d1l::lastLines(problems, 14), app.hosted, d1_hosted::secretsForRedaction())) +
-                          L"\n\nThe lab network is set up once with tools\\ps4_setup\\d1-lab-net.cmd (see docs\\full-game-test.md).");
+        // The setup's own checks have passed by now (localChecks), so the Setup screen would show nothing to fix: say what is missing
+        // here, and keep it for a bug report (the events log is in every report).
+        std::string flat = shown(d1l::lastLines(problems, 14));
+        for (char& c : flat) if (c == '\r' || c == '\n') c = ' ';
+        logEvent(L"the start was stopped, its own check found: " + widen(flat));
+        return L"Something this start needs is missing.\n\n" +
+               widen(d1l::windowProblemLines(d1l::lastLines(problems, 14), app.hosted, d1_hosted::secretsForRedaction())) +
+               (d1l_wizard::testerMode() ? L"\n\nPress Save bug report on the home screen and send it to us."
+                                         : L"\n\nThe lab network is set up once with tools\\ps4_setup\\d1-lab-net.cmd (see docs\\full-game-test.md).");
     }
     return {};
 }

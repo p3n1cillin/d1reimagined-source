@@ -300,10 +300,13 @@ if ($ClientPatch -and $pinOk) {
         $ClientPatch = $adj.Path
     }
 }
-$manifestItem = Get-Item -LiteralPath $Manifest -ErrorAction SilentlyContinue
-$manifestSha = if ($manifestItem) { (Get-FileHash -LiteralPath $Manifest).Hash.ToLowerInvariant() } else { $null }
-$manifestPinned = $entry.manifest_sha256 -and $manifestSha -eq $entry.manifest_sha256 -and $manifestItem.Length -eq $entry.manifest_bytes
-Check 'served manifest matches the recorded build pin' $manifestPinned ([ordered]@{ path = $Manifest; sha256 = $manifestSha })
+# Only servers on this PC read the manifest; hosted servers have their own.
+if (-not $Hosted) {
+    $manifestItem = Get-Item -LiteralPath $Manifest -ErrorAction SilentlyContinue
+    $manifestSha = if ($manifestItem) { (Get-FileHash -LiteralPath $Manifest).Hash.ToLowerInvariant() } else { $null }
+    $manifestPinned = $entry.manifest_sha256 -and $manifestSha -eq $entry.manifest_sha256 -and $manifestItem.Length -eq $entry.manifest_bytes
+    Check 'served manifest matches the recorded build pin' $manifestPinned ([ordered]@{ path = $Manifest; sha256 = $manifestSha })
+}
 
 $receipt = [ordered]@{
     name = $Name; labIp = $(if ($LabIp) { $LabIp } else { $null }); build = $Build; build_label = $entry.build_label; addresses_valid = $entry.addresses_valid

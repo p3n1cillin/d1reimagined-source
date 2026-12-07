@@ -371,7 +371,7 @@ int main() {
         EXPECT(local.find("disk full") != std::string::npos && local.find("(hidden)") != std::string::npos);
         EXPECT(windowProblemLines("  - MISSING game\n  - relay not ready\n", true, secrets) == "  - MISSING game\n");
         EXPECT(windowProblemLines("  - relay not ready\n", false, secrets).find("relay") != std::string::npos);
-        EXPECT(windowProblemLines("  - relay not ready\n", true, secrets).find("Open Setup") == 0);
+        EXPECT(windowProblemLines("  - relay not ready\n", true, secrets).find("The connection to our servers") == 0);
         EXPECT(windowProblemLines("", true, secrets).empty());
     }
 

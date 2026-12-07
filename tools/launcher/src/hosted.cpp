@@ -48,7 +48,7 @@ std::string windowProblemLines(std::string_view lines, bool hostedMode, const st
         pos = end + 1;
     }
     // Every line named the servers: say what to do instead of showing nothing.
-    if (out.empty() && !safe.empty()) out = "Open Setup and press Check again. If it still does not start, please send us a bug report.";
+    if (out.empty() && !safe.empty()) out = "The connection to our servers is not ready on this PC.";
     return out;
 }
 
