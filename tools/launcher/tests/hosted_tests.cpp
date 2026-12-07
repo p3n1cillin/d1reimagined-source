@@ -345,6 +345,34 @@ int main() {
         EXPECT(serversFromCheckOutput("").empty() && serversFromCheckOutput("noise\n").empty());
     }
 
+    // Window text from the script's output: no address and no key in any mode, no log text at all in hosted mode.
+    {
+        const std::string address = "wss://example.invalid/r/abcdef";
+        const std::string key = "d1t_0123456789ABCDEFGHJKMNPQRSTVWXYZ";  // made up
+        const std::string line = "connecting to " + address + " with " + key;
+        const std::vector<std::string> secrets = {address, key};
+        for (const bool hostedMode : {false, true}) {
+            for (const auto& sec : {secrets, std::vector<std::string>{}}) {  // known to this process, or only recognised by shape
+                const std::string a = windowLogLine(line, hostedMode, sec);
+                const std::string b = windowFailureText("refused " + line, line, line, "log.txt", true, hostedMode, sec);
+                const std::string c = windowProblemLines("  - MISSING " + line + "\n", hostedMode, sec);
+                for (const std::string& shown : {a, b, c}) {
+                    EXPECT(shown.find("wss://") == std::string::npos && shown.find("example.invalid") == std::string::npos);
+                    EXPECT(shown.find("d1t_") == std::string::npos && shown.find("0123456789ABCDEF") == std::string::npos);
+                }
+            }
+        }
+        EXPECT(windowLogLine(line, true, secrets).empty());
+        EXPECT(windowLogLine("building the servers", false, secrets) == "building the servers");
+        const std::string failed = windowFailureText("", "", "relay hosted vps line", "log.txt", true, true, secrets);
+        EXPECT(failed == "Destiny could not start on our servers. Press Save bug report and send it to us.");
+        // This PC: the log lines stay, redacted.
+        const std::string local = windowFailureText("", "", "disk full\n" + line, "log.txt", true, false, secrets);
+        EXPECT(local.find("disk full") != std::string::npos && local.find("(hidden)") != std::string::npos);
+        EXPECT(windowProblemLines("  - MISSING game\n  - relay not ready\n", true, secrets) == "  - MISSING game\n");
+        EXPECT(windowProblemLines("  - relay not ready\n", false, secrets).find("relay") != std::string::npos);
+    }
+
     if (failures) {
         std::fprintf(stderr, "%d failure(s)\n", failures);
         return 1;

@@ -93,6 +93,8 @@ Redaction Redaction::forProfile(std::string_view userProfile) {
     return r;
 }
 
+std::string hideSecretsIn(std::string_view text, const std::vector<std::string>& secrets) { return hideSecrets(text, secrets); }
+
 std::string redactUserPaths(std::string_view text, std::string_view userProfile) { return redactUserPaths(text, Redaction::forProfile(userProfile)); }
 
 std::string redactUserPaths(std::string_view text, const Redaction& what) {

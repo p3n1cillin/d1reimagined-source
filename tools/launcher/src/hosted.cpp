@@ -9,8 +9,46 @@
 #include <cwctype>
 
 #include "d1l/json.h"
+#include "d1l/report.h"
+#include "d1l/session.h"
 
 namespace d1l {
+
+namespace {
+
+bool namesTheServers(std::string_view line) {
+    std::string low(line);
+    for (char& c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    return low.find("relay") != std::string::npos || low.find("hosted") != std::string::npos || low.find("vps") != std::string::npos;
+}
+
+}  // namespace
+
+std::string windowLogLine(std::string_view line, bool hostedMode, const std::vector<std::string>& secrets) {
+    if (hostedMode) return {};
+    return hideSecretsIn(line, secrets);
+}
+
+std::string windowFailureText(std::string_view refused, std::string_view bootErr, std::string_view logTail, std::string_view logPath,
+                              bool tester, bool hostedMode, const std::vector<std::string>& secrets) {
+    if (hostedMode) return "Destiny could not start on our servers. Press Save bug report and send it to us.";
+    return hideSecretsIn(startFailureText(refused, bootErr, logTail, logPath, tester), secrets);
+}
+
+std::string windowProblemLines(std::string_view lines, bool hostedMode, const std::vector<std::string>& secrets) {
+    const std::string safe = hideSecretsIn(lines, secrets);
+    if (!hostedMode) return safe;
+    std::string out;
+    size_t pos = 0;
+    while (pos < safe.size()) {
+        size_t end = safe.find('\n', pos);
+        if (end == std::string::npos) end = safe.size();
+        const std::string_view line(safe.data() + pos, end - pos);
+        if (!namesTheServers(line)) out.append(line).push_back('\n');
+        pos = end + 1;
+    }
+    return out;
+}
 
 namespace {
 
