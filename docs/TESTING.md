@@ -235,6 +235,7 @@ opens the folder. It holds the launcher version and `RELEASE.txt` (with the comm
 server and launcher logs of your last run (error logs first). It never holds your dump, the manifest or ELF, frames or
 screenshots, `config.json`, `paths.json` or keys, and your home folder shows as `%USERPROFILE%`. Look through it, then attach it.
 **Logs folder** and **Data folder** (Setup window) open the last run's folder and your data folder.
+**Send report…** (home screen) sends the same report to the project, but only after you read it and press **Send**: it shows the files that go, lets you open the zip first, and gives you a report id to quote if you want it deleted (reports are kept for 90 days). After a start that failed, the error dialog offers **Send a crash report…** the same way. If the network is down, **Send later** keeps it and Destiny tries again at its next start (3 tries, then it is deleted).
 
 Open a [tester report](https://github.com/p3n1cillin/d1reimagined-source/issues/new?template=tester-report.yml).
 Fill in every field. Please attach:

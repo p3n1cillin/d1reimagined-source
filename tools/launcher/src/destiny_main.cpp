@@ -44,6 +44,7 @@
 #include "d1l/session.h"
 #include "destiny_settings.h"
 #include "home_ui.h"
+#include "report_upload.h"
 #include "resource.h"
 #include "setup_wizard.h"
 #include "snapshot.h"
@@ -92,6 +93,8 @@ struct App {
     d1ui::HomeAct pending;     // what the frame asked for, run after the frame
     bool closeAsked = false;
     bool gfxReported = false;  // the "lost the graphics device" box was shown
+    bool crashOffered = false; // the failed-start dialog on screen offers "Send a crash report"
+    bool openCrashReport = false;  // that button was pressed: open the dialog after the frame
 } app;
 
 constexpr wchar_t kChoosePrompt[] = L"Choose where to start";
@@ -237,8 +240,12 @@ void setStatus(const std::wstring& line, const std::wstring& detail = L"") {
     invalidate();
 }
 void showChoice(bool) { invalidate(); }  // the phase picks the screen
-void fail(const std::wstring& text) {
-    d1ui::modalShow("Destiny could not start", narrow(text), {{"OK", 1, true}}, d1ui::ModalKind::Problem, true);
+void fail(const std::wstring& text, bool offerReport = false) {
+    app.crashOffered = offerReport;
+    std::vector<d1ui::ModalButton> buttons;
+    if (offerReport) buttons.push_back({"Send a crash report…", 2, false});  // opens the dialog: nothing is sent before Send there
+    buttons.push_back({"OK", 1, true});
+    d1ui::modalShow("Destiny could not start", narrow(text), buttons, d1ui::ModalKind::Problem, true);
     invalidate();
 }
 
@@ -609,7 +616,7 @@ void tick() {
         app.phase = Phase::Choose;  // let the player fix the cause and try again
         showChoice(true);
         setStatus(L"Choose where to start");
-        fail(widen(text));
+        fail(widen(text), true);
         if (tester && !(refused.empty() && bootErr.empty())) d1l_wizard::open(app.window, app.root, app.pwsh, true);
         return;
     }
@@ -652,7 +659,7 @@ void renderFrame() {
     if (size.x < 1 || size.y < 1) return;
     d1ui::beginLayout(size);
     ImGuiIO& io = ImGui::GetIO();
-    io.ConfigFlags = d1l_wizard::isOpen() || d1l_settings::isOpen() ? ImGuiConfigFlags_NavEnableKeyboard : ImGuiConfigFlags_None;
+    io.ConfigFlags = d1l_wizard::isOpen() || d1l_settings::isOpen() || d1_upload::isOpen() ? ImGuiConfigFlags_NavEnableKeyboard : ImGuiConfigFlags_None;
     if (!d1ui::gfxBegin()) {
         // The device was lost and could not be rebuilt (hardware or software): say so once and end cleanly.
         if (!app.gfxReported) {
@@ -675,7 +682,9 @@ void renderFrame() {
     bool animating = false;
     const bool blocked = d1ui::modalOpen();  // a message is up: the screen behind it takes no input
     if (blocked) ImGui::BeginDisabled();
-    if (d1l_wizard::isOpen()) {
+    if (d1_upload::isOpen()) {  // "Send report" is over everything, also over Setup
+        animating = d1_upload::draw(size);
+    } else if (d1l_wizard::isOpen()) {
         animating = d1l_wizard::draw(size);
         if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !io.WantTextInput && !blocked) app.closeAsked = true;  // Esc closes the overlay
     } else if (d1l_settings::isOpen()) {
@@ -693,7 +702,11 @@ void renderFrame() {
         animating = true;  // the spinner
     }
     if (blocked) ImGui::EndDisabled();
-    if (d1ui::modalDraw(size) != 0) invalidate();
+    if (const int pressed = d1ui::modalDraw(size); pressed != 0) {
+        if (pressed == 2 && app.crashOffered) app.openCrashReport = true;
+        app.crashOffered = false;
+        invalidate();
+    }
     ImGui::End();
     ImGui::PopStyleVar();
     if (d1ui::gfxEnd()) invalidate();  // a lost device is rebuilt by the next frame
@@ -709,6 +722,11 @@ void runPending() {
     app.pending = {};
     bool did = d1l_wizard::afterFrame(app.window);
     if (did) invalidate();
+    if (app.openCrashReport) {  // "Send a crash report" on the failed-start dialog
+        app.openCrashReport = false;
+        d1l_wizard::sendReport(app.window, app.root, "crash");
+        invalidate();
+    }
     if (d1l_wizard::takePlayRequest()) {  // Setup is done (or the tester pressed Go to Play): Home, with Play ready
         if (d1l_wizard::isOpen()) d1l_wizard::requestClose(app.window);
         if (app.home.selected >= 3) app.home.selected = 0;
@@ -725,6 +743,7 @@ void runPending() {
     case d1ui::HomeKind::Play: start(act.session); break;
     case d1ui::HomeKind::OpenSetup: d1l_wizard::open(app.window, app.root, app.pwsh, false, act.step); break;
     case d1ui::HomeKind::BugReport: d1l_wizard::bugReport(app.window, app.root); break;
+    case d1ui::HomeKind::SendReport: d1l_wizard::sendReport(app.window, app.root, "bug"); break;
     case d1ui::HomeKind::OpenSettings: openSettings(); break;
     case d1ui::HomeKind::None: return;
     }
@@ -758,6 +777,12 @@ LRESULT CALLBACK wndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case d1l_wizard::kMsgDone:
         d1l_wizard::onWorkerDone();
         if (const std::wstring found = d1l_wizard::pwshPath(); !found.empty()) app.pwsh = found;  // installed while Setup was open
+        invalidate();
+        return 0;
+    case d1_upload::kMsgNotice:  // the quiet retry of saved reports dropped some: say so once
+        if (const std::string note = d1_upload::takeNotice(); !note.empty()) {
+            d1ui::modalShow("Saved reports", note, {{"OK", 1, true}});
+        }
         invalidate();
         return 0;
     case d1l_wizard::kMsgSummary:
@@ -996,6 +1021,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     selectLastSessionTile();
     loadDiscordState();
     ShowWindow(app.window, SW_SHOW);
+    d1_upload::startQuietRetry(app.window);  // reports the player chose to "Send later", tried again once per start
 
     // Destiny.exe --orbit / --mission1 / --tower starts at once (for shortcuts).
     if (autostart) PostMessageW(app.window, WM_COMMAND, autostart, 0);

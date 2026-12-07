@@ -19,6 +19,9 @@ bool chip(const char* id, ImVec2 pos, ImVec2 size, const char* label, bool selec
 // A single-line text field `width` wide and ds::medium high at `pos`, with `hint` shown while it is empty. True when edited.
 bool textField(const char* id, ImVec2 pos, float width, char* buffer, size_t capacity, bool enabled = true, bool readOnly = false, const char* hint = nullptr);
 
+// A multi-line text box (word-wrapped) `width` by `height` screen px at `pos`, with `hint` shown while it is empty. True when edited.
+bool textArea(const char* id, ImVec2 pos, float width, float height, char* buffer, size_t capacity, bool enabled = true, const char* hint = nullptr);
+
 // --- the message dialog -------------------------------------------------------------------------------------------
 struct ModalButton {
     std::string label;

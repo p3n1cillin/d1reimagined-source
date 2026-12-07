@@ -86,6 +86,30 @@ bool textField(const char* id, ImVec2 pos, float width, char* buffer, size_t cap
     return edited;
 }
 
+bool textArea(const char* id, ImVec2 pos, float width, float height, char* buffer, size_t capacity, bool enabled, const char* hint) {
+    ImGui::SetCursorScreenPos(pos);
+    ImGui::PushFont(fonts.inter400, S(ds::body));
+    ImGuiStyle& st = ImGui::GetStyle();
+    st.FramePadding = ImVec2(S(16), S(12));
+    st.FrameRounding = S(ds::rInput);
+    st.FrameBorderSize = S(1);
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, rgba(255, 255, 255, 0.07f));
+    ImGui::PushStyleColor(ImGuiCol_Border, rgba(255, 255, 255, 0.18f));
+    ImGui::PushStyleColor(ImGuiCol_Text, colour::text);
+    ImGui::PushStyleColor(ImGuiCol_TextSelectedBg, rgba(219, 183, 104, 0.35f));
+    ImGui::BeginDisabled(!enabled);
+    const bool edited = ImGui::InputTextMultiline(id, buffer, capacity, ImVec2(width, height), ImGuiInputTextFlags_WordWrap);
+    const bool active = ImGui::IsItemActive();
+    ImGui::EndDisabled();
+    const ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
+    ImGui::PopStyleColor(4);
+    ImGui::PopFont();
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    if (hint && buffer[0] == '\0' && !active) drawText(dl, fonts.inter400, ds::body, ImVec2(min.x + S(16), min.y + S(12)), colour::muted2, hint, width - S(32));
+    if (active) dl->AddRect(min, max, fade(colour::gold, 0.85f), S(ds::rInput), 0, S(1.5f));
+    return edited;
+}
+
 // --- the message dialog -------------------------------------------------------------------------------------------
 
 namespace {

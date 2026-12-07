@@ -1,0 +1,111 @@
+// SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// D1 Reimagined launcher - "Send report": the pure parts of sending a bug or crash report to the project's own endpoint
+// (POST https://d1reimagined.com/api/reports, multipart/form-data): the meta JSON, the multipart body, the size trimming of the
+// zip, the outcome of a send and the rules of the pending queue (reports kept for "Send later"). Portable (std only, no Windows
+// calls), unit tested. The WinHTTP call, the Windows facts and the dialog are src/report_upload.cpp.
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "d1l/report.h"
+
+namespace d1l {
+
+constexpr const char* kReportEndpoint = "https://d1reimagined.com/api/reports";
+constexpr std::size_t kReportMaxBytes = 25u * 1024u * 1024u;  // the whole request
+constexpr std::size_t kMetaReserve = 64u * 1024u;             // room kept in kReportMaxBytes for the meta part and the part headers
+constexpr std::size_t kDescriptionMax = 4000;                 // characters (code points)
+constexpr int kPendingMaxAttempts = 3;
+
+// --- the meta part -----------------------------------------------------------------------------------------------------------
+struct ReportMeta {
+    std::string kind = "bug";  // "crash" | "log" | "bug"
+    std::string launcherVersion, release, emulatorRev, os, cpu, gpu;  // "" when unknown
+    long long ramGb = 0;
+    std::optional<std::string> activity;  // null when unknown
+    std::string occurredAt;               // ISO-8601 UTC
+    std::string installId;                // a random UUIDv4
+    std::string description;              // truncated to kDescriptionMax characters when built
+    std::optional<std::string> contact;   // null when the player gave none
+    std::optional<std::string> relaySession;  // null (a hosted-server mode comes later)
+};
+// `text` cut to `maxChars` code points, never inside a UTF-8 sequence.
+std::string truncateChars(std::string_view text, std::size_t maxChars);
+// The meta JSON, compact, keys in the contract's order, "schema":1. An unknown kind is sent as "bug".
+std::string buildMetaJson(const ReportMeta& meta);
+// `meta` with every free-text field (version, release, emulator rev, os, cpu, gpu, activity, description, contact, relay session) passed
+// through redactUserPaths, so what is sent hides user folders and the PC name as the dialog says.
+ReportMeta redactMeta(ReportMeta meta, const Redaction& what);
+// "YYYY-MM-DDTHH:MM:SSZ".
+std::string formatIsoUtc(int year, int month, int day, int hour, int minute, int second);
+// A UUIDv4 text (lowercase, 8-4-4-4-12) from 16 random bytes: sets the version and variant bits.
+std::string uuid4FromBytes(const std::array<std::uint8_t, 16>& random);
+bool isUuid4(std::string_view text);
+// What RELEASE.txt says: "D1 Reimagined tester release 0.1.4" and "Emulator commit (...): <rev>". "" for what it does not say.
+struct ReleaseFacts {
+    std::string version, emulatorRev;
+};
+ReleaseFacts parseReleaseText(std::string_view releaseTxt);
+
+// --- the multipart body ------------------------------------------------------------------------------------------------------
+struct MultipartPart {
+    std::string name;
+    std::string filename;  // "" = no filename in the header
+    std::string contentType;
+    std::string body;
+};
+// A boundary from 16 random bytes ("d1report" + 32 hex digits).
+std::string boundaryFromBytes(const std::array<std::uint8_t, 16>& random);
+// "multipart/form-data; boundary=<boundary>".
+std::string multipartContentType(std::string_view boundary);
+// --B CRLF Content-Disposition: form-data; name="n"[; filename="f"] CRLF Content-Type: t CRLF CRLF body CRLF ... --B-- CRLF
+std::string buildMultipart(std::string_view boundary, const std::vector<MultipartPart>& parts);
+// The request for a report: the "meta" part (application/json) and the zip as one "file" part (application/zip).
+std::string buildReportRequest(std::string_view boundary, const std::string& metaJson, const std::string& zipName, const std::string& zipBytes);
+
+// --- the size limit ----------------------------------------------------------------------------------------------------------
+// The size makeZip() gives for `files` (stored entries).
+std::size_t zipSize(const std::vector<ReportFile>& files);
+struct TrimResult {
+    std::vector<ReportFile> files;
+    std::vector<std::string> dropped;  // names, in the order they were dropped
+    bool fits = true;                  // false when report.txt alone is still too large
+};
+// Drops the largest files (never report.txt) until the zip is at most `maxZipBytes`; report.txt then says which were left out.
+TrimResult trimReportFiles(std::vector<ReportFile> files, std::size_t maxZipBytes);
+
+// --- what a send came to, and the pending queue ------------------------------------------------------------------------------
+enum class SendOutcome { Created, BadRequest, TooLarge, RateLimited, Unavailable, NetworkError, Other };
+// 0 = no response (a network failure). 201 created, 400, 413, 429, 503 and any other 5xx unavailable, else Other.
+SendOutcome outcomeFromStatus(int httpStatus);
+// A network failure, 503 and 429 are worth another try; 400, 413 and an unexpected answer are not.
+bool outcomeRetryable(SendOutcome o);
+// The line shown to the player. `serverError` is the "error" text of a 400 response ("" when none).
+std::string outcomeText(SendOutcome o, std::string_view serverError);
+// {"id":"..."} -> the id as shown to the player: printable ASCII only, at most 64 characters; "" when the answer has none. A 201 is
+// a success whatever the body says (the server's format is "R-" + 8 characters, but nothing depends on it).
+std::string parseReportId(std::string_view responseBody);
+
+// What to do with a pending report after one more attempt (the attempt count is of attempts already made).
+enum class PendingAction { Sent, Keep, DropRejected, DropGaveUp };
+struct PendingStep {
+    PendingAction action = PendingAction::Keep;
+    int attempts = 0;  // after this attempt (to store when Keep)
+};
+PendingStep pendingAfterAttempt(int attemptsBefore, SendOutcome o);
+// The small state file next to a pending report ("attempts=N").
+std::string writePendingState(int attempts);
+int parsePendingState(std::string_view text);  // 0 when it says nothing usable
+// A pending report is <stem>.zip + <stem>.json (+ <stem>.state); a stem is 32 lowercase hex digits. True for such a stem.
+bool isPendingStem(std::string_view stem);
+// The one-time notice at the next start for reports that were dropped ("" when none).
+std::string droppedNotice(int rejected, int gaveUp);
+
+}  // namespace d1l
