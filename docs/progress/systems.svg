@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="868" viewBox="0 0 880 868" role="img" aria-label="Systems: game systems and activity systems by state" font-family='system-ui, -apple-system, "Segoe UI", sans-serif'>
 <title>Systems: game systems and activity systems by state</title>
-<desc>54 system tiles coloured by state: works in game 3, partial 25, offline only 13, stub 13, missing 0.</desc>
+<desc>54 system tiles coloured by state: works in game 3, partial 26, offline only 12, stub 13, missing 0.</desc>
 <style>
 :root{--surface:#fcfcfb;--ink:#0b0b0b;--ink2:#52514e;--muted:#898781;--base:#c3c2b7;--grid:#e1e0d9;--stroke:#c3c2b7;--s0:#104281;--t0:#ffffff;--s1:#256abf;--t1:#ffffff;--s2:#5598e7;--t2:#0b0b0b;--s3:#86b6ef;--t3:#0b0b0b;--s4:#e1e0d9;--t4:#0b0b0b}
 @media (prefers-color-scheme: dark){:root{--surface:#1a1a19;--ink:#f0efec;--ink2:#c3c2b7;--muted:#898781;--base:#383835;--grid:#2c2c2a;--stroke:#383835;--s0:#cde2fb;--t0:#0b0b0b;--s1:#86b6ef;--t1:#0b0b0b;--s2:#3987e5;--t2:#0b0b0b;--s3:#1c5cab;--t3:#ffffff;--s4:#2c2c2a;--t4:#ffffff}}
@@ -33,7 +33,7 @@
 <g><rect class="f1" x="300" y="154" width="280" height="28" rx="4"/><text x="308" y="172" class="t1" font-size="13">Raids (Vault of Glass, Crota's End, K…</text><title>sys-raids Raids (Vault of Glass, Crota's End, King's Fall, Wrath of the Machine): partial</title></g>
 <g><rect class="f3" x="590" y="154" width="280" height="28" rx="4"/><text x="598" y="172" class="t3" font-size="13">Raid Normal and Hard difficulties</text><title>sys-raid-hard Raid Normal and Hard difficulties: stub</title></g>
 <g><rect class="f3" x="10" y="190" width="280" height="28" rx="4"/><text x="18" y="208" class="t3" font-size="13">Age of Triumph (raid challenges, Triu…</text><title>sys-aot Age of Triumph (raid challenges, Triumph rows): stub</title></g>
-<g><rect class="f2" x="300" y="190" width="280" height="28" rx="4"/><text x="308" y="208" class="t2" font-size="13">Patrol per destination (Cosmodrome, M…</text><title>sys-patrol Patrol per destination (Cosmodrome, Moon, Venus, Mars, Dreadnaught, Plaguelands): offline only</title></g>
+<g><rect class="f1" x="300" y="190" width="280" height="28" rx="4"/><text x="308" y="208" class="t1" font-size="13">Patrol per destination (Cosmodrome, M…</text><title>sys-patrol Patrol per destination (Cosmodrome, Moon, Venus, Mars, Dreadnaught, Plaguelands): partial</title></g>
 <g><rect class="f2" x="590" y="190" width="280" height="28" rx="4"/><text x="598" y="208" class="t2" font-size="13">Public events</text><title>sys-events Public events: offline only</title></g>
 <g><rect class="f2" x="10" y="226" width="280" height="28" rx="4"/><text x="18" y="244" class="t2" font-size="13">Prison of Elders and Challenge of the…</text><title>sys-poe Prison of Elders and Challenge of the Elders: offline only</title></g>
 <g><rect class="f3" x="300" y="226" width="280" height="28" rx="4"/><text x="308" y="244" class="t3" font-size="13">Archon's Forge</text><title>sys-forge Archon's Forge: stub</title></g>

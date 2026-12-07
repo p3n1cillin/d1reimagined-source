@@ -24,16 +24,21 @@ pub fn params_for_list(
     params.clients.clear();
     // The lifetime record's sub differs between worlds (3 in the Highway and First Light, 2 in
     // the Tower). A list naming exactly one lifetime row for `group` names the record; with
-    // none, or several, the launch sub stands. A frame whose lifetime name is absent from the
-    // world is not applied (sense56: 1 of 100 Tower clients delivered under sub 3).
+    // none the launch sub stands. The patrols' groups have two. With several, the lowest is taken
+    // unless the launch sub is one of them: inferred from a live capture of another build (51539),
+    // where Patrol the Cosmodrome held 3 at 0x0EC11855/0x10/180 and 0 at 182. On 56578 the six
+    // patrol worlds load with it (pat93f to pat97f, pat424f). A frame whose lifetime name is
+    // absent from the world is not applied (sense56: 1 of 100 Tower clients delivered under sub 3).
     let lifetime_subs: Vec<i16> = text
         .lines()
         .filter_map(|l| SensorClientRef::parse_line(l.split('#').next().unwrap_or("").trim()))
         .filter(|c| c.name_hash == group && c.name_i8 == base.name_i8)
         .map(|c| c.name_sub)
         .collect();
-    if let [sub] = lifetime_subs.as_slice() {
-        params.name_sub = *sub;
+    if !lifetime_subs.contains(&params.name_sub) {
+        if let Some(sub) = lifetime_subs.iter().min() {
+            params.name_sub = *sub;
+        }
     }
     let mut authority_seen = false;
     let mut phase_seen = false;
