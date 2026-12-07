@@ -66,6 +66,8 @@ This PC" below.)
    **Cancel**. If your key is new, it waits up to three minutes for the servers to learn it, then asks you to check the key. If
    our servers refuse your key, are paused, or you are offline, a message says so in plain words. Leave the launcher open while
    you play. Close the game, then the launcher, when you are done.
+7. When the game shows **PRESS X TO PLAY**, press **Enter** with the default PC controls, **Cross** on a PlayStation
+   controller, or **A** on an Xbox controller. With the legacy keyboard layout, press **Numpad 2**.
 
 **Settings** (the gear at the top right, or **Options**) has four tabs: Display, Controls, Keys and **Servers**. On Servers you
 choose **Our servers (recommended)** or **This PC**, and change your key. **Save** keeps your changes and **Cancel** leaves
