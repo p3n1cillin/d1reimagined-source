@@ -438,6 +438,10 @@ $extra = @(
     "D1_PROFILE_PUSH_FILE=$S\profile-push.bin",
     'D1_INACTIVITY_MS=86400000',
     "D1_AH_SENSOR_CACHE=$S\sensor-cache",
+    # #317 The activity host encodes the mission's 36 step lists before the game can start. Through the client's own codec that is
+    # about 12 s each, so the first start (no cache yet) took 7 minutes and more. The native encoder writes the same 78 frames in
+    # seconds. The host's other messages go through it too, as they already do for orbit and tower (full-game.env).
+    'D1_RSAT_NATIVE=1',
     # #474 Discord presence: the servers write the player's status into the run folder (d1-agr-run.ps1's: staging\<Name>).
     "D1_DISCORD_STATUS_FILE=$S\$Name\discord-status.json"
 )
