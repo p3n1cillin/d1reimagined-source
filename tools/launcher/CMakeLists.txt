@@ -24,7 +24,7 @@ if(MSVC)
 endif()
 
 # Portable core (unit tested): JSON, settings knobs, session commands, key bindings, first-run setup.
-add_library(d1l_core STATIC src/json.cpp src/session.cpp src/bindings.cpp src/file_guard.cpp src/setup.cpp src/report.cpp src/upload.cpp src/hosted.cpp)
+add_library(d1l_core STATIC src/json.cpp src/session.cpp src/session_track.cpp src/bindings.cpp src/file_guard.cpp src/setup.cpp src/report.cpp src/upload.cpp src/hosted.cpp)
 target_include_directories(d1l_core PUBLIC include)
 target_link_libraries(d1l_core PRIVATE d1l_options)
 
@@ -52,6 +52,9 @@ if(D1L_BUILD_TESTS)
     add_executable(launcher_tests tests/launcher_tests.cpp)
     target_link_libraries(launcher_tests PRIVATE d1l_core d1l_options)
     add_test(NAME launcher_tests COMMAND launcher_tests)
+    add_executable(track_tests tests/track_tests.cpp)
+    target_link_libraries(track_tests PRIVATE d1l_core d1l_options)
+    add_test(NAME track_tests COMMAND track_tests)
     add_executable(guard_tests tests/guard_tests.cpp)
     target_link_libraries(guard_tests PRIVATE d1l_core d1l_options)
     add_test(NAME guard_tests COMMAND guard_tests)
