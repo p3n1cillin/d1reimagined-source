@@ -201,12 +201,13 @@ For the current state see [STATUS.md](STATUS.md) and the [roadmap](../ps4/status
 - **The Tower** needs extra setup and is greyed out in this release.
 - Nothing else is playable yet. There is no matchmaking and no other players.
 
-This route has been tested end to end once: a release zip built by `tools/release/New-TesterRelease.ps1`,
-with a dump checked against the pins and the prebuilt servers, reached orbit on the project's own PC (run
-e2e1, 3 December 2026), using that PC's emulator folder and network setup. Not tested yet: a fresh PC with
-nothing of ours installed, the Setup window itself (its buttons were not pressed; the new **Set up everything**
-flow has not yet been clicked through by a human on a fresh PC), and Mission 1 started from a release. The status page's other runs used scripts, not this launcher. Expect setup problems as
-well as game problems, and report both.
+The short list of known problems in the current build is [KNOWN-ISSUES.md](KNOWN-ISSUES.md).
+
+Every release zip is checked on the project's own PC before it is published: unzipped to a new folder with a
+never-run emulator, the setup checks pass, **Orbit** reaches orbit and **Mission 1** reaches its first area (build
+0.1.5, 7 December 2026, US dump). That PC already had the network setup, so a PC with nothing of ours installed is
+tested only by testers. The status page's other runs used scripts, not this launcher. Expect setup problems as well
+as game problems, and report both.
 
 Crashes, stalls and wrong pictures are expected. That is what the report is for.
 
