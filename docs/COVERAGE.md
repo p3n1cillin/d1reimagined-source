@@ -180,7 +180,7 @@ one unnamed cinematic (233). They play a video or launch another activity.
 
 | System | Built | Source of truth | Knob | PR(s) | Tested | Known gaps and evidence needed |
 |---|---|---|---|---|---|---|
-| Patrol zones (a mission host beside public instances) | partial | capture (Patrol Venus, the Dreadnaught and the Cosmodrome cross-checked); verified (the client's activity table binds the Moon, Mars and the Plaguelands) | `D1_AH_PUBLIC_HOST=1`, `D1_AH_PUBLIC_TABLE`, `D1_AH_WORLDS_ACTIVITIES=all` | #316, #323, #327, #328, stream Q | unit | Patrol Cosmodrome (8), a 2014 row whose `cosmo_patrols_1` has no scenario, stays unbound (93 is the Taken King's). The Plaguelands patrol (424) starts in a stand-in. |
+| Patrol zones (a mission host beside public instances) | partial | capture (Patrol Venus, the Dreadnaught and the Cosmodrome cross-checked); verified (the client's activity table binds the Moon, Mars and the Plaguelands) | `D1_AH_PUBLIC_HOST=1`, `D1_AH_PUBLIC_TABLE`, `D1_AH_WORLDS_ACTIVITIES=all` | #316, #323, #327, #328, stream Q | in game: six patrol worlds load (93 to 97 and 424, 7 Dec; [notes](../notes/ps4-56578-patrol-worlds-2026-12-07.md)), empty and started by a lab shortcut | Patrol Cosmodrome (8), a 2014 row whose `cosmo_patrols_1` has no scenario, stays unbound (93 is the Taken King's). The Plaguelands patrol (424) starts in a stand-in. |
 | Public instances (region lists, joins, the bubble swap, the slot handover) | partial | capture (every region's groups and timings) | `D1_AH_PUBLIC_HOST=1`, `D1_AH_DISTINCT_HOST_IDS=1`, `D1_AH_PUBLIC_INSTANCES_FILE` | #316, #323, #327 | unit | The entry-only lists carry default values and have never been served. The PUBLIC checksum is the client's own index reading, not measured. The authority reset (udt 27–31, 42) and peer reservations (12, 13) are not served. The registry never enforces its cap. Since #398 the public instance serves the mission's rows it lists and mirrors the mission's activity flags into the player record (server side seen, rst14); since #400 each member of a shared instance has its own player record (its peer slot) and a leave or a dropped connection frees it (offline only). [Public instances](../notes/ps4-56578-public-instances-2026-11-05.md). |
 | Mission host ↔ public host link (interactions, mission rows, flags) | partial | capture (Restoration: the flare's interaction went to the public host, the mission host completed the objective ~0.7 s later; the public host mirrored the flag) | `D1_AH_SCRIPTS_INTERACTABLE=1` | #397, #398, #407 | native (Restoration's "Deploy Ghost" used in game: run rst25); unit | The public instance re-sends the routed rows after each periodic full list (#407); the flag mirror copies the mission's state, not the client's echo (~0.6 s earlier than live). |
 | Players ready on the client's loaded sense (`all_players_are_ready`) | partial | capture (10 mission hosts: the second, one-bit-changed player-row sense → lifetime active ~0.6 s later → spawn +0.07 s) | `D1_AH_SCRIPTS_READY_ON_SENSE=1` (off) | #399 | unit | Not run in game; the 56578 bit is not measured (the rule is used). Without it the lifetime goes active before the client has loaded and objectives at lifetime-active can precede the spawn. |
@@ -418,7 +418,7 @@ The locally loaded restored scripts for 178, 187, 191, 198 and 209 have not yet 
 | sys-raids | Raids (Vault of Glass, Crota's End, King's Fall, Wrath of the Machine) | partial | four whole with the assist (synthetic, nobody played them): Crota's End (ce1), Wrath of the Machine (wotmh1, 5 Dec), King's Fall (kfh3, 9 phases, 5 Dec) and Vault of Glass (vogh3, 10 phases, 5 Dec); earlier kfh1, kfh2, vogh1 and vogh2 ended at the lab launcher's 25-minute session limit, and the vogh phase-0 restarts came from host-loop stalls of 27 to 44 s | played runs without the assist; derive the permission flags from content | Mission activity host (one per fireteam, in Bungie's data centre) | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-activity-host/src/encounter_framework.rs, checkpoints.rs |
 | sys-raid-hard | Raid Normal and Hard difficulties | stub | the Hard rows (13, 14, 16, 161, 381, 619 to 626) are separate indices; no difficulty-specific content served | read the Hard modifiers from content; wire them in the framework | unknown (a Bungie-side service; the GDC note names only a world server for characters and progression) | unknown | ps4/d1-server/crates/d1-activity-host/src/encounter_framework.rs |
 | sys-aot | Age of Triumph (raid challenges, Triumph rows) | stub | D1_AOT_STUB (#517, default off): d1-responder logs the record-book progression rows (Triumph) from its rewards tables; raid challenge rules not built; the Age of Triumph credits rows are served by the no-world stub (#516); unit-tested | needs evidence of the challenge rules; unknown owner | unknown (a Bungie-side service; the GDC note names only a world server for characters and progression) | unknown | ps4/d1-server/crates/d1-responder/src/age_of_triumph.rs |
-| sys-patrol | Patrol per destination (Cosmodrome, Moon, Venus, Mars, Dreadnaught, Plaguelands) | offline only | public host and instances unit-tested; Restoration public start seen natively | enter each patrol natively; Taken spawn cycles; chests | Bubble activity host (one per public bubble instance) | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-activity-host/src/public_host.rs, open_world.rs |
+| sys-patrol | Patrol per destination (Cosmodrome, Moon, Venus, Mars, Dreadnaught, Plaguelands) | partial | six patrol worlds load in game (Cosmodrome, Moon, Venus, Mars, Dreadnaught, Plaguelands; pat93f to pat97f and pat424f, 7 Dec; notes/ps4-56578-patrol-worlds-2026-12-07.md), started by a lab launch shortcut; nobody moved, no enemies or events seen | start one from the Director and cross an area border; run the patrol scripts (enemies, beacons, public events); Taken spawn cycles; chests | Bubble activity host (one per public bubble instance) | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-activity-host/src/public_host.rs, open_world.rs |
 | sys-events | Public events | offline only | tier incident sets from captures; unit tests only | a native event run | Bubble activity host (one per public bubble instance) | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-activity-host/src/public_events.rs |
 | sys-poe | Prison of Elders and Challenge of the Elders | offline only | framework waves with stand-in scoring; the playlists (332 to 334) name no world | wave and boss evidence; resolve the playlists | Mission activity host (one per fireteam, in Bungie's data centre) | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-activity-host/src/encounter_framework.rs |
 | sys-forge | Archon's Forge | stub | no manifest row of its own; no capture (Rise of Iron was never on the 360) | needs evidence from the client; unknown owner | unknown (a Bungie-side service; the GDC note names only a world server for characters and progression) | unknown | ps4/d1-server/crates/d1-activity-host/src/encounter_framework.rs |
@@ -466,7 +466,7 @@ The locally loaded restored scripts for 178, 187, 191, 198 and 209 have not yet 
 | act-xp | Activity systems: XP, Light and reputation | stub | placeholders (XP 900, Light 385) | XP curves and the Light sum from client data | World server (holds characters and progression) | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-responder/src/progression.rs |
 | act-fireteam | Activity systems: fireteam, join in progress | offline only | fake clients only | a second emulated client (#486 harness) | Mission activity host (one per fireteam, in Bungie's data centre) | notes/d1-gdc2015-activity-hosts.md | ps4/d1-server/crates/d1-activity-host/src/fireteam.rs |
 
-System counts: works in game 3, partial 25, offline only 13, stub 13, missing 0. Total 54.
+System counts: works in game 3, partial 26, offline only 12, stub 13, missing 0. Total 54.
 
 ### 21.2 Activities by group
 
@@ -484,7 +484,8 @@ Every index is grouped by kind and state. Per-index evidence, next step and arch
 | credits / stub | 7 | 163, 232, 385, 570-572, 652 |
 | crucible / offline only | 35 | 131-159, 374-379 |
 | crucible / stub | 88 | 98-130, 343-373, 400-423 |
-| patrol / offline only | 9 | 9-11, 93-97, 424 |
+| patrol / partial | 6 | 93-97, 424 |
+| patrol / offline only | 3 | 9-11 |
 | patrol / stub | 1 | 8 |
 | quest / partial | 1 | 213 |
 | quest / stub | 37 | 222, 225-228, 237, 243-253, 256-258, 261-267, 339, 457-460, 535, 539, 541, 543-544 |
@@ -500,7 +501,7 @@ Every index is grouped by kind and state. Per-index evidence, next step and arch
 | strike / stub | 6 | 71, 425, 461, 483, 505, 627 |
 | strike-playlist / offline only | 33 | 280-287, 298-299, 301, 311-331, 342 |
 
-Activity counts: works in game 4, partial 65, offline only 432, stub 152, missing 0. Total 653.
+Activity counts: works in game 4, partial 71, offline only 426, stub 152, missing 0. Total 653.
 
 
 ## Summary counts
