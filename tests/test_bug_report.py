@@ -71,6 +71,55 @@ class WindowsSide(unittest.TestCase):
             self.assertIn(folder, self.src)
         self.assertIn('CP_ACP', self.src)
 
+    def test_the_previous_start_log_is_kept_and_used_when_the_latest_names_no_run(self):
+        main = (LAUNCHER / 'src' / 'destiny_main.cpp').read_text(encoding='utf-8')
+        copy = main.index('keepAsPreviousLog(')
+        self.assertLess(copy, main.index('CREATE_ALWAYS'))        # kept before the log is truncated
+        self.assertIn('previousLogPath(', main)
+        self.assertIn('chooseRunFolder(', self.src)
+        self.assertIn('destiny-launcher.prev.log', self.src)      # in the report's files
+        self.assertIn('runFolderNote(', self.src)                 # the report says which log it used
+
+    def test_the_relay_session_is_found_in_both_run_folder_layouts(self):
+        upload = (LAUNCHER / 'src' / 'report_upload.cpp').read_text(encoding='utf-8')
+        self.assertIn('relaySessionOf(', upload)
+        self.assertNotIn('\\\\relay-session.txt', upload)          # no fixed layout left there
+        self.assertIn('relaySessionFiles()', self.src)
+        sess = (LAUNCHER / 'src' / 'session.cpp').read_text(encoding='utf-8')
+        self.assertIn('{"relay-session.txt", "boot/relay-session.txt"}', sess)
+
+    def test_the_live_emulator_log_is_one_fixed_file_under_the_same_limits(self):
+        self.assertIn('needsLiveEmulatorLog(', self.src)
+        self.assertIn('kLiveEmulatorLogName', self.src)
+        self.assertIn('L"user", L"log", L"shad_log.txt"', self.src)   # never a path from anywhere else
+        self.assertIn('FILE_ATTRIBUTE_REPARSE_POINT', self.src)
+        # it joins the same sources as every other log, so the same tail limit and redaction apply
+        self.assertLess(self.src.index('sources.push_back({d1l::kLiveEmulatorLogName'), self.src.index('readTail(path, kPerFile)'))
+
+    def test_a_previous_runs_relay_session_is_not_sent_as_the_current_one(self):
+        upload = (LAUNCHER / 'src' / 'report_upload.cpp').read_text(encoding='utf-8')
+        self.assertIn('chooseRelaySession(fromPrevious', upload)
+        self.assertIn('chooseRelaySession(fromPrevious', self.src)   # the note in report.txt
+
+    def test_adopted_emulators_are_rechecked_and_a_failed_stop_is_logged(self):
+        main = (LAUNCHER / 'src' / 'destiny_main.cpp').read_text(encoding='utf-8')
+        self.assertIn('it->second == info.created', main)          # an adopted id counts only while it is the same process
+        self.assertIn('could not be stopped', main)
+        self.assertIn('ERROR_INVALID_PARAMETER', main)             # a process that is gone is not a failure
+
+    def test_an_emulator_outside_the_job_is_adopted_only_by_path_and_start_time(self):
+        main = (LAUNCHER / 'src' / 'destiny_main.cpp').read_text(encoding='utf-8')
+        self.assertIn('isSessionEmulator(', main)
+        self.assertIn('stopAdopted()', main)
+        self.assertIn('info.created == a.second', main)           # re-checked on the opened handle before it is ended
+        self.assertIn('destiny-launcher-events', main)
+        self.assertIn('was not in the session\'s job', main)      # the event line
+
+    def test_the_starting_screen_offers_save_bug_report_in_tester_mode_only(self):
+        main = (LAUNCHER / 'src' / 'destiny_main.cpp').read_text(encoding='utf-8')
+        self.assertIn('testerMode() && app.phase == Phase::Starting', main)
+        self.assertIn('d1l_wizard::bugReport(app.window, app.root)', main)
+
     def test_the_zip_goes_to_the_desktop_with_the_agreed_name(self):
         self.assertIn('FOLDERID_Desktop', self.src)
         self.assertRegex(self.src, r'D1Reimagined-report-')
