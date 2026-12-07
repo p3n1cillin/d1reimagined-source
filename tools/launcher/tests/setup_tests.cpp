@@ -216,6 +216,10 @@ int main() {
     EXPECT(!allChecksPassed({}, 0));                                                       // no output is not a pass
     EXPECT(allChecksPassed({{"pwsh", true, "", ""}, {"sku_config", false, "x", "y"}}, 0));  // the sku_config warning alone is still ready
     EXPECT(!allChecksPassed({{"pwsh", false, "", ""}, {"sku_config", false, "x", "y"}}, 0));
+    EXPECT(hasWarning({{"pwsh", true, "", ""}, {"sku_config", false, "x", "y"}}));
+    EXPECT(!hasWarning({{"pwsh", true, "", ""}, {"sku_config", true, "x", ""}}));         // a passing row is no warning
+    EXPECT(!hasWarning({{"emulator_config", false, "x", "y"}}) && !hasWarning({}));       // emulator_config stays as it is
+    EXPECT(plainProblem("sku_config").find("Binary") != std::string::npos);
     EXPECT(describeCheck(checks[1]).find("Fix: Prepare game data") != std::string::npos);
     EXPECT(describeCheck(checks[0]).find("Fix") == std::string::npos);
 

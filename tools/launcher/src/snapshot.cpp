@@ -199,6 +199,12 @@ std::vector<Shot> screens() {
     p.status = "Everything is ready. Taking you to Play\xE2\x80\xA6";
     setup("setup-done", p);
     p.celebrate = false;
+    p.checks = ok;
+    p.checks.insert(p.checks.begin() + 5, chk("sku_config", false, "<Downloads>\\CUSA00219\\sku_config.txt has 2 line-feed byte(s), each after a carriage return",
+                                              "sku_config.txt looks changed by a text-mode copy (FTP programs do this to .txt files). If the game closes right after it starts, copy sku_config.txt again with the transfer type set to Binary."));
+    p.status = "You can play, but sku_config.txt looks damaged. Read the note next to it, or press Go to Play.";
+    setup("setup-sku-warning", p);
+    home("home-setup-complete-warning", 0, true, summaryFor(p.checks));
     p = {};
     p.game = "";
     p.data = "<LocalAppData>\\D1Reimagined";
