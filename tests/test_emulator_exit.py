@@ -112,6 +112,35 @@ class PureFunctions(unittest.TestCase):
             'exited 2026-12-07T10:00:02.0000000Z pid=77 after=2s code=1 hex=0x00000001 window=yes meaning=stopped by the session',
             'exited 2026-12-07T10:00:00.0000000Z pid=5 after=0s code=2 hex=0x00000002 window=no meaning=-'])
 
+    def test_an_exit_code_that_cannot_be_read_is_never_0(self):
+        lines = self.run_ps(
+            "$t0 = [DateTime]::SpecifyKind([DateTime]'2026-12-07 10:00:00', 'Utc'); $t1 = $t0.AddSeconds(3)\n"
+            "Format-D1EmulatorExitLine 9 $t0 $t1 $null $false $false\n"
+            "Format-D1EmulatorExitLine 9 $t0 $t1 $null $true $true\n"
+            "Get-D1EmulatorEndedText 3 $null")
+        self.assertEqual(lines, [
+            'exited 2026-12-07T10:00:03.0000000Z pid=9 after=3s code=? hex=? window=no meaning=the exit code could not be read',
+            'exited 2026-12-07T10:00:03.0000000Z pid=9 after=3s code=? hex=? window=yes meaning=stopped by the session',
+            "The game's emulator closed 3 s after it started (its exit code could not be read). It did not open a window."])
+
+    def test_write_exit_with_a_process_whose_exit_code_throws(self):
+        text = BOOT.read_text(encoding='utf-8')
+        func = function(text, 'Write-D1EmulatorExit')
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / 'emulator-exit.log'
+            log.write_text('started x pid=7\n')
+            body = (f"$emu = [pscustomobject]@{{ Id = 7; HasExited = $true; ExitTime = [DateTime]::UtcNow }}\n"
+                    "Add-Member -InputObject $emu -MemberType ScriptProperty -Name ExitCode -Value { throw 'no handle' }\n"
+                    f"$script:EmuExitLog = '{log}'; $script:EmuStartedUtc = [DateTime]::UtcNow.AddSeconds(-2)\n"
+                    "$script:EmuWindowSeen = $false; $script:EmuStoppedByUs = $false; $script:EmuExitWritten = $false; $script:EmuExitInfo = $null\n"
+                    + func + "\nWrite-D1EmulatorExit\n"
+                    "'code=' + $(if ($null -eq $script:EmuExitInfo.code) { 'null' } else { $script:EmuExitInfo.code })\n")
+            lines = self.run_ps(body)
+            self.assertEqual(lines, ['code=null'])
+            second = log.read_text().splitlines()[1]
+            self.assertRegex(second, r' code=\? hex=\? window=no meaning=the exit code could not be read$')
+            self.assertNotIn('closed normally', second)
+
     def test_the_refusal_text(self):
         lines = self.run_ps(f'Get-D1EmulatorEndedText 2 {signed(0xC0000135)}\nGet-D1EmulatorEndedText 0 0\nGet-D1EmulatorEndedText 31 2')
         self.assertEqual(lines, [
@@ -130,15 +159,17 @@ class Static(unittest.TestCase):
                     r = ps(f"$e = $null; [void][System.Management.Automation.Language.Parser]::ParseFile('{script}', [ref]$null, [ref]$e); $e.Count", exe)
                     self.assertEqual(r.stdout.strip(), '0', r.stdout + r.stderr)
 
-    def test_the_emulator_start_changes_only_the_standard_error(self):
+    def test_the_emulator_is_started_exactly_as_before_and_the_handle_is_kept_apart(self):
         text = BOOT.read_text(encoding='utf-8').replace('\r\n', '\n')
-        start = text[text.index('$emu = Start-Process'):text.index('$null = $emu.Handle')]
-        self.assertIn("-RedirectStandardError (Join-Path $out 'emulator.err.log')", start)
-        self.assertNotIn('RedirectStandardOutput', start)
-        self.assertNotIn('RedirectStandardInput', start)
+        start = text[text.index('$emu = Start-Process'):text.index('} catch { $emuStartError')]
+        self.assertNotIn('Redirect', start)
         self.assertNotIn('-WindowStyle', start)
         self.assertNotIn('-NoNewWindow', start)
-        self.assertIn('-WorkingDirectory (Split-Path $exe) -PassThru', start)
+        self.assertNotIn('emulator.err', text)
+        self.assertIn('-WorkingDirectory (Split-Path $exe) -PassThru `', start)
+        # the handle is kept after the start, in a try of its own: a failure there is not a failed start
+        self.assertIn('if ($emu) { try { $null = $emu.Handle } catch { } }', text)
+        self.assertLess(text.index('} catch { $emuStartError'), text.index('try { $null = $emu.Handle }'))
         self.assertIn("@('-p', \"`\"$((Get-Item -LiteralPath $ClientPatch).FullName)`\"\") } else { @('-i') }) + @('-g', \"`\"$launch`\"\")", start)
 
     def test_no_new_required_parameter(self):
@@ -297,7 +328,7 @@ class BootExit(thc.BootBase):
         for emu in (self.emu_capable, self.emu_plain):
             with self.subTest(emu=emu.name):
                 self.setUp()
-                r, out = self.boot(emu, extra_env={'FAKE_EMU_STDERR': 'stand-in standard error line'})
+                r, out = self.boot(emu)
                 self.assertEqual(r.returncode, 0, out)
                 lines = self.exit_log()
                 self.assertEqual(len(lines), 2, lines)
@@ -307,14 +338,7 @@ class BootExit(thc.BootBase):
                 self.assertEqual((m.group(4), m.group(5), m.group(6), m.group(7)), ('0', '00000000', 'yes', 'closed normally'))
                 self.assertFalse((self.tmp / 'run' / 'boot-refused.txt').exists())
                 self.assertEqual(self.receipt()['emulatorExit']['windowSeen'], True)
-                self.assertIn('stand-in standard error line', (self.out / 'emulator.err.log').read_text())
-
-    def test_standard_error_is_captured_and_standard_output_is_not(self):
-        r, out = self.boot(self.emu_capable, life=0, extra_env={'FAKE_EMU_WINDOW': '0', 'FAKE_EMU_EXIT': '1',
-                                                                'FAKE_EMU_STDERR': 'the stand-in could not load a library'})
-        self.assertNotEqual(r.returncode, 0, out)
-        self.assertEqual((self.out / 'emulator.err.log').read_text().strip(), 'the stand-in could not load a library')
-        self.assertEqual([p.name for p in self.out.glob('emulator*.log') if 'out' in p.name], [])
+                self.assertFalse(list(self.out.glob('emulator*.err*')))   # no standard error file: the emulator is started as before
 
     def test_an_emulator_stopped_by_the_session_says_so(self):
         r, out = self.boot(self.emu_capable, line='0', life=60000, line_seconds=3)   # no network line: the boot stops it by its pid

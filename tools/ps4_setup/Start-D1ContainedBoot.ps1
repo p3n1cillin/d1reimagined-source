@@ -111,7 +111,8 @@ function Write-D1Status([string]$Text) {
 }
 # What happened to the emulator, in the run's boot folder as emulator-exit.log: line 1 "started <UTC time> pid=<n>" right after the start,
 # line 2 "exited <UTC time> pid=<n> after=<s>s code=<decimal> hex=0x<8 hex digits> window=<yes|no> meaning=<text or ->" as soon as it ended
-# (also when this script stopped it: meaning=stopped by the session). The emulator's standard error is emulator.err.log beside it.
+# (also when this script stopped it: meaning=stopped by the session). code=? hex=? when the code could not be read
+# (meaning=the exit code could not be read: never 0 or "closed normally").
 # The text of an exit code is the Windows status the loader or the runtime reports; any code not in the table has no text ('-').
 function Get-D1ExitHex([int]$Code) { '{0:X8}' -f [BitConverter]::ToUInt32([BitConverter]::GetBytes($Code), 0) }
 function Get-D1EmulatorExitMeaning([int]$Code) {
@@ -130,16 +131,19 @@ function Get-D1EmulatorExitMeaning([int]$Code) {
         default { '-' }
     }
 }
-function Format-D1EmulatorExitLine([int]$ProcessId, [DateTime]$StartedUtc, [DateTime]$EndedUtc, [int]$Code, [bool]$Window, [bool]$ByTheSession) {
+# $Code is $null when the exit code could not be read.
+function Format-D1EmulatorExitLine([int]$ProcessId, [DateTime]$StartedUtc, [DateTime]$EndedUtc, [object]$Code, [bool]$Window, [bool]$ByTheSession) {
     $after = [int][Math]::Max(0, [Math]::Round(($EndedUtc - $StartedUtc).TotalSeconds))
-    $meaning = if ($ByTheSession) { 'stopped by the session' } else { Get-D1EmulatorExitMeaning $Code }
-    "exited $($EndedUtc.ToUniversalTime().ToString('o')) pid=$ProcessId after=${after}s code=$Code hex=0x$(Get-D1ExitHex $Code) window=$(if ($Window) { 'yes' } else { 'no' }) meaning=$meaning"
+    $known = $null -ne $Code
+    $meaning = if ($ByTheSession) { 'stopped by the session' } elseif (-not $known) { 'the exit code could not be read' } else { Get-D1EmulatorExitMeaning ([int]$Code) }
+    "exited $($EndedUtc.ToUniversalTime().ToString('o')) pid=$ProcessId after=${after}s code=$(if ($known) { [int]$Code } else { '?' }) hex=$(if ($known) { '0x' + (Get-D1ExitHex ([int]$Code)) } else { '?' }) window=$(if ($Window) { 'yes' } else { 'no' }) meaning=$meaning"
 }
 # The refusal's text for an emulator that ended before it opened a window (it is the first line of boot-refused.txt; d1-agr-run.ps1
 # recognises it by its first words, "The game's emulator ").
-function Get-D1EmulatorEndedText([int]$Seconds, [int]$Code) {
-    $m = Get-D1EmulatorExitMeaning $Code
-    "The game's emulator closed $Seconds s after it started (exit code 0x$(Get-D1ExitHex $Code)$(if ($m -ne '-') { ": $m" })). It did not open a window."
+function Get-D1EmulatorEndedText([int]$Seconds, [object]$Code) {
+    if ($null -eq $Code) { return "The game's emulator closed $Seconds s after it started (its exit code could not be read). It did not open a window." }
+    $m = Get-D1EmulatorExitMeaning ([int]$Code)
+    "The game's emulator closed $Seconds s after it started (exit code 0x$(Get-D1ExitHex ([int]$Code))$(if ($m -ne '-') { ": $m" })). It did not open a window."
 }
 $script:EmuExitLog = $null; $script:EmuStartedUtc = $null; $script:EmuWindowSeen = $false
 $script:EmuExitWritten = $false; $script:EmuStoppedByUs = $false; $script:EmuExitInfo = $null
@@ -155,11 +159,14 @@ function Write-D1EmulatorExit {
         if (-not $emu.HasExited) { return }
         $script:EmuExitWritten = $true
         $ended = try { $emu.ExitTime.ToUniversalTime() } catch { [DateTime]::UtcNow }
-        $code = [int]$emu.ExitCode
+        # Its own try: an exit code that cannot be read is said so, never taken for 0.
+        $code = $null
+        # (A failing property read can also come back as $null with an error record, and [int]$null is 0: test for it.)
+        try { $raw = $emu.ExitCode; $code = $(if ($null -eq $raw) { $null } else { [int]$raw }) } catch { $code = $null }
         [IO.File]::AppendAllText($script:EmuExitLog, (Format-D1EmulatorExitLine $emu.Id $script:EmuStartedUtc $ended $code $script:EmuWindowSeen $script:EmuStoppedByUs) + "`n")
         $script:EmuExitInfo = [ordered]@{ seconds = [int][Math]::Max(0, [Math]::Round(($ended - $script:EmuStartedUtc).TotalSeconds)); code = $code
-            hex = "0x$(Get-D1ExitHex $code)"; windowSeen = $script:EmuWindowSeen; stoppedByTheSession = $script:EmuStoppedByUs
-            meaning = $(if ($script:EmuStoppedByUs) { 'stopped by the session' } else { Get-D1EmulatorExitMeaning $code }) }
+            hex = $(if ($null -ne $code) { "0x$(Get-D1ExitHex $code)" } else { '?' }); windowSeen = $script:EmuWindowSeen; stoppedByTheSession = $script:EmuStoppedByUs
+            meaning = $(if ($script:EmuStoppedByUs) { 'stopped by the session' } elseif ($null -eq $code) { 'the exit code could not be read' } else { Get-D1EmulatorExitMeaning $code }) }
     } catch { }
 }
 # Every refusal (a "Refusing ..." throw, a missing input, a failed setup step) is also written, as plain text, to
@@ -172,7 +179,7 @@ trap {
     # Only for hosted starts: local and lab runs keep the trap they always had.
     $stopped = @()
     try { if ($Hosted -and $emu -and -not $emu.HasExited) { $script:EmuStoppedByUs = $true; Stop-Process -Id $emu.Id -Force -ErrorAction SilentlyContinue; $emu.WaitForExit(15000) | Out-Null; $stopped += $emu.Id } } catch { }
-    Write-D1EmulatorExit   # an emulator that ended before this script did (stopped just above or on its own) is recorded on every failure path
+    try { Write-D1EmulatorExit } catch { }   # an emulator that ended before this script did (stopped just above or on its own) is recorded on every failure path
     try {
         foreach ($sp in @($winServers)) { if ($Hosted -and $sp -and -not $sp.HasExited) { Stop-Process -Id $sp.Id -Force -ErrorAction SilentlyContinue; $sp.WaitForExit(10000) | Out-Null; $stopped += $sp.Id } }
         if ($stopped.Count -and $out -and (Test-Path -LiteralPath $out -PathType Container) -and -not (Test-Path -LiteralPath (Join-Path $out 'servers-stopped.txt'))) {
@@ -735,12 +742,11 @@ $started = Get-Date
 $emu = $null
 $emuStartError = $null
 try {
-    # The emulator's standard error goes to emulator.err.log (standard output is not redirected: shad_log.txt has its log). Keeping the handle
-    # makes ExitCode readable once it has ended.
-    $emu = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru -RedirectStandardError (Join-Path $out 'emulator.err.log') `
+    $emu = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru `
         -ArgumentList ($(if ($ClientPatch) { @('-p', "`"$((Get-Item -LiteralPath $ClientPatch).FullName)`"") } else { @('-i') }) + @('-g', "`"$launch`""))
-    $null = $emu.Handle
 } catch { $emuStartError = $_.Exception.Message }
+# Keeping the handle makes ExitCode readable once the emulator has ended; a failure here is not a failed start.
+if ($emu) { try { $null = $emu.Handle } catch { } }
 if (-not $emu) {
     # Windows would not start the program at all: the servers started above must not outlive this failed start.
     $receipt.emulatorExitedByItself = $false
@@ -880,7 +886,7 @@ $receipt.characterTaps = $characterTapCount
 $receipt.startTaps = $startTapCount
 $receipt.emulatorExitedByItself = $emu.HasExited
 if (-not $emu.HasExited) { $script:EmuStoppedByUs = $true; Stop-Process -Id $emu.Id; $emu.WaitForExit(15000) | Out-Null }
-$receipt.emulatorExitCode = if ($emu.HasExited) { $emu.ExitCode } else { $null }
+$receipt.emulatorExitCode = if ($emu.HasExited) { try { $emu.ExitCode } catch { $null } } else { $null }
 Write-D1EmulatorExit
 $receipt.emulatorWindowSeen = $script:EmuWindowSeen
 if ($script:EmuExitInfo) { $receipt.emulatorExit = $script:EmuExitInfo }
