@@ -95,6 +95,10 @@ std::string describeCheck(const CheckResult& c);
 // sku_config, a warning about a text-mode copy of sku_config.txt (shown, never a stop).
 std::string blockingChecksText(const std::vector<CheckResult>& checks);
 
+// True when a failed row never blocks but the player must read it before going on (sku_config only; emulator_config is
+// written by a session start and is not one). Setup then stays open instead of saying "ready" and leaving.
+bool hasWarning(const std::vector<CheckResult>& checks);
+
 // The Setup screen's plain-words name for a check id ("game" -> "Game dump"); an unknown id is returned as is.
 std::string plainCheckLabel(std::string_view id);
 // How many checks passed (`passed` of checks.size()).

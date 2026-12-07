@@ -447,6 +447,10 @@ std::string blockingChecksText(const std::vector<CheckResult>& checks) {
     return out;
 }
 
+bool hasWarning(const std::vector<CheckResult>& checks) {
+    return std::any_of(checks.begin(), checks.end(), [](const CheckResult& c) { return !c.ok && c.id == "sku_config"; });
+}
+
 Offers offersFor(const std::vector<CheckResult>& checks, bool pwshFound) {
     Offers o;
     o.installPwsh = !pwshFound || checkFailed(checks, "pwsh");

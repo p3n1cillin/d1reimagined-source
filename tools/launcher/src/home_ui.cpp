@@ -57,7 +57,10 @@ std::vector<Tile> tilesFor(const HomeModel& m) {
             body = "Checking your setup...";
         } else if (s.state != d1l_wizard::Summary::State::Unknown) {
             tag = std::to_string(s.passed) + " of " + std::to_string(s.total) + " checks";
-            if (s.state == d1l_wizard::Summary::State::Complete) {
+            if (s.state == d1l_wizard::Summary::State::Complete && !s.failed.empty()) {
+                // Ready, with a warning that never blocks (a text-mode copy of sku_config.txt): say so instead of "all passed".
+                body = "You can play, but " + s.failed[0] + " needs a look. Open Setup to read the note.";
+            } else if (s.state == d1l_wizard::Summary::State::Complete) {
                 body = "All " + std::to_string(s.total) + " checks passed. You are ready to play.";
             } else {
                 body = std::to_string(s.passed) + " of " + std::to_string(s.total) + " checks passed.";
