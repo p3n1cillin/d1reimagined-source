@@ -1056,6 +1056,18 @@ async fn managed_full(
     fail_delay: Duration,
     tag: &str,
 ) -> Managed {
+    managed_core(busy_wait, ready_port, host_port, checks, fail_delay, None, tag).await
+}
+
+async fn managed_core(
+    busy_wait: Duration,
+    ready_port: u16,
+    host_port: u16,
+    checks: (Duration, Duration, u32),
+    fail_delay: Duration,
+    session_map: Option<std::path::PathBuf>,
+    tag: &str,
+) -> Managed {
     let log = std::env::temp_dir().join(format!("d1relay-{tag}-{}.txt", std::process::id()));
     let _ = std::fs::remove_file(&log);
     let (launch, stop_cmd) = hook_cmds(&log);
@@ -1081,12 +1093,16 @@ async fn managed_full(
     })
     .unwrap();
     let keys = write_keys(&[("key-a", "alice")]);
-    let state = Arc::new(ServerState::new(
+    let mut state = ServerState::new(
         KeyStore::open(keys).unwrap(),
         Arc::new(Allowlist::standard()),
         Sets::Managed(mgr),
         ServerLimits { max_sessions_per_tester: 4, ..ServerLimits::default() },
-    ));
+    );
+    if let Some(dir) = session_map {
+        state = state.with_session_map(dir);
+    }
+    let state = Arc::new(state);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}/relay/v1", listener.local_addr().unwrap());
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
@@ -1239,7 +1255,15 @@ impl Switch {
     async fn new(up: bool) -> Switch {
         let (l, port) = tcp_listener(TARGET_LAB).await;
         let (tx, mut rx) = tokio::sync::watch::channel(up);
-        let mut l = if up { Some(l) } else { None };
+        // A port that starts down must not stay bound while `wait_state(false)` runs below: a conditional
+        // move would keep `l` alive until the end of this function, and a connect to a listener nobody
+        // accepts from can hang (Linux drops SYNs once the accept queue is full).
+        let mut l = if up {
+            Some(l)
+        } else {
+            drop(l);
+            None
+        };
         tokio::spawn(async move {
             loop {
                 let want = *rx.borrow();
@@ -1267,7 +1291,11 @@ impl Switch {
 
     async fn wait_state(&self, up: bool) {
         for _ in 0..200 {
-            let ok = TcpStream::connect((ip(TARGET_LAB), self.port)).await.is_ok();
+            // bounded: a connect that is never answered counts as "down" instead of hanging the test
+            let ok = matches!(
+                tokio::time::timeout(Duration::from_millis(500), TcpStream::connect((ip(TARGET_LAB), self.port))).await,
+                Ok(Ok(_))
+            );
             if ok == up {
                 return;
             }
@@ -1883,4 +1911,164 @@ async fn admin_flags_must_come_as_a_pair_and_the_token_must_be_long_enough() {
     assert_eq!(o.status.code(), Some(1));
     let err = String::from_utf8_lossy(&o.stderr).to_string();
     assert!(err.contains("at least 32 characters") && !err.contains("short-secret-value"), "{err}");
+}
+
+// ---- session map (--session-map) ----
+
+/// A relay server with a session map folder (created here, as the operator would).
+async fn mapped(tag: &str) -> (Managed, std::path::PathBuf) {
+    let dir = std::env::temp_dir().join(format!("d1relay-map-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let ready_port = {
+        let l = TcpListener::bind((ip(TARGET_LAB), 0)).await.unwrap();
+        l.local_addr().unwrap().port()
+    };
+    tokio::spawn(async move {
+        let l = TcpListener::bind((ip(TARGET_LAB), ready_port)).await.unwrap();
+        loop {
+            let _ = l.accept().await;
+        }
+    });
+    let m = managed_core(
+        Duration::from_secs(5),
+        ready_port,
+        4110,
+        (Duration::from_secs(3600), Duration::from_secs(3), 3),
+        Duration::ZERO,
+        Some(dir.clone()),
+        tag,
+    )
+    .await;
+    (m, dir)
+}
+
+fn map_entry(dir: &std::path::Path, session: &str) -> serde_json::Value {
+    let text = std::fs::read_to_string(dir.join(session)).unwrap_or_else(|e| panic!("no map file for {session}: {e}"));
+    serde_json::from_str(&text).unwrap()
+}
+
+fn sid(ack: &serde_json::Value) -> String {
+    assert_eq!(ack["ok"], true, "{ack}");
+    ack["session"].as_str().unwrap().to_string()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fresh_set_maps_to_its_own_session() {
+    let (m, dir) = mapped("fresh").await;
+    let (_s, _r, a) = hello_ok(&m.url, "orbit").await;
+    let id = sid(&a);
+    let e = map_entry(&dir, &id);
+    assert_eq!(e["log_session"], id.as_str());
+    assert_eq!(e["tester"], "alice");
+    assert_eq!(e["slot"], a["slot"]);
+    let _ = std::fs::remove_file(&m.log);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_reused_set_maps_later_sessions_to_the_first() {
+    let (m, dir) = mapped("reuse").await;
+    let (mut s1, mut r1) = raw_connect(&m.url).await;
+    let first = sid(&raw_hello_full(&mut s1, &mut r1, "key-a", "orbit", "inst-1").await);
+    // other installs, so the first session stays open and the set is reused (twice in a row)
+    let (mut s2, mut r2) = raw_connect(&m.url).await;
+    let second = sid(&raw_hello_full(&mut s2, &mut r2, "key-a", "orbit", "inst-2").await);
+    let (mut s3, mut r3) = raw_connect(&m.url).await;
+    let third = sid(&raw_hello_full(&mut s3, &mut r3, "key-a", "orbit", "inst-3").await);
+    assert_eq!(wait_for_lines(&m.log, 1).await, ["start-orbit-1"], "the set should have been started once");
+    assert_eq!(map_entry(&dir, &first)["log_session"], first.as_str());
+    assert_eq!(map_entry(&dir, &second)["log_session"], first.as_str());
+    assert_eq!(map_entry(&dir, &third)["log_session"], first.as_str());
+    drop((s1, s2, s3, r1, r2, r3));
+    let _ = std::fs::remove_file(&m.log);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restarted_set_maps_to_the_session_that_started_it() {
+    let (m, dir) = mapped("restart").await;
+    let (mut s1, mut r1) = raw_connect(&m.url).await;
+    let first = sid(&raw_hello_full(&mut s1, &mut r1, "key-a", "orbit", "inst-1").await);
+    // the same install switches session: the old session ends and the set is started again
+    let (mut s2, mut r2) = raw_connect(&m.url).await;
+    let second = sid(&raw_hello_full(&mut s2, &mut r2, "key-a", "tower", "inst-1").await);
+    assert_eq!(wait_for_lines(&m.log, 3).await, ["start-orbit-1", "stop-orbit", "start-tower-1"]);
+    assert_eq!(map_entry(&dir, &first)["log_session"], first.as_str());
+    assert_eq!(map_entry(&dir, &second)["log_session"], second.as_str());
+    // a later session on the new set maps to the one that started it, not to the old set's
+    let (mut s3, mut r3) = raw_connect(&m.url).await;
+    let third = sid(&raw_hello_full(&mut s3, &mut r3, "key-a", "tower", "inst-2").await);
+    assert_eq!(map_entry(&dir, &third)["log_session"], second.as_str());
+    drop((s1, s2, s3, r1, r2, r3));
+    let _ = std::fs::remove_file(&m.log);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_the_flag_nothing_is_written() {
+    let dir = std::env::temp_dir().join(format!("d1relay-map-off-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let m = managed(Duration::from_secs(5), Duration::ZERO, "mapoff").await;
+    let (_s, _r, a) = hello_ok(&m.url, "orbit").await;
+    assert_eq!(a["ok"], true, "{a}");
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+    let _ = std::fs::remove_file(&m.log);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_missing_map_folder_does_not_stop_a_session() {
+    let (m, dir) = mapped("missing").await;
+    std::fs::remove_dir_all(&dir).unwrap();
+    let started = std::time::Instant::now();
+    let (_s, _r, a) = hello_ok(&m.url, "orbit").await;
+    assert_eq!(a["ok"], true, "{a}");
+    assert!(started.elapsed() < Duration::from_secs(5), "the failed write delayed the session");
+    assert!(!dir.exists(), "the relay must not create the folder");
+    let _ = std::fs::remove_file(&m.log);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_map_file_holds_three_fields_and_no_key() {
+    let (m, dir) = mapped("fields").await;
+    let (_s, _r, a) = hello_ok(&m.url, "orbit").await;
+    let id = sid(&a);
+    let text = std::fs::read_to_string(dir.join(&id)).unwrap();
+    assert!(text.ends_with('\n') && text.matches('\n').count() == 1, "{text:?}");
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let mut keys: Vec<&String> = v.as_object().unwrap().keys().collect();
+    keys.sort();
+    assert_eq!(keys, ["log_session", "slot", "tester"]);
+    assert!(!text.contains("key-a") && !text.contains("\"i\""), "{text}"); // the key and the install id
+    // no temporary file is left behind
+    let names: Vec<String> =
+        std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name().to_string_lossy().into_owned()).collect();
+    assert_eq!(names, [id]);
+    let _ = std::fs::remove_file(&m.log);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dead_set_restart_maps_to_the_session_that_started_the_new_set() {
+    let dir = std::env::temp_dir().join(format!("d1relay-map-dead-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let ready = Switch::new(true).await;
+    let m = managed_core(Duration::from_secs(2), ready.port, 4110, NEVER, Duration::ZERO, Some(dir.clone()), "mapdead").await;
+    let (s1, r1, a) = hello_ok(&m.url, "orbit").await;
+    let first = sid(&a);
+    close_and_wait(s1, r1).await;
+    ready.set(false).await;
+    let url = m.url.clone();
+    let second = tokio::spawn(async move { hello_ok(&url, "orbit").await });
+    assert_eq!(wait_for_lines(&m.log, 3).await, ["start-orbit-1", "stop-orbit", "start-orbit-1"]);
+    ready.set(true).await;
+    let (_s, _r, a2) = tokio::time::timeout(Duration::from_secs(20), second).await.unwrap().unwrap();
+    let second = sid(&a2);
+    assert_eq!(map_entry(&dir, &first)["log_session"], first.as_str());
+    assert_eq!(map_entry(&dir, &second)["log_session"], second.as_str());
+    let _ = std::fs::remove_file(&m.log);
+    let _ = std::fs::remove_dir_all(&dir);
 }
