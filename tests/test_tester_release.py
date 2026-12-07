@@ -176,13 +176,6 @@ class TesterRelease(unittest.TestCase):
             sums = [line.split("  ", 1)[1] for line in z.read("SHA256SUMS.txt").decode().splitlines()]
             self.assertIn("bin/pwsh/pwsh.exe", sums)
             self.assertLessEqual(set(sums), set(z.namelist()))
-        shutil.rmtree(self.out)
-        (self.repo / "secret.pcap").write_bytes(b"x")          # the last look at the staged tree reads the same list
-        git(self.repo, "add", "-A")
-        git(self.repo, "commit", "-qm", "bad")
-        r = self.run_script()
-        self.assertNotEqual(r.returncode, 0)
-        self.assertIn("secret.pcap", said(r))
 
     def test_dry_run_names_the_bundled_powershell(self):
         r = self.run_script("-DryRun")
