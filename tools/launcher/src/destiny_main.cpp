@@ -982,11 +982,8 @@ void tick() {
         d1l::SessionEnd ended = d1l::SessionEnd::Normal;
         for (const wchar_t* sub : {L"", L"\\boot"}) {
             if (runFolder.empty()) break;
-            std::string out = readFile(runFolder + sub + L"\\relay.log"), err = readFile(runFolder + sub + L"\\relay.err.log");
+            const std::string out = readFile(runFolder + sub + L"\\relay.log"), err = readFile(runFolder + sub + L"\\relay.err.log");
             if (out.empty() && err.empty()) continue;
-            constexpr size_t kTail = 64 * 1024;  // the end of a long log is where the end is
-            if (out.size() > kTail) out.erase(0, out.size() - kTail);
-            if (err.size() > kTail) err.erase(0, err.size() - kTail);
             ended = d1l::sessionEndKind(out, err);
             break;
         }
