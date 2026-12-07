@@ -25,8 +25,15 @@ namespace {
 using d1lw::narrow;
 using d1lw::widen;
 
-std::mutex secretLock;
-std::string rememberedUrl;
+// Leaked on purpose: a report worker that is still running when the launcher quits must not meet a destroyed mutex or string.
+std::mutex& secretLockRef() {
+    static std::mutex* m = new std::mutex;
+    return *m;
+}
+std::string& rememberedUrlRef() {
+    static std::string* url = new std::string;
+    return *url;
+}
 
 struct Handle {
     HINTERNET h = nullptr;
@@ -194,15 +201,15 @@ d1l::RelayAnswer fetchRelay(const std::string& key) {
 }
 
 void rememberRelayUrl(const std::string& url) {
-    std::lock_guard<std::mutex> g(secretLock);
-    rememberedUrl = url;
+    std::lock_guard<std::mutex> g(secretLockRef());
+    rememberedUrlRef() = url;
 }
 
 std::vector<std::string> secretsForRedaction() {
     std::vector<std::string> out;
     {
-        std::lock_guard<std::mutex> g(secretLock);
-        if (!rememberedUrl.empty()) out.push_back(rememberedUrl);
+        std::lock_guard<std::mutex> g(secretLockRef());
+        if (!rememberedUrlRef().empty()) out.push_back(rememberedUrlRef());
     }
     std::string key = loadKey();
     if (!key.empty()) out.push_back(key);

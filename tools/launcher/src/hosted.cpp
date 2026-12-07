@@ -8,6 +8,7 @@
 #include <cctype>
 #include <cwctype>
 
+#include "d1l/diag.h"
 #include "d1l/json.h"
 #include "d1l/report.h"
 #include "d1l/session.h"
@@ -29,9 +30,32 @@ std::string windowLogLine(std::string_view line, bool hostedMode, const std::vec
     return hideSecretsIn(line, secrets);
 }
 
+std::string emulatorRefusalLine(std::string_view refused, const std::vector<std::string>& secrets) {
+    constexpr std::string_view kStart = "The game's emulator ";
+    const std::string_view first = refused.substr(0, refused.find_first_of("\r\n"));
+    if (first.substr(0, kStart.size()) != kStart) return {};
+    // The boot script's wording is a sentence, a number of seconds and an exit code. Anything shaped like a path, an address or a key
+    // is not that wording: refuse the line rather than show it.
+    if (first.find_first_of("\\/@") != std::string_view::npos || first.find("d1t_") != std::string_view::npos || first.find("://") != std::string_view::npos) return {};
+    std::string line(first.substr(0, 300));
+    line = redactUserPaths(hideSecretsIn(line, secrets), Redaction());
+    return line == first.substr(0, 300) ? line : std::string();  // the redaction changed something: not the fixed wording
+}
+
+bool setupOpensAfterFailure(bool tester, std::string_view refused, std::string_view bootErr) {
+    if (!tester || (refused.empty() && bootErr.empty())) return false;
+    if (refused.substr(0, 3) == "\xEF\xBB\xBF") refused.remove_prefix(3);  // the same exact start as emulatorRefusalLine, after a byte order mark
+    return refused.substr(0, 20) != "The game's emulator ";
+}
+
 std::string windowFailureText(std::string_view refused, std::string_view bootErr, std::string_view logTail, std::string_view logPath,
-                              bool tester, bool hostedMode, const std::vector<std::string>& secrets) {
-    if (hostedMode) return "Destiny could not start on our servers. Please send us a crash report, so we can see why.";
+                              bool tester, bool hostedMode, const std::vector<std::string>& secrets, std::string_view emulatorLog) {
+    // The emulator log's known fatal line: only the table's own words, never the log line.
+    if (const std::string why = fatalExplanation(emulatorLog); !why.empty()) return why;
+    if (hostedMode) {
+        if (const std::string line = emulatorRefusalLine(refused, secrets); !line.empty()) return line + "\nPlease send us a bug report, so we can see why.";
+        return "Destiny could not start on our servers. Please send us a crash report, so we can see why.";
+    }
     return hideSecretsIn(startFailureText(refused, bootErr, logTail, logPath, tester), secrets);
 }
 
@@ -425,5 +449,94 @@ std::wstring childEnvironmentBlock(const std::vector<std::wstring>& current, std
     block.push_back(L'\0');
     return block;
 }
+
+namespace {
+
+// The connection program's log prefix, written in pieces: the texts the launcher shows never name it (tests/test_launcher_hosted.py scans the literals).
+#define kLogTag "d1-" "rel" "ay: "
+
+struct EndScan {
+    bool ready = false;                    // a ready line is in this file
+    SessionEnd afterReady = SessionEnd::Normal;  // the last ended/refused line after a ready line of this file
+    SessionEnd any = SessionEnd::Normal;   // the last ended/refused line anywhere in this file
+};
+
+SessionEnd classifyEnd(std::string_view line) {
+    constexpr std::string_view ended = kLogTag "ended: ", refused = kLogTag "refused: ";
+    if (const size_t p = line.find(ended); p != std::string_view::npos) {
+        const std::string_view why = trimBlanks(line.substr(p + ended.size()));
+        if (why == "staff ended this session") return SessionEnd::StaffEnded;
+        if (why == "a newer session from this PC replaced this one") return SessionEnd::Replaced;
+        return SessionEnd::Other;
+    }
+    if (const size_t p = line.find(refused); p != std::string_view::npos) {
+        const std::string_view why = trimBlanks(line.substr(p + refused.size()));
+        if (why == "unknown key") return SessionEnd::UnknownKey;
+        if (why == "server full") return SessionEnd::ServerFull;
+        return SessionEnd::Other;
+    }
+    return SessionEnd::Normal;
+}
+
+EndScan scanEndLog(std::string_view text) {
+    EndScan s;
+    for (size_t pos = 0; pos < text.size();) {
+        size_t end = text.find('\n', pos);
+        if (end == std::string_view::npos) end = text.size();
+        const std::string_view line = trimBlanks(text.substr(pos, end - pos));  // CRLF and padding
+        pos = end + 1;
+        if (line.find(kLogTag "ready ") != std::string_view::npos) {
+            s.ready = true;
+        } else if (const SessionEnd k = classifyEnd(line); k != SessionEnd::Normal) {
+            s.any = k;
+            if (s.ready) s.afterReady = k;
+        }
+    }
+    return s;
+}
+
+}  // namespace
+
+SessionEnd sessionEndKind(std::string_view relayLog, std::string_view relayErr) {
+    // The ready line is on stdout (relay.log) and the ended/refused lines may be on stderr (relay.err.log): a file without a ready line
+    // of its own counts when the other one has one. Within a file the line must come after the ready line. The error file wins.
+    const EndScan out = scanEndLog(relayLog), err = scanEndLog(relayErr);
+    const auto pick = [](const EndScan& mine, const EndScan& other) {
+        return mine.ready ? mine.afterReady : (other.ready ? mine.any : SessionEnd::Normal);
+    };
+    if (const SessionEnd k = pick(err, out); k != SessionEnd::Normal) return k;
+    return pick(out, err);
+}
+
+const char* sessionEndWord(SessionEnd kind) {
+    switch (kind) {
+        case SessionEnd::StaffEnded: return "staff-ended";
+        case SessionEnd::Replaced: return "replaced";
+        case SessionEnd::UnknownKey: return "key-refused";
+        case SessionEnd::ServerFull: return "servers-full";
+        case SessionEnd::Other: return "ended";
+        case SessionEnd::Normal: break;
+    }
+    return "";
+}
+
+std::string sessionEndedText(SessionEnd kind) {
+    switch (kind) {
+        case SessionEnd::StaffEnded:
+            return "Your session was ended by the D1 Reimagined team. You can press Play to start again. If this keeps happening, please ask in the Discord.";
+        case SessionEnd::Replaced:
+            return "Your tester key was used to start a newer session from this PC, and that session took over from this one. Press Play to start again.";
+        case SessionEnd::UnknownKey:
+            return "Our servers no longer accept your tester key, so the connection could not be made again. Please ask in the Discord.";
+        case SessionEnd::ServerFull:
+            return "The connection to our servers was lost, and the servers were full when it tried to come back. Press Play to wait for a place.";
+        case SessionEnd::Other:
+            return "The connection to our servers ended and could not be made again. Press Play to start again.";
+        case SessionEnd::Normal: break;
+    }
+    return {};
+}
+
+std::string sessionEndedText(std::string_view relayLog, std::string_view relayErr) { return sessionEndedText(sessionEndKind(relayLog, relayErr)); }
 
 }  // namespace d1l

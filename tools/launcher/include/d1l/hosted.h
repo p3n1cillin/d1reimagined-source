@@ -110,10 +110,31 @@ std::wstring childEnvironmentBlock(const std::vector<std::wstring>& current, std
 // --- text from the script's output that a window shows ------------------------------------------------------------------------
 // The start screen's last log line: nothing in hosted mode (the caller shows its own words), the line with the secrets hidden otherwise.
 std::string windowLogLine(std::string_view line, bool hostedMode, const std::vector<std::string>& secrets);
-// The start-failure dialog: in hosted mode one plain sentence and no log text; otherwise startFailureText with the secrets hidden.
+// The boot script's refusal line "The game's emulator ...", fit to show; "" for any other refusal.
+std::string emulatorRefusalLine(std::string_view refused, const std::vector<std::string>& secrets);
+// After a failed start in tester mode the Setup screen opens behind the dialog when the boot left a refusal (`refused`, boot-refused.txt) or
+// an error (`bootErr`), except when the refusal starts "The game's emulator ": the emulator ended, and Setup is not the problem.
+bool setupOpensAfterFailure(bool tester, std::string_view refused, std::string_view bootErr);
+// The start-failure dialog. First, when `emulatorLog` (the emulator log of this run, may be empty) has a known fatal line (d1l::fatalExplanation),
+// that table's explanation alone, never the log line, in either mode. Else in hosted mode: the first line of `refused` when it begins "The game's
+// emulator " (the boot script's fixed wording; hidden secrets, 300 characters at most, refused if it holds a path, address or key) and a sentence
+// asking for a bug report, or else one plain sentence and no log text; otherwise startFailureText with the secrets hidden.
 std::string windowFailureText(std::string_view refused, std::string_view bootErr, std::string_view logTail, std::string_view logPath,
-                              bool tester, bool hostedMode, const std::vector<std::string>& secrets);
+                              bool tester, bool hostedMode, const std::vector<std::string>& secrets, std::string_view emulatorLog = {});
 // The dry-run problem lines of the preflight dialog: secrets hidden; in hosted mode also without a line that names the servers.
 std::string windowProblemLines(std::string_view lines, bool hostedMode, const std::vector<std::string>& secrets);
+
+// --- why a session on our servers ended -------------------------------------------------------------------------------------
+// After the game closed: what the connection program (d1-relay) wrote to relay.log and relay.err.log says whether the servers ended
+// the session for good. The outcome is the last "d1-relay: ended: ..." or "d1-relay: refused: ..." line that comes after a
+// "d1-relay: ready ..." line (a refusal before any ready line is a failed start, which has its own dialogs). No such line: a normal end.
+// Only fixed words are ever shown: nothing from the logs is echoed.
+enum class SessionEnd { Normal, StaffEnded, Replaced, UnknownKey, ServerFull, Other };
+SessionEnd sessionEndKind(std::string_view relayLog, std::string_view relayErr);
+// A fixed word for the launcher's event log ("" for Normal).
+const char* sessionEndWord(SessionEnd kind);
+// The dialog text for the player ("" for Normal).
+std::string sessionEndedText(SessionEnd kind);
+std::string sessionEndedText(std::string_view relayLog, std::string_view relayErr);
 
 }  // namespace d1l

@@ -3,10 +3,12 @@
 //
 // Unit tests for the first-run setup logic (d1l/setup.h): dump-folder pick, paths.json merge, check lines.
 // Uses empty stand-in files in a temporary folder; no game files. Run: build.ps1 -Test
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <vector>
 
 #include "d1l/json.h"
 #include "d1l/setup.h"
@@ -438,6 +440,93 @@ int main() {
         EXPECT(lowDiskWarning(0, "").find("data folder") != std::string::npos);
     }
 
+
+    // Network setup note: plain words per exit code, from the setup's own log.
+    {
+        const std::string stamp = "2026-12-07T09:05:03 ";
+        const std::string log = stamp + "Adding the address\n" + stamp + "The network setup failed in this step: write the hosts redirects\n" +
+                                stamp + "Reason: Access to the path is denied.\n";
+        const NetworkFailure f = parseNetworkSetupLog(log);
+        EXPECT(f.step == "write the hosts redirects" && f.reason == "Access to the path is denied.");
+        // The last failure wins; a reason belongs to the step before it.
+        const std::string two = log + stamp + "The network setup failed in this step: add the firewall rule\n";
+        EXPECT(parseNetworkSetupLog(two).step == "add the firewall rule" && parseNetworkSetupLog(two).reason.empty());
+        // UTF-8 BOM, CRLF lines, lines without a time stamp.
+        const std::string bom = "\xEF\xBB\xBF" "The network setup failed in this step: make the address\r\nReason: no adapter\r\n";
+        EXPECT(parseNetworkSetupLog(bom).step == "make the address" && parseNetworkSetupLog(bom).reason == "no adapter");
+        EXPECT(parseNetworkSetupLog("").step.empty() && parseNetworkSetupLog("nothing useful\n").step.empty());
+
+        const std::string n3 = networkSetupNote(3, log, true);
+        EXPECT(n3.find("The network setup stopped at: write the hosts redirects.") != std::string::npos);
+        EXPECT(n3.find("Reason: Access to the path is denied.") != std::string::npos);
+        EXPECT(n3.find("antivirus") != std::string::npos);
+        EXPECT(n3.find("\"Save bug report\"") != std::string::npos && n3.size() > 12 && n3.substr(n3.size() - 14) == " [exit code 3]");
+        EXPECT(networkSetupNote(3, two, true).find("antivirus") == std::string::npos);
+        EXPECT(networkSetupNote(3, bom, true).find("stopped at: make the address.") != std::string::npos);
+        // No log, or a log from an earlier setup: no step is claimed.
+        for (const std::string& n : {networkSetupNote(3, "", true), networkSetupNote(3, log, false)}) {
+            EXPECT(n.find("A step of the network setup did not work.") == 0 && n.find("stopped at") == std::string::npos);
+            EXPECT(n.find("[exit code 3]") != std::string::npos && n.find("Save bug report") != std::string::npos);
+        }
+        EXPECT(networkSetupNote(1, "", false).find("administrator") != std::string::npos && networkSetupNote(1, "", false).find("[exit code 1]") != std::string::npos);
+        EXPECT(networkSetupNote(2, "", false).find("restart") != std::string::npos && networkSetupNote(2, "", false).find("[exit code 2]") != std::string::npos);
+        EXPECT(networkSetupNote(4, "", false).find("firewall rules") != std::string::npos && networkSetupNote(4, "", false).find("[exit code 4]") != std::string::npos);
+        EXPECT(networkSetupNote(9, log, true) == "The network setup ended with exit code 9.");
+    }
+
+    // Where the network setup's logs may be: every place D1Paths.ps1 could resolve Staging to, then the temp folder. Made-up folders.
+    {
+        using V = std::vector<std::string>;
+        const auto has = [](const V& v, const std::string& s) { return std::find(v.begin(), v.end(), s) != v.end(); };
+        // What a real install's paths.json holds (root, game, server_bin, shadps4; no workspace, no staging), moved or not.
+        StagingInputs real;
+        real.cfgRoot = "X:\\sample-data";
+        real.pathsJsonFolder = "X:\\sample-config\\d1reimagined";
+        real.defaultRoot = "X:\\sample-default";
+        real.tempFolder = "X:\\sample-temp";
+        const V r = networkSetupLogFolders(real);
+        EXPECT(has(r, "X:\\sample-data\\d1preservation-main\\cfw-staging"));  // what the script uses with a root set
+        EXPECT(has(r, "X:\\sample-config\\d1reimagined\\staging"));          // tester mode without a root
+        EXPECT(has(r, "X:\\sample-default\\d1preservation-main\\cfw-staging") && r.back() == "X:\\sample-temp");
+        // An explicit staging key and D1_STAGING.
+        StagingInputs s = real;
+        s.cfgStaging = "X:\\cfg-staging";
+        s.envStaging = "X:\\env-staging";
+        const V sv = networkSetupLogFolders(s);
+        EXPECT(sv[0] == "X:\\env-staging" && has(sv, "X:\\cfg-staging"));
+        // A workspace only (file and environment), a root with a trailing separator.
+        StagingInputs w;
+        w.cfgWorkspace = "X:\\cfg-work";
+        w.envWorkspace = "X:\\env-work\\\\";
+        w.envRoot = "X:\\env-root\\\\";
+        w.tempFolder = "X:\\sample-temp";
+        const V wv = networkSetupLogFolders(w);
+        EXPECT(has(wv, "X:\\cfg-work\\cfw-staging") && has(wv, "X:\\env-work\\cfw-staging") && has(wv, "X:\\env-root\\d1preservation-main\\cfw-staging"));
+        // Neither: only the default root's folder and TEMP. D1_PATHS_CONFIG decides pathsJsonFolder (the caller passes that file's folder).
+        StagingInputs n;
+        n.defaultRoot = "X:\\sample-default";
+        n.tempFolder = "X:\\sample-temp";
+        EXPECT((networkSetupLogFolders(n) == V{"X:\\sample-default\\d1preservation-main\\cfw-staging", "X:\\sample-temp"}));
+        StagingInputs moved = n;
+        moved.pathsJsonFolder = "X:\\moved-config";
+        EXPECT(has(networkSetupLogFolders(moved), "X:\\moved-config\\staging"));
+        // No duplicates, and nothing empty.
+        StagingInputs d;
+        d.envStaging = "X:\\sample-temp";
+        d.tempFolder = "X:\\sample-temp\\\\";
+        EXPECT(networkSetupLogFolders(d).size() == 1);
+        EXPECT(networkSetupLogFolders(StagingInputs{}).empty());
+    }
+    // Exit codes 1, 2 and 4: both causes of 2, the retry and the report advice.
+    {
+        const std::string byHand = "2026-12-07T09:05:03 Could not add the adapter automatically: access denied\n";
+        EXPECT(networkSetupNote(2, byHand, true).find("by hand") != std::string::npos && networkSetupNote(2, byHand, true).find("[exit code 2]") != std::string::npos);
+        const std::string plain = networkSetupNote(2, byHand, false);  // an old log says nothing about this run
+        EXPECT(plain.find("Restart the PC") != std::string::npos && plain.find("numbered steps") != std::string::npos);
+        EXPECT(networkSetupNote(2, "", true).find("numbered steps") != std::string::npos);
+        EXPECT(networkSetupNote(1, "", false).find("could not start") != std::string::npos);
+        EXPECT(networkSetupNote(4, "", false).find("Save bug report") != std::string::npos);
+    }
     fs::remove_all(tmp);
     if (failures) {
         std::fprintf(stderr, "%d failure(s)\n", failures);

@@ -375,6 +375,55 @@ int main() {
         EXPECT(windowProblemLines("", true, secrets).empty());
     }
 
+    // --- why a session on our servers ended: the last ended/refused line after a ready line; nothing else is shown.
+    {
+        const std::string ready = "d1-relay: ready session=s-1 slot=2\n";
+        const std::string staff = "d1-relay: ended: staff ended this session\n";
+        const std::string newer = "d1-relay: ended: a newer session from this PC replaced this one\n";
+        EXPECT(sessionEndedText("", "").empty());
+        EXPECT(sessionEndedText(ready, "").empty());  // a normal end
+        EXPECT(sessionEndKind(ready + staff, "") == SessionEnd::StaffEnded);
+        EXPECT(has(sessionEndedText(ready + staff, ""), "D1 Reimagined team") && has(sessionEndedText(ready + staff, ""), "press Play"));
+        EXPECT(has(sessionEndedText(ready + staff, ""), "Discord"));
+        EXPECT(sessionEndKind(ready + newer, "") == SessionEnd::Replaced);
+        EXPECT(has(sessionEndedText(ready + newer, ""), "newer session from this PC"));
+        EXPECT(sessionEndKind(ready + "d1-relay: refused: unknown key\n", "") == SessionEnd::UnknownKey);
+        EXPECT(has(sessionEndedText(SessionEnd::UnknownKey), "no longer accept your tester key") && has(sessionEndedText(SessionEnd::UnknownKey), "Discord"));
+        EXPECT(sessionEndKind(ready + "d1-relay: reconnecting\n" + "d1-relay: refused: server full\n", "") == SessionEnd::ServerFull);
+        EXPECT(has(sessionEndedText(SessionEnd::ServerFull), "were full") && has(sessionEndedText(SessionEnd::ServerFull), "wait for a place"));
+        EXPECT(sessionEndKind(ready + "d1-relay: refused: something else\n", "") == SessionEnd::Other);
+        EXPECT(sessionEndKind(ready + "d1-relay: ended: some new reason\n", "") == SessionEnd::Other);
+        EXPECT(has(sessionEndedText(SessionEnd::Other), "could not be made again"));
+        // CRLF lines and padding.
+        EXPECT(sessionEndKind("d1-relay: ready session=s-1 slot=2\r\nd1-relay: ended: staff ended this session\r\n", "") == SessionEnd::StaffEnded);
+        EXPECT(sessionEndKind("  d1-relay: ready session=s-1 slot=2  \r\n  d1-relay: refused: server full \r\n", "") == SessionEnd::ServerFull);
+        // A refusal before any ready line is a failed start, not a session that ended.
+        EXPECT(sessionEndedText("d1-relay: refused: unknown key\n", "").empty());
+        EXPECT(sessionEndedText("", "d1-relay: refused: unknown key\n").empty());
+        EXPECT(sessionEndedText("d1-relay: refused: server full\n" + ready, "").empty());
+        // Reconnecting, ready again, then a normal end.
+        EXPECT(sessionEndedText(ready + "d1-relay: reconnecting\n" + ready, "").empty());
+        EXPECT(sessionEndedText(ready + "d1-relay: reconnecting\n" + ready, "some other stderr text\n").empty());
+        // The ended line in either file: ready is on stdout, the end may be on stderr, and the other way round.
+        EXPECT(sessionEndKind(ready, staff) == SessionEnd::StaffEnded);
+        EXPECT(sessionEndKind("", ready + newer) == SessionEnd::Replaced);
+        EXPECT(sessionEndKind(staff, "") == SessionEnd::Normal);
+        EXPECT(sessionEndKind(ready, "d1-relay: refused: server full\n") == SessionEnd::ServerFull);
+        EXPECT(sessionEndKind(ready + "d1-relay: refused: server full\n", staff) == SessionEnd::StaffEnded);  // the error file wins
+        EXPECT(sessionEndedText("d1-relay: cannot bind 127.0.0.1:1: in use\n", "").empty());
+        // The words used for the event log are fixed; and no text names the servers' machinery or echoes the log.
+        EXPECT(std::string(sessionEndWord(SessionEnd::Normal)).empty());
+        for (const SessionEnd k : {SessionEnd::StaffEnded, SessionEnd::Replaced, SessionEnd::UnknownKey, SessionEnd::ServerFull, SessionEnd::Other}) {
+            const std::string t = sessionEndedText(k);
+            std::string low = t;
+            for (char& c : low) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+            EXPECT(!t.empty() && !std::string(sessionEndWord(k)).empty());
+            EXPECT(low.find("relay") == std::string::npos && low.find("vps") == std::string::npos && low.find("hosted") == std::string::npos);
+        }
+        const std::string hostile = sessionEndedText(ready + "d1-relay: refused: SECRET-REASON-TEXT vps hosted\n", "");
+        EXPECT(hostile == sessionEndedText(SessionEnd::Other) && !has(hostile, "SECRET-REASON-TEXT"));
+    }
+
     if (failures) {
         std::fprintf(stderr, "%d failure(s)\n", failures);
         return 1;
