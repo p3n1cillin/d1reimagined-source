@@ -231,13 +231,27 @@ std::string parseReportId(std::string_view body) {
     if (!Json::parse(body, j, err) || !j.isObject()) return {};
     const Json* id = j.find("id");
     if (!id || !id->isString()) return {};
-    const std::string& s = id->asString();
-    if (s.size() < 3 || s.size() > 40 || s.rfind("R-", 0) != 0) return {};
-    for (std::size_t i = 2; i < s.size(); ++i) {
-        const unsigned char c = static_cast<unsigned char>(s[i]);
-        if (!std::isalnum(c)) return {};
+    std::string out;
+    for (const char ch : id->asString()) {
+        const unsigned char c = static_cast<unsigned char>(ch);
+        if (c > 0x20 && c < 0x7F && out.size() < 64) out.push_back(ch);  // printable ASCII, no spaces; cut at 64
     }
-    return s;
+    return out;
+}
+
+ReportMeta redactMeta(ReportMeta m, const Redaction& what) {
+    const auto clean = [&](std::string& v) { v = redactUserPaths(v, what); };
+    clean(m.launcherVersion);
+    clean(m.release);
+    clean(m.emulatorRev);
+    clean(m.os);
+    clean(m.cpu);
+    clean(m.gpu);
+    clean(m.description);
+    for (std::optional<std::string>* o : {&m.activity, &m.contact, &m.relaySession}) {
+        if (*o) clean(**o);
+    }
+    return m;
 }
 
 PendingStep pendingAfterAttempt(int before, SendOutcome o) {

@@ -40,6 +40,9 @@ struct ReportMeta {
 std::string truncateChars(std::string_view text, std::size_t maxChars);
 // The meta JSON, compact, keys in the contract's order, "schema":1. An unknown kind is sent as "bug".
 std::string buildMetaJson(const ReportMeta& meta);
+// `meta` with every free-text field (version, release, emulator rev, os, cpu, gpu, activity, description, contact, relay session) passed
+// through redactUserPaths, so what is sent hides user folders and the PC name as the dialog says.
+ReportMeta redactMeta(ReportMeta meta, const Redaction& what);
 // "YYYY-MM-DDTHH:MM:SSZ".
 std::string formatIsoUtc(int year, int month, int day, int hour, int minute, int second);
 // A UUIDv4 text (lowercase, 8-4-4-4-12) from 16 random bytes: sets the version and variant bits.
@@ -86,7 +89,8 @@ SendOutcome outcomeFromStatus(int httpStatus);
 bool outcomeRetryable(SendOutcome o);
 // The line shown to the player. `serverError` is the "error" text of a 400 response ("" when none).
 std::string outcomeText(SendOutcome o, std::string_view serverError);
-// {"id":"R-xxxxxxxx"} -> the id; "" when the answer is not that.
+// {"id":"..."} -> the id as shown to the player: printable ASCII only, at most 64 characters; "" when the answer has none. A 201 is
+// a success whatever the body says (the server's format is "R-" + 8 characters, but nothing depends on it).
 std::string parseReportId(std::string_view responseBody);
 
 // What to do with a pending report after one more attempt (the attempt count is of attempts already made).

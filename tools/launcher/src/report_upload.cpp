@@ -178,6 +178,8 @@ int httpPost(const std::wstring& url, const std::wstring& contentType, const std
     if (!connect.h) return 0;
     Handle request(WinHttpOpenRequest(connect.h, L"POST", path.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE));
     if (!request.h) return 0;
+    DWORD noRedirects = WINHTTP_DISABLE_REDIRECTS;  // a 3xx is an answer we do not follow (and do not retry)
+    if (!WinHttpSetOption(request.h, WINHTTP_OPTION_DISABLE_FEATURE, &noRedirects, sizeof noRedirects)) return 0;
     const std::wstring header = L"Content-Type: " + contentType;
     if (body.size() > 0xFFFFFFF0u) return 0;
     if (!WinHttpSendRequest(request.h, header.c_str(), static_cast<DWORD>(-1), WINHTTP_NO_REQUEST_DATA, 0, static_cast<DWORD>(body.size()), 0)) return 0;
@@ -206,11 +208,16 @@ int httpPost(const std::wstring& url, const std::wstring& contentType, const std
 Result sendOnce(const std::string& metaJson, const std::string& zipName, const std::string& zipBytes) {
     Result r;
     std::string boundary, body;
-    for (int i = 0; i < 4; ++i) {  // a boundary that does not occur in the body (a collision is not expected)
+    bool unique = false;
+    for (int i = 0; i < 16 && !unique; ++i) {  // a boundary that occurs nowhere in the body
         std::array<std::uint8_t, 16> rnd{};
         if (!randomBytes(rnd)) return r;
         boundary = d1l::boundaryFromBytes(rnd);
-        if (zipBytes.find(boundary) == std::string::npos && metaJson.find(boundary) == std::string::npos) break;
+        unique = zipBytes.find(boundary) == std::string::npos && metaJson.find(boundary) == std::string::npos;
+    }
+    if (!unique) {
+        r.outcome = d1l::SendOutcome::Other;
+        return r;
     }
     body = d1l::buildReportRequest(boundary, metaJson, zipName, zipBytes);
     if (body.size() > d1l::kReportMaxBytes) {
@@ -221,8 +228,7 @@ Result sendOnce(const std::string& metaJson, const std::string& zipName, const s
     const int status = httpPost(widen(d1l::kReportEndpoint), widen(d1l::multipartContentType(boundary)), body, response);
     r.outcome = d1l::outcomeFromStatus(status);
     if (r.outcome == d1l::SendOutcome::Created) {
-        r.id = d1l::parseReportId(response);
-        if (r.id.empty()) r.outcome = d1l::SendOutcome::Other;
+        r.id = d1l::parseReportId(response);  // may be empty: a 201 is still a sent report
     } else if (r.outcome == d1l::SendOutcome::BadRequest) {
         d1l::Json j;
         std::string err;
@@ -240,8 +246,8 @@ fs::path pendingDir() {
     return base.empty() ? fs::path() : fs::path(base) / L"pending-reports";
 }
 
-// Keeps a report for later: <stem>.zip, <stem>.json (written last: it marks the report as complete) and <stem>.state.
-bool savePending(const std::string& metaJson, const std::string& zipBytes) {
+// Keeps a report for later, with the attempts already made (1: the Send that failed; the cap of 3 counts it). <stem>.zip, <stem>.json (written last: it marks the report as complete) and <stem>.state.
+bool savePending(const std::string& metaJson, const std::string& zipBytes, int attempts) {
     const fs::path dir = pendingDir();
     std::array<std::uint8_t, 16> rnd{};
     if (dir.empty() || !randomBytes(rnd)) return false;
@@ -249,7 +255,7 @@ bool savePending(const std::string& metaJson, const std::string& zipBytes) {
     stem.erase(std::remove(stem.begin(), stem.end(), '-'), stem.end());
     d1lw::makeDirs(dir.wstring());
     const std::wstring base = (dir / widen(stem)).wstring();
-    return d1lw::writeFile(base + L".zip", zipBytes) && d1lw::writeFile(base + L".state", d1l::writePendingState(0)) && d1lw::writeFile(base + L".json", metaJson);
+    return d1lw::writeFile(base + L".zip", zipBytes) && d1lw::writeFile(base + L".state", d1l::writePendingState(attempts)) && d1lw::writeFile(base + L".json", metaJson);
 }
 
 void removePending(const fs::path& base) {
@@ -280,12 +286,18 @@ void retryPending(HWND notify) {
             ++rejected;
             continue;
         }
+        // The count goes to disk before the send: a crash or a full disk cannot make a report retry for ever.
+        if (before >= d1l::kPendingMaxAttempts || !d1lw::writeFile(base.wstring() + L".state", d1l::writePendingState(before + 1))) {
+            removePending(base);
+            ++gaveUp;
+            continue;
+        }
         const std::string stem = narrow(base.filename().wstring());
         const Result r = sendOnce(meta, "D1Reimagined-report-" + stem.substr(0, 8) + ".zip", zip);
         const d1l::PendingStep step = d1l::pendingAfterAttempt(before, r.outcome);
         switch (step.action) {
         case d1l::PendingAction::Sent: removePending(base); break;
-        case d1l::PendingAction::Keep: d1lw::writeFile(base.wstring() + L".state", d1l::writePendingState(step.attempts)); break;
+        case d1l::PendingAction::Keep: break;  // its count (before + 1) is already written
         case d1l::PendingAction::DropRejected: removePending(base); ++rejected; break;
         case d1l::PendingAction::DropGaveUp: removePending(base); ++gaveUp; break;
         }
@@ -339,13 +351,13 @@ std::string sizeText(size_t n) {
     return std::to_string(n) + " B";
 }
 
-// The meta for what is typed now.
+// The meta for what is typed now, every text in it redacted like the logs.
 std::string currentMetaJson() {
     d1l::ReportMeta m = s.meta;
     m.description = s.description;
     const std::string c = trimmed(s.contact);
     if (!c.empty()) m.contact = c;
-    return d1l::buildMetaJson(m);
+    return d1l::buildMetaJson(d1l::redactMeta(std::move(m), d1_report::thisPcRedaction()));  // typed text too: user folders and the PC name never leave
 }
 
 void beginSend() {
@@ -366,13 +378,13 @@ void finishSend(const Result& r) {
     s.savedForLater = false;
     s.copied = false;
     if (r.outcome == d1l::SendOutcome::Created) {
-        s.reportId = r.id;
+        s.reportId = r.id;  // "" when the server returned none
         s.phase = Phase::Sent;
         return;
     }
     s.message = d1l::outcomeText(r.outcome, r.serverError);
     if (r.outcome == d1l::SendOutcome::RateLimited) {  // keep it pending: the next start tries again
-        if (savePending(s.metaJson, s.zipBytes)) {
+        if (savePending(s.metaJson, s.zipBytes, 1)) {
             s.savedForLater = true;
             s.message += " The report was saved, and Destiny tries again the next time it starts.";
         }
@@ -441,17 +453,15 @@ void open(const Inputs& in, const char* kind) {
         s.zipName = "D1Reimagined-report-" + stampLocal() + ".zip";
     }
 
-    // The facts of this PC go through the same redaction as the logs.
-    const d1l::Redaction hide = d1_report::thisPcRedaction();
-    const auto clean = [&](const std::string& v) { return d1l::redactUserPaths(v, hide); };
+    // The facts of this PC; the whole meta is redacted when it is built for sending (currentMetaJson).
     const d1l::ReleaseFacts facts = d1l::parseReleaseText(d1lw::readFile(in.root + L"\\RELEASE.txt"));
     s.meta.kind = s.kind;
     s.meta.launcherVersion = D1L_VERSION;
     s.meta.release = facts.version;
     s.meta.emulatorRev = facts.emulatorRev;
-    s.meta.os = clean(osText());
-    s.meta.cpu = clean(cpuText());
-    s.meta.gpu = clean(gpuText());
+    s.meta.os = osText();
+    s.meta.cpu = cpuText();
+    s.meta.gpu = gpuText();
     s.meta.ramGb = ramGb();
     s.meta.activity = lastActivity();
     s.meta.occurredAt = nowIsoUtc();
@@ -549,20 +559,24 @@ bool draw(ImVec2 size) {
         } else if (s.phase == Phase::Sent) {
             drawBadge(dl, ImVec2(cx, cy), S(22), Badge::Ok);
             drawTextCentre(dl, fonts.sg700, ds::heading, ImVec2(cx, cy + S(56)), colour::text, "The report was sent.");
-            drawTextCentre(dl, fonts.inter400, ds::bodySm, ImVec2(cx, cy + S(92)), colour::muted, "Your report id");
-            drawTextCentre(dl, fonts.sg700, 34, ImVec2(cx, cy + S(130)), colour::gold, s.reportId.c_str());
-            if (button("##copyid", ImVec2(cx - S(80), cy + S(166)), ImVec2(S(160), S(ds::compact)), s.copied ? "Copied" : "Copy", ButtonKind::Outline, true,
-                       s.copied ? Icon::Check : Icon::None).pressed) {
-                ImGui::SetClipboardText(s.reportId.c_str());
-                s.copied = true;
+            if (s.reportId.empty()) {
+                drawTextCentre(dl, fonts.inter400, ds::body, ImVec2(cx, cy + S(100)), colour::secondary, "Sent (no id returned).");
+            } else {
+                drawTextCentre(dl, fonts.inter400, ds::bodySm, ImVec2(cx, cy + S(92)), colour::muted, "Your report id");
+                drawTextCentre(dl, fonts.sg700, 34, ImVec2(cx, cy + S(130)), colour::gold, s.reportId.c_str());
+                if (button("##copyid", ImVec2(cx - S(80), cy + S(166)), ImVec2(S(160), S(ds::compact)), s.copied ? "Copied" : "Copy", ButtonKind::Outline, true,
+                           s.copied ? Icon::Check : Icon::None).pressed) {
+                    ImGui::SetClipboardText(s.reportId.c_str());
+                    s.copied = true;
+                }
+                drawParagraph(dl, fonts.inter400, ds::caption, ImVec2(cx, cy + S(222)), colour::muted,
+                              "Keep this id. Reports are kept for 90 days; quote the id to have one deleted.", wrap, Align::Centre, 1.45f);
             }
-            drawParagraph(dl, fonts.inter400, ds::caption, ImVec2(cx, cy + S(222)), colour::muted,
-                          "Keep this id. Reports are kept for 90 days; quote the id to have one deleted.", wrap, Align::Centre, 1.45f);
         } else if (s.phase == Phase::Queued) {
             drawBadge(dl, ImVec2(cx, cy), S(22), Badge::Ok);
             drawTextCentre(dl, fonts.sg700, ds::heading, ImVec2(cx, cy + S(56)), colour::text, "The report is saved.");
             drawParagraph(dl, fonts.inter400, ds::body, ImVec2(cx, cy + S(86)), colour::secondary,
-                          "Destiny tries to send it the next time it starts, up to 3 times, and then deletes it. It is sent to nobody before that.", wrap,
+                          "Destiny tries to send it again the next time it starts (3 tries in all, counting this one), and then deletes it. Nothing is sent before that.", wrap,
                           Align::Centre, 1.5f);
         } else {  // Failed
             drawBadge(dl, ImVec2(cx, cy), S(22), Badge::Warn);
@@ -589,7 +603,7 @@ bool draw(ImVec2 size) {
     } else if (s.phase == Phase::Failed) {
         if (s.retryable && !s.savedForLater && place("##again", "Try again", ButtonKind::Primary)) beginSend();
         if (s.retryable && !s.savedForLater && place("##later", "Send later", ButtonKind::Outline)) {
-            if (savePending(s.metaJson, s.zipBytes)) s.phase = Phase::Queued;
+            if (savePending(s.metaJson, s.zipBytes, 1)) s.phase = Phase::Queued;
             else modalShow("Send report", "The report could not be saved for later.", {{"OK", 1, true}}, ModalKind::Problem);
         }
         if (place("##close", "Close", ButtonKind::Outline)) closeIt = true;
