@@ -214,6 +214,8 @@ int main() {
     EXPECT(allChecksPassed(parseCheckOutput("{\"check\":\"a\",\"ok\":true}\n{\"check\":\"b\",\"ok\":true}\n"), 0));
     EXPECT(!allChecksPassed(parseCheckOutput("{\"check\":\"a\",\"ok\":true}\n"), 1));  // the exit code counts too
     EXPECT(!allChecksPassed({}, 0));                                                       // no output is not a pass
+    EXPECT(allChecksPassed({{"pwsh", true, "", ""}, {"sku_config", false, "x", "y"}}, 0));  // the sku_config warning alone is still ready
+    EXPECT(!allChecksPassed({{"pwsh", false, "", ""}, {"sku_config", false, "x", "y"}}, 0));
     EXPECT(describeCheck(checks[1]).find("Fix: Prepare game data") != std::string::npos);
     EXPECT(describeCheck(checks[0]).find("Fix") == std::string::npos);
 
@@ -342,6 +344,8 @@ int main() {
         EXPECT(nextStepFor(all({"emulator"}), true) == NextStep::FixRelease);
         EXPECT(nextStepFor(all({"servers", "network"}), true) == NextStep::SetupNetwork);  // the network first, as the order says
         EXPECT(nextStepFor(all({"emulator_config"}), true) == NextStep::Play);            // a session start writes it
+        EXPECT(nextStepFor(all({"sku_config"}), true) == NextStep::Play);                 // a warning, never a stop
+        EXPECT(blockingChecksText({{"sku_config", false, "x", "y"}}).empty());
         EXPECT(nextStepFor({{"future_check", false, "", ""}}, true) == NextStep::FixRelease);
         EXPECT(nextStepLabel(NextStep::FindGame) == "Find your game" && nextStepLabel(NextStep::PrepareData) == "Prepare game data");
         EXPECT(nextStepLabel(NextStep::SetupNetwork) == "Set up the network (needs admin once)" && nextStepLabel(NextStep::Play) == "Play");

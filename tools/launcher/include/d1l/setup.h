@@ -91,7 +91,8 @@ std::string toCrlf(std::string_view text);
 std::string describeCheck(const CheckResult& c);
 
 // The failed checks that must stop a start, one describeCheck row each ("" when none): every failed check except
-// emulator_config, which a session start writes itself (the script reports it ok while the file is absent).
+// emulator_config, which a session start writes itself (the script reports it ok while the file is absent), and
+// sku_config, a warning about a text-mode copy of sku_config.txt (shown, never a stop).
 std::string blockingChecksText(const std::vector<CheckResult>& checks);
 
 // The Setup screen's plain-words name for a check id ("game" -> "Game dump"); an unknown id is returned as is.

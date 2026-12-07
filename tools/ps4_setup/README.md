@@ -48,6 +48,9 @@ command line (`--url`) carries it, and the boot removes it from the environment 
 reports them through a status file named in `D1_LAUNCHER_STATUS_FILE`); any other failure keeps its code and text.
 `d1-tester-setup.ps1 -Json` starts with `{"servers":"hosted"|"local"}`; the hosted checks are pwsh, game, eboot_pin, param_sfo,
 packages, emulator, emulator_config and relay (plus network with an older emulator).
+A `sku_config` row (ok false, a warning that never blocks a start) is added after `packages` only when the dump's `sku_config.txt`
+(the update folder's if it has one) is 64 KB or less, has at least one LF byte and every LF byte follows a CR: the mark of a
+text-mode FTP copy. A missing, good or large file adds no row.
 
 ## The whole mission, unattended
 

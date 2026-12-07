@@ -893,6 +893,69 @@ class DumpRegion(unittest.TestCase):
             text = ' | '.join(json.loads(r.stdout)['problems'])
             self.assertIn("not build later-56578's pinned image; this dump is CUSA99999, which is not a known Destiny 1 PS4 title", text)
 
+@unittest.skipUnless(PWSH, 'pwsh is not installed')
+class SkuConfigTextModeCopy(unittest.TestCase):
+    """sku_config.txt is a signed binary file; a text-mode FTP copy turns each LF into CR LF. Made-up bytes only."""
+
+    GOOD = bytes([7, 0xFF, 0x0A, 0x31, 0x00, 0x80, 0x0A, 0x55, 0xAA, 0x0D, 0x42])   # two lone LFs
+    TEXT_MODE = GOOD.replace(b'\n', b'\r\n')
+
+    def row(self, lay):
+        r = pwsh(['-File', str(TESTER_SETUP), '-Json'], lay.env())
+        rows = [json.loads(l) for l in r.stdout.splitlines() if l.startswith('{')]
+        return {c['check']: c for c in rows if 'check' in c}.get('sku_config')
+
+    def with_file(self, data, where=None):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        lay = Layout(tmp.name)
+        if data is not None:
+            (where or lay.game).joinpath('sku_config.txt').write_bytes(data)
+        return lay
+
+    def test_a_text_mode_copy_warns_with_the_folder_and_the_binary_hint(self):
+        c = self.row(self.with_file(self.TEXT_MODE))
+        self.assertIsNotNone(c)
+        self.assertFalse(c['ok'])
+        self.assertIn('my dump', c['detail'])
+        self.assertIn('looks changed by a text-mode copy', c['fix'])
+        self.assertIn('Binary', c['fix'])
+
+    def test_the_warning_alone_does_not_change_the_exit_code_and_reads_warn(self):
+        lay = self.with_file(self.TEXT_MODE)
+        bad = pwsh(['-File', str(TESTER_SETUP), '-Json'], lay.env())
+        plain = pwsh(['-File', str(TESTER_SETUP)], lay.env())
+        clean = pwsh(['-File', str(TESTER_SETUP), '-Json'], self.with_file(self.GOOD).env())
+        self.assertEqual(bad.returncode, clean.returncode)   # the other checks decide both (the network row on this PC)
+        self.assertRegex(plain.stdout, r'WARN\s+sku_config')
+        self.assertNotRegex(plain.stdout, r'FAIL\s+sku_config')
+
+    def test_good_missing_no_lf_and_mixed_files_give_no_warning(self):
+        for data in (self.GOOD, None, bytes([1, 2, 3, 0x0D, 0xFF]), self.TEXT_MODE + b'\n', b'\n' + self.TEXT_MODE, b'\r\n' * 3 + b'\n'):
+            self.assertIsNone(self.row(self.with_file(data)), data)
+
+    def test_one_lf_after_a_cr_is_a_warning_and_a_file_over_64k_is_not_examined(self):
+        self.assertIsNotNone(self.row(self.with_file(b'\x01\r\n\x02')))
+        self.assertIsNone(self.row(self.with_file(b'\r\n' * 40000)))
+
+    def test_the_update_folders_copy_is_the_one_examined(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = Layout(tmp, eboot=b'an older build', sfo=make_sfo(**SplitDump.BASE))
+            upd = lay.game.parent / (lay.game.name + '-UPDATE')
+            (upd / 'sce_sys').mkdir(parents=True)
+            (upd / 'eboot.bin').write_bytes(EBOOT)
+            (upd / 'sce_sys' / 'param.sfo').write_bytes(make_sfo(**SplitDump.UPDATE))
+            (lay.game / 'sku_config.txt').write_bytes(self.TEXT_MODE)
+            (upd / 'sku_config.txt').write_bytes(self.GOOD)
+            self.assertIsNone(self.row(lay))                       # the update's good file wins over the base's damaged one
+            (upd / 'sku_config.txt').write_bytes(self.TEXT_MODE)
+            (lay.game / 'sku_config.txt').write_bytes(self.GOOD)
+            self.assertIn('-UPDATE', self.row(lay)['detail'])
+            (upd / 'sku_config.txt').unlink()                      # no file in the update: the base's is used
+            (lay.game / 'sku_config.txt').write_bytes(self.TEXT_MODE)
+            self.assertNotIn('-UPDATE', self.row(lay)['detail'])
+
+
 class SplitDump(unittest.TestCase):
     """A dump that came as a base folder and an update (patch) folder: base category gd at VERSION 01.01 / APP_VER 01.00,
     update category gp at APP_VER 01.33 (the shape of a console dump; synthetic files)."""
