@@ -232,6 +232,41 @@ int main() {
         EXPECT(!parseLastSession("x last_session=orbit\n", ls));
     }
 
+    // The session's processes: children of a known process, never earlier than it or than the session, never the launcher.
+    {
+        const auto has = [](const std::vector<TrackedProc>& v, unsigned long id) {
+            for (const TrackedProc& p : v) if (p.id == id) return true;
+            return false;
+        };
+        // an exited parent (not in the snapshot) still claims its child; grandchildren join in one call
+        std::vector<TrackedProc> known = {{100, 1000}};
+        auto added = growSessionProcesses(known, {{300, 200, 1300}, {200, 100, 1200}}, 9, 900);
+        EXPECT(added.size() == 2 && has(known, 200) && has(known, 300));
+        // a reused parent id: a child older than the known parent is not its child; a newer one is (the id is held, so it is real)
+        known = {{100, 1000}};
+        added = growSessionProcesses(known, {{201, 100, 999}, {202, 100, 1001}}, 9, 900);
+        EXPECT(added.size() == 1 && has(known, 202) && !has(known, 201));
+        // a child created before the session started is not the session's
+        known = {{100, 1000}};
+        EXPECT(growSessionProcesses(known, {{210, 100, 1005}}, 9, 1100).empty());
+        // an unrelated process whose parent id is coincidentally another unknown id
+        known = {{100, 1000}};
+        EXPECT(growSessionProcesses(known, {{220, 555, 1500}, {221, 220, 1600}}, 9, 900).empty() && known.size() == 1);
+        // the launcher, id 0 and 4, and a process that is its own parent are never added
+        known = {{100, 1000}};
+        EXPECT(growSessionProcesses(known, {{9, 100, 1500}, {0, 100, 1500}, {4, 100, 1500}, {230, 230, 1500}, {231, 9, 1600}}, 9, 900).empty());
+        // a cycle of unknown processes stays out; a known entry is not added twice
+        known = {{100, 1000}};
+        EXPECT(growSessionProcesses(known, {{240, 241, 1500}, {241, 240, 1500}}, 9, 900).empty());
+        EXPECT(growSessionProcesses(known, {{100, 7, 1000}}, 9, 900).empty() && known.size() == 1);
+        // a cycle that touches the session ends: both join once
+        added = growSessionProcesses(known, {{250, 100, 1500}, {100, 250, 1000}, {251, 250, 1500}}, 9, 900);
+        EXPECT(added.size() == 2 && known.size() == 3);
+        // the same id with another creation time is another process: it is judged on its own parent
+        known = {{100, 1000}, {300, 1200}};
+        EXPECT(growSessionProcesses(known, {{300, 777, 1900}}, 9, 900).empty());
+    }
+
     if (failures) {
         std::fprintf(stderr, "%d failure(s)\n", failures);
         return 1;
