@@ -12,7 +12,7 @@ the relay only moves bytes. Nothing here is wired into the launcher yet.
 
 ```
 d1-relay client --url wss://HOST/relay/v1 (--key-file PATH | env D1_RELAY_KEY) \
-    --install-id UUID --release STR \
+    --install-id UUID --release STR --session orbit|mission1|tower \
     [--lab-addr 10.77.0.2] [--loop-addr 127.0.0.1] [--launcher-version V] \
     [--ports allowlist.json] [--port-offset N]
 ```
@@ -53,6 +53,11 @@ mtime changes. Tester ids may use letters, digits, `.`, `_`, `-` only.
 
 ### Server sets (the launch hook)
 
+The handshake names a tester session (`orbit`, `mission1`, `tower`); anything else is refused with
+`unknown session`. A running set is reused only for the same session. If the tester switches session,
+the set is stopped (`--stop-cmd`) and started again with the new `D1R_SESSION` in the same slot; while
+the tester still has a live relay session on the old set the handshake is refused with `session busy`.
+
 On a valid handshake the server reuses the tester's running set or starts one in a free slot
 (`1..=max-sets`; none free replies `{"ok":false,"error":"server full"}`). `--launch-cmd` and
 `--stop-cmd` run through the platform shell (`sh -c` / `cmd /C`) with:
@@ -61,6 +66,7 @@ On a valid handshake the server reuses the tester's running set or starts one in
 |---|---|
 | `D1R_SLOT` | slot number |
 | `D1R_TESTER` | tester id |
+| `D1R_SESSION` | `orbit`, `mission1` or `tower` (also passed to `--stop-cmd`) |
 | `D1R_LAB_ADDR` / `D1R_LOOP_ADDR` | from `--addr-template` / `--loop-template`, `{slot}` replaced |
 | `D1R_STORE_DIR` | `<store-root>/<tester>` (created) |
 | `D1R_LOG_DIR` | `<log-root>/<tester>/<session>` (created; the session that started the set) |
@@ -74,7 +80,7 @@ on server shutdown: `--stop-cmd` runs, then a launch process still alive is kill
 
 ## Wire protocol (v1)
 
-First client message, text JSON: `{"v":1,"tester_key":..,"install_id":..,"launcher_version":..,"release":..}`;
+First client message, text JSON: `{"v":1,"session":"orbit"|"mission1"|"tower","tester_key":..,"install_id":..,"launcher_version":..,"release":..}`;
 reply `{"ok":true,"session":..,"slot":N}` or `{"ok":false,"error":..}` then close. Then binary frames,
 `u8 type | u32 id BE | payload`: `0x01 OPEN_TCP` (u8 role, u16 port), `0x04 OPEN_RESULT` (u8 status:
 0 ok, 1 failed, 2 port not allowed, 3 too many streams), `0x02 DATA` (at most 65536 bytes), `0x03 CLOSE`,
