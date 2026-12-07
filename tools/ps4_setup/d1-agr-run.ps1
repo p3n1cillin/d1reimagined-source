@@ -28,7 +28,9 @@ param(
     # dropship pilot images) took about 6 minutes in run sense41, past the old fixed 300 s.
     [ValidateRange(1, 3600)][int]$HostTimeoutSeconds = 900,
     # The client patch, passed to d1-lab-served.ps1 (empty: its default, lab-orbit.xml).
-    [string]$ClientPatch = ''
+    [string]$ClientPatch = '',
+    # Tester sessions: cutscenes play and the player skips; this script presses no skip key.
+    [switch]$NoAutoSkip
 )
 # A Guardian Rises tutorial lab boot: title (X), skip the opening Mars
 # cinematic in character:prologue (X, then O - left playing it can trip the BLOCK_DETECT watchdog),
@@ -122,9 +124,13 @@ Start-Sleep 6; & $pad -Keys NumPad2 | Out-Null
 if (WaitFor "Entering state 'character:prologue'" 300) {
     # A skip can be lost (focus, or pressed before the cinematic accepts input): retry until the
     # client leaves the prologue (run agr-breach12 sat in it for ten minutes).
+    if ($NoAutoSkip) {
+        if (WaitFor "Leaving state 'character:prologue'" $WorldTimeoutSeconds) { Say 'prologue ended' }
+    } else {
     for ($k = 0; $k -lt 4; $k++) {
         Start-Sleep 8; Skip
         if (WaitFor "Leaving state 'character:prologue'" 20) { Say 'prologue skipped'; break }
+    }
     }
 }
 $w = $null
@@ -134,8 +140,9 @@ if ($WatchExec) {
     $w = Start-Process python -ArgumentList $a -PassThru -WindowStyle Hidden
 }
 if (-not (WaitFor "Entering state 'activity:in_world'" $WorldTimeoutSeconds)) { exit 2 }
-Start-Sleep 8; Skip; Start-Sleep 10; Skip; Say 'cutscenes skipped'
-if (-not (WaitFor "transitioning:teleportation' due to completed" 150)) { exit 2 }
+if (-not $NoAutoSkip) { Start-Sleep 8; Skip; Start-Sleep 10; Skip; Say 'cutscenes skipped' }
+# A person may watch the cutscenes in full: wait up to 30 minutes for the teleport.
+if (-not (WaitFor "transitioning:teleportation' due to completed" $(if ($NoAutoSkip) { 1800 } else { 150 }))) { exit 2 }
 Say 'in gameplay (112)'
 Start-Sleep 10
 & (Join-Path $PSScriptRoot 'd1-shot.ps1') -Out "$D\gameplay.png" | Out-Null

@@ -147,7 +147,10 @@ The sessions, and the scripts behind each (all in `tools/launcher/Start-D1Sessio
   built, the stock geared profile is served. The first start builds the servers (cargo on `PATH`), which takes a while.
 - **mission1**: `tools/ps4_setup/d1-agr-run.ps1` with `ps4/fixtures/56578/mission/agr-steps-hand-played.txt`, and
   `tools/ps4_setup/d1-agr-postgame-watch.ps1` beside it so the post-game screens fill. Take the pad when the
-  mission starts; hold CONTINUE (triangle, about 3 s) at the post-game screens to leave for the Tower.
+  mission starts; hold CONTINUE (triangle, about 3 s) at the post-game screens to leave for the Tower. In a tester
+  session (a game folder is configured) the script gets `-NoAutoSkip`: it presses no skip key, so the Mars opening, the
+  revival and the wake-up cutscenes play until the player skips them (the script only presses X at the title to start).
+  Lab runs keep the unattended skips.
 - **tower**: the route lab run ec1 proved (build 56578, emulator fork d1 b5088541): A Guardian Rises started at its
   last phase, its real scripted completion, the rewards screen, CONTINUE, the reveal (165), Tower North. It is
   `tools/ps4_setup/d1-full-game.ps1` on `ps4/profiles/full-game.env` (the script bridge), with
