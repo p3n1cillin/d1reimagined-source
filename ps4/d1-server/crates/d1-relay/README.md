@@ -124,6 +124,21 @@ on server shutdown: `--stop-cmd` runs, then a launch process still alive is kill
 that kept running exits with a failure status after the set was ready, the set is treated as gone and the next handshake
 restarts it.
 
+**The hooks run inside the relay's own sandbox.** `--launch-cmd` and `--stop-cmd` are children of the
+relay process, so any confinement on the relay's service also applies to them, even when they use
+`sudo`: with systemd, `ProtectSystem=strict`, `ReadOnlyPaths=`, `PrivateTmp=` and the like hold inside
+the hook too. Every path a hook writes, such as a per-slot runtime directory under `/run`, has to be
+listed in the relay unit's `ReadWritePaths=` (for example `ReadWritePaths=/run/d1set`). Otherwise the
+launch fails with "Read-only file system" and the handshake is refused.
+
+When the relay itself stops or crashes, sets it started keep running unless the service manager ties
+them to it. With systemd, give the set units `BindsTo=` and `After=` on the relay's unit, and add an
+`ExecStopPost=` on the relay that stops every set unit as a second line of defence.
+
+**Known limits.** The sentinel check covers the TCP ports only; UDP 3075 is not probed. A client whose
+session is superseded (close code 4001) reconnects like after any drop. So two client processes
+started with the same install id keep replacing each other: run one client per install.
+
 ## Wire protocol (v1)
 
 First client message, text JSON: `{"v":1,"session":"orbit"|"mission1"|"tower","tester_key":..,"install_id":..,"launcher_version":..,"release":..}`;
