@@ -59,7 +59,8 @@ of the game is in the zip.
    while, the window stays responsive). Before it, the data folder's drive is checked: under 1 GB free shows a warning.
 4. **Set up the network (needs admin once)** appears when the network check fails. It runs `tools\ps4_setup\d1-lab-net.cmd`
    with the Windows administrator prompt (you approve it), waits, then checks again. Destiny.exe never elevates itself; in a tester release the Setup window can start tools\ps4_setup\d1-lab-net.cmd as administrator through Windows' own UAC prompt, only when the tester presses "Set up network (administrator)".
-5. If PowerShell 7 is missing, the primary button becomes **Install PowerShell 7**. With `winget` on the PC it opens a visible console
+5. If PowerShell 7 is missing (a tester release carries its own in `bin\pwsh`, so this only happens when running from source or
+   when the release is damaged and that folder is gone), the primary button becomes **Install PowerShell 7**. With `winget` on the PC it opens a visible console
    that runs `winget install --id Microsoft.PowerShell -e --source winget` (it may ask a question; a failure keeps the console open
    to read) and, when that console ends, Setup finds `pwsh.exe` again (also under `%ProgramFiles%\PowerShell\7`, which this
    process' PATH does not list yet) and checks everything by itself. Without `winget` it opens the download page (https://aka.ms/powershell)
