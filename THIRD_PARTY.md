@@ -78,6 +78,15 @@ its own copy of the lab's start-up, its hosts-file check and its administrator h
 and the documented lab network setup do that work here. Platinum Banner's other source (its native-port
 experiments and emulator patches) is not part of this repository.
 
+### Bundled in the tester release (`bin/pwsh/`)
+
+- [PowerShell](https://github.com/PowerShell/PowerShell) 7.7.0 (MIT, Microsoft Corporation): the official portable
+  `PowerShell-7.7.0-win-x64.zip` from the project's releases page, unmodified, so testers need not install PowerShell 7.
+  Its SHA-256 is pinned in `tools/release/New-TesterRelease.ps1` (taken from that release's `hashes.sha256`:
+  `7c74e03b20a75b59715847439d046a6214b1863ee79b187872980f139bb4a05f`). The zip is not in this repository: the release
+  builder is given it and refuses any other file. `bin/pwsh/LICENSE.txt` and `bin/pwsh/ThirdPartyNotices.txt` from
+  that zip ship beside it, and `RELEASE.txt` names the version, licence and source.
+
 ### What the launcher's window is drawn with (`tools/launcher/third_party/`)
 
 Vendored, unmodified, with their licences beside them; they are compiled or embedded into `Destiny.exe` and

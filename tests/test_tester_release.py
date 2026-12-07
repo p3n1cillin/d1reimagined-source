@@ -50,11 +50,25 @@ class TesterRelease(unittest.TestCase):
         for n in SERVERS:
             (self.srv / f"{n}.exe").write_text(f"server {n}")
         self.out = self.tmp / "out"
+        self.pwsh_zip = self.tmp / "PowerShell-9.9.9-win-x64.zip"
+        self.pwsh_files = {"pwsh.exe": b"fake pwsh", "LICENSE.txt": b"MIT", "ThirdPartyNotices.txt": b"notices",
+                           "Modules/m/m.psm1": b"module", "pwsh.dll": b"dll"}
+        self.make_pwsh_zip(self.pwsh_files)
+
+    def make_pwsh_zip(self, files):
+        with zipfile.ZipFile(self.pwsh_zip, "w", zipfile.ZIP_DEFLATED) as z:
+            for name, data in files.items():
+                z.writestr(name, data)
+        self.pin = hashlib.sha256(self.pwsh_zip.read_bytes()).hexdigest()
+
+    def pin_args(self):
+        """The pin is swapped for the synthetic zip's hash; the tests of the real pin set real_pin instead."""
+        return [] if getattr(self, "real_pin", False) else ["-TestPinVersion", "9.9.9", "-TestPinSha256", self.pin]
 
     def run_script(self, *extra, version="0.1.0"):
         cmd = [PWSH, "-NoProfile", "-File", str(SCRIPT), "-Version", version, "-Repo", str(self.repo),
                "-LauncherExe", str(self.launcher), "-EmulatorDir", str(self.emu), "-ServerDir", str(self.srv),
-               "-ForkCommit", "abc1234def", "-Out", str(self.out), *extra]
+               "-ForkCommit", "abc1234def", "-Out", str(self.out), "-PwshZip", str(self.pwsh_zip), *self.pin_args(), *extra]
         return subprocess.run(cmd, capture_output=True, text=True, timeout=300)
 
     def test_dry_run_lists_and_writes_nothing(self):
@@ -75,8 +89,11 @@ class TesterRelease(unittest.TestCase):
         with zipfile.ZipFile(zpath) as z:
             names = set(z.namelist())
             want = {"README.md", "docs/TESTING.md", "Destiny.exe", "bin/shadPS4/shadPS4.exe", "bin/shadPS4/SDL3.dll",
-                    "RELEASE.txt", "SHA256SUMS.txt", *(f"bin/servers/{n}.exe" for n in SERVERS)}
+                    "RELEASE.txt", "SHA256SUMS.txt", *(f"bin/servers/{n}.exe" for n in SERVERS),
+                    *(f"bin/pwsh/{n}" for n in self.pwsh_files)}
             self.assertEqual(names, want)
+            for n, data in self.pwsh_files.items():
+                self.assertEqual(z.read(f"bin/pwsh/{n}"), data)
             release = z.read("RELEASE.txt").decode()
             sums = z.read("SHA256SUMS.txt").decode()
             exe_bytes = {"Destiny.exe": b"launcher", "bin/shadPS4/shadPS4.exe": b"emulator",
@@ -86,10 +103,90 @@ class TesterRelease(unittest.TestCase):
                 self.assertIn(f"{digest}  {name}", release)
                 self.assertIn(f"{digest}  {name}", sums)
             self.assertEqual(z.read("bin/shadPS4/shadPS4.exe"), b"emulator")
+            # SHA256SUMS.txt covers every bundled file, as it does the other added ones.
+            for n, data in self.pwsh_files.items():
+                self.assertIn(f"{hashlib.sha256(data).hexdigest()}  bin/pwsh/{n}", sums)
+        # RELEASE.txt names the PowerShell version, its licence and its source.
+        for field in ["Bundled PowerShell 9.9.9 in bin/pwsh/", f"SHA-256 {self.pin}", "Licence: MIT",
+                      "https://github.com/PowerShell/PowerShell/releases/tag/v9.9.9"]:
+            self.assertIn(field, release)
         for field in [f"Source commit (d1reimagined-source): {self.sha}", "Emulator commit (d1reimagined-shadps4, branch d1): abc1234def",
                       "Build date (UTC): 20", "GPL-2.0-or-later", "Bring your own game", "d1reimagined-source", "0.1.0"]:
             self.assertIn(field, release)
         self.assertNotIn("third-party", release)
+
+    def test_dry_run_names_the_bundled_powershell(self):
+        r = self.run_script("-DryRun")
+        self.assertIn("bin/pwsh/", r.stdout)
+        self.assertIn("hash verified", r.stdout)
+
+    def test_the_real_pin_accepts_the_official_zip_when_it_is_given(self):
+        """Set D1_PWSH_ZIP to the official PowerShell-7.x.y-win-x64.zip to check the pinned hash and layout for real."""
+        official = os.environ.get("D1_PWSH_ZIP")
+        if not official or not Path(official).is_file():
+            self.skipTest("D1_PWSH_ZIP is not set to the official PowerShell zip")
+        self.real_pin = True
+        self.pwsh_zip = Path(official)
+        r = self.run_script("-DryRun")
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("hash verified", r.stdout)
+
+    def test_refuses_a_zip_with_a_different_hash(self):
+        # A zip that is not the pinned one is refused, with or without a licence file, before anything is written.
+        self.pwsh_files["pwsh.exe"] = b"tampered"
+        pin = self.pin
+        self.make_pwsh_zip(self.pwsh_files)
+        self.assertNotEqual(pin, self.pin)
+        self.pin = pin
+        for mode in ("-DryRun", None):
+            r = self.run_script(*([mode] if mode else []))
+            self.assertNotEqual(r.returncode, 0, r.stdout)
+            self.assertIn("not the pinned PowerShell", r.stdout + r.stderr)
+        self.assertFalse(self.out.exists())
+
+    def test_the_real_pin_refuses_a_synthetic_zip(self):
+        self.real_pin = True
+        r = self.run_script("-DryRun")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("not the pinned PowerShell 7.", r.stdout + r.stderr)
+        self.assertFalse(self.out.exists())
+
+    def test_the_test_pin_needs_both_values(self):
+        cmd = [PWSH, "-NoProfile", "-File", str(SCRIPT), "-Version", "0.1.0", "-Repo", str(self.repo), "-LauncherExe", str(self.launcher),
+               "-EmulatorDir", str(self.emu), "-ServerDir", str(self.srv), "-ForkCommit", "abc1234", "-PwshZip", str(self.pwsh_zip),
+               "-TestPinVersion", "9.9.9", "-DryRun"]
+        r = subprocess.run(cmd, capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("go together", r.stdout + r.stderr)
+
+    def test_refuses_a_zip_without_its_licence_files(self):
+        for missing in ("LICENSE.txt", "ThirdPartyNotices.txt", "pwsh.exe"):
+            with self.subTest(missing=missing):
+                files = {k: v for k, v in self.pwsh_files.items() if k != missing}
+                self.make_pwsh_zip(files)   # the pin follows the zip, so only the layout check can refuse it
+                r = self.run_script()
+                self.assertNotEqual(r.returncode, 0, r.stdout)
+                self.assertIn(f"no {missing}", r.stdout + r.stderr)
+                self.assertFalse(self.out.exists())
+
+    def test_refuses_a_missing_powershell_zip(self):
+        self.pwsh_zip.unlink()
+        r = self.run_script("-DryRun")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("missing PowerShell zip", r.stdout + r.stderr)
+
+    def test_the_bundled_files_are_exempt_from_the_name_rules_only(self):
+        # Inside the pinned zip a file the rules would refuse elsewhere is allowed ...
+        self.pwsh_files["Modules/x/cert.pfx"] = b"in the pinned zip"
+        self.make_pwsh_zip(self.pwsh_files)
+        r = self.run_script()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        with zipfile.ZipFile(self.out / "D1Reimagined-tester-0.1.0.zip") as z:
+            self.assertIn("bin/pwsh/Modules/x/cert.pfx", z.namelist())
+        # ... while the same name in the emulator folder or the repository is still refused.
+        shutil.rmtree(self.out)
+        (self.emu / "x.pfx").write_text("k")
+        self.assertNotEqual(self.run_script().returncode, 0)
 
     def test_refuses_a_missing_binary(self):
         (self.srv / "d1-oracle.exe").unlink()
@@ -175,7 +272,7 @@ class TesterRelease(unittest.TestCase):
 
     def test_refuses_a_bad_fork_commit(self):
         cmd = [PWSH, "-NoProfile", "-File", str(SCRIPT), "-Version", "0.1.0", "-Repo", str(self.repo), "-LauncherExe", str(self.launcher),
-               "-EmulatorDir", str(self.emu), "-ServerDir", str(self.srv), "-ForkCommit", "not-a-sha", "-DryRun"]
+               "-EmulatorDir", str(self.emu), "-ServerDir", str(self.srv), "-ForkCommit", "not-a-sha", "-PwshZip", str(self.pwsh_zip), *self.pin_args(), "-DryRun"]
         self.assertNotEqual(subprocess.run(cmd, capture_output=True, text=True).returncode, 0)
 
     def test_refuses_a_bad_version(self):
