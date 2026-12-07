@@ -290,6 +290,10 @@ if (Test-Path -LiteralPath $out) { throw "Refusing existing output: $out" }
 New-Item -ItemType Directory -Path $out | Out-Null
 $checks = [ordered]@{}
 function Check([string]$label, [bool]$ok, $detail) { $checks[$label] = [ordered]@{ pass = $ok; detail = $detail } }
+# One line per step before the emulator starts, so a start that stops early shows where. Never throws; no paths, keys or addresses in the text.
+function Write-D1BootProgress([string]$step) {
+    try { Add-Content -LiteralPath (Join-Path $out 'boot-progress.log') -Value "$([DateTime]::UtcNow.ToString('o')) $step" -ErrorAction Stop } catch { }
+}
 
 # -- containment ----------------------------------------------------------------------------------
 $exe = (Get-Item -LiteralPath $Emulator).FullName
@@ -495,6 +499,7 @@ if ($NoServers) {
     $scope.Lines | Set-Content -LiteralPath (Join-Path $out 'listeners.txt')
     if ($scope.Outside.Count) { Stop-WinServers; throw "Refusing: a server listener is outside loopback/lab: $(@($scope.Outside | ForEach-Object { "$($_.LocalAddress):$($_.LocalPort)" }) -join ' ')" }
     Set-Content -LiteralPath (Join-Path $out 'servers.ready') -Value 'ready'
+    Write-D1BootProgress 'servers ready (hosted)'
 } elseif ($LabIp) {
     if (-not $ServerBin -and -not $Repo) { throw 'Refusing: tester mode has no servers to start. Set D1_SERVER_BIN (or "server_bin" in paths.json) to the folder of the prebuilt servers, or pass -ServerBin.' }
     $bin = if ($ServerBin) { (Get-Item -LiteralPath $ServerBin).FullName } else { Join-Path $Repo 'd1-server\target\release' }
@@ -620,6 +625,7 @@ if ($NoServers) {
     $outside = $scope.Outside
     if ($outside.Count) { Stop-WinServers; throw "Refusing: a server listener is outside loopback/lab: $(@($outside | ForEach-Object { "$($_.LocalAddress):$($_.LocalPort)" }) -join ' ')" }
     'ready' | Set-Content -LiteralPath (Join-Path $out 'servers.ready')
+    Write-D1BootProgress 'servers ready (local)'
 } else {
 $linuxOut = Linux $out
 $serverLog = Join-Path $out 'wsl-servers.console.log'
@@ -634,9 +640,18 @@ while (-not (Test-Path -LiteralPath (Join-Path $out 'servers.ready'))) {
     }
     Start-Sleep -Milliseconds 250
 }
+Write-D1BootProgress 'servers ready (wsl)'
 }
-$tcp = Test-NetConnection -ComputerName $target -Port 443 -WarningAction SilentlyContinue
-$receipt.windowsReaches443 = [ordered]@{ address = $target; ok = $tcp.TcpTestSucceeded }
+# Informational only: a bounded connect (5 s at most), never a reason to refuse or fail the start.
+Write-D1BootProgress 'reachability probe start'
+$reach443 = $false
+$probe = $null
+try {
+    $probe = New-Object Net.Sockets.TcpClient
+    $reach443 = [bool]($probe.ConnectAsync($target, 443).Wait(5000) -and $probe.Connected)
+} catch { $reach443 = $false } finally { if ($probe) { try { $probe.Dispose() } catch { } } }
+$receipt.windowsReaches443 = [ordered]@{ address = $target; ok = $reach443 }
+Write-D1BootProgress 'reachability probe done'
 if ($NoEmulator) {
     # Servers only: hold them until `stop` appears in the output folder or the time is up.
     $receipt.serverPids = @($winServers.Id)
@@ -654,6 +669,7 @@ if ($NoEmulator) {
 }
 
 # -- emulator -------------------------------------------------------------------------------------
+Write-D1BootProgress 'add-type win start'
 Add-Type -Namespace D1 -Name Win -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
 [DllImport("user32.dll")] public static extern uint MapVirtualKey(uint code, uint type);
@@ -664,7 +680,9 @@ Add-Type -Namespace D1 -Name Win -MemberDefinition @'
 [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
 [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
 '@
+Write-D1BootProgress 'add-type win done'
 Add-Type -AssemblyName System.Drawing
+Write-D1BootProgress 'add-type drawing done'
 function Snap([IntPtr]$h, [string]$file) {
     $r = New-Object D1.Win+RECT
     if (-not [D1.Win]::GetWindowRect($h, [ref]$r)) { return }
@@ -718,6 +736,7 @@ function Get-D1BootState([string]$text, [hashtable]$state) {
     $new
 }
 Add-Type -AssemblyName System.Windows.Forms
+Write-D1BootProgress 'add-type forms done'
 $userDir = Join-Path (Split-Path $exe) 'user'
 # The D1 shadPS4 build (shadps4-0.19.0-local-ip.patch) reports this as the guest's own address;
 # a stock build ignores it and falls back to its blocked 1.1.1.1 probe.
@@ -731,11 +750,17 @@ else { Remove-Item -Path env:D1_NET_CONTAINED, env:D1_NET_HOSTS -ErrorAction Sil
 # Only the settings in shadps4-config.d1.json are set; every other key stays. Lab mode never touches config.json.
 # (The launcher saves config.json before this and restores it after the session, so these keys are set again each start.)
 if ($Tester -and -not $NoEmulator) {
+    Write-D1BootProgress 'emulator config start'
     $receipt.emulatorConfig = Update-D1EmulatorConfig (Join-Path $userDir 'config.json')
+    Write-D1BootProgress 'emulator config done'
     # users.json: user 1000 signs in to the local shadNet (a fresh emulator has it off). Lab mode never touches it.
+    Write-D1BootProgress 'emulator users start'
     $receipt.emulatorUsers = Update-D1EmulatorUsers (Join-Path $userDir 'users.json')
+    Write-D1BootProgress 'emulator users done'
     # A fresh emulator otherwise stops at a modal "Save Migration" question before the game starts (D1Paths.ps1).
+    Write-D1BootProgress 'emulator home start'
     $receipt.emulatorHome = Initialize-D1EmulatorHome $userDir
+    Write-D1BootProgress 'emulator home done'
 }
 $shadLog = Join-Path $userDir 'log\shad_log.txt'
 # The contained network is confirmed from this start's log only: an old log (the lab scripts remove it too) must not confirm it.
@@ -743,6 +768,7 @@ if ($Contained) { Remove-Item -LiteralPath $shadLog -Force -ErrorAction Silently
 $started = Get-Date
 $emu = $null
 $emuStartError = $null
+Write-D1BootProgress 'emulator start'
 try {
     $emu = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru `
         -ArgumentList ($(if ($ClientPatch) { @('-p', "`"$((Get-Item -LiteralPath $ClientPatch).FullName)`"") } else { @('-i') }) + @('-g', "`"$launch`""))
@@ -750,6 +776,7 @@ try {
 # Keeping the handle makes ExitCode readable once the emulator has ended; a failure here is not a failed start.
 if ($emu) { try { $null = $emu.Handle } catch { } }
 if (-not $emu) {
+    Write-D1BootProgress 'emulator start failed'
     # Windows would not start the program at all: the servers started above must not outlive this failed start.
     $receipt.emulatorExitedByItself = $false
     $receipt.refused = @('the emulator did not start')
@@ -758,6 +785,7 @@ if (-not $emu) {
     $receipt | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $out 'receipt.json') -Encoding utf8
     throw "The game's emulator did not start ($emuStartError)."
 }
+Write-D1BootProgress 'emulator started'
 $script:EmuStartedUtc = [DateTime]::UtcNow
 $script:EmuExitLog = Join-Path $out 'emulator-exit.log'
 [IO.File]::WriteAllText($script:EmuExitLog, "started $($script:EmuStartedUtc.ToString('o')) pid=$($emu.Id)`n")

@@ -8,6 +8,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <map>
 #include <string>
 #include <string_view>
@@ -196,6 +197,16 @@ std::vector<std::string> pickPreviousRuns(const std::vector<DirInfo>& dirs, cons
 // The names a run folder "<time>-<name>" may have as its sibling folder and "<name>.console" file: every part after a '-', longest first
 // ("a-b-c" gives "b-c" and "c").
 std::vector<std::string> siblingNames(std::string_view runFolderName);
+// Where the session's own logs may be for the run folder `runPath`: for each sibling name (siblingNames, longest first) the folder
+// "<name>" (launcher.log) and the file "<name>.console", first beside the run folder, then one folder above it. A hosted start's run folder
+// is "<staging>/contained-boot/<time>-<name>" while the session script writes "<staging>/<name>" and "<staging>/<name>.console", so the
+// level above is where they are; the same level is how an older layout had them. In the order to try; the first that exists wins.
+struct SessionLogPath {
+    std::string name;             // the sibling name, used in the report's file names
+    std::filesystem::path dir;    // "<name>": holds launcher.log
+    std::filesystem::path console;  // "<name>.console"
+};
+std::vector<SessionLogPath> sessionLogPaths(const std::filesystem::path& runPath);
 
 // --- shortening a report that is too large -------------------------------------------------------------------------------------------
 
