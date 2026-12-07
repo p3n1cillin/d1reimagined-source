@@ -242,8 +242,8 @@ The short list of known problems in the current build is [KNOWN-ISSUES.md](KNOWN
 
 Every release zip is checked on the project's own PC before it is published: unzipped to a new folder with a
 never-run emulator, the setup checks pass, **Orbit** reaches orbit and **Mission 1** reaches its first area (build
-0.1.5, 7 December 2026, US dump). That PC already had the network setup, so a PC with nothing of ours installed is
-tested only by testers. The status page's other runs used scripts, not this launcher. Expect setup problems as well
+0.1.6, 7 December 2026, US dump, on our servers, in a folder without any network setup). That PC still has the network
+setup of older builds, so a PC with nothing of ours installed is tested only by testers. The status page's other runs used scripts, not this launcher. Expect setup problems as well
 as game problems, and report both.
 
 Crashes, stalls and wrong pictures are expected. That is what the report is for.
