@@ -367,14 +367,21 @@ std::vector<std::wstring> networkSetupLogFolders() {
         const d1l::Json* v = haveConfig ? j.find(name) : nullptr;
         return v && v->isString() ? v->asString() : std::string();
     };
-    in.envStaging = narrow(d1lw::envVar(L"D1_STAGING"));
-    in.envWorkspace = narrow(d1lw::envVar(L"D1_WORKSPACE"));
-    in.envRoot = narrow(d1lw::envVar(L"D1_ROOT"));
-    in.envGame = narrow(d1lw::envVar(L"D1_GAME"));
-    in.cfgStaging = key("staging");
-    in.cfgWorkspace = key("workspace");
-    in.cfgRoot = key("root");
-    in.cfgGame = key("game");
+    // As D1Paths.ps1's ConvertTo-D1CleanPath: %VAR% is expanded and a leading ~ is the user's profile folder.
+    const auto clean = [](const std::wstring& value) {
+        if (value.empty()) return std::string();
+        wchar_t buf[4096];
+        const DWORD n = ExpandEnvironmentStringsW(value.c_str(), buf, static_cast<DWORD>(std::size(buf)));
+        std::wstring v = n > 0 && n <= std::size(buf) ? std::wstring(buf) : value;
+        if (v == L"~" || v.rfind(L"~\\", 0) == 0 || v.rfind(L"~/", 0) == 0) v = d1lw::envVar(L"USERPROFILE") + v.substr(1);
+        return narrow(v);
+    };
+    in.envStaging = clean(d1lw::envVar(L"D1_STAGING"));
+    in.envWorkspace = clean(d1lw::envVar(L"D1_WORKSPACE"));
+    in.envRoot = clean(d1lw::envVar(L"D1_ROOT"));
+    in.cfgStaging = clean(widen(key("staging")));
+    in.cfgWorkspace = clean(widen(key("workspace")));
+    in.cfgRoot = clean(widen(key("root")));
     if (!config.empty()) in.pathsJsonFolder = narrow(fs::path(config).parent_path().wstring());
     in.defaultRoot = d1l::defaultDataRoot(narrow(d1lw::envVar(L"LOCALAPPDATA")));
     in.tempFolder = narrow(d1lw::envVar(L"TEMP"));
@@ -518,7 +525,8 @@ std::wstring collect(const std::wstring& root, const std::string& releaseLabel, 
             sources.push_back({"setup/" + narrow(name), fs::path(found), kLogMax});
             any = true;
         }
-        if (!any) notes.push_back("no network setup log was found (the network setup has not been run, or its log was removed)");
+        if (!any) notes.push_back("no network setup log was found (the network setup has not been run, or its log was removed; if Windows asked for another administrator "
+                                      "account, the log is in that account's temp folder)");
     }
 
     std::vector<d1l::ReportFile> logs;
