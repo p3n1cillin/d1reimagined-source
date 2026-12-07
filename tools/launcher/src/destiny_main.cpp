@@ -42,6 +42,7 @@
 
 #include "d1l/file_guard.h"
 #include "d1l/session.h"
+#include "bug_report.h"
 #include "destiny_settings.h"
 #include "home_ui.h"
 #include "report_upload.h"
@@ -72,6 +73,8 @@ struct App {
     Phase phase = Phase::Choose;
     d1l::Session session = d1l::Session::Orbit;
     ULONGLONG startedAt = 0;
+    ULONGLONG startedFileTime = 0;                     // FILETIME of this start: an emulator outside the job must be newer
+    std::vector<std::pair<DWORD, ULONGLONG>> adopted;  // shadPS4 processes outside the job taken as the session's (id, creation time)
     bool gameSeen = false;
     int exitCode = 0;
     std::atomic<bool> checking{false};
@@ -94,6 +97,7 @@ struct App {
     bool closeAsked = false;
     bool gfxReported = false;  // the "lost the graphics device" box was shown
     bool crashOffered = false; // the failed-start dialog on screen offers "Send a crash report"
+    bool saveReportAsked = false;  // "Save bug report" on the Starting screen was pressed: written after the frame
     bool openCrashReport = false;  // that button was pressed: open the dialog after the frame
 } app;
 
@@ -281,6 +285,58 @@ void restoreFiles() {
     }
 }
 
+struct ProcInfo {
+    std::wstring path;
+    ULONGLONG created = 0;  // FILETIME
+};
+// The full image path and the creation time of a process, from an open handle.
+bool queryProcess(HANDLE h, ProcInfo& out) {
+    std::wstring buf(32768, L'\0');
+    DWORD n = static_cast<DWORD>(buf.size());
+    if (!QueryFullProcessImageNameW(h, 0, buf.data(), &n)) return false;
+    buf.resize(n);
+    FILETIME c{}, e{}, k{}, u{};
+    if (!GetProcessTimes(h, &c, &e, &k, &u)) return false;
+    out.path = buf;
+    out.created = (static_cast<ULONGLONG>(c.dwHighDateTime) << 32) | c.dwLowDateTime;
+    return true;
+}
+
+std::wstring emulatorExe() { return app.emulatorDir.empty() ? std::wstring() : app.emulatorDir + L"\\shadPS4.exe"; }
+
+// A shadPS4.exe outside the session's job that is this session's emulator by path and start time (d1l::isSessionEmulator). The
+// process is adopted (kept with its creation time) so that stopEverything can stop exactly it.
+bool adoptOutsideJob(DWORD pid) {
+    for (const auto& a : app.adopted) {
+        if (a.first == pid) return true;
+    }
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!h) return false;
+    ProcInfo info;
+    const bool ok = queryProcess(h, info) && d1l::isSessionEmulator(false, info.path, emulatorExe(), info.created, app.startedFileTime);
+    CloseHandle(h);
+    if (!ok) return false;
+    app.adopted.push_back({pid, info.created});
+    logEvent(L"the emulator (process " + std::to_wstring(pid) + L") was not in the session's job; recognised by its path and start time");
+    return true;
+}
+
+// Ends the adopted emulators: each is opened again and its path and creation time re-checked on that handle before it is ended.
+void stopAdopted() {
+    for (const auto& a : app.adopted) {
+        HANDLE h = OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, a.first);
+        if (!h) continue;
+        ProcInfo info;
+        if (queryProcess(h, info) && info.created == a.second &&
+            d1l::isSessionEmulator(false, info.path, emulatorExe(), info.created, app.startedFileTime)) {
+            TerminateProcess(h, 1);
+            WaitForSingleObject(h, 30000);  // it rewrites config.json as it ends: before the files are put back
+        }
+        CloseHandle(h);
+    }
+    app.adopted.clear();
+}
+
 void stopEverything() {
     if (app.job) {
         TerminateJobObject(app.job, 1);
@@ -297,6 +353,7 @@ void stopEverything() {
         CloseHandle(app.job);
         app.job = nullptr;
     }
+    stopAdopted();
     if (app.process) {
         CloseHandle(app.process);
         app.process = nullptr;
@@ -346,6 +403,7 @@ std::wstring preflight(d1l::Session s, std::wstring root, std::wstring pwsh) {
                L".\nBuild or install the project's shadPS4 fork there (tools\\ps4_setup\\README.md) or set D1_SHADPS4.");
     }
     app.emulatorDir = emulatorDir;
+    d1_report::setEmulatorFolder(emulatorDir);  // the report adds the emulator's live log from here
     // Tester mode: the setup's own checks too (the network block for this emulator, the pinned manifest...). The
     // dry run below cannot see them, and the contained boot refuses a start without them after the servers are up.
     if (tester) {
@@ -473,6 +531,16 @@ void launch() {
         return giveUp(L"The job object could not be set to stop everything on close (Windows error " + std::to_wstring(GetLastError()) + L").");
     }
 
+    // Keep the last start log that named a run folder (one generation) before this start truncates it: a report made after a
+    // restart, or after a start that failed early, still finds the run before it. A copy, so the log stays if the copy fails.
+    {
+        FILETIME ft{};
+        GetSystemTimeAsFileTime(&ft);
+        app.startedFileTime = (static_cast<ULONGLONG>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
+        app.adopted.clear();
+    }
+    if (d1l::keepAsPreviousLog(readFile(app.logPath))) CopyFileW(app.logPath.c_str(), d1_report::previousLogPath(app.logPath).c_str(), FALSE);
+
     SECURITY_ATTRIBUTES inherit{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
     HANDLE log = CreateFileW(app.logPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, &inherit,
                              CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -560,9 +628,8 @@ void tick() {
     const auto inJob = jobProcessIds();
     std::vector<DWORD> emulators;
     for (const ProcessEntry& p : all) {
-        if (_wcsicmp(p.name.c_str(), L"shadPS4.exe") == 0 && std::find(inJob.begin(), inJob.end(), p.id) != inJob.end()) {
-            emulators.push_back(p.id);
-        }
+        if (_wcsicmp(p.name.c_str(), L"shadPS4.exe") != 0) continue;
+        if (std::find(inJob.begin(), inJob.end(), p.id) != inJob.end() || adoptOutsideJob(p.id)) emulators.push_back(p.id);
     }
     HWND game = gameWindow(emulators);
     if (game) {
@@ -698,7 +765,13 @@ void renderFrame() {
         if (app.statusLine != kChoosePrompt) model.note = narrow(app.statusLine + (app.detailLine.empty() ? L"" : L". " + app.detailLine));
         app.pending = d1ui::drawHome(app.home, model, size, io.DeltaTime, animating);
     } else {
-        if (d1ui::drawProgress(narrow(app.statusLine), narrow(app.detailLine), size)) PostMessageW(app.window, WM_CLOSE, 0, 0);  // Cancel
+        // Tester mode, while a session runs: "Save bug report" next to Cancel. It only writes the zip (the session goes on).
+        bool saveReport = false;
+        const bool offerReport = d1l_wizard::testerMode() && app.phase == Phase::Starting;
+        if (d1ui::drawProgress(narrow(app.statusLine), narrow(app.detailLine), size, offerReport ? &saveReport : nullptr)) {
+            PostMessageW(app.window, WM_CLOSE, 0, 0);  // Cancel
+        }
+        if (saveReport) app.saveReportAsked = true;
         animating = true;  // the spinner
     }
     if (blocked) ImGui::EndDisabled();
@@ -722,6 +795,11 @@ void runPending() {
     app.pending = {};
     bool did = d1l_wizard::afterFrame(app.window);
     if (did) invalidate();
+    if (app.saveReportAsked) {  // "Save bug report" on the Starting screen
+        app.saveReportAsked = false;
+        d1l_wizard::bugReport(app.window, app.root);
+        invalidate();
+    }
     if (app.openCrashReport) {  // "Send a crash report" on the failed-start dialog
         app.openCrashReport = false;
         d1l_wizard::sendReport(app.window, app.root, "crash");

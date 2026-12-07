@@ -336,7 +336,7 @@ HomeAct drawHome(HomeState& st, const HomeModel& m, ImVec2 size, float dt, bool&
     return act;
 }
 
-bool drawProgress(const std::string& title, const std::string& detail, ImVec2 size) {
+bool drawProgress(const std::string& title, const std::string& detail, ImVec2 size, bool* saveReport) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float cx = size.x * 0.5f;
     const float wrap = std::min(S(640), size.x - S(96));
@@ -355,7 +355,11 @@ bool drawProgress(const std::string& title, const std::string& detail, ImVec2 si
     drawSpinner(dl, ImVec2(cx, y + spinner * 0.5f), S(13), colour::gold, S(2.4f));
     y += spinner + S(36);
     const float bw = S(160);
-    return button("Cancel", ImVec2(cx - bw * 0.5f, y), ImVec2(bw, btnH), "Cancel", ButtonKind::Outline, true).pressed;
+    if (!saveReport) return button("Cancel", ImVec2(cx - bw * 0.5f, y), ImVec2(bw, btnH), "Cancel", ButtonKind::Outline, true).pressed;
+    const float rw = S(200), gap = S(12), x0 = cx - (bw + gap + rw) * 0.5f;
+    const bool cancel = button("Cancel", ImVec2(x0, y), ImVec2(bw, btnH), "Cancel", ButtonKind::Outline, true).pressed;
+    if (button("Save bug report", ImVec2(x0 + bw + gap, y), ImVec2(rw, btnH), "Save bug report", ButtonKind::Outline, true).pressed) *saveReport = true;
+    return cancel;
 }
 
 }  // namespace d1ui

@@ -59,6 +59,11 @@ New-Item -ItemType Directory -Force $D | Out-Null
 $LaunchLog = "$D\launcher.log"
 Set-Content -LiteralPath $LaunchLog -Value "launch $(Get-Date -Format o) $Name"
 function Say($m) { $m; Add-Content -LiteralPath $LaunchLog -Value $m }
+# The launcher's bug report finds a run through the last "run folder: <path> (manifest.json..." line of its start log (the
+# paren text is only for people; the report reads up to " (manifest.json"). Said now, so a run that fails or is stopped early
+# is still found. This folder holds launcher.log; the servers', relay's and emulator's logs are in the contained boot's own
+# folder, said again as soon as it exists (Publish-BootFolder); the last line wins.
+Say "run folder: $D (manifest.json is not written here; launcher.log of this start)"
 $L = Get-D1Path ShadPS4 'user\log\shad_log.txt'
 $pad = (Join-Path $PSScriptRoot 'd1-pad.ps1')
 # Prebuilt servers (D1_SERVER_BIN, tester mode) run from that folder (d1-lab-served.ps1 passes it on); else the workspace's build.
@@ -98,7 +103,19 @@ if ($Hosted) {
 $servedProc = Start-Process pwsh -WindowStyle Hidden -ArgumentList $served -PassThru
 # Hosted servers: when the boot refuses (the relay's refusal, a missing firewall rule, a bind failure) it writes boot-refused.txt
 # into its run folder, and the session script ends. Say why at once instead of waiting out the emulator's start-up timeout.
+$script:BootFolderSaid = $false
+function Publish-BootFolder {
+    if ($script:BootFolderSaid) { return }
+    $dirs = @(Get-ChildItem -LiteralPath (Get-D1Path Staging 'contained-boot') -Directory -Filter "*-$Name" -ErrorAction SilentlyContinue |
+        Where-Object { $_.CreationTime -ge $runStartedAt.AddSeconds(-5) } | Sort-Object CreationTime -Descending)
+    if ($dirs.Count) {
+        $script:BootFolderSaid = $true
+        # Out-Host: WaitFor and WaitForHost call this inside their loops, and their output is the value `if` tests.
+        Say "run folder: $($dirs[0].FullName) (manifest.json is not copied; the servers', relay and emulator logs of this start, relay-session.txt)" | Out-Host
+    }
+}
 function Stop-IfHostedFailed {
+    Publish-BootFolder
     if (-not $Hosted) { return }
     $why = $null
     $dirs = @(Get-ChildItem -LiteralPath (Get-D1Path Staging 'contained-boot') -Directory -Filter "*-$Name" -ErrorAction SilentlyContinue |
