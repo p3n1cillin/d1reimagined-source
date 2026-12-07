@@ -54,7 +54,7 @@ class Structure(unittest.TestCase):
         block = apply_block()
         tail = block[block.index('Could not add the adapter automatically'):]
         self.assertIn('Start-Process hdwwiz.exe', tail)
-        self.assertIn('exit 2', tail)
+        self.assertIn('Exit-D1LabNet 2', tail)
         self.assertIn('Win+R', tail)
         self.assertIn('can take a while to fill', tail)
 
@@ -71,7 +71,7 @@ class Structure(unittest.TestCase):
 
     def test_remove_mode_does_not_touch_the_adapter(self):
         text = LAB_NET.read_text(encoding='utf-8')
-        remove = text[text.index('} else {\n    Get-NetIPAddress'):]
+        remove = text[text.index('} else {\n    Set-D1LabNetStep'):]
         self.assertNotIn('Install-D1LoopbackAdapter', remove)
         self.assertNotIn('Remove-PnpDevice', remove)
         self.assertNotIn('pnputil', remove)

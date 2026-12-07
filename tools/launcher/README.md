@@ -19,7 +19,11 @@ does this folder.
   shadPS4 fork, `D1_ROOT` (or `%APPDATA%\d1reimagined\paths.json`), and the contained lab network
   (`tools/ps4_setup/d1-lab-net.cmd`, run once by you; see [docs/full-game-test.md](../../docs/full-game-test.md)).
   Destiny.exe changes none of that: no firewall rule, no hosts entry. Destiny.exe never elevates itself; in a tester release the Setup window can start tools\ps4_setup\d1-lab-net.cmd as administrator through Windows' own UAC prompt, only when the tester presses "Set up network (administrator)".
-- PowerShell 7 (`pwsh.exe`) on `PATH`: the lab scripts start `pwsh` themselves.
+- PowerShell 7 (`pwsh.exe`): the lab scripts start `pwsh` themselves. A tester release carries the official portable
+  build in `bin\pwsh\` beside Destiny.exe; `findPwsh()` (`src/win_util.h`) uses `bin\pwsh\pwsh.exe` first and, when it
+  does, puts `bin\pwsh` first on Destiny.exe's own `PATH` once at start, so every process it starts finds `pwsh` by
+  name. Nothing is written to your user or system environment. Outside a release (no such file) it looks on `PATH`,
+  then under `%ProgramFiles%\PowerShell\7`, as before. The pure part is `include/d1l/pwsh_path.h`.
 - To build it: the Visual Studio (or Build Tools) C++ workload. Nothing else is installed.
 
 ## First run (tester release)
@@ -55,7 +59,8 @@ of the game is in the zip.
    while, the window stays responsive). Before it, the data folder's drive is checked: under 1 GB free shows a warning.
 4. **Set up the network (needs admin once)** appears when the network check fails. It runs `tools\ps4_setup\d1-lab-net.cmd`
    with the Windows administrator prompt (you approve it), waits, then checks again. Destiny.exe never elevates itself; in a tester release the Setup window can start tools\ps4_setup\d1-lab-net.cmd as administrator through Windows' own UAC prompt, only when the tester presses "Set up network (administrator)".
-5. If PowerShell 7 is missing, the primary button becomes **Install PowerShell 7**. With `winget` on the PC it opens a visible console
+5. If PowerShell 7 is missing (a tester release carries its own in `bin\pwsh`, so this only happens when running from source or
+   when the release is damaged and that folder is gone), the primary button becomes **Install PowerShell 7**. With `winget` on the PC it opens a visible console
    that runs `winget install --id Microsoft.PowerShell -e --source winget` (it may ask a question; a failure keeps the console open
    to read) and, when that console ends, Setup finds `pwsh.exe` again (also under `%ProgramFiles%\PowerShell\7`, which this
    process' PATH does not list yet) and checks everything by itself. Without `winget` it opens the download page (https://aka.ms/powershell)
@@ -182,7 +187,10 @@ current log's run, and one found through the previous log is named in `report.tx
 `<emulator folder>\user\log\shad_log.txt` as `emulator/shad_log.txt`, only from the emulator folder the launcher resolved (a link
 is never followed; unknown folder: left out, with a note). A shadPS4.exe outside the session's job is taken as the session's only
 when its full path is the configured emulator's and it started after the session did; it is then ended with the session (path
-and start time re-checked) and one line goes to `destiny-launcher-events.log`. In tester mode the Starting screen has
+and start time re-checked) and one line goes to `destiny-launcher-events.log`. Programs of the session that Windows took out of the
+job (a Microsoft Store PowerShell's children) are found by parentage: every process started by the script, by a job member or by
+an already exited one of them, created after the session started, is held by handle and ended by that handle, never by name, when
+the session ends (servers first, the emulator last); an event-log line names them. In tester mode the Starting screen has
 **Save bug report** next to Cancel; it does not stop the session.
 
 ## Settings
@@ -286,6 +294,7 @@ keeps a line for it, for a settings value that was ignored, and for a restore th
 | `third_party/` | Dear ImGui (MIT) and the Inter and Space Grotesk fonts (SIL OFL 1.1), unmodified, with their licences |
 | `src/destiny_settings.cpp` | the Settings screen (opened from the gear) |
 | `src/session.cpp`, `src/bindings.cpp`, `src/json.cpp` | the portable core (`include/d1l/`), unit tested |
+| `src/session_track.cpp` | the session's processes by parentage (handles held, ended by handle); `tests/track_tests.cpp` runs it on a real child outside a job |
 | `Start-D1Session.ps1` | chooses and runs the lab scripts for a session (`-DryRun` prints, starts nothing) |
 | `src/file_guard.cpp` | the session's changes to the emulator's files, and their restore |
 | `session-base.env`, `session-tower.env` | the launch profiles of the orbit and Tower sessions |

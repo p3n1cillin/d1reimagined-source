@@ -12,8 +12,9 @@ before you start.
 ## What you need
 
 - Windows 10 or 11, 64-bit, with a GPU that runs Vulkan.
-- PowerShell 7.3 or newer. You do not have to install it first: if it is missing, the Setup window shows an
-  **Install PowerShell 7** button (see below). To install it yourself, run:
+- PowerShell 7: **included in the release** (`bin\pwsh`, the official portable build); there is nothing to install,
+  and nothing changes on your PC. If you run from the source tree instead, you need PowerShell 7.3 or newer: if it is
+  missing, the Setup window shows an **Install PowerShell 7** button (see below). To install it yourself, run:
 
   ```
   winget install --id Microsoft.PowerShell
@@ -132,6 +133,13 @@ four things:
   hosts file first, as another `hosts.d1-backup-<date>` in the same folder.
 
 Nothing is sent to the internet by this setup.
+
+If a step of the setup fails, the window names the step and the reason, says where the log is, and waits for Enter.
+The same text is saved in `d1-lab-net.log` (in the staging folder, or the temp folder if that is not set; each run
+overwrites it). When Windows asks for the administrator's own account, that is the administrator's temp folder, which can differ from yours: the window always prints the path. A log file or folder that is a link (junction or symbolic link) is never written to; the window says so. Exit codes: 0 done, 1 not run as administrator, 2 the adapter needs a restart or manual steps, 3 an
+error in a step, 4 the server firewall rules had problems (the emulator block and the lab address are in place).
+When it replaces the emulator's block rule it creates the new rule first and removes the old one after, so a failure
+never leaves the emulator unblocked.
 
 If you start a session before running the setup, Windows may show an "allow public and private networks to
 access d1-responder.exe" prompt for a server. Choose **Cancel** (a cancelled prompt leaves a Block rule, which

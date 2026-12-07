@@ -55,6 +55,23 @@ const std::vector<std::string>& relaySessionFiles();
 bool isSessionEmulator(bool inJob, std::wstring_view imagePath, std::wstring_view emulatorExe, unsigned long long createdAt,
                        unsigned long long sessionStart);
 
+// The processes of a session that may sit outside its job (Windows lets a Microsoft Store PowerShell's children leave the job).
+// `known` are processes the launcher already holds (id and FILETIME creation time); `snapshot` is every process with its parent id.
+// A snapshot process joins `known` when its parent is a known entry with that id, it was created no earlier than that parent and no
+// earlier than `sessionStart`; repeated until nothing joins. Never added: ids 0 and 4, `launcherId` (the launcher), a process that
+// is its own parent. A known entry stays known after it exited, so an exited parent still claims its children. Returns the added
+// entries (also appended to `known`). The caller must hold a handle to every known process so that its id cannot be reused.
+struct TrackedProc {
+    unsigned long id = 0;
+    unsigned long long created = 0;
+};
+struct SnapshotProc {
+    unsigned long id = 0, parentId = 0;
+    unsigned long long created = 0;
+};
+std::vector<TrackedProc> growSessionProcesses(std::vector<TrackedProc>& known, const std::vector<SnapshotProc>& snapshot,
+                                              unsigned long launcherId, unsigned long long sessionStart);
+
 // The text of the "game did not start" dialog. A refusal of the contained boot comes first: the lines of
 // boot-refused.txt (`refused`), else the last lines of boot.err (`bootErr`); then, in tester mode, the Setup
 // guidance; then the start log's tail (`logTail`) and the log's path.
