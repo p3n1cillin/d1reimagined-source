@@ -34,6 +34,11 @@ std::string hexCode(unsigned long code);
 const char* exitMeaning(unsigned long code);
 // "code=3221225477 hex=0xC0000005 (access violation)"; no brackets for a code without a known meaning.
 std::string exitCodeText(unsigned long code);
+// The text of "The game closed unexpectedly": the game's window had opened and the emulator ended on its own with a non-zero exit code,
+// with no session end from the servers and no specific fatal line. "" (show nothing) when the code is unreadable or 0. `secondsAlive`
+// < 0: unknown (the time is left out); from 120 s on the time is in minutes. `genericFatalSentence` is the sentence of a generic fatal
+// line of the emulator's log (fatalExplanation without specificOnly), "" when none; it is added before the last paragraph.
+std::string unexpectedCloseText(bool haveCode, unsigned long code, double secondsAlive, std::string_view genericFatalSentence);
 // "process started: shadPS4.exe pid=12 parent=7"
 std::string processStartText(std::string_view name, unsigned long pid, unsigned long parentPid);
 // "process ended: shadPS4.exe pid=12 started=<iso> code=... hex=...". `haveCode` false: the exit code could not be read.

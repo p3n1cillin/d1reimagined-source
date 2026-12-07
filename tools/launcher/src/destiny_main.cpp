@@ -1092,7 +1092,7 @@ void tick() {
         showChoice(true);
         setStatus(L"Choose where to start");
         fail(widen(text), true);
-        if (tester && !(refused.empty() && bootErr.empty())) d1l_wizard::open(app.window, app.root, app.pwsh, true);
+        if (d1l::setupOpensAfterFailure(tester, refused, bootErr)) d1l_wizard::open(app.window, app.root, app.pwsh, true);
         return;
     }
     // On our servers, the game closed: did the servers end the session for good? (The run folder stays after stopEverything; the
@@ -1110,7 +1110,6 @@ void tick() {
         if (ended != d1l::SessionEnd::Normal) {
             logEvent(std::wstring(L"the servers ended the session: ") + widen(d1l::sessionEndWord(ended)));
             setOutcome(L"the game closed after the servers ended the session: " + widen(d1l::sessionEndWord(ended)));
-            logEvent(L"dialog shown: Your session ended");
             clearRelay();  // the next Play asks for a fresh address
             app.gameSeen = false;
             app.phase = Phase::Choose;  // as after a failed start: Play works at once; the exit code stays 0
@@ -1125,7 +1124,25 @@ void tick() {
     // closed itself), say why; the generic entry is not enough to tell it from the player closing the game, so it shows nothing.
     {
         const std::wstring runFolder = widen(d1l::runFolderFromLog(readFile(app.logPath)));
-        const std::string why = d1l::fatalExplanation(d1_report::emulatorLogForFailure(runFolder, app.root, (GetTickCount64() - app.startedAt) / 1000 + 5), true);
+        const std::string emulatorLog = d1_report::emulatorLogForFailure(runFolder, app.root, (GetTickCount64() - app.startedAt) / 1000 + 5);
+        const std::string why = d1l::fatalExplanation(emulatorLog, true);
+        if (why.empty()) {
+            // No specific line explains it. A non-zero exit code of the emulator (a normal close gives 0) still means it ended on its own.
+            const d1l::SessionFacts& facts = d1_report::sessionFacts();
+            const std::string unexpected = d1l::unexpectedCloseText(facts.emulatorExitKnown, facts.emulatorExitCode, facts.secondsUntilEnd, d1l::fatalExplanation(emulatorLog));
+            if (!unexpected.empty()) {
+                logEvent(L"the game closed on its own with a non-zero exit code: the unexpected-close dialog is shown");
+                setOutcome(L"the game closed unexpectedly; the emulator ended with " + widen(d1l::exitCodeText(facts.emulatorExitCode)));
+                app.exitCode = 1;
+                app.gameSeen = false;
+                app.phase = Phase::Choose;
+                ShowWindow(app.window, SW_SHOW);
+                showChoice(true);
+                setStatus(kChoosePrompt);
+                fail(widen(unexpected), true, "game-closed-unexpectedly", "The game closed unexpectedly");
+                return;
+            }
+        }
         if (!why.empty()) {
             logEvent(L"the game closed itself with a known fatal line: its explanation is shown");
             setOutcome(L"the game closed itself with a known fatal line");

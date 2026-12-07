@@ -112,6 +112,9 @@ std::wstring childEnvironmentBlock(const std::vector<std::wstring>& current, std
 std::string windowLogLine(std::string_view line, bool hostedMode, const std::vector<std::string>& secrets);
 // The boot script's refusal line "The game's emulator ...", fit to show; "" for any other refusal.
 std::string emulatorRefusalLine(std::string_view refused, const std::vector<std::string>& secrets);
+// After a failed start in tester mode the Setup screen opens behind the dialog when the boot left a refusal (`refused`, boot-refused.txt) or
+// an error (`bootErr`), except when the refusal starts "The game's emulator ": the emulator ended, and Setup is not the problem.
+bool setupOpensAfterFailure(bool tester, std::string_view refused, std::string_view bootErr);
 // The start-failure dialog. First, when `emulatorLog` (the emulator log of this run, may be empty) has a known fatal line (d1l::fatalExplanation),
 // that table's explanation alone, never the log line, in either mode. Else in hosted mode: the first line of `refused` when it begins "The game's
 // emulator " (the boot script's fixed wording; hidden secrets, 300 characters at most, refused if it holds a path, address or key) and a sentence
