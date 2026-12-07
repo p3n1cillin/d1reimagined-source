@@ -75,6 +75,12 @@ pub enum End {
     Revoked,
     /// A newer session from the same install replaced this one; closes with 4001.
     Superseded,
+    /// The tester's server set stopped answering; closes with 4002 (the client reconnects).
+    Dead,
+    /// Staff ended the session; closes with 4003 (the client does not reconnect).
+    Staff,
+    /// The peer sent a close frame with this code.
+    PeerClose(u16),
 }
 
 // ---------------------------------------------------------------------------------------------

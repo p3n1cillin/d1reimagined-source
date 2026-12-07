@@ -22,6 +22,8 @@ exit 2), then connects. stdout lines:
 
 - `d1-relay: ready session=<s> slot=<n>` once, after the first successful handshake
 - `d1-relay: refused: <error>` then exit 3
+- `d1-relay: ended: <text>` then exit 4: the server closed the session on purpose and the client does not
+  reconnect (see "Close codes")
 - `d1-relay: reconnecting` before each retry (backoff 1, 2, 4 ... 30 s; local streams are closed)
 
 `session busy` is treated as transient: the client prints `d1-relay: reconnecting` and retries with
@@ -39,7 +41,8 @@ d1-relay server --keys keys.json [--listen 127.0.0.1:7000] [--ports allowlist.js
     [--max-sets 4] [--max-conns 64] [--max-sessions-per-tester 2] [--busy-wait 15] \
     [--sentinel-addr 127.77.255.254] --launch-cmd CMD [--stop-cmd CMD] \
     [--store-root DIR] [--log-root DIR] [--ready-timeout 120] [--idle-stop 600] \
-    [--addr-template 127.77.{slot}.2] [--loop-template 127.77.{slot}.1] [--target-port-offset N]
+    [--addr-template 127.77.{slot}.2] [--loop-template 127.77.{slot}.1] [--target-port-offset N] \
+    [--admin-listen 127.0.0.1:7001]
 ```
 
 Run the server on a VPS behind a TLS-terminating reverse proxy; it listens on plain HTTP on `--listen`
@@ -135,9 +138,61 @@ When the relay itself stops or crashes, sets it started keep running unless the 
 them to it. With systemd, give the set units `BindsTo=` and `After=` on the relay's unit, and add an
 `ExecStopPost=` on the relay that stops every set unit as a second line of defence.
 
-**Known limits.** The sentinel check covers the TCP ports only; UDP 3075 is not probed. A client whose
-session is superseded (close code 4001) reconnects like after any drop. So two client processes
-started with the same install id keep replacing each other: run one client per install.
+**Known limits.** The sentinel check covers the TCP ports only; UDP 3075 is not probed. Run one client per
+install: a client whose session is superseded (4001) stops (exit 4) instead of fighting the newer one.
+
+### Close codes
+
+The server closes a session with one of these WebSocket codes; the client acts on them:
+
+| Code | Meaning | Client |
+|---|---|---|
+| 4001 | A newer session from the same install replaced this one | stops, exit 4: "a newer session from this PC replaced this one" |
+| 4002 | The tester's server set stopped answering and was stopped | reconnects (a fresh set starts) |
+| 4003 | Staff ended the session (`/admin/end`) | stops, exit 4: "staff ended this session" |
+| 1008 | The tester's key was removed (or a queue cap was exceeded) | stops, exit 4: "this key is no longer valid" |
+
+Any other code, and a dropped connection, reconnect with backoff. An older server that sends none of
+the new codes keeps working with the new client, and an older client simply reconnects after 4002 or
+4003.
+
+### Liveness of a running set
+
+The launch hook may be a detached starter, so the relay cannot see the servers die by watching a
+process. While a set started by `--launch-cmd` is running, one watcher per start probes it by TCP
+connect (2 s timeout): `D1R_LAB_ADDR:443` always, and `D1R_LAB_ADDR:4110` (the activity host) only once
+it has answered at least once since this start. A check passes when every expected port answers; it
+runs every 15 s, and after a failure it is repeated 3 s later. Three failed checks in a row end all of
+that tester's sessions with 4002, run `--stop-cmd`, free the slot, and log one warning with the tester
+and the port. No checks run while a set is starting, switching or stopping, and a watcher only acts on
+the start it was created for. A new handshake for a running set also checks it once: if that fails
+and sessions are open it looks again after the gap, then ends them with 4002; with no open session the
+set is treated as dead at once. A dead set is stopped and started again within the same handshake.
+Sets without `--launch-cmd` are never probed.
+
+### Staff end (`--admin-listen`)
+
+`--admin-listen ADDR:PORT` (off by default) opens a separate HTTP listener for staff. The address must
+be loopback (127.0.0.1 or ::1); otherwise the server refuses to start. The public listener never
+serves `/admin`. There is no authentication: reach it only from the VPS itself.
+
+```
+POST /admin/end
+Content-Type: application/json
+{"tester": "<id>", "reason": "<optional, up to 200 characters>"}
+```
+
+It ends all of that tester's sessions with 4003, waits for them to go (at most 10 s), stops their set
+and frees the slot. It does not revoke the key, so the tester can press Play again.
+
+| Status | Body |
+|---|---|
+| 200 | `{"sessions": <n ended>, "set_stopped": <bool>}` |
+| 404 | `{"error":"no session or set"}` (the tester has neither) |
+| 400 / 415 / 413 | bad JSON, a reason over 200 characters, wrong content type, or a body over 4 KiB |
+
+Example: `curl -s -X POST http://127.0.0.1:7001/admin/end -H 'Content-Type: application/json' -d '{"tester":"alice","reason":"stuck"}'`.
+The reason is logged after sanitising (printable ASCII, 64 characters).
 
 ## Wire protocol (v1)
 
