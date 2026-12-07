@@ -71,7 +71,7 @@ class Structure(unittest.TestCase):
 
     def test_remove_mode_does_not_touch_the_adapter(self):
         text = LAB_NET.read_text(encoding='utf-8')
-        remove = text[text.index('} else {\n    Get-NetIPAddress'):]
+        remove = text[text.index('} else {\n    Set-D1LabNetStep'):]
         self.assertNotIn('Install-D1LoopbackAdapter', remove)
         self.assertNotIn('Remove-PnpDevice', remove)
         self.assertNotIn('pnputil', remove)
