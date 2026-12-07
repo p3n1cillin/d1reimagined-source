@@ -114,10 +114,11 @@ function Write-D1Status([string]$Text) {
 trap {
     # Whatever this script started is stopped by its exact process id on every failure path, before the outcome is reported (the
     # Microsoft Store PowerShell starts programs outside the launcher's job, so nobody else will): the emulator, then the relay or servers.
+    # Only for hosted starts: local and lab runs keep the trap they always had.
     $stopped = @()
-    try { if ($emu -and -not $emu.HasExited) { Stop-Process -Id $emu.Id -Force -ErrorAction SilentlyContinue; $emu.WaitForExit(15000) | Out-Null; $stopped += $emu.Id } } catch { }
+    try { if ($Hosted -and $emu -and -not $emu.HasExited) { Stop-Process -Id $emu.Id -Force -ErrorAction SilentlyContinue; $emu.WaitForExit(15000) | Out-Null; $stopped += $emu.Id } } catch { }
     try {
-        foreach ($sp in @($winServers)) { if ($sp -and -not $sp.HasExited) { Stop-Process -Id $sp.Id -Force -ErrorAction SilentlyContinue; $sp.WaitForExit(10000) | Out-Null; $stopped += $sp.Id } }
+        foreach ($sp in @($winServers)) { if ($Hosted -and $sp -and -not $sp.HasExited) { Stop-Process -Id $sp.Id -Force -ErrorAction SilentlyContinue; $sp.WaitForExit(10000) | Out-Null; $stopped += $sp.Id } }
         if ($stopped.Count -and $out -and (Test-Path -LiteralPath $out -PathType Container) -and -not (Test-Path -LiteralPath (Join-Path $out 'servers-stopped.txt'))) {
             "stopped $([DateTime]::UtcNow.ToString('o')): $($stopped -join ' ') alive= how=stopped by its pid after a failure" | Set-Content -LiteralPath (Join-Path $out 'servers-stopped.txt')
         }
@@ -236,6 +237,12 @@ $exe = (Get-Item -LiteralPath $Emulator).FullName
 # local run, take the gates and addresses below as they always did.
 $Contained = [bool]($Hosted -and (Test-D1ContainedCapable $exe))
 $ContainedHost = '127.77.0.2'
+# The emulator reads D1_NET_HOSTS as a narrow string: it needs a path of ASCII characters only (the path, or its 8.3 name).
+if ($Contained) {
+    $HostsFull = (Get-Item -LiteralPath $HostsList).FullName
+    $HostsEnv = Get-D1AsciiPath $HostsFull
+    if (-not $HostsEnv) { throw "Refusing: the contained network reads its hosts list ($HostsFull) through the emulator's narrow environment string, and that path has characters outside ASCII and no ASCII short name on this disk. Put the release in a folder with an ASCII-only path (or turn on 8.3 names for the drive)." }
+}
 # Where Windows reaches the servers: the contained host address, the lab address, or loopback.
 $target = if ($Contained) { $ContainedHost } else { $(if ($LabIp) { $LabIp } else { '127.0.0.1' }) }
 if ($Contained) {
@@ -411,7 +418,7 @@ if ($NoServers) {
     $receipt.serverBin = $bin
     # The relay's address is never written down (it is on d1-relay's own command line only).
     $receipt.hosted = [ordered]@{ relayUrl = '(hidden)'; release = $RelayRelease; session = $RelaySession }
-    $relayRun = Start-D1Relay $relayExe $RelayUrl $RelayKeyFile $RelayInstallId $RelayRelease $RelaySession $out 60 $(if ($Contained) { $ContainedHost } else { '' })
+    $relayRun = Start-D1Relay $relayExe $RelayUrl $RelayKeyFile $RelayInstallId $RelayRelease $RelaySession $out 300 $(if ($Contained) { $ContainedHost } else { '' })
     $winServers += $relayRun.Process
     $receipt.hosted.relaySession = $relayRun.Session
     # Only loopback and the lab address (the contained network's host address) may be listened on, as for the local servers; a relay
@@ -420,7 +427,6 @@ if ($NoServers) {
     $scope.Lines | Set-Content -LiteralPath (Join-Path $out 'listeners.txt')
     if ($scope.Outside.Count) { Stop-WinServers; throw "Refusing: a server listener is outside loopback/lab: $(@($scope.Outside | ForEach-Object { "$($_.LocalAddress):$($_.LocalPort)" }) -join ' ')" }
     Set-Content -LiteralPath (Join-Path $out 'servers.ready') -Value 'ready'
-    Write-D1Status 'ready'
 } elseif ($LabIp) {
     if (-not $ServerBin -and -not $Repo) { throw 'Refusing: tester mode has no servers to start. Set D1_SERVER_BIN (or "server_bin" in paths.json) to the folder of the prebuilt servers, or pass -ServerBin.' }
     $bin = if ($ServerBin) { (Get-Item -LiteralPath $ServerBin).FullName } else { Join-Path $Repo 'd1-server\target\release' }
@@ -651,7 +657,8 @@ if ($LabIp) { $env:D1_GUEST_IP = $LabIp } else { Remove-Item env:D1_GUEST_IP -Er
 $receipt.guestIpOverride = $env:D1_GUEST_IP
 # The contained network (hosted servers, an emulator that carries it): the host side address and the names that resolve to the guest
 # address. The emulator fails closed on a bad value, and is stopped below when it does not say it has the network.
-if ($Contained) { $env:D1_NET_CONTAINED = $ContainedHost; $env:D1_NET_HOSTS = (Get-Item -LiteralPath $HostsList).FullName }
+if ($Contained) { $env:D1_NET_CONTAINED = $ContainedHost; $env:D1_NET_HOSTS = $HostsEnv }
+else { Remove-Item -Path env:D1_NET_CONTAINED, env:D1_NET_HOSTS -ErrorAction SilentlyContinue }   # an emulator that is not confirmed contained never inherits them
 # Tester mode only: a fresh shadPS4 has the network and the local shadNet off, so it could not reach these servers.
 # Only the settings in shadps4-config.d1.json are set; every other key stays. Lab mode never touches config.json.
 # (The launcher saves config.json before this and restores it after the session, so these keys are set again each start.)
@@ -669,6 +676,9 @@ $started = Get-Date
 $emu = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru `
     -ArgumentList ($(if ($ClientPatch) { @('-p', "`"$((Get-Item -LiteralPath $ClientPatch).FullName)`"") } else { @('-i') }) + @('-g', "`"$launch`""))
 $receipt.emulatorPid = $emu.Id
+# Hosted: the session script is told 'ready' only when the emulator runs on a network that is checked: after its confirmation line
+# in the contained network (below), at once when the lab network's gates were passed above.
+if ($Hosted -and -not $Contained) { Write-D1Status 'ready' }
 if ($Contained) {
     # The emulator must run with the firewall block OR this line, never neither: the block was not checked, so the line is the gate.
     # Within $ContainedLineSeconds seconds its log must say it has the contained network; otherwise it is stopped by its pid, the
@@ -699,6 +709,7 @@ if ($Contained) {
         throw "Refusing: the emulator did not confirm the contained network ($why); it was stopped by its process id $($emu.Id)."
     }
     $receipt.containedNetworkConfirmed = $true
+    Write-D1Status 'ready'
     $receipt.containedNetworkLine = $confirmed
 }
 $taps = 0; $nextSnap = $started.AddSeconds(15); $shot = 0

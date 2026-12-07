@@ -131,12 +131,16 @@ function Test-D1PathSet {
 # the prebuilt servers stand in for the lab workspace. The lab layout (no D1_GAME) is unchanged.
 function Test-D1TesterMode { Test-D1PathSet Game }
 
+# Do these scripts run from a tester release? The release script writes RELEASE.txt at the release's root (beside Destiny.exe),
+# which a source checkout does not have. A fresh release with no game chosen yet is hosted already.
+function Test-D1Release { Test-Path -LiteralPath (Join-Path $script:D1RepoRoot 'RELEASE.txt') -PathType Leaf }
+
 # Where the servers run (rule A of the hosted-servers setup, the same on the launcher's side): $Setting is launcher.env's
 # D1_SERVERS ('' when absent or empty). local or hosted if it says so; otherwise hosted when tester mode is on and local when
-# it is off. An ambient D1_SERVERS in the environment is never read here: the caller passes the settings file's value.
+# it is off and the scripts do not run from a release. An ambient D1_SERVERS in the environment is never read here: the caller passes the settings file's value.
 function Resolve-D1ServersMode([string]$Setting = '') {
     $s = if ($Setting) { $Setting.Trim().ToLowerInvariant() } else { '' }
-    if ($s -eq '') { return $(if (Test-D1TesterMode) { 'hosted' } else { 'local' }) }
+    if ($s -eq '') { return $(if ((Test-D1TesterMode) -or (Test-D1Release)) { 'hosted' } else { 'local' }) }
     if ($s -in 'local', 'hosted') { return $s }
     throw "D1_SERVERS must be local or hosted (launcher.env says '$Setting')."
 }
@@ -149,6 +153,19 @@ function Read-D1LauncherServers([string]$File) {
         if ($raw.Trim() -match '^D1_SERVERS\s*=\s*(.*?)\s*$') { $value = $Matches[1] }
     }
     $value
+}
+
+# A form of $Path that is ASCII only, or $null. The emulator reads D1_NET_HOSTS through the narrow getenv (the ANSI code page), which
+# cannot carry every character of a path (a Cyrillic folder name on a Western Windows): the path itself when it is ASCII, else the
+# file's 8.3 short name when that is ASCII, else $null.
+function Get-D1AsciiPath([string]$Path) {
+    if ($Path -cnotmatch '[^\x00-\x7F]') { return $Path }
+    try {
+        $fso = New-Object -ComObject Scripting.FileSystemObject
+        $short = $fso.GetFile($Path).ShortPath
+        if ($short -and $short -cnotmatch '[^\x00-\x7F]') { return $short }
+    } catch { }
+    $null
 }
 
 # Does the emulator exe support the contained network (the emulator's D1_NET_CONTAINED)? True when the ASCII string
