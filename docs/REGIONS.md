@@ -24,8 +24,9 @@ the update's `eboot.bin` is the one that counts. `d1-dump-id.ps1` prints a `pair
 The client patch is address-specific and names the repack's `APP_VER` (01.00); the emulator skips its byte lines when
 that differs from the `APP_VER` of the `param.sfo` it loads, which for a split dump is the update's (01.33). On the supported
 executable the contained boot (`Start-D1ContainedBoot.ps1`, so local and hosted sessions alike) therefore passes a copy
-of the patch with every `AppVer` set to the game's `APP_VER`, written into the run's own folder and logged on one line
-(`client patch: AppVer set to ...`); when they already match, the original file is passed unchanged.
+of the patch with every `AppVer="01.00"` set to the game's `APP_VER`, written into the run's own folder and logged on one
+line (`client patch: AppVer set to ...`); when they already match, the original file is passed unchanged. Patches of another
+game build (`AppVer="01.29"`) are never adjusted: their addresses are that build's.
 
 The emulator checks the region too. The emulator fork applies its D1 fixes to the US title id (CUSA00219), and to the
 Europe and Japan ones (CUSA00568, CUSA01000) when the loaded executable passes its build 56578 check (fork PR 30;

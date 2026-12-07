@@ -230,11 +230,11 @@ Check "launch executable is build $Build" $pinOk "$($launchItem.Length) $launchS
 $sfo = Join-Path $pinDir 'sce_sys\param.sfo'
 Check 'param.sfo beside the executable' (Test-Path -LiteralPath $sfo) $sfo
 # The emulator skips a patch's byte lines when its AppVer differs from the loaded param.sfo's APP_VER (the update's,
-# for a split dump). On the supported build only, pass a copy whose AppVer is the game's; otherwise the patch is unchanged.
+# for a split dump). On the supported build only, pass a copy whose "01.00" entries carry the game's APP_VER (D1ClientPatch.ps1).
 $clientPatchAppVer = $null
 if ($ClientPatch -and $pinOk) {
     $adj = Resolve-D1ClientPatch $ClientPatch $sfo $out
-    Check 'client patch AppVer matches the game APP_VER' $adj.Ok $adj.Error
+    Check 'client patch prepared for the game APP_VER' $adj.Ok $adj.Error
     if ($adj.Ok) {
         Write-Host $adj.Message
         $clientPatchAppVer = [ordered]@{ appVer = $adj.AppVer; rewritten = $adj.Rewritten; entriesChanged = $adj.Changed }
