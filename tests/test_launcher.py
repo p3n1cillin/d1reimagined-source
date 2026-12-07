@@ -84,6 +84,32 @@ class LauncherFiles(unittest.TestCase):
                 self.assertTrue(text[i - 1].startswith("# "), f"{line}: needs a comment line above")
 
 
+class SessionTracking(unittest.TestCase):
+    """The launcher ends every process of its session, also the ones outside the job object (source-level checks)."""
+
+    def setUp(self):
+        self.main = (LAUNCHER / "src" / "destiny_main.cpp").read_text(encoding="utf-8")
+
+    def test_stop_everything_ends_the_tracked_processes_by_handle_after_the_job(self):
+        body = self.main[self.main.index("void stopEverything()"):]
+        body = body[:body.index("\n}\n")]
+        self.assertIn("trackSession();", body)  # grow before the job ends
+        self.assertLess(body.index("TerminateJobObject"), body.index("stopOutsideJob();"))
+        self.assertLess(body.index("stopOutsideJob();"), body.index("restoreFiles();"))  # files back only after everything is gone
+        self.assertLess(body.index("app.tracker.reset();"), body.index("restoreFiles();"))
+
+    def test_nothing_is_stopped_by_name(self):
+        track = (LAUNCHER / "src" / "session_track.cpp").read_text(encoding="utf-8")
+        self.assertNotIn("_wcsicmp", track)
+        self.assertNotIn("taskkill", self.main.lower())
+        self.assertIn("TerminateProcess(p->handle", track)
+
+    def test_every_session_end_goes_through_stop_everything(self):
+        # the game closing / a failed start (tick), WM_CLOSE (window close and Cancel), WM_ENDSESSION, the launch giveUp, exit
+        self.assertGreaterEqual(self.main.count("stopEverything();"), 5)
+        self.assertTrue((LAUNCHER / "tests" / "track_tests.cpp").is_file())
+
+
 @unittest.skipUnless(PWSH, "pwsh is not installed: the session script is not parsed or run")
 class SessionScript(unittest.TestCase):
     def test_it_parses(self):
