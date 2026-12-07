@@ -416,8 +416,12 @@ $specs = @(Get-D1ServerFirewallSpecs 'C:\release\bin\servers' '10.77.0.2' @('d1-
 "EXES=" + ($D1ServerExes -join ',')
 "NONE=" + @(Get-D1ServerFirewallProblems @() @($prog) '10.77.0.2').Count
 $flat = foreach ($s in $specs) { [pscustomobject]@{ Name = 'n'; DisplayName = $s.DisplayName; Group = $s.Group; Enabled = 'True'; Direction = $s.Direction
-    Action = $s.Action; Profile = $s.Profile; Program = $s.Program; LocalAddress = $s.LocalAddress; RemoteAddress = $s.RemoteAddress; LocalPort = @('Any'); Protocol = $s.Protocol } }
+    Action = $s.Action; Profile = $s.Profile; Program = $s.Program; LocalAddress = $s.LocalAddress; RemoteAddress = $s.RemoteAddress
+    LocalPort = $(if ($s.Contains('LocalPort')) { @($s.LocalPort | ForEach-Object { "$_" }) } else { @('Any') }); Protocol = $s.Protocol } }
+foreach ($s in $specs) { "PORTS=$($s.Protocol):" + (($s.LocalPort | Sort-Object) -join ',') + " remote=$($s.RemoteAddress -join '/')" }
 "WITH_RULE=" + @(Get-D1ServerFirewallProblems $flat @($prog) '10.77.0.2').Count
+$narrow = $flat | Select-Object -First 1 | ForEach-Object { $c = $_.PSObject.Copy(); $c.LocalPort = @('80', '443'); $c }
+"NARROW=" + @(Get-D1ServerFirewallProblems @($narrow) @($prog) '10.77.0.2').Count
 $block = $flat | Select-Object -First 1 | ForEach-Object { $c = $_.PSObject.Copy(); $c.Action = 'Block'; $c }
 "WITH_BLOCK=" + @(Get-D1ServerFirewallProblems @($block) @($prog) '10.77.0.2').Count
 ''', encoding='utf-8')
@@ -426,18 +430,49 @@ $block = $flat | Select-Object -First 1 | ForEach-Object { $c = $_.PSObject.Copy
         out = r.stdout
         self.assertIn(r'TCP:C:\release\bin\servers\d1-relay.exe:Inbound:Allow:10.77.0.2/127.0.0.1', out)
         self.assertIn(r'UDP:C:\release\bin\servers\d1-relay.exe:Inbound:Allow:10.77.0.2/127.0.0.1', out)
-        self.assertRegex(out, r'EXES=.*d1-relay\.exe')
+        self.assertNotRegex(out, r'EXES=.*d1-relay\.exe')   # the relay is optional, not one of the required servers
+        # the relay's rules are limited to the game's ports; the remote scope is the servers' (the lab /24 and loopback)
+        self.assertIn('PORTS=TCP:80,443,3075,4110,8080,8788,31313,31315,32556 remote=10.77.0.0/24/127.0.0.1', out)
+        self.assertIn('PORTS=UDP:3075 remote=10.77.0.0/24/127.0.0.1', out)
         self.assertIn('NONE=1', out)        # no rule: refused
         self.assertIn('WITH_RULE=0', out)   # the rule the setup makes passes the check
         self.assertIn('WITH_BLOCK=2', out)  # a Block rule is a problem, and then nothing allows it either
+        self.assertIn('NARROW=1', out)      # a rule that leaves out one of the relay's ports does not count
 
     def test_the_tester_setup_checks_the_relay_like_the_servers(self):
         setup = (REPO / 'tools' / 'ps4_setup' / 'd1-tester-setup.ps1').read_text(encoding='utf-8')
-        self.assertRegex(setup, r"\$ServerNames = @\([^)]*'d1-relay'")
-        # the network check reads the rules of every program in $D1ServerExes that exists in the server folder
-        self.assertIn('$programs = @($D1ServerExes | ForEach-Object', setup)
+        self.assertNotRegex(setup, r"\$ServerNames = @\([^)]*'d1-relay'")   # not required: the lab's folder and older releases have none
+        self.assertIn('Get-D1ServerExesIn $serverBin', setup)
         net = (REPO / 'tools' / 'ps4_setup' / 'd1-lab-net.ps1').read_text(encoding='utf-8')
-        self.assertRegex(net, r"\$D1ServerExes = @\([^)]*'d1-relay\.exe'")
+        self.assertNotRegex(net, r"\$D1ServerExes = @\([^)]*'d1-relay\.exe'")
+        self.assertRegex(net, r"\$D1OptionalServerExes = @\('d1-relay\.exe'\)")
+        self.assertIn('Get-D1ServerExesIn $own.Path', net)   # the apply step makes the relay's rules when the exe is there
+
+    def test_the_relay_is_optional_in_the_setup(self):
+        drv = self.tmp / 'driver2.ps1'
+        drv.write_text(r'''
+. $env:LABNET
+$a = Join-Path $env:TMPDIR 'old'; $b = Join-Path $env:TMPDIR 'new'
+foreach ($d in $a, $b) { New-Item -ItemType Directory -Force $d | Out-Null; foreach ($e in $D1ServerExes) { New-Item -ItemType File (Join-Path $d $e) | Out-Null } }
+New-Item -ItemType File (Join-Path $b 'd1-relay.exe') | Out-Null
+"OLD_EXES=" + ((Get-D1ServerExesIn $a) -join ',')
+"NEW_EXES=" + ((Get-D1ServerExesIn $b) -join ',')
+"OLD_SPECS=" + ((Get-D1ServerFirewallSpecs $a | ForEach-Object { $_.DisplayName }) -join ';')
+"NEW_SPECS=" + ((Get-D1ServerFirewallSpecs $b | ForEach-Object { $_.DisplayName }) -join ';')
+''', encoding='utf-8')
+        r = run_pwsh(['-File', str(drv)], {'LABNET': str(REPO / 'tools' / 'ps4_setup' / 'd1-lab-net.ps1'), 'TMPDIR': str(self.tmp)})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('OLD_EXES=d1-responder.exe,d1-activity-host.exe,shadnet-server.exe\n', r.stdout.replace('\r\n', '\n'))
+        self.assertIn('NEW_EXES=d1-responder.exe,d1-activity-host.exe,shadnet-server.exe,d1-relay.exe', r.stdout)
+        self.assertNotIn('d1-relay', next(l for l in r.stdout.splitlines() if l.startswith('OLD_SPECS=')))
+        self.assertIn('D1 server - d1-relay;D1 server - d1-relay (UDP)', next(l for l in r.stdout.splitlines() if l.startswith('NEW_SPECS=')))
+
+    def test_hosted_mode_without_the_relay_exe_says_so(self):
+        text = BOOT.read_text(encoding='utf-8')
+        branch = text[text.index('} elseif ($Hosted) {'):text.index('} elseif ($LabIp) {')]
+        gone = branch.index("throw 'Hosted servers: this release has no d1-relay.exe'")
+        self.assertLess(gone, branch.index('Get-D1ServerFirewallProblems'))
+        self.assertLess(gone, branch.index('$relayRun = Start-D1Relay'))
 
     def test_the_hosted_boot_refuses_without_the_rule_before_it_starts_anything(self):
         text = BOOT.read_text(encoding='utf-8')

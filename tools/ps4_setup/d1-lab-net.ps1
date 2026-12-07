@@ -22,23 +22,34 @@ $ErrorActionPreference = 'Stop'
 
 # -- the release's servers: inbound allow rules on the lab address (pure logic first) ---------------------
 $D1ServerGroup = 'D1 Reimagined servers'
-$D1ServerExes = @('d1-responder.exe', 'd1-activity-host.exe', 'shadnet-server.exe', 'd1-relay.exe')
+$D1ServerExes = @('d1-responder.exe', 'd1-activity-host.exe', 'shadnet-server.exe')
+# Programs that get rules only when they are in the server folder: the lab's own folder and releases before the hosted-servers
+# mode have no d1-relay.exe, and the setup must still work for them.
+$D1OptionalServerExes = @('d1-relay.exe')
 # Listeners (read from the servers' code and Start-D1ContainedBoot.ps1):
 #   d1-responder      TCP 80,8080,31315,8788 / 443,32556 / 3075 (BAP), UDP 3075 (BAP observer), bound to --bind <lab address>
 #   d1-activity-host  TCP 4110 on <lab address>
 #   shadnet-server    TCP 31313 on 127.0.0.1 (UDP port+1 only with --matching2, which the session does not pass)
-#   d1-relay          hosted servers: stands in for all of the above on the same addresses (D1_SERVERS=hosted); its ports are
-#                     not listed here, so its rule covers every local port, TCP and UDP, on the lab address and loopback only
-$D1ServerPorts = @{ 'd1-responder' = @(80, 8080, 31315, 8788, 443, 32556, 3075); 'd1-activity-host' = @(4110); 'shadnet-server' = @(31313) }
+#   d1-relay          hosted servers (D1_SERVERS=hosted): the same ports as the servers above, on the same addresses: TCP 80, 443,
+#                     3075, 4110, 8080, 8788, 31313, 31315, 32556 and UDP 3075 (optional: only when the exe is in the folder)
+$D1ServerPorts = @{ 'd1-responder' = @(80, 8080, 31315, 8788, 443, 32556, 3075); 'd1-activity-host' = @(4110); 'shadnet-server' = @(31313)
+    'd1-relay' = @(80, 8080, 31315, 8788, 443, 32556, 3075, 4110, 31313) }
+$D1RelayUdpPorts = @(3075)
+# The programs of $BinDir that get rules: the required servers, and d1-relay.exe when it is there.
+function Get-D1ServerExesIn([string]$BinDir) {
+    $D1ServerExes
+    foreach ($e in $D1OptionalServerExes) { if (Test-Path -LiteralPath (Join-Path $BinDir $e) -PathType Leaf) { $e } }
+}
 
 # One spec per rule, as the New-NetFirewallRule parameters, for the given exes of $BinDir.
 # Scope: the exact program, local address the lab address (and loopback), remote address the lab /24 (and loopback).
-function Get-D1ServerFirewallSpecs([string]$BinDir, [string]$LabIp = '10.77.0.2', [string[]]$Exes = $D1ServerExes) {
+function Get-D1ServerFirewallSpecs([string]$BinDir, [string]$LabIp = '10.77.0.2', [string[]]$Exes = $null) {
+    if (-not $Exes) { $Exes = @(Get-D1ServerExesIn $BinDir) }
     foreach ($exe in $Exes) {
         $name = [IO.Path]::GetFileNameWithoutExtension($exe)
         $program = Join-Path $BinDir $exe
         foreach ($proto in $(if ($name -in 'd1-responder', 'd1-relay') { @('TCP', 'UDP') } else { @('TCP') })) {
-            [ordered]@{
+            $spec = [ordered]@{
                 DisplayName   = "D1 server - $name$(if ($proto -eq 'UDP') { ' (UDP)' })"
                 Group         = $D1ServerGroup
                 Program       = $program
@@ -50,6 +61,9 @@ function Get-D1ServerFirewallSpecs([string]$BinDir, [string]$LabIp = '10.77.0.2'
                 Protocol      = $proto
                 Description   = 'Destiny 1 preservation: the release''s own server may accept connections from the emulator on the lab address only.'
             }
+            # The relay's rule is limited to the game's ports (the servers' rules are per program only).
+            if ($name -eq 'd1-relay') { $spec['LocalPort'] = @(if ($proto -eq 'UDP') { $D1RelayUdpPorts } else { $D1ServerPorts['d1-relay'] }) }
+            $spec
         }
     }
 }
@@ -280,7 +294,7 @@ if ($Mode -eq 'apply') {
         $own = Resolve-D1OwnServerBin $PSScriptRoot $(try { Get-D1ServerBin } catch { '' })
         foreach ($m in $own.Messages) { Write-Host $m -ForegroundColor $(if ($own.Refused) { 'Red' } else { 'Yellow' }) }
         if ($own.Path) {
-            $programs = @($D1ServerExes | ForEach-Object { Join-Path $own.Path $_ })
+            $programs = @(Get-D1ServerExesIn $own.Path | ForEach-Object { Join-Path $own.Path $_ })
             $keepNames = @()
             foreach ($spec in @(Get-D1ServerFirewallSpecs $own.Path $labIp)) {
                 $made = New-NetFirewallRule @spec

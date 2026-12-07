@@ -325,7 +325,7 @@ if ($NoServers) {
     # listens on the lab address and on loopback for the emulator and carries the traffic to the hosted servers.
     $bin = if ($ServerBin) { (Get-Item -LiteralPath $ServerBin).FullName } elseif ($Repo) { Join-Path $Repo 'd1-server\target\release' } else { throw 'Refusing: tester mode has no relay to start. Set D1_SERVER_BIN (or "server_bin" in paths.json) to the folder of the prebuilt servers, or pass -ServerBin.' }
     $relayExe = Join-Path $bin 'd1-relay.exe'
-    if (-not (Test-Path -LiteralPath $relayExe -PathType Leaf)) { throw "Refusing: d1-relay.exe is not in $bin" }
+    if (-not (Test-Path -LiteralPath $relayExe -PathType Leaf)) { throw 'Hosted servers: this release has no d1-relay.exe' }
     # The relay's inbound allow rule for this exact program (made by d1-lab-net.ps1, checked as d1-tester-setup.ps1 checks the
     # servers'): a setup from before the relay existed has none, and the first connection would wait on a Windows prompt.
     . (Join-Path $PSScriptRoot 'd1-lab-net.ps1')

@@ -20,7 +20,7 @@ from test_tester_mode import FULL_GAME, PWSH, SESSION_PROFILE, SETUP, Layout, no
 WINDOWS = sys.platform == 'win32'
 
 LAB_NET = SETUP / 'd1-lab-net.ps1'
-EXES = ('d1-responder.exe', 'd1-activity-host.exe', 'shadnet-server.exe', 'd1-relay.exe')
+EXES = ('d1-responder.exe', 'd1-activity-host.exe', 'shadnet-server.exe')
 GROUP = 'D1 Reimagined servers'
 BIN = 'C:\\b\\'
 PROGS = [BIN + e for e in EXES]
@@ -78,8 +78,8 @@ class ServerFirewallSpecs(unittest.TestCase):
             self.assertTrue(s['DisplayName'].startswith('D1 server - '))
             self.assertIn(s['Protocol'], ('TCP', 'UDP'))
         names = sorted(s['DisplayName'] for s in specs)
-        self.assertEqual(names, ['D1 server - d1-activity-host', 'D1 server - d1-relay', 'D1 server - d1-relay (UDP)', 'D1 server - d1-responder', 'D1 server - d1-responder (UDP)', 'D1 server - shadnet-server'])
-        self.assertEqual([s['Protocol'] for s in specs if 'UDP' in s['DisplayName']], ['UDP', 'UDP'], 'only the responder (BAP observer) and the relay, which stands in for it, use UDP')
+        self.assertEqual(names, ['D1 server - d1-activity-host', 'D1 server - d1-responder', 'D1 server - d1-responder (UDP)', 'D1 server - shadnet-server'])
+        self.assertEqual([s['Protocol'] for s in specs if 'UDP' in s['DisplayName']], ['UDP'], 'only the responder (BAP observer) uses UDP')
 
     def test_specs_only_for_the_exes_asked_for(self):
         specs = as_list(ps_json(r"Get-D1ServerFirewallSpecs 'C:\rel\bin' '10.77.0.2' @('shadnet-server.exe')"))
@@ -113,7 +113,7 @@ class CheckEvaluation(FakeRules, unittest.TestCase):
         self.assertEqual(self.problems([rule(p, **r) for p in PROGS]), [])
 
     def test_missing_allow_is_named(self):
-        problems = self.problems([rule(PROGS[0]), rule(PROGS[2]), rule(PROGS[3])])
+        problems = self.problems([rule(PROGS[0]), rule(PROGS[2])])
         self.assertEqual(len(problems), 1)
         self.assertIn('d1-activity-host.exe', problems[0])
         self.assertIn('no enabled inbound Allow', problems[0])
