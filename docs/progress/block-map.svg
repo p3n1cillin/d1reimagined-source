@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="770" viewBox="0 0 880 770" role="img" aria-label="Block map: one square per activity, by kind and state" font-family='system-ui, -apple-system, "Segoe UI", sans-serif'>
 <title>Block map: one square per activity, by kind and state</title>
-<desc>One square per activity row (653), grouped by kind, ordered by activity index. States: works in game 4, partial 65, offline only 432, stub 152, missing 0.</desc>
+<desc>One square per activity row (653), grouped by kind, ordered by activity index. States: works in game 4, partial 71, offline only 426, stub 152, missing 0.</desc>
 <style>
 :root{--surface:#fcfcfb;--ink:#0b0b0b;--ink2:#52514e;--muted:#898781;--base:#c3c2b7;--grid:#e1e0d9;--stroke:#c3c2b7;--s0:#104281;--t0:#ffffff;--s1:#256abf;--t1:#ffffff;--s2:#5598e7;--t2:#0b0b0b;--s3:#86b6ef;--t3:#0b0b0b;--s4:#e1e0d9;--t4:#0b0b0b}
 @media (prefers-color-scheme: dark){:root{--surface:#1a1a19;--ink:#f0efec;--ink2:#c3c2b7;--muted:#898781;--base:#383835;--grid:#2c2c2a;--stroke:#383835;--s0:#cde2fb;--t0:#0b0b0b;--s1:#86b6ef;--t1:#0b0b0b;--s2:#3987e5;--t2:#0b0b0b;--s3:#1c5cab;--t3:#ffffff;--s4:#2c2c2a;--t4:#ffffff}}
@@ -542,17 +542,17 @@
 <rect class="f3" x="20" y="370" width="12" height="12" rx="2" data-state="stub" data-id="421"><title>421 Mayhem Rumble: stub</title></rect>
 <rect class="f3" x="34" y="370" width="12" height="12" rx="2" data-state="stub" data-id="422"><title>422 Sparrow Racing: stub</title></rect>
 <rect class="f3" x="48" y="370" width="12" height="12" rx="2" data-state="stub" data-id="423"><title>423 Inferno Elimination: stub</title></rect>
-<text x="20" y="412" class="ink" font-size="12" font-weight="bold">Patrols (10): 9 offline only, 1 stub</text>
+<text x="20" y="412" class="ink" font-size="12" font-weight="bold">Patrols (10): 6 partial, 3 offline only, 1 stub</text>
 <rect class="f3" x="20" y="422" width="12" height="12" rx="2" data-state="stub" data-id="8"><title>8 Patrol Cosmodrome: stub</title></rect>
 <rect class="f2" x="34" y="422" width="12" height="12" rx="2" data-state="offline only" data-id="9"><title>9 Patrol the Moon: offline only</title></rect>
 <rect class="f2" x="48" y="422" width="12" height="12" rx="2" data-state="offline only" data-id="10"><title>10 Patrol Venus: offline only</title></rect>
 <rect class="f2" x="62" y="422" width="12" height="12" rx="2" data-state="offline only" data-id="11"><title>11 Patrol Mars: offline only</title></rect>
-<rect class="f2" x="76" y="422" width="12" height="12" rx="2" data-state="offline only" data-id="93"><title>93 Patrol the Cosmodrome: offline only</title></rect>
-<rect class="f2" x="90" y="422" width="12" height="12" rx="2" data-state="offline only" data-id="94"><title>94 Patrol the Dreadnaught: offline only</title></rect>
-<rect class="f2" x="104" y="422" width="12" height="12" rx="2" data-state="offline only" data-id="95"><title>95 Patrol Mars: offline only</title></rect>
-<rect class="f2" x="118" y="422" width="12" height="12" rx="2" data-state="offline only" data-id="96"><title>96 Patrol the Moon: offline only</title></rect>
-<rect class="f2" x="132" y="422" width="12" height="12" rx="2" data-state="offline only" data-id="97"><title>97 Patrol Venus: offline only</title></rect>
-<rect class="f2" x="146" y="422" width="12" height="12" rx="2" data-state="offline only" data-id="424"><title>424 Patrol the Plaguelands: offline only</title></rect>
+<rect class="f1" x="76" y="422" width="12" height="12" rx="2" data-state="partial" data-id="93"><title>93 Patrol the Cosmodrome: partial</title></rect>
+<rect class="f1" x="90" y="422" width="12" height="12" rx="2" data-state="partial" data-id="94"><title>94 Patrol the Dreadnaught: partial</title></rect>
+<rect class="f1" x="104" y="422" width="12" height="12" rx="2" data-state="partial" data-id="95"><title>95 Patrol Mars: partial</title></rect>
+<rect class="f1" x="118" y="422" width="12" height="12" rx="2" data-state="partial" data-id="96"><title>96 Patrol the Moon: partial</title></rect>
+<rect class="f1" x="132" y="422" width="12" height="12" rx="2" data-state="partial" data-id="97"><title>97 Patrol Venus: partial</title></rect>
+<rect class="f1" x="146" y="422" width="12" height="12" rx="2" data-state="partial" data-id="424"><title>424 Patrol the Plaguelands: partial</title></rect>
 <text x="20" y="464" class="ink" font-size="12" font-weight="bold">Social spaces (20): 2 partial, 18 offline only</text>
 <rect class="f1" x="20" y="474" width="12" height="12" rx="2" data-state="partial" data-id="0"><title>0 Tower: partial</title></rect>
 <rect class="f1" x="34" y="474" width="12" height="12" rx="2" data-state="partial" data-id="1"><title>1 Tower: partial</title></rect>
