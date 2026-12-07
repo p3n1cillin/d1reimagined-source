@@ -112,6 +112,16 @@ function Write-D1Status([string]$Text) {
 # when -OutDir is not given). The launcher reads that file, because boot.err can stay empty when this process is
 # stopped early. `break` keeps the error and the exit code exactly as they were.
 trap {
+    # Whatever this script started is stopped by its exact process id on every failure path, before the outcome is reported (the
+    # Microsoft Store PowerShell starts programs outside the launcher's job, so nobody else will): the emulator, then the relay or servers.
+    $stopped = @()
+    try { if ($emu -and -not $emu.HasExited) { Stop-Process -Id $emu.Id -Force -ErrorAction SilentlyContinue; $emu.WaitForExit(15000) | Out-Null; $stopped += $emu.Id } } catch { }
+    try {
+        foreach ($sp in @($winServers)) { if ($sp -and -not $sp.HasExited) { Stop-Process -Id $sp.Id -Force -ErrorAction SilentlyContinue; $sp.WaitForExit(10000) | Out-Null; $stopped += $sp.Id } }
+        if ($stopped.Count -and $out -and (Test-Path -LiteralPath $out -PathType Container) -and -not (Test-Path -LiteralPath (Join-Path $out 'servers-stopped.txt'))) {
+            "stopped $([DateTime]::UtcNow.ToString('o')): $($stopped -join ' ') alive= how=stopped by its pid after a failure" | Set-Content -LiteralPath (Join-Path $out 'servers-stopped.txt')
+        }
+    } catch { }
     # The relay's exact refusals that have an exit code of their own (the table below; Start-D1Session.ps1 maps each status word to its
     # code: server-full 75, unknown-key 76). Any other failure is 'failed' and keeps its code and text.
     try { $st = $D1RefusalStatus[$_.Exception.Message]; Write-D1Status $(if ($st) { $st } else { 'failed' }) } catch { }
@@ -227,7 +237,7 @@ $exe = (Get-Item -LiteralPath $Emulator).FullName
 $Contained = [bool]($Hosted -and (Test-D1ContainedCapable $exe))
 $ContainedHost = '127.77.0.2'
 # Where Windows reaches the servers: the contained host address, the lab address, or loopback.
-$target = if ($Contained) { $ContainedHost } elseif ($LabIp) { $LabIp } else { '127.0.0.1' }
+$target = if ($Contained) { $ContainedHost } else { $(if ($LabIp) { $LabIp } else { '127.0.0.1' }) }
 if ($Contained) {
     Check 'contained network: the emulator carries it (D1_NET_CONTAINED); no lab adapter, firewall block or hosts redirect is used' $true "guest $LabIp, host $ContainedHost"
 } else {

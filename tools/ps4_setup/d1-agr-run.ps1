@@ -124,7 +124,15 @@ function Stop-IfHostedFailed {
         if (Test-Path -LiteralPath $f -PathType Leaf) { $why = (@(Get-Content -LiteralPath $f -TotalCount 1)[0]); break }
     }
     if (-not $why -and $servedProc.HasExited) { $why = "Hosted servers: the session script ended (exit $($servedProc.ExitCode)) before the game started; see $(Get-D1Path Staging)\$Name.console" }
-    if ($why) { Say "REFUSED: $why"; exit 2 }
+    if ($why) {
+        Say "REFUSED: $why"
+        # What this script started is stopped by its pid (the boot ends itself right after it wrote the refusal; the wait is for that).
+        if ($servedProc -and -not $servedProc.HasExited) {
+            $servedProc.WaitForExit(15000) | Out-Null
+            if (-not $servedProc.HasExited) { Stop-Process -Id $servedProc.Id -Force -ErrorAction SilentlyContinue }
+        }
+        exit 2
+    }
 }
 function WaitFor($pattern, $seconds) {
     $t = 0
