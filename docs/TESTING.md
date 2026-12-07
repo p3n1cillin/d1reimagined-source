@@ -161,6 +161,7 @@ four things:
   (enabled, inbound, named like the program, no group, for exactly one of the three programs); a Block rule
   beats an Allow rule. Every rule it deletes is printed and logged in `d1-lab-net-removed-rules.log` (in the
   staging folder, or your temp folder if that is not set). A Block rule you made yourself is never touched.
+  If the setup ends with an error, the launcher shows the step it stopped at and the reason (from `d1-lab-net.log`), and a bug report includes both logs as `setup/<name>`.
   Run the setup again after moving the release: it creates the new rules first, then replaces the old group rules.
 - **Hosts entries.** A block in `C:\Windows\System32\drivers\etc\hosts`. It begins with a line starting
   `# >>> D1 local redirects (` and ends with `# <<< D1 local redirects`. It points the game's old server

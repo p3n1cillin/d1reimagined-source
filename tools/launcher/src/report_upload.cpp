@@ -331,6 +331,7 @@ struct Gather {
     std::string problem;                                // the files could not be gathered, or are too large
     std::vector<std::pair<std::string, size_t>> files;  // what the zip holds
     std::string zipBytes;
+    d1l::ReleaseFacts release;  // RELEASE.txt, read by the worker (never an online-only file)
 };
 
 struct State {
@@ -362,6 +363,8 @@ void pollGather() {
     s.problem = s.gather->problem;
     s.files = std::move(s.gather->files);
     s.zipBytes = std::move(s.gather->zipBytes);
+    s.meta.release = s.gather->release.version;
+    s.meta.emulatorRev = s.gather->release.emulatorRev;
     if (s.problem.empty() && !s.installProblem.empty()) s.problem = s.installProblem;
     d1_events::write(L"dialog shown: send a report (" + widen(s.kind) + L"), " + std::to_wstring(s.files.size()) + L" files, " +
                      (s.problem.empty() ? L"ready; nothing is sent until Send is pressed" : L"cannot be sent: the files could not be gathered"));
@@ -498,6 +501,10 @@ void open(const Inputs& in, const char* kind) {
     s.gather = std::make_shared<Gather>();
     const d1l::SessionFacts sessionSnapshot = d1_report::sessionFacts();
     std::thread([g = s.gather, in, sessionSnapshot] {
+        // RELEASE.txt is read here, not on the window's thread, and never when Windows marks it online-only.
+        const std::wstring releaseFile = in.root + L"\\RELEASE.txt";
+        const d1l::ReleaseFacts release =
+            d1l::parseReleaseText(d1l::mayOpenForReport(GetFileAttributesW(releaseFile.c_str())) ? d1lw::readFile(releaseFile) : std::string());
         std::vector<d1l::ReportFile> files;
         std::string problem = narrow(d1_report::collect(in.root, in.releaseLabel, in.checks, in.launcherLog, in.runRoots, files, &sessionSnapshot));
         std::vector<std::pair<std::string, size_t>> shown;
@@ -512,15 +519,14 @@ void open(const Inputs& in, const char* kind) {
         g->problem = std::move(problem);
         g->files = std::move(shown);
         g->zipBytes = std::move(zip);
+        g->release = release;
         g->done = true;
     }).detach();
 
     // The facts of this PC; the whole meta is redacted when it is built for sending (currentMetaJson).
-    const d1l::ReleaseFacts facts = d1l::parseReleaseText(d1lw::readFile(in.root + L"\\RELEASE.txt"));
+    // (release and emulator_rev come from the worker's RELEASE.txt read: pollGather)
     s.meta.kind = s.kind;
     s.meta.launcherVersion = D1L_VERSION;
-    s.meta.release = facts.version;
-    s.meta.emulatorRev = facts.emulatorRev;
     s.meta.os = osText();
     s.meta.cpu = cpuText();
     s.meta.gpu = gpuText();

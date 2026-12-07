@@ -71,9 +71,16 @@ std::string tailBytes(std::string_view bytes, std::size_t maxBytes);
 // `text` without its first (partial) line, by the same rule; for a reader that began in the middle of a file.
 std::string dropFirstPartialLine(std::string_view text);
 
+// How a file's bytes are to be read as text. Auto: decided from the bytes handed over (a byte order mark, then the zero-byte pattern of
+// UTF-16 text). A reader that cuts a file's tail decides once from the file's head (sniffEncoding) and passes that on, so the head and
+// the tail are never read two ways.
+enum class TextEncoding { Auto, Utf8, Utf16LE, Utf16BE };
+// The encoding of a file by its first bytes (a few KB): UTF-16 by a byte order mark or by the zero bytes of UTF-16 text; else Utf8.
+TextEncoding sniffEncoding(std::string_view head);
+
 // A log's bytes as UTF-8 text, before any redaction: UTF-16 (little or big endian, with a byte order mark or, without one, with the
-// zero bytes of UTF-16 text) is converted; a UTF-8 byte order mark is dropped; anything else is returned as it is.
-std::string toUtf8Text(std::string_view bytes);
+// zero bytes of UTF-16 text) is converted, or by the `encoding` given; a UTF-8 byte order mark is dropped; anything else is as it is.
+std::string toUtf8Text(std::string_view bytes, TextEncoding encoding = TextEncoding::Auto);
 // True when the start of a file (a few KB) is UTF-16 by the rule of toUtf8Text; a reader that cuts a file's tail uses it to cut on an
 // even offset.
 bool looksUtf16(std::string_view head);

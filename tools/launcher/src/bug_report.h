@@ -54,6 +54,13 @@ std::string relaySessionOf(const std::wstring& runFolder);
 // log (<folder>\user\log\shad_log.txt) when the run has no emulator.log yet. Empty (the default): the log is left out, with a note.
 void setEmulatorFolder(const std::wstring& folder);
 
+// The network setup's logs (d1-lab-net.ps1 writes them to the staging folder when it resolves, else to the temp folder).
+// `newestNetworkSetupLog` is the newest file of that name in either place ("" when none; `writeTime` is a FILETIME as 64 bits).
+// `networkSetupLogText` is the end of d1-lab-net.log as UTF-8 (refuses an online-only file, drops a byte order mark; "" when none);
+// `fresh` says whether it was written at or after `notBefore` (a FILETIME as 64 bits), i.e. by the setup that just ended.
+std::wstring newestNetworkSetupLog(const wchar_t* name, unsigned long long* writeTime);
+std::string networkSetupLogText(unsigned long long notBefore, bool& fresh);
+
 // The emulator log of a run, for the failure dialogs' known-fatal-line check: the first 1 MB and the last 256 KB of the run folder's
 // emulator.log (or boot\emulator.log); with none there, the emulator's live log if it was written within `maxLiveAgeSeconds` (the caller passes the session's age, so an earlier start's error is never read). "" when none.
 // One read per call: the caller reads it once per failure, on the thread that already does the failure work.
