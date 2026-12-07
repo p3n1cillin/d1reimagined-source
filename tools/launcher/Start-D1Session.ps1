@@ -239,7 +239,7 @@ if ($Hosted -and -not $DryRun) {
     $env:D1_LAUNCHER_STATUS_FILE = $statusFile
 }
 # Hosted: how the start ended, from the boot's status file ('' = not written). Waits up to $Seconds for it (the relay answers in
-# seconds; 360 covers the relay's up to 300 s for a cold hosted set, and the emulator's 30 s for its network line). 'server-full' is the relay's exact refusal: this script then ends with 75
+# seconds; 420 covers the relay's up to 300 s for a cold hosted set, and the emulator's 30 s for its network line). 'server-full' is the relay's exact refusal: this script then ends with 75
 # ("wait and start again"), with the relay stopped by the boot. Any other outcome keeps the exit code and text it always had.
 function Wait-HostedOutcome([int]$Seconds) {
     $deadline = (Get-Date).AddSeconds($Seconds)
@@ -263,7 +263,8 @@ function Exit-Session([int]$Code, [int]$WaitSeconds = 0) {
         Remove-Item -LiteralPath $statusFile -Force -ErrorAction SilentlyContinue
         if ($D1OutcomeExit.ContainsKey($outcome)) { exit $D1OutcomeExit[$outcome] }
         # The boot reported a failure (the relay or the emulator's contained network): an error code, whatever the script before returned.
-        if ($outcome -ceq 'failed' -and $Code -eq 0) { exit 1 }
+        # So did a boot that said nothing in all that time: the launcher then stops what is still there.
+        if ($Code -eq 0 -and ($outcome -ceq 'failed' -or ($WaitSeconds -gt 0 -and $outcome -eq ''))) { exit 1 }
     }
     exit $Code
 }
@@ -388,7 +389,7 @@ if ($Session -in 'orbit', 'tower') {
         & $pwsh @fullArgs
         $code = $LASTEXITCODE
         # d1-full-game.ps1 returns once the boot is started: hosted, wait here for the relay's answer (ready, or the refusal) before the session is over.
-        if ($code -eq 0) { Exit-Session 0 360 } else { Exit-Session $code }
+        if ($code -eq 0) { Exit-Session 0 420 } else { Exit-Session $code }
     }
     finally { Remove-Item -LiteralPath $gen -Force -ErrorAction SilentlyContinue }   # read once at the start: nothing is left in the repository
 }

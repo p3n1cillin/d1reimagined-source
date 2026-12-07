@@ -736,7 +736,7 @@ class FailurePaths(unittest.TestCase):
         self.assertGreater(text.index("Write-D1Status 'ready'", confirmed), confirmed)
         self.assertGreater(text.index("Write-D1Status 'ready'"), text.index('$emu = Start-Process'))
         session = SESSION.read_text(encoding='utf-8')
-        self.assertIn('Exit-Session 0 360', session)   # the relay's up to 300 s plus the emulator's 30 s
+        self.assertIn('Exit-Session 0 420', session)   # the relay's up to 300 s, the emulator's 30 s and the start around them
 
     def test_agr_run_waits_longer_than_the_boot_trap_can_take(self):
         text = (SETUP / 'd1-agr-run.ps1').read_text(encoding='utf-8')
