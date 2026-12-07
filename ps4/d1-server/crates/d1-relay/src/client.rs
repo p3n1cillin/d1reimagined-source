@@ -272,13 +272,14 @@ pub async fn run(cfg: ClientConfig, events: mpsc::UnboundedSender<ClientEvent>) 
                 backoff = 1;
                 busy_since = None;
                 tracing::info!(%session, slot, "relay session up");
+                let (out, out_rx) = out_queue();
+                let mux = Mux::new(Side::Client, out, cfg.ports.clone(), session.clone());
+                // install the session before announcing it: a connection accepted after Ready must find it
+                let _ = cur_tx.send(Some(mux.clone()));
                 if !announced {
                     announced = true;
                     let _ = events.send(ClientEvent::Ready { session: session.clone(), slot });
                 }
-                let (out, out_rx) = out_queue();
-                let mux = Mux::new(Side::Client, out, cfg.ports.clone(), session.clone());
-                let _ = cur_tx.send(Some(mux.clone()));
                 let end = pump(mux, stream, sink, out_rx, None).await;
                 let _ = cur_tx.send(None);
                 tracing::warn!(%session, ?end, "relay session ended");
