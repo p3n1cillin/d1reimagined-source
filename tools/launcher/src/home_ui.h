@@ -29,7 +29,7 @@ struct HomeState {
     bool focusVisible = false;
 };
 
-enum class HomeKind { None, Play, OpenSetup, OpenSettings, BugReport };  // the hero's Options button is OpenSettings
+enum class HomeKind { None, Play, OpenSetup, OpenSettings, BugReport, SendReport };  // the hero's Options button is OpenSettings
 struct HomeAct {
     HomeKind kind = HomeKind::None;
     d1l::Session session = d1l::Session::Orbit;  // for Play

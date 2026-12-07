@@ -156,10 +156,8 @@ void openFolder(const std::wstring& folder) {
     ShellExecuteW(nullptr, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
 }
 
-std::wstring write(const std::wstring& root, const std::string& releaseLabel, const std::vector<d1l::CheckResult>& checks,
-                   const std::wstring& launcherLog, const std::vector<std::wstring>& runRoots, std::wstring& zipPath) {
-    const std::wstring desktop = desktopFolder();
-    if (desktop.empty()) return L"The Desktop folder could not be found, so the report was not written.";
+std::wstring collect(const std::wstring& root, const std::string& releaseLabel, const std::vector<d1l::CheckResult>& checks,
+                     const std::wstring& launcherLog, const std::vector<std::wstring>& runRoots, std::vector<d1l::ReportFile>& all) {
     const d1l::Redaction hide = thisPcRedaction();
     std::vector<std::string> notes;
 
@@ -191,9 +189,18 @@ std::wstring write(const std::wstring& root, const std::string& releaseLabel, co
 
     std::vector<std::string> names;
     for (const d1l::ReportFile& f : logs) names.push_back(f.name);
-    std::vector<d1l::ReportFile> all;
+    all.clear();
     all.push_back({"report.txt", d1l::buildReportText(releaseLabel, d1lw::readFile(root + L"\\RELEASE.txt"), checks, names, hide, notes)});
     for (d1l::ReportFile& f : logs) all.push_back(std::move(f));
+    return {};
+}
+
+std::wstring write(const std::wstring& root, const std::string& releaseLabel, const std::vector<d1l::CheckResult>& checks,
+                   const std::wstring& launcherLog, const std::vector<std::wstring>& runRoots, std::wstring& zipPath) {
+    const std::wstring desktop = desktopFolder();
+    if (desktop.empty()) return L"The Desktop folder could not be found, so the report was not written.";
+    std::vector<d1l::ReportFile> all;
+    if (const std::wstring problem = collect(root, releaseLabel, checks, launcherLog, runRoots, all); !problem.empty()) return problem;
 
     SYSTEMTIME t;
     GetLocalTime(&t);

@@ -1,0 +1,45 @@
+// SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Destiny.exe - "Send report": the dialog that sends the bug report to the project (opt-in, nothing leaves the PC before Send), the
+// WinHTTP call, "Send later" and the quiet retry of saved reports at the next start. The pure parts are d1l/upload.h (tested).
+#pragma once
+
+#include <windows.h>
+
+#include <string>
+#include <vector>
+
+#include "d1l/setup.h"
+#include "imgui.h"
+
+namespace d1_upload {
+
+constexpr UINT kMsgNotice = WM_APP + 22;  // posted to the main window: the quiet retry has something to say (takeNotice())
+
+// What the report's files are built from (the same inputs as the "Save bug report" zip).
+struct Inputs {
+    std::wstring root;
+    std::string releaseLabel;
+    std::vector<d1l::CheckResult> checks;
+    std::wstring launcherLog;
+    std::vector<std::wstring> runRoots;
+};
+
+// Opens the dialog over the home screen. `kind` is "bug" (the button) or "crash" (offered after a start that failed). Builds the
+// files that would be sent; sends nothing.
+void open(const Inputs& in, const char* kind);
+bool isOpen();
+// Draws the dialog (between gfxBegin and gfxEnd, inside the full-window ImGui window). True when it needs animation frames.
+bool draw(ImVec2 size);
+
+// A hosted-server session id for the meta's relay_session (null until one is set; the hosted mode comes later).
+void setRelaySession(const std::string& id);
+
+// At start: tries the reports saved by "Send later" once each, in the background, at most 3 attempts per report over the starts.
+// Posts kMsgNotice to `notify` when a report was dropped.
+void startQuietRetry(HWND notify);
+// The one-time message about dropped reports ("" when none).
+std::string takeNotice();
+
+}  // namespace d1_upload
