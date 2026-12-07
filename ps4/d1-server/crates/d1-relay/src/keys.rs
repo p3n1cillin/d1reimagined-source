@@ -32,7 +32,7 @@ const DEVICE_NAMES: &[&str] = &[
 /// Tester ids become directory names: lowercase letters, digits, `.`, `_`, `-` only, and not a
 /// Windows device name (with or without an extension).
 pub fn valid_tester_id(t: &str) -> bool {
-    if t.is_empty() || t.len() > 64 || t == "." || t == ".." {
+    if t.is_empty() || t.len() > 64 || t.ends_with('.') || t.chars().all(|c| c == '.') {
         return false;
     }
     if !t.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '-')) {
@@ -170,6 +170,9 @@ mod tests {
         assert!(!valid_tester_id(".."));
         assert!(!valid_tester_id("a/b"));
         assert!(!valid_tester_id(""));
+        assert!(!valid_tester_id("..."), "all dots");
+        assert!(!valid_tester_id("name."), "trailing dot");
+        assert!(valid_tester_id("a.b"));
         assert!(!valid_tester_id("Alice"), "uppercase is refused");
     }
 

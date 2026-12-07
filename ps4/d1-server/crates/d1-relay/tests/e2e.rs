@@ -197,6 +197,7 @@ fn client_cfg(r: &Rig, key: &str) -> ClientConfig {
         release: "test".into(),
         launcher_version: "0".into(),
         session_name: "orbit".into(),
+        busy_retry: Duration::from_secs(2),
         lab_addr: ip(CLIENT_LAB),
         loop_addr: ip(CLIENT_LOOP),
         ports: r.ports.clone(),
@@ -355,7 +356,17 @@ async fn raw_hello(sink: &mut RawSink, stream: &mut RawStream, key: &str) -> ser
 }
 
 async fn raw_hello_as(sink: &mut RawSink, stream: &mut RawStream, key: &str, session: &str) -> serde_json::Value {
-    let hello = serde_json::json!({"session":session,"v":1,"tester_key":key,"install_id":"i","launcher_version":"0","release":"r"});
+    raw_hello_full(sink, stream, key, session, "i").await
+}
+
+async fn raw_hello_full(
+    sink: &mut RawSink,
+    stream: &mut RawStream,
+    key: &str,
+    session: &str,
+    install: &str,
+) -> serde_json::Value {
+    let hello = serde_json::json!({"session":session,"v":1,"tester_key":key,"install_id":install,"launcher_version":"0","release":"r"});
     sink.send(Message::Text(hello.to_string().into())).await.unwrap();
     match tokio::time::timeout(Duration::from_secs(10), stream.next()).await.unwrap().unwrap().unwrap() {
         Message::Text(t) => serde_json::from_str(t.as_str()).unwrap(),
@@ -541,6 +552,8 @@ async fn sets_reuse_full_and_idle_stop() {
         loop_template: TARGET_LOOP.into(),
         ready_port,
         target_port_offset: 0,
+        busy_wait: Duration::from_millis(300),
+        exposure: None,
     })
     .unwrap();
     let keys = write_keys(&[("key-a", "alice"), ("key-b", "bob")]);
@@ -753,7 +766,7 @@ async fn max_conns_is_enforced_and_freed() {
     let (mut s1, mut r1) = raw_connect(&r.url).await;
     assert_eq!(raw_hello(&mut s1, &mut r1, KEY).await["ok"], true);
     let (mut s2, mut r2) = raw_connect(&r.url).await;
-    assert_eq!(raw_hello(&mut s2, &mut r2, KEY).await["ok"], true);
+    assert_eq!(raw_hello_full(&mut s2, &mut r2, KEY, "orbit", "other-install").await["ok"], true);
     assert!(!try_raw_connect(&r.url).await, "third connection should be refused");
     drop((s1, r1));
     let mut ok = false;
@@ -774,7 +787,7 @@ async fn max_sessions_per_tester_is_enforced() {
     let (mut s1, mut r1) = raw_connect(&r.url).await;
     assert_eq!(raw_hello(&mut s1, &mut r1, KEY).await["ok"], true);
     let (mut s2, mut r2) = raw_connect(&r.url).await;
-    let a = raw_hello(&mut s2, &mut r2, KEY).await;
+    let a = raw_hello_full(&mut s2, &mut r2, KEY, "orbit", "other-install").await;
     assert_eq!(a["ok"], false);
     assert_eq!(a["error"], "too many sessions");
     drop((s1, r1));
@@ -870,6 +883,8 @@ async fn session_switch_restarts_the_set_in_the_same_slot() {
         loop_template: TARGET_LOOP.into(),
         ready_port,
         target_port_offset: 0,
+        busy_wait: Duration::from_millis(300),
+        exposure: None,
     })
     .unwrap();
     let keys = write_keys(&[("key-a", "alice")]);
@@ -893,7 +908,7 @@ async fn session_switch_restarts_the_set_in_the_same_slot() {
     assert_eq!(raw_hello_as(&mut s1b, &mut r1b, "key-a", "orbit").await["ok"], true);
     // a different session while the old set is in use: refused
     let (mut s2, mut r2) = raw_connect(&url).await;
-    let b = raw_hello_as(&mut s2, &mut r2, "key-a", "tower").await;
+    let b = raw_hello_full(&mut s2, &mut r2, "key-a", "tower", "other-install").await;
     assert_eq!((b["ok"].clone(), b["error"].clone()), (false.into(), "session busy".into()));
     // once the old sessions are gone, the switch restarts the set in the same slot
     drop((s1, r1, s1b, r1b));
@@ -921,4 +936,204 @@ async fn session_switch_restarts_the_set_in_the_same_slot() {
     let lines: Vec<&str> = text.lines().map(|l| l.trim()).collect();
     assert_eq!(lines, ["start-orbit-1", "stop-orbit", "start-tower-1"]);
     let _ = std::fs::remove_file(&log);
+}
+
+// ---- switching, exposure, shutdown ----
+
+fn hook_cmds(log: &std::path::Path) -> (String, String) {
+    if cfg!(windows) {
+        (
+            format!("echo start-%D1R_SESSION%-%D1R_SLOT% >>\"{}\"", log.display()),
+            format!("echo stop-%D1R_SESSION% >>\"{}\"", log.display()),
+        )
+    } else {
+        (
+            format!("echo start-$D1R_SESSION-$D1R_SLOT >> '{}'", log.display()),
+            format!("echo stop-$D1R_SESSION >> '{}'", log.display()),
+        )
+    }
+}
+
+struct Managed {
+    url: String,
+    log: std::path::PathBuf,
+    stop: Option<tokio::sync::oneshot::Sender<()>>,
+    join: tokio::task::JoinHandle<()>,
+}
+
+/// A relay server whose sets are started by a logging hook. The "ready" listener appears after
+/// `ready_after`, so a start can be made to take a while.
+async fn managed(busy_wait: Duration, ready_after: Duration, tag: &str) -> Managed {
+    let ready_port = {
+        let l = TcpListener::bind((ip(TARGET_LAB), 0)).await.unwrap();
+        l.local_addr().unwrap().port()
+    };
+    tokio::spawn(async move {
+        tokio::time::sleep(ready_after).await;
+        let l = TcpListener::bind((ip(TARGET_LAB), ready_port)).await.unwrap();
+        loop {
+            let _ = l.accept().await;
+        }
+    });
+    let log = std::env::temp_dir().join(format!("d1relay-{tag}-{}.txt", std::process::id()));
+    let _ = std::fs::remove_file(&log);
+    let (launch, stop_cmd) = hook_cmds(&log);
+    let mgr = Manager::new(SetConfig {
+        max_sets: 2,
+        launch_cmd: Some(launch),
+        stop_cmd: Some(stop_cmd),
+        store_root: std::env::temp_dir().join(format!("d1relay-store-{tag}")),
+        log_root: std::env::temp_dir().join(format!("d1relay-log-{tag}")),
+        ready_timeout: Duration::from_secs(20),
+        idle_stop: Duration::from_secs(600),
+        lab_template: TARGET_LAB.into(),
+        loop_template: TARGET_LOOP.into(),
+        ready_port,
+        target_port_offset: 0,
+        busy_wait,
+        exposure: None,
+    })
+    .unwrap();
+    let keys = write_keys(&[("key-a", "alice")]);
+    let state = Arc::new(ServerState::new(
+        KeyStore::open(keys).unwrap(),
+        Arc::new(Allowlist::standard()),
+        Sets::Managed(mgr),
+        ServerLimits { max_sessions_per_tester: 4, ..ServerLimits::default() },
+    ));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}/relay/v1", listener.local_addr().unwrap());
+    let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
+    let join = tokio::spawn(async move {
+        let _ = server::serve(listener, state, async {
+            let _ = stop_rx.await;
+        })
+        .await;
+    });
+    Managed { url, log, stop: Some(stop_tx), join }
+}
+
+fn hook_lines(log: &std::path::Path) -> Vec<String> {
+    std::fs::read_to_string(log).unwrap_or_default().lines().map(|l| l.trim().to_string()).collect()
+}
+
+async fn wait_for_lines(log: &std::path::Path, n: usize) -> Vec<String> {
+    let mut v = Vec::new();
+    for _ in 0..50 {
+        v = hook_lines(log);
+        if v.len() >= n {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    v
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn same_install_switch_supersedes_the_open_old_socket() {
+    let m = managed(Duration::from_secs(5), Duration::ZERO, "supersede").await;
+    let (mut s1, mut r1) = raw_connect(&m.url).await;
+    assert_eq!(raw_hello_full(&mut s1, &mut r1, "key-a", "orbit", "inst-1").await["ok"], true);
+    // the old socket stays open (half-open, as after a crash); the same install switches session
+    let (mut s2, mut r2) = raw_connect(&m.url).await;
+    let started = std::time::Instant::now();
+    let b = raw_hello_full(&mut s2, &mut r2, "key-a", "mission1", "inst-1").await;
+    assert_eq!(b["ok"], true, "{b}");
+    assert!(started.elapsed() < Duration::from_secs(4), "should not have waited out busy_wait");
+    // the old session was told why: a 4001 close
+    let mut code = None;
+    for _ in 0..10 {
+        match tokio::time::timeout(Duration::from_secs(5), r1.next()).await {
+            Ok(Some(Ok(Message::Close(Some(cf))))) => {
+                code = Some(u16::from(cf.code));
+                break;
+            }
+            Ok(Some(Ok(_))) => continue,
+            _ => break,
+        }
+    }
+    assert_eq!(code, Some(4001));
+    assert_eq!(wait_for_lines(&m.log, 3).await, ["start-orbit-1", "stop-orbit", "start-mission1-1"]);
+    drop((s1, s2, r2));
+    let _ = std::fs::remove_file(&m.log);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn other_install_gets_session_busy_after_the_wait_and_the_client_gives_up() {
+    let m = managed(Duration::from_millis(400), Duration::ZERO, "busy").await;
+    let (mut s1, mut r1) = raw_connect(&m.url).await;
+    assert_eq!(raw_hello_full(&mut s1, &mut r1, "key-a", "orbit", "inst-1").await["ok"], true);
+    let (mut s2, mut r2) = raw_connect(&m.url).await;
+    let started = std::time::Instant::now();
+    let b = raw_hello_full(&mut s2, &mut r2, "key-a", "mission1", "inst-2").await;
+    assert_eq!(b["error"], "session busy", "{b}");
+    assert!(started.elapsed() >= Duration::from_millis(350), "answered before the wait: {:?}", started.elapsed());
+
+    // the real client treats it as transient, retries, then refuses
+    let free = {
+        let l = TcpListener::bind((ip(CLIENT_LAB), 0)).await.unwrap();
+        l.local_addr().unwrap().port()
+    };
+    let cfg = ClientConfig {
+        url: m.url.clone(),
+        key: "key-a".into(),
+        install_id: "inst-3".into(),
+        release: "t".into(),
+        launcher_version: "0".into(),
+        session_name: "mission1".into(),
+        busy_retry: Duration::from_millis(1500),
+        lab_addr: ip(CLIENT_LAB),
+        loop_addr: ip(CLIENT_LOOP),
+        ports: Arc::new(Allowlist {
+            role0: RolePorts { tcp: vec![free], udp: vec![] },
+            role1: RolePorts::default(),
+        }),
+        port_offset: 0,
+    };
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let err = tokio::time::timeout(Duration::from_secs(30), client::run(cfg, tx)).await.unwrap();
+    assert_eq!(err.exit_code(), 3);
+    assert!(err.to_string().contains("session busy"), "{err}");
+    let mut reconnects = 0;
+    while let Ok(ev) = rx.try_recv() {
+        if matches!(ev, ClientEvent::Reconnecting) {
+            reconnects += 1;
+        }
+    }
+    assert!(reconnects >= 1, "busy was not treated as transient");
+    drop((s1, r1, s2, r2));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn exposure_check_names_the_port_bound_to_all_addresses() {
+    let sentinel = ip("127.77.255.254");
+    let wide = std::net::TcpListener::bind("0.0.0.0:0").unwrap();
+    let p = wide.local_addr().unwrap().port();
+    let bad = Allowlist { role0: RolePorts { tcp: vec![p], udp: vec![] }, role1: RolePorts::default() };
+    let e = d1_relay::sets::check_exposure(&bad, sentinel).await.unwrap_err();
+    assert_eq!(e, format!("port {p} on the loopback range is served by something bound to all addresses"));
+    drop(wide);
+    // nothing listening any more: clean
+    assert!(d1_relay::sets::check_exposure(&bad, sentinel).await.is_ok());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn shutdown_during_a_start_leaves_no_set_running() {
+    let mut m = managed(Duration::from_secs(1), Duration::from_millis(1500), "shutdown").await;
+    // a hello that arrives while the set is still starting (the ready listener is not up yet)
+    let url = m.url.clone();
+    let hello = tokio::spawn(async move {
+        let (mut sink, mut stream) = raw_connect(&url).await;
+        let hello = serde_json::json!({"session":"orbit","v":1,"tester_key":"key-a","install_id":"i","launcher_version":"0","release":"r"});
+        let _ = sink.send(Message::Text(hello.to_string().into())).await;
+        let _ = tokio::time::timeout(Duration::from_secs(10), stream.next()).await;
+    });
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(hook_lines(&m.log), ["start-orbit-1"], "the start should be under way");
+    let _ = m.stop.take().unwrap().send(());
+    tokio::time::timeout(Duration::from_secs(30), &mut m.join).await.expect("serve did not return").unwrap();
+    // every start has its stop, and a hello after shutdown began gets no new set
+    assert_eq!(hook_lines(&m.log), ["start-orbit-1", "stop-orbit"]);
+    hello.abort();
+    let _ = std::fs::remove_file(&m.log);
 }

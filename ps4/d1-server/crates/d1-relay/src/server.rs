@@ -4,7 +4,7 @@
 //! reverse proxy; it never sees or logs a peer address.
 
 use crate::keys::KeyStore;
-use crate::mux::{out_queue, Mux, Side};
+use crate::mux::{out_queue, End, Mux, Side};
 use crate::ports::Allowlist;
 use crate::sets::Sets;
 use crate::ws::{
@@ -22,13 +22,16 @@ use hyper::server::conn::http1;
 use hyper_util::rt::{TokioIo, TokioTimer};
 use std::collections::{HashMap, HashSet};
 use std::future::Future;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tokio::sync::{oneshot, Semaphore};
+use tokio::sync::{oneshot, watch, Semaphore};
 use tower_service::Service;
 
-const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+/// Short on purpose: pre-auth connection limits are otherwise the reverse proxy's job.
+const HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(5);
+/// How long a new session waits for its install's older sessions to finish ending.
+const SUPERSEDE_WAIT: Duration = Duration::from_secs(10);
 const HEADER_READ_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Debug)]
@@ -52,33 +55,70 @@ pub struct ServerState {
     pub sets: Sets,
     pub limits: ServerLimits,
     sessions: Arc<Registry>,
+    shutdown: watch::Sender<bool>,
+    active: AtomicUsize,
 }
 
 impl ServerState {
     pub fn new(keys: KeyStore, ports: Arc<Allowlist>, sets: Sets, limits: ServerLimits) -> Self {
         let sessions = Arc::new(Registry::new(limits.max_sessions_per_tester));
-        ServerState { keys, ports, sets, limits, sessions }
+        ServerState {
+            keys,
+            ports,
+            sets,
+            limits,
+            sessions,
+            shutdown: watch::channel(false).0,
+            active: AtomicUsize::new(0),
+        }
     }
 }
 
-/// Live sessions per tester: caps them and lets a revoked key end them.
+/// Counts a live WebSocket session task for the shutdown wait.
+struct ActiveGuard(Arc<ServerState>);
+
+impl ActiveGuard {
+    fn new(s: &Arc<ServerState>) -> Self {
+        s.active.fetch_add(1, Ordering::SeqCst);
+        ActiveGuard(s.clone())
+    }
+}
+
+impl Drop for ActiveGuard {
+    fn drop(&mut self) {
+        self.0.active.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+struct Entry {
+    id: u64,
+    install: String,
+    kill: Option<oneshot::Sender<End>>,
+    /// Resolves once the session is fully gone (set released, entry removed).
+    done: Option<oneshot::Receiver<()>>,
+}
+
+/// Live sessions per tester: caps them, lets a revoked key end them, and lets a newer session
+/// from the same install replace an older one.
 struct Registry {
     max_per_tester: usize,
     next: AtomicU64,
-    live: Mutex<HashMap<String, Vec<(u64, oneshot::Sender<()>)>>>,
+    live: Mutex<HashMap<String, Vec<Entry>>>,
 }
 
 struct SessionToken {
     reg: Arc<Registry>,
     tester: String,
     id: u64,
+    /// Dropped after the entry is removed, which wakes anyone waiting for this session to end.
+    _done: oneshot::Sender<()>,
 }
 
 impl Drop for SessionToken {
     fn drop(&mut self) {
         let mut g = self.reg.live.lock().unwrap();
         if let Some(v) = g.get_mut(&self.tester) {
-            v.retain(|(i, _)| *i != self.id);
+            v.retain(|e| e.id != self.id);
             if v.is_empty() {
                 g.remove(&self.tester);
             }
@@ -91,16 +131,39 @@ impl Registry {
         Registry { max_per_tester, next: AtomicU64::new(1), live: Mutex::new(HashMap::new()) }
     }
 
-    fn register(self: &Arc<Self>, tester: &str) -> Option<(SessionToken, oneshot::Receiver<()>)> {
+    fn register(
+        self: &Arc<Self>,
+        tester: &str,
+        install: &str,
+    ) -> Option<(SessionToken, oneshot::Receiver<End>)> {
         let mut g = self.live.lock().unwrap();
         let v = g.entry(tester.to_string()).or_default();
         if v.len() >= self.max_per_tester {
             return None;
         }
         let id = self.next.fetch_add(1, Ordering::Relaxed);
-        let (tx, rx) = oneshot::channel();
-        v.push((id, tx));
-        Some((SessionToken { reg: self.clone(), tester: tester.to_string(), id }, rx))
+        let (ktx, krx) = oneshot::channel();
+        let (dtx, drx) = oneshot::channel();
+        v.push(Entry { id, install: install.to_string(), kill: Some(ktx), done: Some(drx) });
+        Some((SessionToken { reg: self.clone(), tester: tester.to_string(), id, _done: dtx }, krx))
+    }
+
+    /// End this tester's older sessions from the same install; the receivers resolve when each
+    /// is fully gone.
+    fn supersede(&self, tester: &str, install: &str) -> Vec<oneshot::Receiver<()>> {
+        let mut g = self.live.lock().unwrap();
+        let mut waits = Vec::new();
+        if let Some(v) = g.get_mut(tester) {
+            for e in v.iter_mut().filter(|e| e.install == install) {
+                if let Some(k) = e.kill.take() {
+                    let _ = k.send(End::Superseded);
+                }
+                if let Some(d) = e.done.take() {
+                    waits.push(d);
+                }
+            }
+        }
+        waits
     }
 
     /// End every session whose tester no longer has a key.
@@ -109,8 +172,10 @@ impl Registry {
         let gone: Vec<String> = g.keys().filter(|t| !valid.contains(*t)).cloned().collect();
         for t in gone {
             if let Some(v) = g.get_mut(&t) {
-                for (_, tx) in v.drain(..) {
-                    let _ = tx.send(());
+                for e in v.iter_mut() {
+                    if let Some(k) = e.kill.take() {
+                        let _ = k.send(End::Revoked);
+                    }
                 }
             }
         }
@@ -192,6 +257,16 @@ pub async fn serve(
             }
         }
     }
+    // Order matters: refuse new sets, end the live sessions, then stop the sets (which waits for
+    // any set that is still starting).
+    state.sets.begin_shutdown();
+    let _ = state.shutdown.send(true);
+    for _ in 0..250 {
+        if state.active.load(Ordering::SeqCst) == 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     poller.abort();
     drop(conns); // aborts every live connection
     state.sets.shutdown().await;
@@ -221,7 +296,12 @@ async fn relay(
         .max_frame_size(MAX_MESSAGE)
         .on_upgrade(move |sock| async move {
             let _permit = permit;
-            session(s, sock).await
+            let _active = ActiveGuard::new(&s);
+            let mut stop = s.shutdown.subscribe();
+            tokio::select! {
+                _ = session(s.clone(), sock) => {}
+                _ = async { while !*stop.borrow() { if stop.changed().await.is_err() { break } } } => {}
+            }
         })
 }
 
@@ -283,14 +363,20 @@ async fn session(s: Arc<ServerState>, sock: WebSocket) {
     if !SESSIONS.contains(&hello.session.as_str()) {
         return refuse(&mut sink, "unknown session").await;
     }
-    let Some((token, kill_rx)) = s.sessions.register(&tester) else {
+    // A newer session from the same install replaces its older ones, and waits for them to go.
+    for w in s.sessions.supersede(&tester, &hello.install_id) {
+        let _ = tokio::time::timeout(SUPERSEDE_WAIT, w).await;
+    }
+    let Some((token, kill_rx)) = s.sessions.register(&tester, &hello.install_id) else {
         tracing::info!(%tester, %install, "handshake refused: too many sessions");
         return refuse(&mut sink, "too many sessions").await;
     };
     let session_id = new_session_id();
-    let lease = match s.sets.acquire(&tester, &session_id, &hello.session).await {
-        Ok(l) => l,
-        Err(e) => {
+    // Detached, so a shutdown cannot abandon a half-started set.
+    let lease = match s.sets.acquire_detached(&tester, &session_id, &hello.session).await {
+        Ok(Ok(l)) => l,
+        Err(_) => return,
+        Ok(Err(e)) => {
             tracing::warn!(%tester, session = %session_id, "no server set: {e}");
             return refuse(&mut sink, &e).await;
         }
@@ -314,6 +400,6 @@ async fn session(s: Arc<ServerState>, sock: WebSocket) {
     );
     let end = pump(mux, stream, sink, out_rx, Some(kill_rx)).await;
     tracing::info!(%tester, session = %session_id, ?end, "session end");
-    drop(lease);
+    lease.finish().await;
     drop(token);
 }

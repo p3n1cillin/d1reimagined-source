@@ -43,6 +43,7 @@ fn close_code(end: &End) -> u16 {
         End::Timeout => 1001,
         End::Closed => 1000,
         End::Overload(_) | End::Revoked => 1008,
+        End::Superseded => 4001,
     }
 }
 
@@ -54,10 +55,11 @@ pub async fn pump(
     mut stream: BoxStream,
     mut sink: BoxSink,
     mut out_rx: OutRx,
-    mut kill: Option<oneshot::Receiver<()>>,
+    mut kill: Option<oneshot::Receiver<End>>,
 ) -> End {
     let (in_tx, in_rx) = mpsc::channel::<Vec<u8>>(64);
     let mut core = tokio::spawn(mux.clone().run(in_rx));
+    let _stop = StopOnDrop(mux.clone());
     let (close_tx, mut close_rx) = oneshot::channel::<u16>();
     let writer = tokio::spawn(async move {
         loop {
@@ -78,6 +80,7 @@ pub async fn pump(
         let _ = sink.close().await;
     });
 
+    let _abort = AbortOnDrop(vec![core.abort_handle(), writer.abort_handle()]);
     let end = loop {
         tokio::select! {
             m = stream.next() => match m {
@@ -93,12 +96,15 @@ pub async fn pump(
                 Some(Ok(WsIn::Other)) => {}
             },
             r = &mut core => break r.unwrap_or(End::Closed),
-            _ = async {
+            e = async {
                 match kill.as_mut() {
-                    Some(k) => { if k.await.is_err() { std::future::pending::<()>().await } }
-                    None => std::future::pending::<()>().await,
+                    Some(k) => match k.await {
+                        Ok(e) => e,
+                        Err(_) => std::future::pending::<End>().await,
+                    },
+                    None => std::future::pending::<End>().await,
                 }
-            } => break End::Revoked,
+            } => break e,
         }
     };
     core.abort();
@@ -130,4 +136,23 @@ pub struct Ack {
     pub slot: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+}
+
+/// If the session future is cancelled (server shutdown), its tasks must not outlive it.
+struct StopOnDrop(Arc<Mux>);
+
+impl Drop for StopOnDrop {
+    fn drop(&mut self) {
+        self.0.shutdown();
+    }
+}
+
+struct AbortOnDrop(Vec<tokio::task::AbortHandle>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        for h in &self.0 {
+            h.abort();
+        }
+    }
 }

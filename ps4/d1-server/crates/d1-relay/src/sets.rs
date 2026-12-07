@@ -11,6 +11,8 @@
 //! launch process still alive after that is killed.
 
 use crate::mux::Targets;
+use crate::ports::Allowlist;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::collections::HashMap;
 use std::net::IpAddr;
 use std::path::PathBuf;
@@ -32,6 +34,10 @@ pub struct SetConfig {
     pub loop_template: String,
     pub ready_port: u16,
     pub target_port_offset: u16,
+    /// How long a session switch waits for the tester's old sessions to end before "session busy".
+    pub busy_wait: Duration,
+    /// When set, every readiness probe is preceded by an exposure check (see `check_exposure`).
+    pub exposure: Option<(Arc<Allowlist>, IpAddr)>,
 }
 
 impl Default for SetConfig {
@@ -48,6 +54,8 @@ impl Default for SetConfig {
             loop_template: "127.77.{slot}.1".into(),
             ready_port: 443,
             target_port_offset: 0,
+            busy_wait: Duration::from_secs(15),
+            exposure: None,
         }
     }
 }
@@ -79,7 +87,35 @@ impl Sets {
         }
     }
 
-    /// Stop every running set (server shutdown).
+    /// Like `acquire`, but the work runs in its own task, so cancelling the caller cannot abandon
+    /// a half-started set (shutdown would then not know to stop it).
+    pub fn acquire_detached(
+        &self,
+        tester: &str,
+        session: &str,
+        set_session: &str,
+    ) -> tokio::task::JoinHandle<Result<Lease, String>> {
+        let (tester, session, set_session) = (tester.to_string(), session.to_string(), set_session.to_string());
+        match self {
+            Sets::Static { slot, targets } => {
+                let l = Lease { slot: *slot, targets: targets.clone(), release: None };
+                tokio::spawn(async move { Ok(l) })
+            }
+            Sets::Managed(m) => {
+                let m = m.clone();
+                tokio::spawn(async move { m.acquire(&tester, &session, &set_session).await })
+            }
+        }
+    }
+
+    /// From now on `acquire` refuses with "server stopping".
+    pub fn begin_shutdown(&self) {
+        if let Sets::Managed(m) = self {
+            m.stopping.store(true, Ordering::SeqCst);
+        }
+    }
+
+    /// Stop every running set (server shutdown); waits for any set that is still starting.
     pub async fn shutdown(&self) {
         if let Sets::Managed(m) = self {
             m.shutdown_all().await;
@@ -87,11 +123,38 @@ impl Sets {
     }
 }
 
+/// Connect to every allowlisted TCP port on `sentinel`, an address no slot uses. Anything that
+/// accepts is bound to all addresses (0.0.0.0 or ::) and would answer on every address in
+/// 127.0.0.0/8, so a failed set could look ready and a tester could reach host services.
+pub async fn check_exposure(ports: &Allowlist, sentinel: IpAddr) -> Result<(), String> {
+    let mut all: Vec<u16> = ports.role0.tcp.iter().chain(ports.role1.tcp.iter()).copied().collect();
+    all.sort_unstable();
+    all.dedup();
+    for p in all {
+        let addr = std::net::SocketAddr::new(sentinel, p);
+        if let Ok(Ok(_)) = tokio::time::timeout(Duration::from_millis(500), tokio::net::TcpStream::connect(addr)).await {
+            return Err(format!(
+                "port {p} on the loopback range is served by something bound to all addresses"
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Held for the life of a session; dropping it starts the idle-stop clock.
 pub struct Lease {
     pub slot: u32,
     pub targets: Targets,
     release: Option<(Arc<Manager>, Arc<TesterSet>)>,
+}
+
+impl Lease {
+    /// End this session's hold on the set now (and wait for it), instead of from a spawned task.
+    pub async fn finish(mut self) {
+        if let Some((m, ts)) = self.release.take() {
+            m.release_ref(&ts).await;
+        }
+    }
 }
 
 impl Drop for Lease {
@@ -128,6 +191,7 @@ struct Inner {
 }
 
 pub struct Manager {
+    pub(crate) stopping: AtomicBool,
     cfg: SetConfig,
     inner: Mutex<Inner>,
 }
@@ -148,7 +212,7 @@ impl Manager {
     pub fn new(cfg: SetConfig) -> Result<Arc<Manager>, String> {
         cfg.addrs(1)?; // validate the templates up front
         let used = vec![false; cfg.max_sets];
-        Ok(Arc::new(Manager { cfg, inner: Mutex::new(Inner { by_tester: HashMap::new(), used }) }))
+        Ok(Arc::new(Manager { stopping: AtomicBool::new(false), cfg, inner: Mutex::new(Inner { by_tester: HashMap::new(), used }) }))
     }
 
     fn remove(&self, ts: &Arc<TesterSet>) {
@@ -165,9 +229,13 @@ impl Manager {
         session: &str,
         set_session: &str,
     ) -> Result<Lease, String> {
+        let busy_deadline = tokio::time::Instant::now() + self.cfg.busy_wait;
         loop {
             let ts = {
                 let mut g = self.inner.lock().unwrap();
+                if self.stopping.load(Ordering::SeqCst) {
+                    return Err("server stopping".into());
+                }
                 if let Some(ts) = g.by_tester.get(tester) {
                     ts.clone()
                 } else {
@@ -203,9 +271,14 @@ impl Manager {
             if st.running {
                 if let Some(ch) = st.child.as_mut() {
                     if let Ok(Some(status)) = ch.try_wait() {
-                        tracing::warn!(tester = %ts.tester, "launch process exited ({status}); restarting set");
-                        self.stop_locked(&ts, &mut st).await;
-                        continue;
+                        if status.success() {
+                            // a starter that was still finishing when the set became ready
+                            st.child = None;
+                        } else {
+                            tracing::warn!(tester = %ts.tester, "launch process failed ({status}); restarting set");
+                            self.stop_locked(&ts, &mut st).await;
+                            continue;
+                        }
                     }
                 }
             }
@@ -213,7 +286,13 @@ impl Manager {
             if st.running && st.set_session != set_session {
                 // the tester switched session: the old set goes, a new one starts in the same slot
                 if st.refs > 0 {
-                    return Err("session busy".into());
+                    // the old sessions may still be closing: wait, without holding the lock they need
+                    if tokio::time::Instant::now() >= busy_deadline {
+                        return Err("session busy".into());
+                    }
+                    drop(st);
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    continue;
                 }
                 tracing::info!(tester = %ts.tester, slot = ts.slot, from = %st.set_session, to = %set_session, "session changed; restarting set");
                 self.stop_only(&mut st).await;
@@ -262,6 +341,9 @@ impl Manager {
     }
 
     async fn start(&self, st: &mut RunState, lab: IpAddr) -> Result<(), String> {
+        if let Some((ports, sentinel)) = &self.cfg.exposure {
+            check_exposure(ports, *sentinel).await?;
+        }
         let Some(cmd) = &self.cfg.launch_cmd else { return Ok(()) };
         if let Some(d) = st.env.iter().find(|(k, _)| k == "D1R_STORE_DIR") {
             let _ = std::fs::create_dir_all(&d.1);
@@ -290,6 +372,13 @@ impl Manager {
             if let Ok(Ok(_)) =
                 tokio::time::timeout(Duration::from_millis(500), tokio::net::TcpStream::connect(addr)).await
             {
+                // something answered: make sure it is the set, not a host service bound to every address
+                if let Some((ports, sentinel)) = &self.cfg.exposure {
+                    if let Err(e) = check_exposure(ports, *sentinel).await {
+                        let _ = child.kill().await;
+                        return Err(e);
+                    }
+                }
                 break;
             }
             if tokio::time::Instant::now() >= deadline {
@@ -334,6 +423,11 @@ impl Manager {
     }
 
     async fn release(self: Arc<Self>, ts: Arc<TesterSet>) {
+        self.release_ref(&ts).await;
+    }
+
+    /// Drop one reference; when it was the last, start the idle-stop clock.
+    async fn release_ref(self: &Arc<Self>, ts: &Arc<TesterSet>) {
         let gen = {
             let mut st = ts.state.lock().await;
             st.refs = st.refs.saturating_sub(1);
@@ -343,19 +437,32 @@ impl Manager {
             st.gen += 1;
             st.gen
         };
-        tokio::time::sleep(self.cfg.idle_stop).await;
-        let mut st = ts.state.lock().await;
-        if st.refs == 0 && st.gen == gen && !st.dead {
-            self.stop_locked(&ts, &mut st).await;
-        }
+        let (me, ts) = (self.clone(), ts.clone());
+        tokio::spawn(async move {
+            tokio::time::sleep(me.cfg.idle_stop).await;
+            let mut st = ts.state.lock().await;
+            if st.refs == 0 && st.gen == gen && !st.dead {
+                me.stop_locked(&ts, &mut st).await;
+            }
+        });
     }
 
     pub async fn shutdown_all(&self) {
+        // The flag goes up before the snapshot; `acquire` checks it under the same lock that
+        // guards the map, so a set is either in the snapshot or never created.
+        self.stopping.store(true, Ordering::SeqCst);
         let all: Vec<Arc<TesterSet>> = self.inner.lock().unwrap().by_tester.values().cloned().collect();
         for ts in all {
+            // waits for a start that is still in progress, then stops what it started
             let mut st = ts.state.lock().await;
-            if !st.dead {
+            if st.dead {
+                continue;
+            }
+            if st.running {
                 self.stop_locked(&ts, &mut st).await;
+            } else {
+                st.dead = true;
+                self.remove(&ts);
             }
         }
     }
