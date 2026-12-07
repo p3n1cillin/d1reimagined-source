@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Client mode: bind the game's local ports, then carry everything over one WebSocket.
 
-use crate::mux::{out_queue, Mux, Side};
+use crate::mux::{out_queue, End, Mux, Side};
 use crate::ports::Allowlist;
 use crate::ws::{pump, Ack, BoxSink, BoxStream, Hello, WsIn, WsOut, MAX_MESSAGE, SUBPROTOCOL};
 use futures_util::{SinkExt, StreamExt};
@@ -51,6 +51,8 @@ pub enum ClientEvent {
 pub enum ClientError {
     Bind { addr: IpAddr, port: u16, err: std::io::Error },
     Refused(String),
+    /// The server ended this session on purpose; the client does not reconnect.
+    Ended(String),
 }
 
 impl fmt::Display for ClientError {
@@ -60,6 +62,7 @@ impl fmt::Display for ClientError {
                 write!(f, "d1-relay: cannot bind {addr}:{port}: {err}")
             }
             ClientError::Refused(e) => write!(f, "d1-relay: refused: {e}"),
+            ClientError::Ended(e) => write!(f, "d1-relay: ended: {e}"),
         }
     }
 }
@@ -71,6 +74,7 @@ impl ClientError {
         match self {
             ClientError::Bind { .. } => 2,
             ClientError::Refused(_) => 3,
+            ClientError::Ended(_) => 4,
         }
     }
 }
@@ -188,7 +192,7 @@ async fn connect(url: &str) -> Result<(BoxSink, BoxStream), String> {
         r.map_err(|e| e.to_string()).map(|m| match m {
             Message::Text(t) => WsIn::Text(t.to_string()),
             Message::Binary(b) => WsIn::Binary(b.to_vec()),
-            Message::Close(_) => WsIn::Close,
+            Message::Close(cf) => WsIn::Close(cf.map(|c| u16::from(c.code))),
             _ => WsIn::Other,
         })
     }));
@@ -242,8 +246,20 @@ async fn handshake(cfg: &ClientConfig, sink: &mut BoxSink, stream: &mut BoxStrea
     }
 }
 
+/// Close codes after which reconnecting would be wrong: 4001 (a newer session from this PC took
+/// over, so reconnecting would fight it) and 4003 (staff ended it). Everything else reconnects: 4002
+/// (the set stopped), 4004 (overload), any other code and a dropped connection. A revoked key (1008)
+/// reconnects too and is then refused in the handshake, which ends the client with exit 3.
+fn terminal(end: &End) -> Option<&'static str> {
+    match end {
+        End::PeerClose(4001) => Some("a newer session from this PC replaced this one"),
+        End::PeerClose(4003) => Some("staff ended this session"),
+        _ => None,
+    }
+}
+
 /// Bind every listener, then keep a session up. Returns only on a bind failure (exit 2) or a
-/// refused handshake (exit 3); a dropped connection is retried with backoff 1, 2, 4 ... 30 s.
+/// refused handshake (exit 3), or a close that must not be retried (exit 4); a dropped connection is retried with backoff 1, 2, 4 ... 30 s.
 /// Dropping the future releases the listeners.
 pub async fn run(cfg: ClientConfig, events: mpsc::UnboundedSender<ClientEvent>) -> ClientError {
     let (cur_tx, cur_rx) = watch::channel::<Option<Arc<Mux>>>(None);
@@ -283,6 +299,9 @@ pub async fn run(cfg: ClientConfig, events: mpsc::UnboundedSender<ClientEvent>) 
                 let end = pump(mux, stream, sink, out_rx, None).await;
                 let _ = cur_tx.send(None);
                 tracing::warn!(%session, ?end, "relay session ended");
+                if let Some(why) = terminal(&end) {
+                    return ClientError::Ended(why.into());
+                }
             }
             Attempt::Refused(r) if r == "session busy" => {
                 // the server is still tearing down this tester's previous session: wait it out
