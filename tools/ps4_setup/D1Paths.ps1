@@ -131,6 +131,48 @@ function Test-D1PathSet {
 # the prebuilt servers stand in for the lab workspace. The lab layout (no D1_GAME) is unchanged.
 function Test-D1TesterMode { Test-D1PathSet Game }
 
+# Where the servers run (rule A of the hosted-servers setup, the same on the launcher's side): $Setting is launcher.env's
+# D1_SERVERS ('' when absent or empty). local or hosted if it says so; otherwise hosted when tester mode is on and local when
+# it is off. An ambient D1_SERVERS in the environment is never read here: the caller passes the settings file's value.
+function Resolve-D1ServersMode([string]$Setting = '') {
+    $s = if ($Setting) { $Setting.Trim().ToLowerInvariant() } else { '' }
+    if ($s -eq '') { return $(if (Test-D1TesterMode) { 'hosted' } else { 'local' }) }
+    if ($s -in 'local', 'hosted') { return $s }
+    throw "D1_SERVERS must be local or hosted (launcher.env says '$Setting')."
+}
+# D1_SERVERS from a launcher.env file ('' when the file or the line is missing; the last line wins), read as tolerantly
+# as Start-D1Session.ps1 reads it (a BOM, blanks around the key and the value).
+function Read-D1LauncherServers([string]$File) {
+    if (-not $File -or -not (Test-Path -LiteralPath $File -PathType Leaf)) { return '' }
+    $value = ''
+    foreach ($raw in ([IO.File]::ReadAllText($File).TrimStart([char]0xFEFF) -split "`r?`n")) {
+        if ($raw.Trim() -match '^D1_SERVERS\s*=\s*(.*?)\s*$') { $value = $Matches[1] }
+    }
+    $value
+}
+
+# Does the emulator exe support the contained network (the emulator's D1_NET_CONTAINED)? True when the ASCII string
+# D1_NET_CONTAINED is in the exe's bytes. The exe is about 100 MB: it is streamed in 4 MB blocks (each decoded as Latin-1, one
+# char per byte, and searched natively); the last 15 bytes of a block are kept so a name across a block edge is found.
+function Test-D1ContainedCapable([string]$ExePath) {
+    $needle = 'D1_NET_CONTAINED'
+    $keep = $needle.Length - 1
+    $block = 4MB
+    $fs = [IO.File]::Open($ExePath, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+    try {
+        $buf = New-Object byte[] ($block + $keep)
+        $latin1 = [Text.Encoding]::GetEncoding(28591)
+        $have = 0
+        while (($n = $fs.Read($buf, $have, $block)) -gt 0) {
+            $total = $have + $n
+            if ($latin1.GetString($buf, 0, $total).Contains($needle)) { return $true }
+            $have = [Math]::Min($keep, $total)
+            [Buffer]::BlockCopy($buf, $total - $have, $buf, 0, $have)
+        }
+    } finally { $fs.Dispose() }
+    $false
+}
+
 # The build registry: { Path; Registry }. Lab: WORKSPACE\capture-rig\builds.json. Tester mode (or a lab without
 # one): this repository's ps4\capture-rig\builds.json; D1_BUILDS names another file in tester mode only.
 function Get-D1BuildRegistry {

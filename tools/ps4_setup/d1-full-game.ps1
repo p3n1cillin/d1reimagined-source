@@ -508,7 +508,8 @@ foreach ($k in @($knobs.Keys)) {
 
 # Variables inherited from this shell that the profile does not set reach the servers and emulator.
 $pathVars = @('D1_GAME', 'D1_SERVER_BIN', 'D1_MANIFEST', 'D1_EBOOT', 'D1_ROOT', 'D1_TOOLS', 'D1_SHADPS4', 'D1_LIBORBISPKG', 'D1_WORKSPACE', 'D1_STAGING', 'D1_PKG_DIR', 'D1_FIXTURES', 'D1_PATHS_CONFIG')
-$inherited = @(Get-ChildItem env: | Where-Object { $_.Name -like 'D1_*' -and -not ($knobs.Values | Where-Object key -eq $_.Name) -and $pathVars -notcontains $_.Name } | ForEach-Object { "$($_.Name)=$($_.Value)" })
+# D1_LAUNCHER_* are the session script's own (the hosted relay's address, the status file): never listed, never passed on.
+$inherited = @(Get-ChildItem env: | Where-Object { $_.Name -like 'D1_*' -and $_.Name -notlike 'D1_LAUNCHER_*' -and -not ($knobs.Values | Where-Object key -eq $_.Name) -and $pathVars -notcontains $_.Name } | ForEach-Object { "$($_.Name)=$($_.Value)" })
 foreach ($i in $inherited) { Warn "inherited from this shell, not in the profile: $i" }
 
 # -- git ------------------------------------------------------------------------------------------
@@ -521,7 +522,8 @@ $boot = Join-Path $PSScriptRoot 'Start-D1ContainedBoot.ps1'
 $bootArgs = @('-NoProfile', '-File', $boot, '-Name', $Name, '-LabIp', $LabIp, '-Minutes', "$Minutes", '-OutDir', (Join-Path $loc.RUN 'boot'))
 if ($Only -ne 'emulator' -and $Hosted) {
     # The relay's settings are paths and ids; the tester key itself is read by the relay from its file.
-    $bootArgs += @('-Hosted', '-ServerBin', $loc.BIN, '-RelayUrl', (L 'RELAY_URL'), '-RelayKeyFile', (L 'RELAY_KEY_FILE'),
+    # The relay's address is not here: the boot reads it from the environment (D1_LAUNCHER_RELAY_URL, set by Start-D1Session.ps1).
+    $bootArgs += @('-Hosted', '-ServerBin', $loc.BIN, '-RelayKeyFile', (L 'RELAY_KEY_FILE'),
         '-RelayInstallId', (L 'RELAY_INSTALL_ID'), '-RelaySession', (L 'RELAY_SESSION'))
     if (L 'RELAY_RELEASE') { $bootArgs += @('-RelayRelease', (L 'RELAY_RELEASE')) }   # empty (a developer checkout): the boot's default, ""
 }

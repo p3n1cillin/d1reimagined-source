@@ -339,13 +339,15 @@ class SessionDryRun(unittest.TestCase):
         r = self.dry('orbit', 'D1_SERVERS=hosted\nD1_RELAY_URL=wss://relay.example/ws\nD1_FPS=120\n')
         out = r.stdout + r.stderr
         self.assertEqual(r.returncode, 0, out)
-        self.assertIn('hosted servers: d1-relay.exe client --url wss://relay.example/ws --key-file '
+        # the relay's address is never shown: (hidden), and not in the boot line, the -Set list or anywhere else
+        self.assertIn('hosted servers: d1-relay.exe client --url (hidden) --key-file '
                       + str(self.appdata / 'd1reimagined' / 'tester-key.txt') + ' --install-id ', out)
+        self.assertNotIn('relay.example', out)
         boot_line = next(l for l in out.splitlines() if 'Start-D1ContainedBoot.ps1' in l and l.strip().startswith('pwsh'))
         self.assertIn('--session orbit', out)
-        for want in ('-Hosted', '-RelayUrl wss://relay.example/ws', '-RelayKeyFile', '-RelayInstallId', '-RelaySession orbit'):
+        for want in ('-Hosted', '-RelayKeyFile', '-RelayInstallId', '-RelaySession orbit'):
             self.assertIn(want, boot_line)
-        for banned in ('-ActivityHost', '-ServerEnvFile', '-Activity '):
+        for banned in ('-ActivityHost', '-ServerEnvFile', '-Activity ', '-RelayUrl'):
             self.assertNotIn(banned, boot_line)
         self.assertNotIn(SECRET, out)
         for knob in ('D1_SERVERS', 'D1_RELAY_URL'):
@@ -359,7 +361,8 @@ class SessionDryRun(unittest.TestCase):
         r = self.dry('mission1', 'D1_SERVERS=hosted\nD1_RELAY_URL=wss://relay.example/ws\n')
         out = r.stdout + r.stderr
         self.assertEqual(r.returncode, 0, out)
-        self.assertIn('hosted servers: d1-relay.exe client --url wss://relay.example/ws --key-file ', out)
+        self.assertIn('hosted servers: d1-relay.exe client --url (hidden) --key-file ', out)
+        self.assertNotIn('relay.example', out)
         self.assertIn('--session mission1', out)
         self.assertNotIn(SECRET, out)
         self.assertNotIn('D1_RELAY_URL', out.split('emulator environment')[1].split('would remove')[0])   # not an emulator knob
@@ -387,8 +390,10 @@ class SessionDryRun(unittest.TestCase):
         out = r.stdout + r.stderr
         self.assertEqual(r.returncode, 0, out)
         agr = next(l for l in out.splitlines() if l.startswith('would run') and 'd1-agr-run.ps1' in l)
-        for want in ('-Hosted', '-RelayUrl wss://relay.example/ws', '-RelayKeyFile', 'tester-key.txt', '-RelayInstallId ', '-RelaySession mission1'):
+        for want in ('-Hosted', '-RelayKeyFile', 'tester-key.txt', '-RelayInstallId ', '-RelaySession mission1'):
             self.assertIn(want, agr)
+        self.assertNotIn('-RelayUrl', agr)
+        self.assertNotIn('relay.example', out)
         self.assertNotIn(SECRET, out)
         self.assertNotIn('would run (background, hidden: the post-game screens)', out)
         self.assertIn('post-game screens: not started', out)

@@ -33,8 +33,8 @@ param(
     [switch]$NoAutoSkip,
     # Hosted servers (Start-D1Session.ps1 with D1_SERVERS=hosted): the relay is started instead of the servers. The relay's
     # settings are passed explicitly (never read from the environment); the tester key is a file path, never the key.
+    # The relay's address is not a parameter: it travels in the environment (D1_LAUNCHER_RELAY_URL), never as an argument.
     [switch]$Hosted,
-    [string]$RelayUrl = '',
     [string]$RelayKeyFile = '',
     [string]$RelayInstallId = '',
     [string]$RelayRelease = '',
@@ -96,7 +96,7 @@ $served = @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'd1-lab-served.ps1')
 if ($ClientPatch) { $served += '-ClientPatch', $ClientPatch }
 if ($Hosted) {
     # The key file's path has no blanks here (Start-D1Session.ps1 gives its 8.3 name): Start-Process joins these with blanks.
-    $served += @('-Hosted', '-RelayUrl', $RelayUrl, '-RelayKeyFile', $RelayKeyFile, '-RelayInstallId', $RelayInstallId, '-RelaySession', $RelaySession)
+    $served += @('-Hosted', '-RelayKeyFile', $RelayKeyFile, '-RelayInstallId', $RelayInstallId, '-RelaySession', $RelaySession)
     if ($RelayRelease) { $served += @('-RelayRelease', $RelayRelease) }
 }
 $servedProc = Start-Process pwsh -WindowStyle Hidden -ArgumentList $served -PassThru
