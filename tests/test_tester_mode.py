@@ -1063,7 +1063,9 @@ class SplitDump(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             self.assertFalse(lay.update.exists())
             after = cfg.read_text(encoding='utf-8')
-            self.assertEqual(after, before.replace(str(lay.update).replace('\\', '/'), str(lay.game).replace('\\', '/')))
+            # the script writes the long form of the path (an 8.3 TEMP such as RUNNER~1 is expanded), so expect the long form
+            long_game = os.path.realpath(lay.game).replace('\\', '/')
+            self.assertEqual(after, before.replace(str(lay.update).replace('\\', '/'), long_game))
             r = pwsh(['-File', str(TESTER_SETUP), '-Json'], env)
             c = {x['check']: x for x in (json.loads(l) for l in r.stdout.splitlines() if l.startswith('{'))}
             self.assertTrue(c['game']['ok'] and c['param_sfo']['ok'] and c['eboot_pin']['ok'], c)
@@ -1098,7 +1100,8 @@ class SplitDump(unittest.TestCase):
             self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
             args = Path(str(lay.manifest) + '.new.args').read_text().strip().split('|')
             dirs = [args[i + 1] for i, a in enumerate(args) if a == '--dir']
-            self.assertEqual(dirs, [str(base / 'packages'), str(upd / 'packages')])   # base first, the update last (it wins a name clash)
+            # compare long forms: the script expands an 8.3 TEMP (RUNNER~1) that the test's tmp path still carries
+            self.assertEqual([os.path.realpath(d) for d in dirs], [os.path.realpath(base / 'packages'), os.path.realpath(upd / 'packages')])   # base first, the update last (it wins a name clash)
             c = self.checks(lay)
             self.assertIn('1 in base + 1 in update', c['packages']['detail'])
 
