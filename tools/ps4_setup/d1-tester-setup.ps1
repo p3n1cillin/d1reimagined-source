@@ -58,7 +58,7 @@ if ($FindGame) { & (Join-Path $PSScriptRoot 'd1-find-game.ps1') -Json:$Json; exi
 . (Join-Path $PSScriptRoot 'D1Sfo.ps1')
 $IsWin = ($PSVersionTable.PSEdition -eq 'Desktop') -or $IsWindows
 $Exe = if ($IsWin) { '.exe' } else { '' }
-$ServerNames = @('d1-responder', 'd1-activity-host', 'shadnet-server', 'd1-oracle', 'd1-pkg')
+$ServerNames = @('d1-responder', 'd1-activity-host', 'shadnet-server', 'd1-oracle', 'd1-pkg', 'd1-relay')
 $LabIp = '10.77.0.2'
 
 $results = [Collections.Generic.List[object]]::new()
@@ -328,7 +328,7 @@ if (-not $serverBin) { Add-Check 'servers' $false 'D1_SERVER_BIN is not set' 'Un
 else {
     $missingBins = @($ServerNames | Where-Object { -not (Test-Path -LiteralPath (Join-Path $serverBin "$_$Exe") -PathType Leaf) })
     Add-Check 'servers' ($missingBins.Count -eq 0) $(if ($missingBins.Count) { "missing in ${serverBin}: $(($missingBins | ForEach-Object { "$_$Exe" }) -join ', ')" } else { "all $($ServerNames.Count) servers in $serverBin" }) `
-        'Use the server folder from the release unchanged: d1-responder, d1-activity-host, shadnet-server, d1-oracle and d1-pkg.'
+        'Use the server folder from the release unchanged: d1-responder, d1-activity-host, shadnet-server, d1-oracle, d1-pkg and d1-relay.'
 }
 
 # -- the lab network: the same checks as Start-D1ContainedBoot.ps1's containment, read only -----------------

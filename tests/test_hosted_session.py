@@ -147,6 +147,14 @@ class FakeRelay(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         return r.stdout
 
+    def assert_stop_record(self, why):
+        # A refusal leaves servers-stopped.txt like a local stop does: the relay's pid, that nothing is alive, and how.
+        text = (self.run_dir / 'servers-stopped.txt').read_text()
+        pid = (self.run_dir / 'relay.pid').read_text().strip()
+        self.assertRegex(text, r'^stopped \d{4}-\d\d-\d\dT[\d:.]+Z?: ' + pid + r' alive= how=stopped by its pid after: ')
+        self.assertIn(why, text)
+        self.assertNotIn(SECRET, text)
+
     def assert_no_secret(self, out):
         self.assertNotIn(SECRET, out)
         for f in self.run_dir.iterdir():
@@ -176,6 +184,7 @@ class FakeRelay(unittest.TestCase):
         out = self.start('refused')
         self.assertIn('ERR Hosted servers: d1-relay: refused: tester key not accepted', out)
         self.assertIn('ALIVE=False', out)
+        self.assert_stop_record('refused: tester key not accepted')
         self.assertFalse((self.run_dir / 'relay-session.txt').exists())
         self.assert_no_secret(out)
 
@@ -183,17 +192,20 @@ class FakeRelay(unittest.TestCase):
         out = self.start('bind')
         self.assertIn('ERR Hosted servers: d1-relay: cannot bind 10.77.0.2:443: address in use', out)
         self.assertIn('ALIVE=False', out)
+        self.assert_stop_record('cannot bind')
         self.assertFalse((self.run_dir / 'relay-session.txt').exists())
 
     def test_an_exit_without_a_line_is_reported_with_its_code(self):
         out = self.start('gone')
         self.assertIn('ERR Hosted servers: d1-relay exited with code 5 before it was ready', out)
+        self.assert_stop_record('exited with code 5')
         self.assertFalse((self.run_dir / 'relay-session.txt').exists())
 
     def test_a_relay_that_is_never_ready_times_out_and_is_stopped_by_its_pid(self):
         out = self.start('silent', timeout=2)
         self.assertIn('ERR Hosted servers: d1-relay was not ready after 2 s', out)
         self.assertIn('ALIVE=False', out)
+        self.assert_stop_record('not ready after 2 s')
         self.assertFalse((self.run_dir / 'relay-session.txt').exists())
 
 
@@ -237,16 +249,19 @@ class Structure(unittest.TestCase):
 
     def test_the_hand_played_path_starts_the_relay_not_the_servers(self):
         served = (REPO / 'tools' / 'ps4_setup' / 'd1-lab-served.ps1').read_text(encoding='utf-8').replace('\r\n', '\n')
-        hosted = served[served.index("if ($env:D1_SERVERS -eq 'hosted') {"):served.index('\nelse {')]
+        hosted = served[served.index('if ($Hosted) {'):served.index('\nelse {')]
         self.assertIn('-Hosted', hosted)
-        self.assertIn('RelaySession = $env:D1_RELAY_SESSION', hosted)
+        self.assertIn('RelaySession = $RelaySession', hosted)
+        self.assertNotIn('$env:', hosted)   # the settings are parameters, not the environment
         self.assertNotIn('-ActivityHost', hosted)
         # the local call is the one it was
         local = ("else {\n& (Join-Path $PSScriptRoot 'Start-D1ContainedBoot.ps1') -Name $Name -LabIp 10.77.0.2 -Minutes $Minutes "
                  "-OperatorInput -ActivityHost `\n    -Activity $World -ClientPatch $ClientPatch @bootBin `\n    -ExtraServerEnv $envs")
         self.assertIn(local, served)
         agr = (REPO / 'tools' / 'ps4_setup' / 'd1-agr-run.ps1').read_text(encoding='utf-8')
-        self.assertIn("$env:D1_SERVERS -ne 'hosted' -and -not (WaitForHost $HostTimeoutSeconds)", agr)
+        self.assertIn('if (-not $Hosted -and -not (WaitForHost $HostTimeoutSeconds)) { exit 2 }', agr)
+        self.assertNotIn('$env:D1_SERVERS', agr)
+        self.assertNotIn('$env:D1_RELAY', agr)
 
     def test_the_key_is_never_printed_or_logged(self):
         for path in (SESSION, BOOT, FULL_GAME):
@@ -278,8 +293,8 @@ class SessionDryRun(unittest.TestCase):
     def key(self, text=SECRET + '\n'):
         (self.appdata / 'd1reimagined' / 'tester-key.txt').write_text(text)
 
-    def dry(self, session, settings):
-        env = {'D1_ROOT': str(self.lab), 'LOCALAPPDATA': str(self.appdata)}
+    def dry(self, session, settings, env=None):
+        env = {'D1_ROOT': str(self.lab), 'LOCALAPPDATA': str(self.appdata), **(env or {})}
         (self.tmp / 'launcher.env').write_text(settings, encoding='utf-8')
         return run_pwsh(['-File', str(SESSION), '-Session', session, '-Name', 't-hosted', '-Settings',
                          str(self.tmp / 'launcher.env'), '-DryRun'], env, timeout=300)
@@ -349,6 +364,192 @@ class SessionDryRun(unittest.TestCase):
         self.assertNotIn(SECRET, out)
         self.assertNotIn('D1_RELAY_URL', out.split('emulator environment')[1].split('would remove')[0])   # not an emulator knob
         self.assertFalse((self.appdata / 'd1reimagined' / 'install-id.txt').exists())
+
+    def test_an_ambient_server_mode_does_not_change_a_local_session(self):
+        # A machine-level D1_SERVERS=hosted (or relay variables) with launcher.env saying local: the session stays local, and the
+        # dry run is the same as without them. Only launcher.env decides.
+        ambient = {'D1_SERVERS': 'hosted', 'D1_RELAY_URL': 'wss://ambient.example/ws', 'D1_RELAY_KEY_FILE': 'x', 'D1_RELAY_SESSION': 'tower'}
+        for session in ('orbit', 'mission1', 'tower'):
+            base = self.dry(session, 'D1_SERVERS=local\n')
+            self.assertEqual(base.returncode, 0, base.stdout + base.stderr)
+            r = self.dry(session, 'D1_SERVERS=local\n', env=ambient)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual(stable(r.stdout), stable(base.stdout), session)
+            self.assertNotIn('-Hosted', r.stdout)
+            self.assertNotIn('ambient.example', r.stdout + r.stderr)
+        # and no settings file at all
+        r = self.dry('mission1', '', env=ambient)
+        self.assertNotIn('-Hosted', r.stdout)
+
+    def test_the_hand_played_hosted_session_passes_the_relay_down_as_parameters_and_starts_no_post_game_watch(self):
+        self.key()
+        r = self.dry('mission1', 'D1_SERVERS=hosted\nD1_RELAY_URL=wss://relay.example/ws\n', env={'D1_SERVERS': 'local'})
+        out = r.stdout + r.stderr
+        self.assertEqual(r.returncode, 0, out)
+        agr = next(l for l in out.splitlines() if l.startswith('would run') and 'd1-agr-run.ps1' in l)
+        for want in ('-Hosted', '-RelayUrl wss://relay.example/ws', '-RelayKeyFile', 'tester-key.txt', '-RelayInstallId ', '-RelaySession mission1'):
+            self.assertIn(want, agr)
+        self.assertNotIn(SECRET, out)
+        self.assertNotIn('would run (background, hidden: the post-game screens)', out)
+        self.assertIn('post-game screens: not started', out)
+        # the same session, local, still starts it
+        local = self.dry('mission1', '')
+        self.assertIn('would run (background, hidden: the post-game screens)', local.stdout)
+
+
+@unittest.skipUnless(PWSH and WINDOWS, 'the firewall functions are Windows scripts')
+class RelayFirewall(unittest.TestCase):
+    """The relay needs its own inbound allow rule, made by d1-lab-net.ps1 and checked as d1-tester-setup.ps1 checks the servers'."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+
+    def test_the_setup_makes_a_rule_for_the_relay_and_the_check_wants_one(self):
+        drv = self.tmp / 'driver.ps1'
+        drv.write_text(r'''
+. $env:LABNET
+$prog = 'C:\release\bin\servers\d1-relay.exe'
+$specs = @(Get-D1ServerFirewallSpecs 'C:\release\bin\servers' '10.77.0.2' @('d1-relay.exe'))
+"SPECS=" + (($specs | ForEach-Object { "$($_.Protocol):$($_.Program):$($_.Direction):$($_.Action):$($_.LocalAddress -join '/')" }) -join ' ')
+"EXES=" + ($D1ServerExes -join ',')
+"NONE=" + @(Get-D1ServerFirewallProblems @() @($prog) '10.77.0.2').Count
+$flat = foreach ($s in $specs) { [pscustomobject]@{ Name = 'n'; DisplayName = $s.DisplayName; Group = $s.Group; Enabled = 'True'; Direction = $s.Direction
+    Action = $s.Action; Profile = $s.Profile; Program = $s.Program; LocalAddress = $s.LocalAddress; RemoteAddress = $s.RemoteAddress; LocalPort = @('Any'); Protocol = $s.Protocol } }
+"WITH_RULE=" + @(Get-D1ServerFirewallProblems $flat @($prog) '10.77.0.2').Count
+$block = $flat | Select-Object -First 1 | ForEach-Object { $c = $_.PSObject.Copy(); $c.Action = 'Block'; $c }
+"WITH_BLOCK=" + @(Get-D1ServerFirewallProblems @($block) @($prog) '10.77.0.2').Count
+''', encoding='utf-8')
+        r = run_pwsh(['-File', str(drv)], {'LABNET': str(REPO / 'tools' / 'ps4_setup' / 'd1-lab-net.ps1')})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        out = r.stdout
+        self.assertIn(r'TCP:C:\release\bin\servers\d1-relay.exe:Inbound:Allow:10.77.0.2/127.0.0.1', out)
+        self.assertIn(r'UDP:C:\release\bin\servers\d1-relay.exe:Inbound:Allow:10.77.0.2/127.0.0.1', out)
+        self.assertRegex(out, r'EXES=.*d1-relay\.exe')
+        self.assertIn('NONE=1', out)        # no rule: refused
+        self.assertIn('WITH_RULE=0', out)   # the rule the setup makes passes the check
+        self.assertIn('WITH_BLOCK=2', out)  # a Block rule is a problem, and then nothing allows it either
+
+    def test_the_tester_setup_checks_the_relay_like_the_servers(self):
+        setup = (REPO / 'tools' / 'ps4_setup' / 'd1-tester-setup.ps1').read_text(encoding='utf-8')
+        self.assertRegex(setup, r"\$ServerNames = @\([^)]*'d1-relay'")
+        # the network check reads the rules of every program in $D1ServerExes that exists in the server folder
+        self.assertIn('$programs = @($D1ServerExes | ForEach-Object', setup)
+        net = (REPO / 'tools' / 'ps4_setup' / 'd1-lab-net.ps1').read_text(encoding='utf-8')
+        self.assertRegex(net, r"\$D1ServerExes = @\([^)]*'d1-relay\.exe'")
+
+    def test_the_hosted_boot_refuses_without_the_rule_before_it_starts_anything(self):
+        text = BOOT.read_text(encoding='utf-8')
+        branch = text[text.index('} elseif ($Hosted) {'):text.index('} elseif ($LabIp) {')]
+        refuse = branch.index("throw 'Hosted servers: re-run setup (the relay has no firewall rule yet).'")
+        self.assertIn('Get-D1ServerFirewallProblems', branch[:refuse])
+        self.assertIn('Get-D1ServerFirewallRules', branch[:refuse])
+        self.assertLess(refuse, branch.index('$relayRun = Start-D1Relay'))
+
+
+class ListenerScope(unittest.TestCase):
+    """The hosted relay gets the checks the local servers get (they share the same functions)."""
+
+    def test_both_branches_use_the_same_port_and_listener_checks(self):
+        text = BOOT.read_text(encoding='utf-8')
+        hosted = text[text.index('} elseif ($Hosted) {'):text.index('} elseif ($LabIp) {')]
+        local = text[text.index('} elseif ($LabIp) {'):text.index('$linuxOut = Linux $out')]
+        for branch in (hosted, local):
+            self.assertIn('Assert-D1ServerPortsFree', branch)
+            self.assertIn('Get-D1ListenerScope', branch)
+            self.assertIn("listeners.txt", branch)
+            self.assertIn('a server listener is outside loopback/lab', branch)
+        # one definition of each, and the port list lives only there
+        self.assertEqual(text.count('function Assert-D1ServerPortsFree'), 1)
+        self.assertEqual(text.count('function Get-D1ListenerScope'), 1)
+        self.assertEqual(text.count('80,443,8080,8788,3075,31313,31315,32556'), 1)
+        # the relay is checked by its own pid, before the emulator, and stopped by it when it is outside
+        self.assertIn('Get-D1ListenerScope @($relayRun.Process.Id)', hosted)
+        self.assertRegex(hosted, r'if \(\$scope\.Outside\.Count\) \{ Stop-WinServers; throw')
+        self.assertLess(hosted.index('Assert-D1ServerPortsFree'), hosted.index('$relayRun = Start-D1Relay'))
+        self.assertLess(hosted.index('Get-D1ListenerScope'), hosted.index("servers.ready"))
+
+    @unittest.skipUnless(PWSH, 'pwsh is not installed')
+    def test_the_scope_function_flags_a_listener_outside_loopback_and_the_lab_address(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            drv = Path(tmp) / 'driver.ps1'
+            drv.write_text(EXTRACT + r'''
+function L($a, $p) { [pscustomobject]@{ LocalAddress = $a; LocalPort = $p; OwningProcess = 4242 } }
+function Get-NetUDPEndpoint { param($ErrorAction) @(L '10.77.0.2' 3075) }
+$tcp = @((L '127.0.0.1' 31313), (L '10.77.0.2' 443))
+$ok = Get-D1ListenerScope @(4242) '10.77.0.2' $tcp
+"OK outside=$($ok.Outside.Count) lines=$($ok.Lines -join ';')"
+$bad = Get-D1ListenerScope @(4242) '10.77.0.2' @($tcp + (L '0.0.0.0' 80))
+"BAD outside=$(($bad.Outside | ForEach-Object { "$($_.LocalAddress):$($_.LocalPort)" }) -join ' ')"
+''', encoding='utf-8')
+            r = run_pwsh(['-File', str(drv)], {'D1_TEST_SRC': str(BOOT), 'D1_TEST_FUNCS': 'Get-D1ListenerScope'})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('OK outside=0 lines=tcp 127.0.0.1:31313;tcp 10.77.0.2:443;udp 10.77.0.2:3075', r.stdout)
+        self.assertIn('BAD outside=0.0.0.0:80', r.stdout)
+
+
+@unittest.skipUnless(PWSH and WINDOWS, 'the lab scripts are Windows scripts')
+class HostedFailureReachesTheLauncher(unittest.TestCase):
+    """mission1: d1-agr-run.ps1 ends at once, with the boot's reason, when the boot refuses or its script ends."""
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+        self.addCleanup(self._tmp.cleanup)
+        self.run_dir = self.tmp / 'contained-boot' / '20261207-010203-t1'
+        self.run_dir.mkdir(parents=True)
+
+    def run_check(self, hosted=True, exit_code=None, stale=False):
+        drv = self.tmp / 'driver.ps1'
+        drv.write_text(EXTRACT + r'''
+$Hosted = [bool]$env:T_HOSTED; $Name = 't1'; $runStartedAt = (Get-Date).AddSeconds(-30)
+function Get-D1Path($a, $b) { if ($b) { Join-Path $env:T_STAGING $b } else { $env:T_STAGING } }
+function Say($m) { $m }
+if ($env:T_STALE) { (Get-Item -LiteralPath $env:T_RUNDIR).CreationTime = (Get-Date).AddHours(-3) }
+if ($env:T_EXIT) { $servedProc = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', "exit $env:T_EXIT" -PassThru -WindowStyle Hidden; $servedProc.WaitForExit() }
+else { $servedProc = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 30' -PassThru -WindowStyle Hidden }
+Stop-IfHostedFailed
+'CONTINUED'
+if (-not $servedProc.HasExited) { Stop-Process -Id $servedProc.Id -Force }
+''', encoding='utf-8')
+        env = {'D1_TEST_SRC': str(REPO / 'tools' / 'ps4_setup' / 'd1-agr-run.ps1'), 'D1_TEST_FUNCS': 'Stop-IfHostedFailed',
+               'T_STAGING': str(self.tmp), 'T_RUNDIR': str(self.run_dir), 'T_HOSTED': '1' if hosted else '',
+               'T_EXIT': str(exit_code) if exit_code is not None else '', 'T_STALE': '1' if stale else ''}
+        return run_pwsh(['-File', str(drv)], env)
+
+    def test_a_refusal_in_the_boots_run_folder_ends_the_session_script_with_its_text(self):
+        (self.run_dir / 'boot-refused.txt').write_text('Hosted servers: re-run setup (the relay has no firewall rule yet).\r\n')
+        r = self.run_check()
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn('REFUSED: Hosted servers: re-run setup (the relay has no firewall rule yet).', r.stdout)
+        self.assertNotIn('CONTINUED', r.stdout)
+
+    def test_an_ended_session_script_without_a_reason_is_reported(self):
+        r = self.run_check(exit_code=3)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn('Hosted servers: the session script ended (exit 3) before the game started', r.stdout)
+
+    def test_a_live_session_script_and_no_refusal_carries_on(self):
+        r = self.run_check()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('CONTINUED', r.stdout)
+
+    def test_an_older_runs_refusal_is_ignored(self):
+        (self.run_dir / 'boot-refused.txt').write_text('Hosted servers: an old refusal\r\n')
+        r = self.run_check(stale=True)
+        self.assertIn('CONTINUED', r.stdout)
+
+    def test_local_mode_is_not_watched(self):
+        (self.run_dir / 'boot-refused.txt').write_text('Refusing: something local\r\n')
+        r = self.run_check(hosted=False)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('CONTINUED', r.stdout)
+
+    def test_the_waits_call_the_watch(self):
+        agr = (REPO / 'tools' / 'ps4_setup' / 'd1-agr-run.ps1').read_text(encoding='utf-8')
+        self.assertEqual(agr.count('Stop-IfHostedFailed\n') + agr.count('Stop-IfHostedFailed\r\n'), 2)   # WaitFor and WaitForHost
+        self.assertIn('d1-relay -ErrorAction', agr)
 
 
 if __name__ == '__main__':

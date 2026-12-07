@@ -68,6 +68,9 @@ int main() {
     EXPECT(knobs.at("D1_FPS") == "120" && knobs.at("D1_PC_LAYOUT").empty() && knobs.at("D1_X") == "2");
     EXPECT(parseKnobs(writeKnobs(knobs)) == knobs);
     EXPECT(parseKnobs("D1_LAST=1").at("D1_LAST") == "1");  // no trailing newline
+    // Keys the session scripts read but the Settings window does not edit (hosted servers) survive a save.
+    const auto hosted = parseKnobs("D1_SERVERS=hosted\nD1_RELAY_URL=wss://relay.example/ws\n");
+    EXPECT(hosted.size() == 2 && parseKnobs(writeKnobs(hosted)) == hosted);
 
     // The settings file is read tolerantly: a BOM, blanks around key and value, bad lines and out-of-range numbers.
     {
