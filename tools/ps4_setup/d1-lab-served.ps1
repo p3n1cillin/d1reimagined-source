@@ -13,7 +13,15 @@ param(
     # The client patch (the -wizard variant lets the first-run display wizard run).
     [string]$ClientPatch = (Join-Path $PSScriptRoot '..\..\ps4\patches\CUSA00219-56578-lab-orbit.xml'),
     # Extra NAME=VALUE server variables appended after the served set.
-    [string[]]$Extra = @()
+    [string[]]$Extra = @(),
+    # Hosted servers (Start-D1Session.ps1 with D1_SERVERS=hosted): the relay is started instead of the servers. The relay's
+    # settings are passed explicitly (never read from the environment); the tester key is a file path, never the key.
+    [switch]$Hosted,
+    [string]$RelayUrl = '',
+    [string]$RelayKeyFile = '',
+    [string]$RelayInstallId = '',
+    [string]$RelayRelease = '',
+    [string]$RelaySession = ''
 )
 # The fully served 56578 lab session: geared Guardian, Director flags served (profile completions +
 # D1_UNLOCK_FLAGS gates), and the Activity Host following the launched activity. No memory writes.
@@ -46,7 +54,16 @@ $envs = @(
 # and the folder in -Repo (the mission1 session of a tester release then looked for a lab workspace).
 $bootBin = @{}; $serverBin = Get-D1ServerBin
 if ($serverBin) { $bootBin = @{ ServerBin = $serverBin } }
+if ($Hosted) {
+    # Hosted servers (Start-D1Session.ps1 mission1 with D1_SERVERS=hosted): the relay stands in for the servers.
+    $relayBoot = @{ RelayUrl = $RelayUrl; RelayKeyFile = $RelayKeyFile; RelayInstallId = $RelayInstallId; RelaySession = $RelaySession }
+    if ($RelayRelease) { $relayBoot.RelayRelease = $RelayRelease }
+    & (Join-Path $PSScriptRoot 'Start-D1ContainedBoot.ps1') -Name $Name -LabIp 10.77.0.2 -Minutes $Minutes -OperatorInput -Hosted `
+        -ClientPatch $ClientPatch @bootBin @relayBoot *> "$S\$Name.console"
+}
+else {
 & (Join-Path $PSScriptRoot 'Start-D1ContainedBoot.ps1') -Name $Name -LabIp 10.77.0.2 -Minutes $Minutes -OperatorInput -ActivityHost `
     -Activity $World -ClientPatch $ClientPatch @bootBin `
     -ExtraServerEnv $envs *> "$S\$Name.console"
+}
 "done exit=$LASTEXITCODE"

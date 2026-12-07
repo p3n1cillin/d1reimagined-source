@@ -68,7 +68,17 @@ param(
     [switch]$NoEmulator,
     # With -LabIp: start the emulator only, against servers already listening on <LabIp>:443
     # (for example from a -NoEmulator run). Containment is checked as for a full boot.
-    [switch]$NoServers
+    [switch]$NoServers,
+    # With -LabIp: hosted servers. Start d1-relay client (from -ServerBin) instead of the servers; it carries the game's
+    # traffic to the hosted servers at -RelayUrl. The tester key is read by the relay from -RelayKeyFile (never
+    # passed, printed or logged here). Set by d1-full-game.ps1 from the launcher's D1_SERVERS=hosted.
+    [switch]$Hosted,
+    [string]$RelayUrl = '',
+    [string]$RelayKeyFile = '',
+    [string]$RelayInstallId = '',
+    [string]$RelayRelease = '',
+    # The session (orbit, mission1 or tower): the relay's --session, the same value as Start-D1Session.ps1's -Session.
+    [ValidateSet('', 'orbit', 'mission1', 'tower')][string]$RelaySession = ''
 )
 $ErrorActionPreference = 'Stop'
 # Every refusal (a "Refusing ..." throw, a missing input, a failed setup step) is also written, as plain text, to
@@ -85,6 +95,8 @@ trap {
     break
 }
 if ($NoEmulator -and $NoServers) { throw '-NoEmulator and -NoServers exclude each other' }
+if ($Hosted -and -not $LabIp) { throw '-Hosted needs -LabIp (the relay listens on the lab address)' }
+if ($Hosted -and ($NoServers -or -not $RelayUrl -or -not $RelayKeyFile -or -not $RelayInstallId -or -not $RelaySession)) { throw '-Hosted needs -RelayUrl, -RelayKeyFile, -RelayInstallId and -RelaySession, and excludes -NoServers' }
 if (($NoEmulator -or $NoServers -or $ServerBin) -and -not $LabIp) { throw '-NoEmulator, -NoServers and -ServerBin need -LabIp (the Windows servers)' }
 if ($ServerEnvFile) {
     $fromFile = @(Get-Content -LiteralPath $ServerEnvFile | Where-Object { $_.Trim() -and -not $_.TrimStart().StartsWith('#') })
@@ -249,11 +261,88 @@ function Stop-WinServers {
     "stopped $([DateTime]::UtcNow.ToString('o')): $(@($winServers.Id) -join ' ') alive=$($alive -join ' ')" |
         Set-Content -LiteralPath (Join-Path $out 'servers-stopped.txt')
 }
+# Hosted servers: starts d1-relay client and waits for its ready line. Returns the relay's process and session id.
+# On a refusal, a bind failure, an early exit or the timeout it stops the relay by its exact PID and throws the
+# reason line from the relay's log (the relay never prints the tester key; only its own refusal lines are shown).
+# The ports the servers need free before they start, and what a started server's process ids listen on (the lab address
+# and loopback only are allowed). Used by the local servers and by the hosted relay alike.
+function Assert-D1ServerPortsFree {
+    $busy = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalPort -in 80,443,8080,8788,3075,31313,31315,32556 })
+    if ($busy.Count) { throw "Refusing: server ports already in use: $(@($busy | ForEach-Object { "$($_.LocalAddress):$($_.LocalPort)" }) -join ' ')" }
+}
+function Get-D1ListenerScope([int[]]$ProcessIds, [string]$LabAddress, $Listen = $null) {
+    if ($null -eq $Listen) { $Listen = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -in $ProcessIds }) }
+    $udp = @(Get-NetUDPEndpoint -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -in $ProcessIds })
+    [pscustomobject]@{
+        Lines = @($Listen | ForEach-Object { "tcp $($_.LocalAddress):$($_.LocalPort)" }) + @($udp | ForEach-Object { "udp $($_.LocalAddress):$($_.LocalPort)" })
+        Outside = @($Listen + $udp | Where-Object { $_.LocalAddress -notin @('127.0.0.1', $LabAddress) })
+    }
+}
+function Start-D1Relay([string]$Exe, [string]$Url, [string]$KeyFile, [string]$InstallId, [string]$Release, [string]$Session, [string]$RunDir, [int]$TimeoutSeconds = 60) {
+    function Format-RelayArg([string]$v) { if ($v -eq '') { '""' } elseif ($v -match '[\s"]') { '"' + $v.Replace('"', '\"') + '"' } else { $v } }
+    $relayArgs = @('client', '--url', $Url, '--key-file', $KeyFile, '--install-id', $InstallId, '--release', $Release, '--session', $Session) | ForEach-Object { Format-RelayArg $_ }
+    $outLog = Join-Path $RunDir 'relay.log'; $errLog = Join-Path $RunDir 'relay.err.log'
+    $p = Start-Process -FilePath $Exe -ArgumentList ($relayArgs -join ' ') -PassThru -WindowStyle Hidden `
+        -RedirectStandardOutput $outLog -RedirectStandardError $errLog
+    $p.Id | Set-Content -LiteralPath (Join-Path $RunDir 'relay.pid')
+    function Read-RelayLines { @(foreach ($f in $outLog, $errLog) { if (Test-Path -LiteralPath $f) { Get-Content -LiteralPath $f -ErrorAction SilentlyContinue } }) }
+    function Stop-Relay { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; $p.WaitForExit(10000) | Out-Null } }
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    $reason = $null
+    do {
+        $lines = Read-RelayLines
+        $ready = @($lines | Where-Object { $_ -match '^d1-relay: ready session=(\S+) slot=\d+\s*$' }) | Select-Object -First 1
+        if ($ready) {
+            $null = $ready -match '^d1-relay: ready session=(\S+)'
+            $relaySessionId = $Matches[1]
+            [IO.File]::WriteAllText((Join-Path $RunDir 'relay-session.txt'), $relaySessionId + "`n")
+            return [pscustomobject]@{ Process = $p; Session = $relaySessionId }
+        }
+        $bad = @($lines | Where-Object { $_ -match '^d1-relay: (refused: |cannot bind )' }) | Select-Object -First 1
+        if ($bad) { $reason = $bad.Trim(); break }
+        if ($p.HasExited) {
+            $lines = Read-RelayLines   # whatever it wrote last
+            $bad = @($lines | Where-Object { $_ -match '^d1-relay: (refused: |cannot bind )' }) | Select-Object -First 1
+            $reason = if ($bad) { $bad.Trim() } else { "d1-relay exited with code $($p.ExitCode) before it was ready" }
+            break
+        }
+        if ((Get-Date) -gt $deadline) { $reason = "d1-relay was not ready after $TimeoutSeconds s"; break }
+        Start-Sleep -Milliseconds 200
+    } while ($true)
+    Stop-Relay
+    # The same record a local stop leaves (Stop-WinServers): what was stopped, and how.
+    "stopped $([DateTime]::UtcNow.ToString('o')): $($p.Id) alive=$(@(if (-not $p.HasExited) { $p.Id }) -join ' ') how=stopped by its pid after: $reason" |
+        Set-Content -LiteralPath (Join-Path $RunDir 'servers-stopped.txt')
+    throw "Hosted servers: $reason"
+}
 if ($NoServers) {
     # Emulator only: the servers of an earlier -NoEmulator run must already be listening.
     $up = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalAddress -eq $LabIp -and $_.LocalPort -eq 443 })
     if (-not $up.Count) { throw "Refusing: -NoServers but nothing listens on ${LabIp}:443 (start the servers first)" }
     $receipt.serverPids = @($up.OwningProcess | Sort-Object -Unique)
+} elseif ($Hosted) {
+    # Hosted servers: no local server starts here; the relay
+    # listens on the lab address and on loopback for the emulator and carries the traffic to the hosted servers.
+    $bin = if ($ServerBin) { (Get-Item -LiteralPath $ServerBin).FullName } elseif ($Repo) { Join-Path $Repo 'd1-server\target\release' } else { throw 'Refusing: tester mode has no relay to start. Set D1_SERVER_BIN (or "server_bin" in paths.json) to the folder of the prebuilt servers, or pass -ServerBin.' }
+    $relayExe = Join-Path $bin 'd1-relay.exe'
+    if (-not (Test-Path -LiteralPath $relayExe -PathType Leaf)) { throw 'Hosted servers: this release has no d1-relay.exe' }
+    # The relay's inbound allow rule for this exact program (made by d1-lab-net.ps1, checked as d1-tester-setup.ps1 checks the
+    # servers'): a setup from before the relay existed has none, and the first connection would wait on a Windows prompt.
+    . (Join-Path $PSScriptRoot 'd1-lab-net.ps1')
+    if (@(Get-D1ServerFirewallProblems @(Get-D1ServerFirewallRules @((Get-Item -LiteralPath $relayExe).FullName)) @((Get-Item -LiteralPath $relayExe).FullName) $LabIp).Count) {
+        throw 'Hosted servers: re-run setup (the relay has no firewall rule yet).'
+    }
+    Assert-D1ServerPortsFree
+    $receipt.serverBin = $bin
+    $receipt.hosted = [ordered]@{ relayUrl = $RelayUrl; release = $RelayRelease; session = $RelaySession }
+    $relayRun = Start-D1Relay $relayExe $RelayUrl $RelayKeyFile $RelayInstallId $RelayRelease $RelaySession $out
+    $winServers += $relayRun.Process
+    $receipt.hosted.relaySession = $relayRun.Session
+    # Only loopback and the lab address may be listened on, as for the local servers; a relay outside that is stopped by its pid.
+    $scope = Get-D1ListenerScope @($relayRun.Process.Id) $LabIp
+    $scope.Lines | Set-Content -LiteralPath (Join-Path $out 'listeners.txt')
+    if ($scope.Outside.Count) { Stop-WinServers; throw "Refusing: a server listener is outside loopback/lab: $(@($scope.Outside | ForEach-Object { "$($_.LocalAddress):$($_.LocalPort)" }) -join ' ')" }
+    Set-Content -LiteralPath (Join-Path $out 'servers.ready') -Value 'ready'
 } elseif ($LabIp) {
     if (-not $ServerBin -and -not $Repo) { throw 'Refusing: tester mode has no servers to start. Set D1_SERVER_BIN (or "server_bin" in paths.json) to the folder of the prebuilt servers, or pass -ServerBin.' }
     $bin = if ($ServerBin) { (Get-Item -LiteralPath $ServerBin).FullName } else { Join-Path $Repo 'd1-server\target\release' }
@@ -269,8 +358,7 @@ if ($NoServers) {
         }
     }
     if (-not (Test-Path -LiteralPath (Join-Path $out 'tls.key'))) { throw 'Lab certificate generation failed (pwsh 7.3 or newer writes it itself; older needs Git openssl)' }
-    $busy = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalPort -in 80,443,8080,8788,3075,31313,31315,32556 })
-    if ($busy.Count) { throw "Refusing: server ports already in use: $(@($busy | ForEach-Object { "$($_.LocalAddress):$($_.LocalPort)" }) -join ' ')" }
+    Assert-D1ServerPortsFree
     # The canonical responder knobs (same as wsl-servers-loopback.sh), transport pointed at the lab.
     $serverEnv = [ordered]@{
         # Binaries may have been built in another checkout. Do not let their compiled-in
@@ -375,10 +463,9 @@ if ($NoServers) {
             throw 'Windows servers did not become ready'
         }
     } until ($ready)
-    $udp = @(Get-NetUDPEndpoint -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -in $winServers.Id })
-    $listeners = @($listen | ForEach-Object { "tcp $($_.LocalAddress):$($_.LocalPort)" }) + @($udp | ForEach-Object { "udp $($_.LocalAddress):$($_.LocalPort)" })
-    $listeners | Set-Content -LiteralPath (Join-Path $out 'listeners.txt')
-    $outside = @($listen + $udp | Where-Object { $_.LocalAddress -notin @('127.0.0.1', $LabIp) })
+    $scope = Get-D1ListenerScope @($winServers.Id) $LabIp $listen
+    $scope.Lines | Set-Content -LiteralPath (Join-Path $out 'listeners.txt')
+    $outside = $scope.Outside
     if ($outside.Count) { Stop-WinServers; throw "Refusing: a server listener is outside loopback/lab: $(@($outside | ForEach-Object { "$($_.LocalAddress):$($_.LocalPort)" }) -join ' ')" }
     'ready' | Set-Content -LiteralPath (Join-Path $out 'servers.ready')
 } else {

@@ -199,6 +199,32 @@ The knob names are the fork's (`d1/README.md`, `d1/PC-CONTROLS.md`).
 The emulator's folder is where `tools/ps4_setup/D1Paths.ps1 ShadPS4` puts it. The fork's `d1/README.md` lists `D1_OVERLAY`,
 `D1_FULLSCREEN`, `D1_FPS_FAST_GUARD` and `D1_FPS_FLOOR`; an older emulator build drops any it lacks.
 
+## Hosted servers
+
+By default every session starts the game's servers on this PC. With `D1_SERVERS=hosted` in `launcher.env` it starts the
+local `d1-relay client` instead (`bin/servers/d1-relay.exe` in the release), which carries the game's traffic to the hosted
+servers; the emulator side is the same (the D1 Lab adapter, the hosts redirects, the firewall scope, the emulator config).
+No `shadnet-server`, `d1-responder`, `d1-activity-host`, script host or `d1-oracle` is started.
+
+| Key or file | Meaning |
+|---|---|
+| `D1_SERVERS` | `local` (also missing or empty) or `hosted`; anything else stops the session before it starts. Not an emulator knob. |
+| `D1_RELAY_URL` | The relay's `wss://` address. No default; hosted with none set stops with "Hosted servers: no relay address set." |
+| `%LOCALAPPDATA%\d1reimagined\tester-key.txt` | One line, the tester key (from `/tester-key` in the Discord). Missing or empty stops with "Hosted servers: no tester key." The session never prints, logs or copies it: the relay gets the file's path (`--key-file`). |
+| `%LOCALAPPDATA%\d1reimagined\install-id.txt` | One lowercase UUIDv4 line. Made on the first hosted start and kept; a missing or invalid file is replaced. A `-DryRun` makes none. |
+
+`Start-D1Session.ps1` passes these to `d1-full-game.ps1` (`launch:HOSTED=1`, `RELAY_URL`, `RELAY_KEY_FILE`,
+`RELAY_INSTALL_ID`, `RELAY_RELEASE`, `RELAY_SESSION`), which starts `Start-D1ContainedBoot.ps1 -Hosted`. After the usual containment checks the
+boot starts `d1-relay.exe client --url <D1_RELAY_URL> --key-file <tester-key.txt> --install-id <uuid> --release <version from RELEASE.txt, or ""> --session <orbit|mission1|tower>`
+with its output in `relay.log` and `relay.err.log` of the run's `boot` folder, and waits up to 60 s for the line
+`d1-relay: ready session=<s> slot=<n>`. On that line it writes the session id to `relay-session.txt` (and the process id to
+`relay.pid`) and starts the emulator. A `d1-relay: refused: ...` line (exit 3), a bind failure (`d1-relay: cannot bind ...`, exit 2),
+an early exit or the timeout stops the relay by its exact process id, shows the reason line in the boot's refusal message
+(`boot-refused.txt`) and does not start the emulator. When the session ends the relay is stopped by process id where the servers
+were (`servers-stopped.txt`). The relay needs its own inbound firewall rule, made by the network setup (`d1-lab-net.ps1`, the same group as the servers'); a setup from before the relay existed has none, and the session stops with "Hosted servers: re-run setup (the relay has no firewall rule yet)." before it starts anything. As for the local servers, the boot refuses when a server port is already in use, and after the ready line it checks that the relay listens only on loopback and the lab address (`listeners.txt`). Every stop, including a refusal, leaves `servers-stopped.txt`.
+
+The hand-played mission1 session starts its servers through `d1-agr-run.ps1` and `d1-lab-served.ps1`: with hosted servers `Start-D1Session.ps1` passes `-Hosted` and the relay's settings down as parameters (never through the environment; an ambient `D1_SERVERS` or `D1_RELAY_*` variable is ignored and removed), `d1-lab-served.ps1` starts the same `Start-D1ContainedBoot.ps1 -Hosted`, `d1-agr-run.ps1` does not wait for a local activity host and ends at once with the boot's refusal text when the boot refuses, and the post-game watch is not started (the hosted servers run their own copy). The Tower session's server-side settings do not apply to hosted servers.
+
 ## The emulator's files stay as they were
 
 `user/config.json` (the render size) and the two `user/input_config` ini files (your key bindings) are the deployed

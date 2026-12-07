@@ -41,8 +41,10 @@ class ContainedBootReady(unittest.TestCase):
         self.assertIn('waiting for the activity host to finish starting', self.wait)
 
     def test_listeners_checks_follow_the_wait(self):
-        self.assertLess(self.text.index(self.wait), self.text.index("'listeners.txt'"))
-        self.assertLess(self.text.index("'listeners.txt'"), self.text.index("'ready' | Set-Content"))
+        # the local servers' branch (the hosted relay's has its own check, after the relay's ready line)
+        start = self.text.index(self.wait)
+        self.assertLess(start, self.text.index("'listeners.txt'", start))
+        self.assertLess(self.text.index("'listeners.txt'", start), self.text.index("'ready' | Set-Content"))
 
     def test_wsl_branch_has_no_activity_host(self):
         sh = (REPO / 'tools' / 'ps4_setup' / 'wsl-servers-loopback.sh').read_text(encoding='utf-8')
