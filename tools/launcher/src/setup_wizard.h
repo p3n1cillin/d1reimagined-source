@@ -18,6 +18,7 @@ namespace d1l_wizard {
 
 constexpr UINT kMsgDone = WM_APP + 20;     // posted to the main window: a Setup worker finished
 constexpr UINT kMsgSummary = WM_APP + 21;  // posted to the main window: a setup check finished (the home status may have changed)
+constexpr UINT kMsgReportSaved = WM_APP + 23;  // posted to the main window: "Save bug report" finished on its worker thread (onReportSaved())
 
 // True when the release's own emulator sits next to Destiny.exe (bin\shadPS4\shadPS4.exe).
 bool testerMode();
@@ -78,7 +79,10 @@ std::vector<d1l::CheckResult> lastChecks();
 // The launcher label that goes into the bug report ("Tester release 0.1.0").
 void setReleaseLabel(const std::string& label);
 // "Save bug report": writes the zip to the Desktop, opens the folder and says so (see bug_report.h). Shows its own messages.
+// It gathers on a worker thread (the window keeps drawing); the answer is shown when the main window gets kMsgReportSaved.
 void bugReport(HWND parent, const std::wstring& root);
+// The main window got kMsgReportSaved: shows where the report is, or what went wrong, and opens Explorer.
+void onReportSaved();
 // "Send report": opens the dialog that sends the same report (see report_upload.h). `kind` is "bug" or "crash". Nothing is sent before Send.
 void sendReport(HWND parent, const std::wstring& root, const char* kind);
 // The same report as "Save bug report", written to `file` (no window, no Explorer, nothing started or sent): `Destiny.exe --report <file>`.

@@ -1303,7 +1303,9 @@ bool inputMessage(UINT msg) {
 
 LRESULT CALLBACK wndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     LRESULT handled = 0;
-    if (inputMessage(msg)) invalidate();
+    // A mouse button message asks for more frames: ImGui hands a press and its release to separate frames, and a click posted in one
+    // burst (move, move, down, up) must not be left waiting in its input queue for the next message to flush it.
+    if (inputMessage(msg)) invalidate(msg >= WM_LBUTTONDOWN && msg <= WM_MBUTTONDBLCLK ? 8 : 3);
     if (d1ui::gfxWndProc(w, msg, wp, lp, handled)) return handled;
     switch (msg) {
     case WM_COMMAND:  // the --orbit / --mission1 / --tower starts posted at launch
@@ -1320,6 +1322,10 @@ LRESULT CALLBACK wndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case kMsgRelay:
         relayDone(static_cast<unsigned>(wp));
+        invalidate();
+        return 0;
+    case d1l_wizard::kMsgReportSaved:
+        d1l_wizard::onReportSaved();
         invalidate();
         return 0;
     case d1l_wizard::kMsgDone:

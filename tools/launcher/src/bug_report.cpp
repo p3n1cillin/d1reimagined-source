@@ -12,6 +12,7 @@
 #include <cctype>
 #include <cstring>
 #include <filesystem>
+#include <mutex>
 
 #include "d1l/diag.h"
 #include "d1l/json.h"
@@ -47,23 +48,38 @@ struct Source {
     size_t maxBytes = kLogMax;
 };
 
-// The tail of a file (reads only what it keeps).
+// A file's bytes only when it may be opened: never an online-only one (opening it would make Windows download it). "" otherwise.
+std::string readLocal(const std::wstring& path) { return d1l::mayOpenForReport(GetFileAttributesW(path.c_str())) ? d1lw::readFile(path) : std::string(); }
+
+// The tail of a file as UTF-8 text (reads only what it keeps): UTF-16 is converted, a UTF-8 byte order mark dropped, and when the read
+// began in the middle of the file its partial first line is dropped, all before any redaction sees the text. "" for an online-only file.
 std::string readTail(const fs::path& p, size_t maxBytes) {
+    if (!d1l::mayOpenForReport(GetFileAttributesW(p.c_str()))) return {};
     HANDLE f = CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
     if (f == INVALID_HANDLE_VALUE) return {};
     LARGE_INTEGER size{};
     GetFileSizeEx(f, &size);
-    if (static_cast<unsigned long long>(size.QuadPart) > maxBytes + 4096) {
-        LARGE_INTEGER to{};
-        to.QuadPart = size.QuadPart - static_cast<long long>(maxBytes + 4096);
-        SetFilePointerEx(f, to, nullptr, FILE_BEGIN);
+    char head[4096];
+    DWORD headGot = 0;
+    if (!ReadFile(f, head, sizeof head, &headGot, nullptr)) headGot = 0;
+    const bool wide = d1l::looksUtf16(std::string_view(head, headGot));  // two bytes a character: read and cut on an even offset
+    const unsigned long long window = (wide ? 2ull * maxBytes : maxBytes) + 4096;
+    LARGE_INTEGER to{};
+    bool began = false;
+    if (static_cast<unsigned long long>(size.QuadPart) > window) {
+        to.QuadPart = static_cast<long long>(static_cast<unsigned long long>(size.QuadPart) - window);
+        if (wide) to.QuadPart &= ~1ll;
+        began = true;
     }
-    std::string out;
+    SetFilePointerEx(f, to, nullptr, FILE_BEGIN);
+    std::string raw;
     char buf[65536];
     DWORD got = 0;
-    while (ReadFile(f, buf, sizeof buf, &got, nullptr) && got) out.append(buf, got);
+    while (ReadFile(f, buf, sizeof buf, &got, nullptr) && got) raw.append(buf, got);
     CloseHandle(f);
-    return d1l::tailBytes(out, maxBytes);
+    std::string text = d1l::toUtf8Text(raw);
+    if (began) text = d1l::dropFirstPartialLine(text);
+    return d1l::tailBytes(text, maxBytes);
 }
 
 std::wstring desktopFolder() {
@@ -131,9 +147,21 @@ bool collectRunLogs(const fs::path& run, std::vector<Source>& found) {
     return true;
 }
 
-std::wstring& emulatorFolder() {
-    static std::wstring folder;
-    return folder;
+// The folder a start check set. Guarded by a mutex (a report may be gathered on a worker thread while a check sets it) and handed out as
+// a copy. Both objects are leaked on purpose: a worker still running at exit must not meet a destroyed one.
+std::mutex& emulatorFolderLock() {
+    static std::mutex* m = new std::mutex;
+    return *m;
+}
+
+std::wstring& emulatorFolderStore() {
+    static std::wstring* folder = new std::wstring;
+    return *folder;
+}
+
+std::wstring emulatorFolder() {
+    std::lock_guard<std::mutex> guard(emulatorFolderLock());
+    return emulatorFolderStore();
 }
 
 // The emulator's live log, when it can be found safely: <emulator folder>\user\log\shad_log.txt, with no link or junction on the way
@@ -141,7 +169,7 @@ std::wstring& emulatorFolder() {
 // The emulator folder: the one a start check set; before any check, a release install's own <release>\bin\shadPS4 (next to Destiny.exe)
 // when shadPS4.exe is there. "" when neither is known.
 std::wstring knownEmulatorFolder(const std::wstring& root) {
-    if (!emulatorFolder().empty()) return emulatorFolder();
+    if (const std::wstring set = emulatorFolder(); !set.empty()) return set;
     for (const std::wstring& base : {d1lw::ownExeDir(), root}) {
         if (base.empty()) continue;
         const fs::path cand = fs::path(base) / L"bin" / L"shadPS4";
@@ -219,7 +247,7 @@ std::wstring gameFolderFromPathsJson() {
     }
     d1l::Json j;
     std::string err;
-    const std::string text = d1lw::readFile(file);
+    const std::string text = readLocal(file);
     if (text.empty() || !d1l::Json::parse(text, j, err) || !j.isObject()) return {};
     const d1l::Json* g = j.find("game");
     return g && g->isString() ? widen(g->asString()) : std::wstring();
@@ -297,7 +325,7 @@ std::wstring previousLogPath(const std::wstring& launcherLog) {
 }
 
 std::wstring lastRunFolder(const std::wstring& launcherLog, bool* fromPrevious) {
-    const d1l::RunPick pick = d1l::chooseRunFolder(d1lw::readFile(launcherLog), d1lw::readFile(previousLogPath(launcherLog)), [](const std::string& folder) {
+    const d1l::RunPick pick = d1l::chooseRunFolder(readLocal(launcherLog), readLocal(previousLogPath(launcherLog)), [](const std::string& folder) {
         std::error_code ec;
         return fs::is_directory(fs::path(widen(folder)), ec);
     });
@@ -312,7 +340,7 @@ std::string relaySessionOf(const std::wstring& runFolder) {
         std::replace(name.begin(), name.end(), L'/', L'\\');
         const fs::path file = fs::path(runFolder) / name;
         if (isReparse(file)) continue;  // missing, or a link
-        std::string text = d1lw::readFile(file.wstring());
+        std::string text = readLocal(file.wstring());
         const size_t end = text.find_first_of("\r\n");
         if (end != std::string::npos) text.resize(end);
         while (!text.empty() && (text.back() == ' ' || text.back() == '\t')) text.pop_back();
@@ -322,7 +350,10 @@ std::string relaySessionOf(const std::wstring& runFolder) {
     return {};
 }
 
-void setEmulatorFolder(const std::wstring& folder) { emulatorFolder() = folder; }
+void setEmulatorFolder(const std::wstring& folder) {
+    std::lock_guard<std::mutex> guard(emulatorFolderLock());
+    emulatorFolderStore() = folder;
+}
 
 void openFolder(const std::wstring& folder) {
     if (folder.empty()) return;
@@ -330,7 +361,8 @@ void openFolder(const std::wstring& folder) {
 }
 
 std::wstring collect(const std::wstring& root, const std::string& releaseLabel, const std::vector<d1l::CheckResult>& checks,
-                     const std::wstring& launcherLog, const std::vector<std::wstring>& runRoots, std::vector<d1l::ReportFile>& all) {
+                     const std::wstring& launcherLog, const std::vector<std::wstring>& runRoots, std::vector<d1l::ReportFile>& all, const d1l::SessionFacts* session) {
+    const d1l::SessionFacts sf = session ? *session : sessionFacts();  // a copy: a worker thread must not read the UI thread's facts while they change
     const d1l::Redaction hide = thisPcRedaction();
     std::vector<std::string> notes;
 
@@ -341,7 +373,7 @@ std::wstring collect(const std::wstring& root, const std::string& releaseLabel, 
     facts.game = gameFolderFromPathsJson();
     const std::wstring emulatorDir = knownEmulatorFolder(root);
     facts.emulator = emulatorDir;
-    facts.session = sessionFacts();
+    facts.session = sf;
     const ULONGLONG deadline = GetTickCount64() + kFactsSeconds * 1000ull;
     const d1_diag::Async systemFacts([facts] { return d1_diag::systemText(facts); });
     const std::vector<std::string> releaseRoots = {narrow(root), narrow(d1lw::ownExeDir())};
@@ -425,6 +457,12 @@ std::wstring collect(const std::wstring& root, const std::string& releaseLabel, 
         notes.push_back("the setup checks had not been run when this report was made, so no check results are listed (the launcher does not keep when the last ones ran)");
     }
     for (const Source& s : sources) {
+        // An online-only file is looked at by its attributes only: it is never opened, so Windows never downloads it for a report.
+        const DWORD attributes = GetFileAttributesW(s.path.c_str());
+        if (attributes != INVALID_FILE_ATTRIBUTES && !d1l::mayOpenForReport(attributes)) {
+            notes.push_back(d1l::onlineOnlyNote(d1l::redactUserPaths(s.name, hide)));
+            continue;
+        }
         std::string bytes = readTail(s.path, s.maxBytes);
         if (bytes.empty()) continue;  // missing or empty: nothing to say
         if (total + bytes.size() > kTotal) {
@@ -434,7 +472,7 @@ std::wstring collect(const std::wstring& root, const std::string& releaseLabel, 
         total += bytes.size();
         if (s.name.size() >= 17 && s.name.compare(0, 4, "run/") == 0 && s.name.compare(s.name.size() - 17, 17, "emulator-exit.log") == 0 && exitLogText.empty()) exitLogText = bytes;
         if ((s.name == "run/emulator.log" || s.name == d1l::kLiveEmulatorLogName) && emulatorLogText.empty()) emulatorLogText = bytes;
-        logs.push_back({s.name, d1l::redactUserPaths(bytes, hide)});
+        logs.push_back({d1l::redactUserPaths(s.name, hide), d1l::redactUserPaths(bytes, hide)});  // the entry's name is redacted like its text
     }
     d1l::orderReportFiles(logs);
 
@@ -452,10 +490,14 @@ std::wstring collect(const std::wstring& root, const std::string& releaseLabel, 
     std::vector<std::string> names;
     for (const d1l::ReportFile& f : files) names.push_back(f.name);
     const std::string summary =
-        d1l::buildSummaryText(releaseLabel, sessionFacts(), d1l::parseEmulatorExitLog(exitLogText)) + d1l::fatalLinesText(emulatorLogText);
+        d1l::buildSummaryText(releaseLabel, sf, d1l::parseEmulatorExitLog(exitLogText)) + d1l::fatalLinesText(emulatorLogText, hide);
     all.clear();
-    all.push_back({"report.txt", d1l::buildReportText(releaseLabel, d1lw::readFile(root + L"\\RELEASE.txt"), checks, names, hide, notes, d1l::redactUserPaths(summary, hide))});
+    all.push_back({"report.txt", d1l::buildReportText(releaseLabel, readLocal(root + L"\\RELEASE.txt"), checks, names, hide, notes, d1l::redactUserPaths(summary, hide))});
     for (d1l::ReportFile& f : files) all.push_back(std::move(f));
+    // Server addresses the exact-value hiding could not know (a URL in a PowerShell error, a resolved address), then the names of the
+    // entries once more, whatever put them there.
+    d1l::hideServerAddresses(all);
+    d1l::redactFileNames(all, hide);
 
     // Within the upload limit, shortened in a fixed order (see d1l::trimReportFilesStaged); report.txt says what was cut.
     d1l::StagedTrim trimmed = d1l::trimReportFilesStaged(std::move(all), d1l::kReportMaxBytes - d1l::kMetaReserve);
@@ -477,7 +519,7 @@ std::string emulatorLogForFailure(const std::wstring& runFolder, const std::wstr
     for (size_t i = 0; i <= candidates.size(); ++i) {
         const bool isLive = i == candidates.size();
         const fs::path& p = isLive ? live : candidates[i];
-        if (p.empty() || !isPlainFile(p)) continue;
+        if (p.empty() || !isPlainFile(p) || !d1l::mayOpenForReport(GetFileAttributesW(p.c_str()))) continue;  // never an online-only file
         if (isLive) {
             WIN32_FILE_ATTRIBUTE_DATA data{};
             if (!GetFileAttributesExW(p.c_str(), GetFileExInfoStandard, &data)) continue;
@@ -519,14 +561,14 @@ std::string emulatorLogForFailure(const std::wstring& runFolder, const std::wstr
 }
 
 std::wstring write(const std::wstring& root, const std::string& releaseLabel, const std::vector<d1l::CheckResult>& checks,
-                   const std::wstring& launcherLog, const std::vector<std::wstring>& runRoots, std::wstring& zipPath) {
+                   const std::wstring& launcherLog, const std::vector<std::wstring>& runRoots, std::wstring& zipPath, const d1l::SessionFacts* session, bool showInExplorer) {
     const std::wstring desktop = desktopFolder();
     if (desktop.empty()) {
         d1_events::write(L"bug report not written: the Desktop folder was not found");
         return L"The Desktop folder could not be found, so the report was not written.";
     }
     std::vector<d1l::ReportFile> all;
-    if (const std::wstring problem = collect(root, releaseLabel, checks, launcherLog, runRoots, all); !problem.empty()) return problem;
+    if (const std::wstring problem = collect(root, releaseLabel, checks, launcherLog, runRoots, all, session); !problem.empty()) return problem;
 
     SYSTEMTIME t;
     GetLocalTime(&t);
@@ -540,15 +582,17 @@ std::wstring write(const std::wstring& root, const std::string& releaseLabel, co
     }
     d1_events::write(L"bug report saved to the Desktop: " + std::to_wstring(all.size()) + L" files, " + std::to_wstring(zip.size()) + L" bytes");
     zipPath = file;
-    const std::wstring args = L"/select,\"" + file + L"\"";
-    ShellExecuteW(nullptr, L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
+    if (showInExplorer) {
+        const std::wstring args = L"/select,\"" + file + L"\"";
+        ShellExecuteW(nullptr, L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
+    }
     return {};
 }
 
 std::wstring writeTo(const std::wstring& root, const std::string& releaseLabel, const std::vector<d1l::CheckResult>& checks,
-                     const std::wstring& launcherLog, const std::vector<std::wstring>& runRoots, const std::wstring& file) {
+                     const std::wstring& launcherLog, const std::vector<std::wstring>& runRoots, const std::wstring& file, const d1l::SessionFacts* session) {
     std::vector<d1l::ReportFile> all;
-    if (const std::wstring problem = collect(root, releaseLabel, checks, launcherLog, runRoots, all); !problem.empty()) return problem;
+    if (const std::wstring problem = collect(root, releaseLabel, checks, launcherLog, runRoots, all, session); !problem.empty()) return problem;
     if (!d1lw::writeFile(file, d1l::makeZip(all))) return L"The report could not be written to " + file + L".";
     return {};
 }

@@ -29,7 +29,7 @@ struct ReportFile {
 struct Redaction {
     std::vector<std::pair<std::string, std::string>> paths;
     std::vector<std::pair<std::string, std::string>> names;
-    // Values that must never appear: the tester key and the relay address as this process knows them. Each is replaced wherever it
+    // Values that must never appear: the tester key and the server address as this process knows them. Each is replaced wherever it
     // stands (no word boundary; letters without case; a slash also matches a JSON-escaped "\/") by "(hidden)". On top of that every
     // text in the shape of a tester key (d1t_ and 32 more letters or digits) and every wss:// address, known or not, is hidden too.
     std::vector<std::string> secrets;
@@ -37,7 +37,7 @@ struct Redaction {
 };
 
 // `text` with the Redaction applied, and any other <drive>:\Users\<name> folder (another user, an 8.3 name, a non-ASCII name: it
-// is taken up to the next path separator or quote) replaced by %USERPROFILE%. Doubled backslashes as in JSON match too. A drive
+// is taken up to the next path separator or quote) replaced by %USERPROFILE%. Doubled backslashes as in JSON match too, and so do separators written %5C or %2F, a colon written %3A and a blank written %20 (any case). A drive
 // letter stays.
 std::string redactUserPaths(std::string_view text, const Redaction& what);
 std::string redactUserPaths(std::string_view text, std::string_view userProfile);
@@ -64,8 +64,29 @@ constexpr const char* kLiveEmulatorLogName = "emulator/shad_log.txt";
 // True when the live log should be added: none of the report's entries (names as in the zip) is a run's emulator.log.
 bool needsLiveEmulatorLog(const std::vector<std::string>& entryNames);
 
-// The last `maxBytes` of `bytes`, starting at a line start when it had to cut (a note says so on the first line).
+// The last `maxBytes` of `bytes`, starting at a line start when it had to cut (a note says so on the first line). The first line of
+// a cut is partial unless the cut fell right after a line end, so it is dropped: up to the first line end; with none in the kept part,
+// up to the first blank; with none within 4096 bytes, the first 4096 bytes. (A key or path cut in two is never left half visible.)
 std::string tailBytes(std::string_view bytes, std::size_t maxBytes);
+// `text` without its first (partial) line, by the same rule; for a reader that began in the middle of a file.
+std::string dropFirstPartialLine(std::string_view text);
+
+// A log's bytes as UTF-8 text, before any redaction: UTF-16 (little or big endian, with a byte order mark or, without one, with the
+// zero bytes of UTF-16 text) is converted; a UTF-8 byte order mark is dropped; anything else is returned as it is.
+std::string toUtf8Text(std::string_view bytes);
+// True when the start of a file (a few KB) is UTF-16 by the rule of toUtf8Text; a reader that cuts a file's tail uses it to cut on an
+// even offset.
+bool looksUtf16(std::string_view head);
+
+// Server addresses in logs other than the emulator's own: every ws, wss, http or https URL whose host is not d1reimagined.com,
+// github.com or this PC, and every non-loopback address:port, becomes (hidden); so does any bare host or host:port that stood in such
+// a URL anywhere in `files` (whole names only). The emulator's logs (emulator.log, shad_log.txt) are left alone: their host names are
+// the game's own.
+bool serverAddressesApplyTo(std::string_view name);
+void hideServerAddresses(std::vector<ReportFile>& files);
+
+// The names of the files (the paths inside the zip) go through the same redaction as their contents.
+void redactFileNames(std::vector<ReportFile>& files, const Redaction& what);
 
 // Orders files for the zip: .err logs first, then the others, each by name.
 void orderReportFiles(std::vector<ReportFile>& files);

@@ -324,6 +324,15 @@ struct Async {
     Result result;
 };
 
+// What the worker thread hands back: the files of the report, shortened to the size limit, and the zip.
+struct Gather {
+    std::mutex lock;
+    bool done = false;
+    std::string problem;                                // the files could not be gathered, or are too large
+    std::vector<std::pair<std::string, size_t>> files;  // what the zip holds
+    std::string zipBytes;
+};
+
 struct State {
     bool open = false;
     Phase phase = Phase::Form;
@@ -337,7 +346,26 @@ struct State {
     std::string reportId, message;
     bool retryable = false, savedForLater = false, copied = false;
     std::string problem;  // the files could not be gathered
+    // The files are gathered on a worker thread, so the window keeps drawing; Send waits until they are ready. A dialog closed (or
+    // replaced) meanwhile just drops its handle: the worker only ever touches its own Gather.
+    bool gathering = false;
+    std::shared_ptr<Gather> gather;
+    std::string installProblem;  // set by open() on the UI thread; shown once the files are ready
 } s;
+
+// Called by the UI thread each frame: takes the worker's result once it is ready.
+void pollGather() {
+    if (!s.gathering || !s.gather) return;
+    std::lock_guard<std::mutex> g(s.gather->lock);
+    if (!s.gather->done) return;
+    s.gathering = false;
+    s.problem = s.gather->problem;
+    s.files = std::move(s.gather->files);
+    s.zipBytes = std::move(s.gather->zipBytes);
+    if (s.problem.empty() && !s.installProblem.empty()) s.problem = s.installProblem;
+    d1_events::write(L"dialog shown: send a report (" + widen(s.kind) + L"), " + std::to_wstring(s.files.size()) + L" files, " +
+                     (s.problem.empty() ? L"ready; nothing is sent until Send is pressed" : L"cannot be sent: the files could not be gathered"));
+}
 
 std::string trimmed(const char* text) {
     std::string t = text;
@@ -463,16 +491,29 @@ void open(const Inputs& in, const char* kind) {
     s.open = true;
     s.kind = kind && std::string(kind) == "crash" ? "crash" : "bug";
 
-    // The files, as the "Save bug report" zip has them, trimmed to the size limit.
-    std::vector<d1l::ReportFile> files;
-    s.problem = narrow(d1_report::collect(in.root, in.releaseLabel, in.checks, in.launcherLog, in.runRoots, files));
-    if (s.problem.empty()) {
-        d1l::StagedTrim t = d1l::trimReportFilesStaged(std::move(files), d1l::kReportMaxBytes - d1l::kMetaReserve);  // (collect already did: a safety)
-        if (!t.fits) s.problem = "The report is too large to send.";
-        for (const d1l::ReportFile& f : t.files) s.files.push_back({f.name, f.bytes.size()});
-        s.zipBytes = d1l::makeZip(t.files);
-        s.zipName = "D1Reimagined-report-" + stampLocal() + ".zip";
-    }
+    // The files, as the "Save bug report" zip has them, trimmed to the size limit: gathered on a worker thread (the window keeps
+    // drawing; Send is disabled until they are ready). The worker gets copies of everything it reads, taken here on the UI thread.
+    s.zipName = "D1Reimagined-report-" + stampLocal() + ".zip";
+    s.gathering = true;
+    s.gather = std::make_shared<Gather>();
+    const d1l::SessionFacts sessionSnapshot = d1_report::sessionFacts();
+    std::thread([g = s.gather, in, sessionSnapshot] {
+        std::vector<d1l::ReportFile> files;
+        std::string problem = narrow(d1_report::collect(in.root, in.releaseLabel, in.checks, in.launcherLog, in.runRoots, files, &sessionSnapshot));
+        std::vector<std::pair<std::string, size_t>> shown;
+        std::string zip;
+        if (problem.empty()) {
+            d1l::StagedTrim t = d1l::trimReportFilesStaged(std::move(files), d1l::kReportMaxBytes - d1l::kMetaReserve);  // (collect already did: a safety)
+            if (!t.fits) problem = "The report is too large to send.";
+            for (const d1l::ReportFile& f : t.files) shown.push_back({f.name, f.bytes.size()});
+            zip = d1l::makeZip(t.files);
+        }
+        std::lock_guard<std::mutex> guard(g->lock);
+        g->problem = std::move(problem);
+        g->files = std::move(shown);
+        g->zipBytes = std::move(zip);
+        g->done = true;
+    }).detach();
 
     // The facts of this PC; the whole meta is redacted when it is built for sending (currentMetaJson).
     const d1l::ReleaseFacts facts = d1l::parseReleaseText(d1lw::readFile(in.root + L"\\RELEASE.txt"));
@@ -497,9 +538,8 @@ void open(const Inputs& in, const char* kind) {
     }
     if (relay.empty()) relay = relaySession;
     if (!relay.empty()) s.meta.relaySession = d1l::truncateChars(relay, 200);
-    if (s.meta.installId.empty() && s.problem.empty()) s.problem = "Destiny could not make or keep its install id, so a report cannot be sent.";
-    d1_events::write(L"dialog shown: send a report (" + widen(s.kind) + L"), " + std::to_wstring(s.files.size()) + L" files, " +
-                     (s.problem.empty() ? L"ready; nothing is sent until Send is pressed" : L"cannot be sent: the files could not be gathered"));
+    if (s.meta.installId.empty()) s.installProblem = "Destiny could not make or keep its install id, so a report cannot be sent.";
+    d1_events::write(L"dialog opened: send a report (" + widen(s.kind) + L"), gathering the files");
 }
 
 bool isOpen() { return s.open; }
@@ -522,6 +562,7 @@ bool draw(ImVec2 size) {
     const ImVec2 pmin(x0, y), pmax(right, barY - S(18));
     drawPanel(dl, pmin, pmax, S(ds::rPanel));
     const float pad = S(28);
+    pollGather();
     const bool sending = s.phase == Phase::Sending;
     bool closeIt = false;
     const float bw = S(140), gap = S(12);
@@ -557,6 +598,11 @@ bool draw(ImVec2 size) {
         drawTextMid(dl, fonts.inter600, ds::bodySm, rx, ry + S(10), colour::secondary, "Files that will be sent (one zip)");
         ry += S(32);
         constexpr size_t kShown = 9;
+        if (s.gathering) {  // the worker is still reading the logs: the window keeps drawing, Send waits
+            drawSpinner(dl, ImVec2(rx + S(10), ry + S(9)), S(8), colour::gold, S(1.8f));
+            drawTextMid(dl, fonts.inter400, ds::caption, rx + S(28), ry + S(9), colour::muted, "Gathering the files...");
+            ry += S(20);
+        }
         for (size_t i = 0; i < s.files.size() && i < kShown; ++i) {
             const bool last = i + 1 == kShown && s.files.size() > kShown;
             if (last) {
@@ -572,7 +618,7 @@ bool draw(ImVec2 size) {
         }
         ry += S(12);
         const float ow = std::max(S(150), buttonWidth("Open the zip", S(ds::compact)));
-        if (button("##openzip", ImVec2(rx, ry), ImVec2(ow, S(ds::compact)), "Open the zip", ButtonKind::Outline, s.problem.empty()).pressed) showZip();
+        if (button("##openzip", ImVec2(rx, ry), ImVec2(ow, S(ds::compact)), "Open the zip", ButtonKind::Outline, s.problem.empty() && !s.gathering).pressed) showZip();
         ry += S(ds::compact) + S(16);
         ry += drawParagraph(dl, fonts.inter400, ds::caption, ImVec2(rx, ry), colour::muted, kIncluded, rw, Align::Left, 1.45f) + S(8);
         ry += drawParagraph(dl, fonts.inter400, ds::caption, ImVec2(rx, ry), colour::muted, kPrivacy, rw, Align::Left, 1.45f);
@@ -625,7 +671,7 @@ bool draw(ImVec2 size) {
         return pressed;
     };
     if (s.phase == Phase::Form) {
-        if (place("##send", "Send", ButtonKind::Primary, s.problem.empty())) beginSend();
+        if (place("##send", "Send", ButtonKind::Primary, s.problem.empty() && !s.gathering)) beginSend();
         if (place("##cancel", "Cancel", ButtonKind::Outline)) closeIt = true;
     } else if (s.phase == Phase::Sending) {
         place("##sending", "Sending", ButtonKind::Primary, false);
@@ -642,7 +688,7 @@ bool draw(ImVec2 size) {
 
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !io.WantTextInput && !sending && !modalOpen()) closeIt = true;
     if (closeIt && !sending) s.open = false;
-    return sending || io.WantTextInput;
+    return sending || s.gathering || io.WantTextInput;
 }
 
 }  // namespace d1_upload

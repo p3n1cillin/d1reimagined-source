@@ -284,6 +284,10 @@ how the emulator ended and, when the emulator's log has one, a plain explanation
 timeline (`destiny-launcher-events.log`), the two runs before the last one (small files and the end of their emulator log) and
 the emulator's live log (`user\log\shad_log.txt`). It never holds your dump, the manifest or ELF, frames or
 screenshots, `config.json`, `paths.json` or keys, and your home folder shows as `%USERPROFILE%`. Look through it, then attach it.
+The files are read as text before anything is hidden: a UTF-16 log is converted to UTF-8, a file read from its end drops its partial
+first line, a URL to a server other than ours is replaced by `(hidden)`, and so are the names of folders and of your PC written in
+the encoded forms a URL uses. A file Windows keeps only online (OneDrive and the like) is never opened; the report says it was not
+read. The window keeps drawing while the report is gathered.
 **Logs folder** and **Data folder** (Setup window) open the last run's folder and your data folder.
 **Send report…** (home screen) sends the same report to the project, but only after you read it and press **Send**: it shows the files that go, lets you open the zip first, and gives you a report id to quote if you want it deleted (reports are kept for 90 days). After a start that failed, the error dialog offers **Send a crash report…** the same way. If the network is down, **Send later** keeps it and Destiny tries again at its next start (3 tries, then it is deleted).
 

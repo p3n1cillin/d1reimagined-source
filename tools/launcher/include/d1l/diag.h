@@ -67,6 +67,11 @@ std::string cpuFeatureText(const CpuidBits& b);
 
 // True when file attributes say the file is online-only: its data is fetched when something opens it (OneDrive "files on demand").
 bool isRecallAttribute(unsigned long attributes);
+// The decision before any file is opened for a report (read, or asked for its version): false when the attributes are not known
+// (0xFFFFFFFF) or say online-only. Such a file is never opened: opening it would make Windows download it.
+bool mayOpenForReport(unsigned long attributes);
+// The line a report carries for a file that was not opened because it is online-only.
+std::string onlineOnlyNote(std::string_view name);
 // True when the path has a byte above 127.
 bool hasNonAscii(std::string_view path);
 // True when `path` is inside one of the OneDrive folders (`roots`), or one of its folders is named OneDrive (also "OneDrive - <name>").
@@ -167,8 +172,9 @@ std::string buildSummaryText(std::string_view releaseLabel, const SessionFacts& 
 
 // Known fatal lines of the emulator's log. The table (text to look for, plain explanation) is in diag.cpp, the specific entries first and
 // the generic one last. Returns "" when none is in `emulatorLog`; else one block per match, in table order: the explanation, then the
-// matching log line quoted (the first match of that entry; the caller redacts it like every other line). Ends with a blank line.
-std::string fatalLinesText(std::string_view emulatorLog);
+// matching log line quoted (the first match of that entry), redacted with `hide` first and cut to 400 characters after, so a key or a
+// path is never cut in two before it is hidden. Ends with a blank line.
+std::string fatalLinesText(std::string_view emulatorLog, const Redaction& hide = {});
 // The same table for the player's dialogs: the plain explanation of the first entry (specific ones first) found in `emulatorLog`, "" when
 // none. Only the table's own words, never text from the log. `specificOnly` skips the generic entry.
 std::string fatalExplanation(std::string_view emulatorLog, bool specificOnly = false);

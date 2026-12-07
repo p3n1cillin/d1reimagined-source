@@ -20,18 +20,20 @@ namespace d1_report {
 // config.json, paths.json or keys. Opens the Desktop folder with the file selected. Returns "" and sets `zipPath` on success,
 // else what went wrong. `root` is the release folder, `launcherLog` the start log (it names the last run folder). Only a run folder
 // inside one of `runRoots` (the data folder, the folder of paths.json) is read; any other is skipped, with a note in report.txt.
+// `session` (null: the launcher's own facts, UI thread only) is a snapshot taken on the UI thread by a caller that gathers on a worker
+// thread. These functions are safe to call from a worker thread when it is given.
 std::wstring write(const std::wstring& root, const std::string& releaseLabel, const std::vector<d1l::CheckResult>& checks,
-                   const std::wstring& launcherLog, const std::vector<std::wstring>& runRoots, std::wstring& zipPath);
+                   const std::wstring& launcherLog, const std::vector<std::wstring>& runRoots, std::wstring& zipPath, const d1l::SessionFacts* session = nullptr, bool showInExplorer = true);
 
 // The files `write` puts in the zip (report.txt first, then the logs, all redacted), without writing anything: what "Send report"
 // shows and sends. Same inputs as `write`. Returns "" and fills `files` on success, else what went wrong.
 std::wstring collect(const std::wstring& root, const std::string& releaseLabel, const std::vector<d1l::CheckResult>& checks,
-                     const std::wstring& launcherLog, const std::vector<std::wstring>& runRoots, std::vector<d1l::ReportFile>& files);
+                     const std::wstring& launcherLog, const std::vector<std::wstring>& runRoots, std::vector<d1l::ReportFile>& files, const d1l::SessionFacts* session = nullptr);
 
 // The same files as `write`, written to `file` (any path) without opening Explorer: for a check of what a report holds, with no
 // session started. Returns "" on success, else what went wrong.
 std::wstring writeTo(const std::wstring& root, const std::string& releaseLabel, const std::vector<d1l::CheckResult>& checks,
-                     const std::wstring& launcherLog, const std::vector<std::wstring>& runRoots, const std::wstring& file);
+                     const std::wstring& launcherLog, const std::vector<std::wstring>& runRoots, const std::wstring& file, const d1l::SessionFacts* session = nullptr);
 
 // What the launcher knows of the last session: its mode, session, start time, last outcome and what it saw of the emulator. Destiny.exe
 // fills it as a session goes; the report's summary and system.txt read it. UI thread only.
