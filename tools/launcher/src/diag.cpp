@@ -89,6 +89,20 @@ std::string exitCodeText(unsigned long code) {
     return t;
 }
 
+std::string unexpectedCloseText(bool haveCode, unsigned long code, double secondsAlive, std::string_view genericFatalSentence) {
+    if (!haveCode || (code & 0xFFFFFFFFul) == 0) return {};
+    std::string when;
+    if (secondsAlive >= 0) {
+        const long long s = static_cast<long long>(secondsAlive + 0.5);
+        when = s >= 120 ? " " + std::to_string((s + 30) / 60) + " minutes after it started" : " " + std::to_string(s) + " s after it started";
+    }
+    std::string meaning = exitMeaning(code);
+    if (!meaning.empty()) meaning = ": " + meaning;
+    std::string text = "The game closed by itself" + when + " (exit code " + hexCode(code) + meaning + ").";
+    if (!genericFatalSentence.empty()) text += "\n" + std::string(genericFatalSentence);
+    return text + "\nIf you closed it yourself, you can ignore this. Otherwise please send us a bug report, so we can see why.";
+}
+
 std::string processStartText(std::string_view name, unsigned long pid, unsigned long parentPid) {
     return "process started: " + std::string(name) + " pid=" + std::to_string(pid) + " parent=" + std::to_string(parentPid);
 }

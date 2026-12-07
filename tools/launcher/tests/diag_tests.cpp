@@ -450,6 +450,15 @@ int main() {
         EXPECT(windowFailureText("", "", "", "log.txt", true, true, none) == fixed);
         EXPECT(emulatorRefusalLine("The game's emulator " + std::string(500, 'x'), none).size() == 300);  // capped
 
+        // Setup opens behind the failure dialog in tester mode, unless the emulator itself ended
+        EXPECT(setupOpensAfterFailure(true, "Refusing to start: the lab adapter was not found.\n", ""));
+        EXPECT(setupOpensAfterFailure(true, "", "boot.err text"));
+        EXPECT(!setupOpensAfterFailure(true, "", "") && !setupOpensAfterFailure(false, "Refusing to start: x\n", "e"));
+        EXPECT(!setupOpensAfterFailure(true, "The game's emulator ended after 12 seconds with exit code 3.\n", "") &&
+               !setupOpensAfterFailure(true, "The game's emulator ended after 12 seconds with exit code 3.\n", "boot.err text") &&
+               !setupOpensAfterFailure(true, "\xEF\xBB\xBFThe game's emulator ended.\n", ""));
+        EXPECT(setupOpensAfterFailure(true, " The game's emulator ended", "") && setupOpensAfterFailure(true, "The game's emulatorX", ""));
+
         // a line with a planted key, address or user path is never shown (the fixed text stands)
         const std::vector<std::string> bads = {"The game's emulator ended; key " + kKey, "The game's emulator ended, see " + kAddress,
                                                std::string("The game's emulator ended; log in D:\\Fake" "Home\\someone\\x")};
@@ -472,6 +481,22 @@ int main() {
         EXPECT(has(windowFailureText("", "", "", "log.txt", true, false, none, ud2), "fatal error of its own"));
         // specific only: the generic entry alone gives nothing, the specific one still does
         EXPECT(fatalExplanation(ud2, true).empty() && fatalExplanation(sku + ud2, true) == fatalExplanation(sku) && fatalExplanation(ud2) == "The game closed itself after a fatal error of its own (not an emulator crash).");
+
+        // the game's window opened and the emulator ended on its own: "The game closed unexpectedly"
+        EXPECT(unexpectedCloseText(true, 0, 30, "").empty());                    // a normal close
+        EXPECT(unexpectedCloseText(false, 0xFFFFFFFFul, 30, "").empty());        // unreadable code
+        EXPECT(unexpectedCloseText(false, 0, -1, "").empty());
+        EXPECT(unexpectedCloseText(true, 0xFFFFFFFFul, 13, "") ==
+               "The game closed by itself 13 s after it started (exit code 0xFFFFFFFF).\n"
+               "If you closed it yourself, you can ignore this. Otherwise please send us a bug report, so we can see why.");
+        EXPECT(has(unexpectedCloseText(true, 0xC0000005ul, 13, ""), "(exit code 0xC0000005: access violation)"));
+        EXPECT(has(unexpectedCloseText(true, 3, 119.4, ""), "119 s after it started") && has(unexpectedCloseText(true, 3, 0.2, ""), "0 s after it started"));
+        EXPECT(has(unexpectedCloseText(true, 3, 120, ""), "2 minutes after it started") && has(unexpectedCloseText(true, 3, 1800, ""), "30 minutes after it started"));
+        EXPECT(has(unexpectedCloseText(true, 3, -1, ""), "The game closed by itself (exit code 0x00000003).") && !has(unexpectedCloseText(true, 3, -1, ""), " s "));
+        // the generic fatal line's sentence is added before the advice
+        const std::string withLine = unexpectedCloseText(true, 0xFFFFFFFFul, 13, fatalExplanation(ud2));
+        EXPECT(has(withLine, "(exit code 0xFFFFFFFF).\nThe game closed itself after a fatal error of its own (not an emulator crash).\nIf you closed it yourself"));
+        EXPECT(unexpectedCloseText(true, 0, 13, fatalExplanation(ud2)).empty());  // code 0: nothing, whatever the log says
 
         // nothing found: today's texts, unchanged
         const std::string quiet = "[Core] <Info> nothing of note\n";

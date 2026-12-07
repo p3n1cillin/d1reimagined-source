@@ -42,6 +42,12 @@ std::string emulatorRefusalLine(std::string_view refused, const std::vector<std:
     return line == first.substr(0, 300) ? line : std::string();  // the redaction changed something: not the fixed wording
 }
 
+bool setupOpensAfterFailure(bool tester, std::string_view refused, std::string_view bootErr) {
+    if (!tester || (refused.empty() && bootErr.empty())) return false;
+    if (refused.substr(0, 3) == "\xEF\xBB\xBF") refused.remove_prefix(3);  // the same exact start as emulatorRefusalLine, after a byte order mark
+    return refused.substr(0, 20) != "The game's emulator ";
+}
+
 std::string windowFailureText(std::string_view refused, std::string_view bootErr, std::string_view logTail, std::string_view logPath,
                               bool tester, bool hostedMode, const std::vector<std::string>& secrets, std::string_view emulatorLog) {
     // The emulator log's known fatal line: only the table's own words, never the log line.
