@@ -62,6 +62,7 @@ struct JobState {
     std::string servers;  // "hosted" or "local" from the check output's first line, "" when the script printed none
     std::wstring note;  // a problem that stopped the job (script missing, UAC declined...)
     bool networkLeftRunning = false;  // the elevated network setup outlived the wait
+    bool networkFailed = false;  // the network setup ended with a non-zero exit code (its button stays on the screen)
     Summary::Problem problem = Summary::Problem::None;
     std::wstring newPwsh;  // Job::InstallPwsh: where pwsh.exe is after the install ("" when it still is not found)
 };
@@ -76,6 +77,7 @@ struct Wizard {
     char game[kBox] = "";
     bool busy = false;  // UI thread only: set by run(), cleared by onWorkerDone()
     bool networkLeftRunning = false;  // UI thread only: never start a second elevated setup while one may run
+    bool networkFailed = false;  // UI thread only: the last network setup failed, so "Set up network" is drawn even if the checks no longer ask for it
     std::shared_ptr<JobState> state;
     std::vector<d1l::CheckResult> checks;  // what the right-hand panel lists
     std::string message;                   // a problem or note shown above the rows
@@ -469,6 +471,7 @@ void workNetwork(JobState& j) {
     const unsigned long long notBefore = (static_cast<unsigned long long>(startedAt.dwHighDateTime) << 32) | startedAt.dwLowDateTime;
     if (!ShellExecuteExW(&sei) || !sei.hProcess) {
         const DWORD e = GetLastError();
+        j.networkFailed = true;
         j.note = e == ERROR_CANCELLED ? L"The administrator prompt was declined, so the network was not set up. Press \"Set up network\" to try again."
                                       : L"The network setup could not be started (Windows error " + std::to_wstring(e) + L").";
     } else {
@@ -483,6 +486,7 @@ void workNetwork(JobState& j) {
                      L"When it has finished, press Check again. To run it again, restart Destiny.";
         } else {
             workCheck(j);
+            if (code != 0) j.networkFailed = true;
             if (code != 0 && j.note.empty()) {
                 bool fresh = false;
                 const std::string log = d1_report::networkSetupLogText(notBefore, fresh);
@@ -967,6 +971,7 @@ void onWorkerDone() {
     w.view = View::Checks;
     if (!j.warning.empty()) w.message += std::string(w.message.empty() ? "" : "\n") + narrow(j.warning);
     if (j.networkLeftRunning) w.networkLeftRunning = true;
+    if (j.job == Job::Network) w.networkFailed = j.networkFailed;
     if (w.guided && !j.note.empty()) w.prog.failed = true;  // timeout, no results, declined UAC, script error: the guided run stops and shows the note
     const bool prepareNext = w.autoPrepare && j.job == Job::Check && j.note.empty() &&
                              d1l::nextStepFor(j.checks, !w.pwsh.empty()) == d1l::NextStep::PrepareData;
@@ -1538,7 +1543,7 @@ bool draw(ImVec2 size) {
         const d1l::ExtraButtons extra = d1l::extraButtonsFor(w.checks);
         int shownIdx[4], count = 0;
         for (int i = 0; i < 4; ++i) {
-            if (w.hosted && ((i == 1 && !extra.prepareData) || (i == 2 && !extra.network))) continue;
+            if (w.hosted && ((i == 1 && !extra.prepareData) || (i == 2 && !extra.network && !w.networkFailed))) continue;
             shownIdx[count++] = i;
         }
         const float gap = S(8), bw = (leftW - static_cast<float>(count - 1) * gap) / static_cast<float>(count);  // equal buttons across the column

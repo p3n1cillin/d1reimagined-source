@@ -793,10 +793,19 @@ std::string networkSetupNote(unsigned long exitCode, std::string_view log, bool 
     const std::string code = " [exit code " + std::to_string(exitCode) + "]";
     const std::string again = "Press \"Set up network\" to try again. If it fails again, press \"Save bug report\" and send us the file.";
     switch (exitCode) {
-    case 1: return "The network setup was not run as administrator. Press \"Set up network\" and say yes when Windows asks for permission." + code;
-    case 2:
-        return "The network setup needs the PC to restart first. Restart the PC, then press \"Set up network\" again, or follow the steps in its window." + code;
-    case 4: return "The network setup made the address, but some firewall rules could not be made. Press \"Set up network\" again." + code;
+    case 1:
+        return "The network setup could not start, or it was not run as administrator. Press \"Set up network\" again and say yes to the Windows prompt." + code;
+    case 2: {
+        if (logIsFromThisSetup && log.find("Could not add the adapter automatically") != std::string_view::npos) {
+            return "The network setup could not add the virtual network adapter by itself. Follow the numbered steps in its window to add it by hand, "
+                   "then press \"Set up network\" again." + code;
+        }
+        return "The network setup needs the PC to restart, or the virtual network adapter has to be added by hand. Restart the PC and press "
+               "\"Set up network\" again. If its window shows numbered steps, follow them first." + code;
+    }
+    case 4:
+        return "The network setup made the address, but some firewall rules could not be made. Press \"Set up network\" again. If it fails the same way "
+               "again, press \"Save bug report\" and send us the file." + code;
     case 3: {
         const NetworkFailure failure = logIsFromThisSetup ? parseNetworkSetupLog(log) : NetworkFailure{};
         if (failure.step.empty()) return "A step of the network setup did not work. " + again + code;
@@ -815,23 +824,21 @@ std::vector<std::string> networkSetupLogFolders(const StagingInputs& in) {
         while (folder.size() > 3 && (folder.back() == '\\' || folder.back() == '/')) folder.pop_back();
         if (!folder.empty() && std::find(out.begin(), out.end(), folder) == out.end()) out.push_back(folder);
     };
-    const auto first = [](std::string a, const std::string& b) {
-        if (a.empty()) a = b;
-        while (a.size() > 3 && (a.back() == '\\' || a.back() == '/')) a.pop_back();
-        return a;
+    const auto below = [&add](std::string base, const char* tail) {
+        while (base.size() > 3 && (base.back() == '\\' || base.back() == '/')) base.pop_back();
+        add(base + tail);
     };
-    const std::string staging = first(in.envStaging, in.cfgStaging);
-    const std::string workspace = first(in.envWorkspace, in.cfgWorkspace);
-    const std::string game = first(in.envGame, in.cfgGame);
-    if (!staging.empty()) {
-        add(staging);
-    } else if (!game.empty() && workspace.empty()) {
-        if (!in.pathsJsonFolder.empty()) add(in.pathsJsonFolder + "\\staging");  // tester mode: beside paths.json
-    } else {
-        const std::string root = first(first(in.envRoot, in.cfgRoot), in.defaultRoot);
-        const std::string base = !workspace.empty() ? workspace : (root.empty() ? std::string() : root + "\\d1preservation-main");
-        if (!base.empty()) add(base + "\\cfw-staging");
+    // Every place the script could have resolved Staging to, whichever of the settings are really in force (the order only decides
+    // ties; the caller takes the newest file of each name over all of them).
+    add(in.envStaging);
+    add(in.cfgStaging);
+    for (const std::string* w : {&in.envWorkspace, &in.cfgWorkspace}) {
+        if (!w->empty()) below(*w, "\\cfw-staging");
     }
+    for (const std::string* r : {&in.envRoot, &in.cfgRoot, &in.defaultRoot}) {
+        if (!r->empty()) below(*r, "\\d1preservation-main\\cfw-staging");
+    }
+    if (!in.pathsJsonFolder.empty()) below(in.pathsJsonFolder, "\\staging");  // tester mode (a game folder and no workspace)
     add(in.tempFolder);
     return out;
 }

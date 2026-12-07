@@ -3,6 +3,7 @@
 //
 // Unit tests for the first-run setup logic (d1l/setup.h): dump-folder pick, paths.json merge, check lines.
 // Uses empty stand-in files in a temporary folder; no game files. Run: build.ps1 -Test
+#include <algorithm>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -473,54 +474,58 @@ int main() {
         EXPECT(networkSetupNote(9, log, true) == "The network setup ended with exit code 9.");
     }
 
-    // Where the network setup's logs are: D1Paths.ps1's Staging order, then the temp folder. Made-up folders; nothing is read.
+    // Where the network setup's logs may be: every place D1Paths.ps1 could resolve Staging to, then the temp folder. Made-up folders.
     {
         using V = std::vector<std::string>;
-        StagingInputs in;
-        in.pathsJsonFolder = "X:\\sample-config\\d1reimagined";
-        in.defaultRoot = "X:\\sample-data";
-        in.tempFolder = "X:\\sample-temp";
-        // Nothing set but the default root: <root>\d1preservation-main\cfw-staging.
-        EXPECT((networkSetupLogFolders(in) == V{"X:\\sample-data\\d1preservation-main\\cfw-staging", "X:\\sample-temp"}));
-        // A root in paths.json or D1_ROOT replaces the default; the environment wins over the file.
-        in.cfgRoot = "X:\\cfg-root";
-        EXPECT(networkSetupLogFolders(in)[0] == "X:\\cfg-root\\d1preservation-main\\cfw-staging");
-        in.envRoot = "X:\\env-root\\";
-        EXPECT(networkSetupLogFolders(in)[0] == "X:\\env-root\\d1preservation-main\\cfw-staging");
-        // A workspace only (the file, then the environment): <workspace>\cfw-staging.
-        in.cfgWorkspace = "X:\\cfg-work";
-        EXPECT(networkSetupLogFolders(in)[0] == "X:\\cfg-work\\cfw-staging");
-        in.envWorkspace = "X:\\env-work";
-        EXPECT(networkSetupLogFolders(in)[0] == "X:\\env-work\\cfw-staging");
-        // An explicit staging key beats a workspace; D1_STAGING beats the key.
-        in.cfgStaging = "X:\\cfg-staging";
-        EXPECT((networkSetupLogFolders(in) == V{"X:\\cfg-staging", "X:\\sample-temp"}));
-        in.envStaging = "X:\\env-staging";
-        EXPECT(networkSetupLogFolders(in)[0] == "X:\\env-staging");
-        // Tester mode: a game folder and no workspace: beside paths.json (which D1_PATHS_CONFIG may have moved: the caller passes its folder).
-        StagingInputs t;
-        t.cfgGame = "X:\\sample-dump";
-        t.pathsJsonFolder = "X:\\moved-config";
-        t.defaultRoot = "X:\\sample-data";
-        t.tempFolder = "X:\\sample-temp";
-        EXPECT((networkSetupLogFolders(t) == V{"X:\\moved-config\\staging", "X:\\sample-temp"}));
-        t.cfgGame.clear();
-        t.envGame = "X:\\sample-dump";
-        EXPECT(networkSetupLogFolders(t)[0] == "X:\\moved-config\\staging");
-        // A game folder with a workspace set is the lab layout, not tester mode.
-        t.envWorkspace = "X:\\lab";
-        EXPECT(networkSetupLogFolders(t)[0] == "X:\\lab\\cfw-staging");
-        // A game folder with an explicit staging key: the key.
-        t.cfgStaging = "X:\\kept";
-        EXPECT(networkSetupLogFolders(t)[0] == "X:\\kept");
-        // The temp folder is never listed twice, and an empty one not at all.
+        const auto has = [](const V& v, const std::string& s) { return std::find(v.begin(), v.end(), s) != v.end(); };
+        // What a real install's paths.json holds (root, game, server_bin, shadps4; no workspace, no staging), moved or not.
+        StagingInputs real;
+        real.cfgRoot = "X:\\sample-data";
+        real.pathsJsonFolder = "X:\\sample-config\\d1reimagined";
+        real.defaultRoot = "X:\\sample-default";
+        real.tempFolder = "X:\\sample-temp";
+        const V r = networkSetupLogFolders(real);
+        EXPECT(has(r, "X:\\sample-data\\d1preservation-main\\cfw-staging"));  // what the script uses with a root set
+        EXPECT(has(r, "X:\\sample-config\\d1reimagined\\staging"));          // tester mode without a root
+        EXPECT(has(r, "X:\\sample-default\\d1preservation-main\\cfw-staging") && r.back() == "X:\\sample-temp");
+        // An explicit staging key and D1_STAGING.
+        StagingInputs s = real;
+        s.cfgStaging = "X:\\cfg-staging";
+        s.envStaging = "X:\\env-staging";
+        const V sv = networkSetupLogFolders(s);
+        EXPECT(sv[0] == "X:\\env-staging" && has(sv, "X:\\cfg-staging"));
+        // A workspace only (file and environment), a root with a trailing separator.
+        StagingInputs w;
+        w.cfgWorkspace = "X:\\cfg-work";
+        w.envWorkspace = "X:\\env-work\\\\";
+        w.envRoot = "X:\\env-root\\\\";
+        w.tempFolder = "X:\\sample-temp";
+        const V wv = networkSetupLogFolders(w);
+        EXPECT(has(wv, "X:\\cfg-work\\cfw-staging") && has(wv, "X:\\env-work\\cfw-staging") && has(wv, "X:\\env-root\\d1preservation-main\\cfw-staging"));
+        // Neither: only the default root's folder and TEMP. D1_PATHS_CONFIG decides pathsJsonFolder (the caller passes that file's folder).
+        StagingInputs n;
+        n.defaultRoot = "X:\\sample-default";
+        n.tempFolder = "X:\\sample-temp";
+        EXPECT((networkSetupLogFolders(n) == V{"X:\\sample-default\\d1preservation-main\\cfw-staging", "X:\\sample-temp"}));
+        StagingInputs moved = n;
+        moved.pathsJsonFolder = "X:\\moved-config";
+        EXPECT(has(networkSetupLogFolders(moved), "X:\\moved-config\\staging"));
+        // No duplicates, and nothing empty.
         StagingInputs d;
         d.envStaging = "X:\\sample-temp";
-        d.tempFolder = "X:\\sample-temp";
-        EXPECT(networkSetupLogFolders(d).size() == 1);
-        d.tempFolder.clear();
+        d.tempFolder = "X:\\sample-temp\\\\";
         EXPECT(networkSetupLogFolders(d).size() == 1);
         EXPECT(networkSetupLogFolders(StagingInputs{}).empty());
+    }
+    // Exit codes 1, 2 and 4: both causes of 2, the retry and the report advice.
+    {
+        const std::string byHand = "2026-12-07T09:05:03 Could not add the adapter automatically: access denied\n";
+        EXPECT(networkSetupNote(2, byHand, true).find("by hand") != std::string::npos && networkSetupNote(2, byHand, true).find("[exit code 2]") != std::string::npos);
+        const std::string plain = networkSetupNote(2, byHand, false);  // an old log says nothing about this run
+        EXPECT(plain.find("Restart the PC") != std::string::npos && plain.find("numbered steps") != std::string::npos);
+        EXPECT(networkSetupNote(2, "", true).find("numbered steps") != std::string::npos);
+        EXPECT(networkSetupNote(1, "", false).find("could not start") != std::string::npos);
+        EXPECT(networkSetupNote(4, "", false).find("Save bug report") != std::string::npos);
     }
     fs::remove_all(tmp);
     if (failures) {
