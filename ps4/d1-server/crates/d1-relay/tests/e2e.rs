@@ -1255,7 +1255,15 @@ impl Switch {
     async fn new(up: bool) -> Switch {
         let (l, port) = tcp_listener(TARGET_LAB).await;
         let (tx, mut rx) = tokio::sync::watch::channel(up);
-        let mut l = if up { Some(l) } else { None };
+        // A port that starts down must not stay bound while `wait_state(false)` runs below: a conditional
+        // move would keep `l` alive until the end of this function, and a connect to a listener nobody
+        // accepts from can hang (Linux drops SYNs once the accept queue is full).
+        let mut l = if up {
+            Some(l)
+        } else {
+            drop(l);
+            None
+        };
         tokio::spawn(async move {
             loop {
                 let want = *rx.borrow();
@@ -1283,7 +1291,11 @@ impl Switch {
 
     async fn wait_state(&self, up: bool) {
         for _ in 0..200 {
-            let ok = TcpStream::connect((ip(TARGET_LAB), self.port)).await.is_ok();
+            // bounded: a connect that is never answered counts as "down" instead of hanging the test
+            let ok = matches!(
+                tokio::time::timeout(Duration::from_millis(500), TcpStream::connect((ip(TARGET_LAB), self.port))).await,
+                Ok(Ok(_))
+            );
             if ok == up {
                 return;
             }
