@@ -376,7 +376,8 @@ std::vector<CheckResult> parseCheckOutput(std::string_view text) {
 }
 
 bool allChecksPassed(const std::vector<CheckResult>& checks, unsigned long exitCode) {
-    return exitCode == 0 && !checks.empty() && std::all_of(checks.begin(), checks.end(), [](const CheckResult& c) { return c.ok; });
+    // sku_config is a warning: it is shown as a failed row but never keeps the setup from being ready.
+    return exitCode == 0 && !checks.empty() && std::all_of(checks.begin(), checks.end(), [](const CheckResult& c) { return c.ok || c.id == "sku_config"; });
 }
 
 bool checkFailed(const std::vector<CheckResult>& checks, std::string_view id) {
@@ -415,6 +416,7 @@ std::string plainCheckLabel(std::string_view id) {
                    {"eboot_pin", "Game executable"},
                    {"param_sfo", "Game info (param.sfo)"},
                    {"packages", "Game packages"},
+                   {"sku_config", "Game file sku_config.txt"},
                    {"manifest", "Served manifest"},
                    {"eboot_elf", "Server executable image"},
                    {"emulator", "Emulator"},
@@ -438,7 +440,7 @@ std::size_t passedCount(const std::vector<CheckResult>& checks) {
 std::string blockingChecksText(const std::vector<CheckResult>& checks) {
     std::string out;
     for (const CheckResult& c : checks) {
-        if (c.ok || c.id == "emulator_config") continue;
+        if (c.ok || c.id == "emulator_config" || c.id == "sku_config") continue;
         if (!out.empty()) out += "\n";
         out += describeCheck(c);
     }
@@ -544,7 +546,8 @@ NextStep nextStepFor(const std::vector<CheckResult>& checks, bool pwshFound) {
     // emulator_config is written by a session start, so it never blocks; the emulator and servers come with the release.
     if (checkFailed(checks, "emulator") || checkFailed(checks, "servers")) return NextStep::FixRelease;
     for (const CheckResult& c : checks) {
-        if (!c.ok && c.id != "emulator_config") return NextStep::FixRelease;
+        // sku_config is a warning (a text-mode copy of the file looks the same as a valid one by chance): it shows, it never blocks.
+        if (!c.ok && c.id != "emulator_config" && c.id != "sku_config") return NextStep::FixRelease;
     }
     return NextStep::Play;
 }
@@ -627,6 +630,7 @@ std::string plainProblem(std::string_view id) {
         {"eboot_pin", "This copy of the game is not the supported version (update 01.33)."},
         {"param_sfo", "The folder you chose does not look like a Destiny dump."},
         {"packages", "The dump has no packages folder with the game files."},
+        {"sku_config", "sku_config.txt looks changed by a text-mode copy (FTP programs do this to .txt files). If the game closes right after it starts, copy sku_config.txt again with the transfer type set to Binary."},
         {"manifest", "The game data has not been prepared yet."},
         {"eboot_elf", "The game's executable has not been prepared yet."},
         {"emulator", "The emulator that comes with this release is missing."},
