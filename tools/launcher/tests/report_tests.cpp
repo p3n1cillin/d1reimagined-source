@@ -110,6 +110,16 @@ int main(int argc, char** argv) {
         fs::remove_all(base);
     }
 
+    // --- the emulator's live log stands in only while the run has no emulator.log of its own.
+    EXPECT(needsLiveEmulatorLog({}));
+    EXPECT(needsLiveEmulatorLog({"run/activity-host.log", "run/relay.log", "launcher/destiny-launcher.log"}));
+    EXPECT(!needsLiveEmulatorLog({"run/relay.log", "run/emulator.log"}));
+    EXPECT(!needsLiveEmulatorLog({"run/boot/Emulator.LOG"}));                 // the orbit layout, any case
+    EXPECT(needsLiveEmulatorLog({"launcher/emulator.log"}));                  // only a run's own file counts
+    EXPECT(needsLiveEmulatorLog({"run/not-emulator.log"}));
+    EXPECT(std::string(kLiveEmulatorLogRel) == "user\\log\\shad_log.txt" && std::string(kLiveEmulatorLogName) == "emulator/shad_log.txt");
+    EXPECT(!reportFileAllowed("user/config.json"));                           // the live log's folder is not walked: one fixed file
+
     // --- the exclusion list: only logs, and never game data, frames, config or secrets.
     EXPECT(reportFileAllowed("boot/d1-responder.log"));
     EXPECT(reportFileAllowed("boot\\emulator.err"));

@@ -46,6 +46,14 @@ bool pathInside(const std::filesystem::path& child, const std::filesystem::path&
 // secret: the manifest, the ELF, eboot, config.json, paths.json, keys and tokens. The exclusion list wins over the .log/.err rule.
 bool reportFileAllowed(std::string_view relativePath);
 
+// The emulator's live log, for a run whose own folder has no emulator.log yet (the boot copies it there only when it ends). Its
+// place in the emulator's folder is fixed: <emulator folder>\user\log\shad_log.txt, never a path read from anywhere else. In the
+// report it is named kLiveEmulatorLogName.
+constexpr const char* kLiveEmulatorLogRel = "user\\log\\shad_log.txt";
+constexpr const char* kLiveEmulatorLogName = "emulator/shad_log.txt";
+// True when the live log should be added: none of the report's entries (names as in the zip) is a run's emulator.log.
+bool needsLiveEmulatorLog(const std::vector<std::string>& entryNames);
+
 // The last `maxBytes` of `bytes`, starting at a line start when it had to cut (a note says so on the first line).
 std::string tailBytes(std::string_view bytes, std::size_t maxBytes);
 

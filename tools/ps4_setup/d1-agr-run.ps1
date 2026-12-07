@@ -59,6 +59,10 @@ New-Item -ItemType Directory -Force $D | Out-Null
 $LaunchLog = "$D\launcher.log"
 Set-Content -LiteralPath $LaunchLog -Value "launch $(Get-Date -Format o) $Name"
 function Say($m) { $m; Add-Content -LiteralPath $LaunchLog -Value $m }
+# The launcher's bug report finds a run through a "run folder: <path> (manifest.json..." line of its start log (the paren text is
+# only for people; the report reads up to " (manifest.json"). It is said by Publish-BootFolder once the contained boot's own
+# folder exists (the servers', relay's and emulator's logs are there), not before: a start that fails in its first seconds names
+# no run, so the launcher keeps the log of the run before it as destiny-launcher.prev.log.
 $L = Get-D1Path ShadPS4 'user\log\shad_log.txt'
 $pad = (Join-Path $PSScriptRoot 'd1-pad.ps1')
 # Prebuilt servers (D1_SERVER_BIN, tester mode) run from that folder (d1-lab-served.ps1 passes it on); else the workspace's build.
@@ -98,7 +102,19 @@ if ($Hosted) {
 $servedProc = Start-Process pwsh -WindowStyle Hidden -ArgumentList $served -PassThru
 # Hosted servers: when the boot refuses (the relay's refusal, a missing firewall rule, a bind failure) it writes boot-refused.txt
 # into its run folder, and the session script ends. Say why at once instead of waiting out the emulator's start-up timeout.
+$script:BootFolderSaid = $false
+function Publish-BootFolder {
+    if ($script:BootFolderSaid) { return }
+    $dirs = @(Get-ChildItem -LiteralPath (Get-D1Path Staging 'contained-boot') -Directory -Filter "*-$Name" -ErrorAction SilentlyContinue |
+        Where-Object { $_.CreationTime -ge $runStartedAt.AddSeconds(-5) } | Sort-Object CreationTime -Descending)
+    if ($dirs.Count) {
+        $script:BootFolderSaid = $true
+        # Out-Host: WaitFor and WaitForHost call this inside their loops, and their output is the value `if` tests.
+        Say "run folder: $($dirs[0].FullName) (manifest.json is not copied; the servers', relay and emulator logs of this start, relay-session.txt)" | Out-Host
+    }
+}
 function Stop-IfHostedFailed {
+    Publish-BootFolder
     if (-not $Hosted) { return }
     $why = $null
     $dirs = @(Get-ChildItem -LiteralPath (Get-D1Path Staging 'contained-boot') -Directory -Filter "*-$Name" -ErrorAction SilentlyContinue |
@@ -143,6 +159,7 @@ function WaitForHost($seconds) {
     return $false
 }
 Start-Sleep 20
+Publish-BootFolder   # the boot's folder usually exists by now; the waits below ask again
 if (-not (WaitFor "Entering state 'bootflow:start'" 300)) { exit 2 }
 # A cold host can finish its codec setup after the client reaches the title screen.
 # Starting the activity first produces Currant and leaves an error dialog waiting for input.

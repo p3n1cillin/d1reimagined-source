@@ -538,7 +538,7 @@ class HostedFailureReachesTheLauncher(unittest.TestCase):
     def run_check(self, hosted=True, exit_code=None, stale=False):
         drv = self.tmp / 'driver.ps1'
         drv.write_text(EXTRACT + r'''
-$Hosted = [bool]$env:T_HOSTED; $Name = 't1'; $runStartedAt = (Get-Date).AddSeconds(-30)
+$script:BootFolderSaid = $false; $Hosted = [bool]$env:T_HOSTED; $Name = 't1'; $runStartedAt = (Get-Date).AddSeconds(-30)
 function Get-D1Path($a, $b) { if ($b) { Join-Path $env:T_STAGING $b } else { $env:T_STAGING } }
 function Say($m) { $m }
 if ($env:T_STALE) { (Get-Item -LiteralPath $env:T_RUNDIR).CreationTime = (Get-Date).AddHours(-3) }
@@ -548,7 +548,7 @@ Stop-IfHostedFailed
 'CONTINUED'
 if (-not $servedProc.HasExited) { Stop-Process -Id $servedProc.Id -Force }
 ''', encoding='utf-8')
-        env = {'D1_TEST_SRC': str(REPO / 'tools' / 'ps4_setup' / 'd1-agr-run.ps1'), 'D1_TEST_FUNCS': 'Stop-IfHostedFailed',
+        env = {'D1_TEST_SRC': str(REPO / 'tools' / 'ps4_setup' / 'd1-agr-run.ps1'), 'D1_TEST_FUNCS': 'Publish-BootFolder,Stop-IfHostedFailed',
                'T_STAGING': str(self.tmp), 'T_RUNDIR': str(self.run_dir), 'T_HOSTED': '1' if hosted else '',
                'T_EXIT': str(exit_code) if exit_code is not None else '', 'T_STALE': '1' if stale else ''}
         return run_pwsh(['-File', str(drv)], env)
@@ -585,6 +585,68 @@ if (-not $servedProc.HasExited) { Stop-Process -Id $servedProc.Id -Force }
         agr = (REPO / 'tools' / 'ps4_setup' / 'd1-agr-run.ps1').read_text(encoding='utf-8')
         self.assertEqual(agr.count('Stop-IfHostedFailed\n') + agr.count('Stop-IfHostedFailed\r\n'), 2)   # WaitFor and WaitForHost
         self.assertIn('d1-relay -ErrorAction', agr)
+
+    # --- the run folder the launcher's bug report finds (d1l::runFolderFromLog: a line starting "run folder: ", cut at " (manifest.json")
+
+    @staticmethod
+    def folder_from_log(text):
+        found = ''
+        for line in text.splitlines():
+            line = line.strip()
+            if line.startswith('run folder: '):
+                rest = line[len('run folder: '):]
+                rest = rest.split(' (manifest.json')[0]
+                if rest:
+                    found = rest
+        return found
+
+    def test_mission1_names_no_run_before_the_boot_folder_exists_and_keeps_the_run_dir_line(self):
+        # An early "run folder: $D" line would make every start, even one that fails in its first seconds, count as a run in
+        # the launcher's destiny-launcher.prev.log rotation, and push out the log of the good run before it.
+        agr = (REPO / 'tools' / 'ps4_setup' / 'd1-agr-run.ps1').read_text(encoding='utf-8')
+        self.assertNotIn('Say "run folder: $D', agr)
+        self.assertIn('Say "run dir: $D"', agr)                              # other tools may read it
+        first_wait = agr.index('\nStart-Sleep 20\n')
+        said = agr.index('\nPublish-BootFolder', first_wait)
+        self.assertLess(first_wait, said)                                    # asked once before the first wait
+        self.assertLess(said, agr.index('if (-not (WaitFor ', first_wait))
+
+    def test_a_good_run_a_failed_start_b_and_a_start_c_keep_run_a_as_the_previous_log(self):
+        # The launcher keeps the old start log as .prev.log only when it names a run folder (d1l::keepAsPreviousLog).
+        run_a = 'launch\nrun folder: C:/runs/a (manifest.json is not copied)\ndone\n'
+        run_b = 'launch\nREFUSED: Hosted servers: re-run setup\n'
+        prev = ''
+        log = run_a                                  # start A
+        for new_log in (run_b, 'launch\n'):          # start B fails early, then start C begins
+            if self.folder_from_log(log):
+                prev = log
+            log = new_log
+        self.assertEqual(self.folder_from_log(prev), 'C:/runs/a')
+
+    def test_the_boot_folder_is_said_once_it_exists(self):
+        drv = self.tmp / 'driver.ps1'
+        drv.write_text(EXTRACT + r'''
+$script:BootFolderSaid = $false; $Name = 't1'; $runStartedAt = (Get-Date).AddSeconds(-30)
+function Get-D1Path($a, $b) { if ($b) { Join-Path $env:T_STAGING $b } else { $env:T_STAGING } }
+function Say($m) { $m }
+Remove-Item -LiteralPath $env:T_RUNDIR -Recurse -Force
+Publish-BootFolder; 'AFTER-NONE'
+New-Item -ItemType Directory -Path $env:T_RUNDIR | Out-Null
+Publish-BootFolder; Publish-BootFolder
+''', encoding='utf-8')
+        env = {'D1_TEST_SRC': str(REPO / 'tools' / 'ps4_setup' / 'd1-agr-run.ps1'), 'D1_TEST_FUNCS': 'Publish-BootFolder',
+               'T_STAGING': str(self.tmp), 'T_RUNDIR': str(self.run_dir)}
+        r = run_pwsh(['-File', str(drv)], env)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        lines = r.stdout.splitlines()
+        self.assertEqual(sum(1 for l in lines if l.startswith('run folder: ')), 1, r.stdout)   # the boot folder, once
+        self.assertLess(r.stdout.index('AFTER-NONE'), r.stdout.index('run folder: '))           # none said while there was no boot folder
+        self.assertEqual(self.folder_from_log(r.stdout), str(self.run_dir))
+
+    def test_a_waits_loop_value_is_not_polluted_by_the_boot_folder_line(self):
+        # WaitFor's output is the value `if` tests: the line must go to the host, not into that output.
+        agr = (REPO / 'tools' / 'ps4_setup' / 'd1-agr-run.ps1').read_text(encoding='utf-8')
+        self.assertRegex(agr, r'run folder: \$\(\$dirs\[0\]\.FullName\)[^\n]*\| Out-Host')
 
 
 if __name__ == '__main__':
