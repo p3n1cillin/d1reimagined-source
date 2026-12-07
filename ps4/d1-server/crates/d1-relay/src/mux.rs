@@ -69,12 +69,18 @@ pub enum End {
     Protocol(String),
     /// Nothing received for `DEAD_AFTER`.
     Timeout,
-    /// A queue cap was exceeded; closes with 1008.
+    /// A queue cap was exceeded; closes with 4004 (the client reconnects).
     Overload(String),
     /// The tester's key was removed; closes with 1008.
     Revoked,
     /// A newer session from the same install replaced this one; closes with 4001.
     Superseded,
+    /// The tester's server set stopped answering; closes with 4002 (the client reconnects).
+    Dead,
+    /// Staff ended the session; closes with 4003 (the client does not reconnect).
+    Staff,
+    /// The peer sent a close frame with this code.
+    PeerClose(u16),
 }
 
 // ---------------------------------------------------------------------------------------------
