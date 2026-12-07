@@ -340,7 +340,7 @@ void keysPage(ImDrawList* dl, ImVec2 min, ImVec2 max) {
 }
 
 // Servers (a tester release only): where the game's servers are, and the tester key.
-void serversPage(ImDrawList* dl, ImVec2 min, ImVec2 max) {
+void serversPage(ImDrawList* dl, ImVec2 min, ImVec2) {
     const float pad = S(28), x = min.x + pad;
     float y = min.y + S(12);
     chipRow("##servers", dl, x, y, "Servers", {"Our servers (recommended)", "This PC"}, s.servers);
