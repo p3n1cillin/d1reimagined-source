@@ -81,6 +81,40 @@ void collectRunLogs(const fs::path& run, std::vector<std::pair<std::string, fs::
     }
 }
 
+std::wstring& emulatorFolder() {
+    static std::wstring folder;
+    return folder;
+}
+
+// The emulator's live log, when it can be found safely: <emulator folder>\user\log\shad_log.txt, with no link or junction on the way
+// below the emulator folder. Returns "" and says why in `why` otherwise. Never a path from anywhere else.
+fs::path liveEmulatorLog(std::string& why) {
+    const std::wstring& folder = emulatorFolder();
+    if (folder.empty()) {
+        why = "the emulator's live log was left out: the launcher does not know the emulator folder yet (it is set when a start is checked)";
+        return {};
+    }
+    fs::path p(folder);
+    for (const wchar_t* part : {L"user", L"log", L"shad_log.txt"}) {
+        p /= part;
+        const DWORD a = GetFileAttributesW(p.c_str());
+        if (a == INVALID_FILE_ATTRIBUTES) {
+            why = "the emulator's live log was left out: the emulator has not written one yet (" + narrow(part) + " is missing)";
+            return {};
+        }
+        if (a & FILE_ATTRIBUTE_REPARSE_POINT) {
+            why = "the emulator's live log was left out: " + narrow(part) + " in the emulator folder is a link";
+            return {};
+        }
+    }
+    std::error_code ec;
+    if (!fs::is_regular_file(p, ec)) {
+        why = "the emulator's live log was left out: it is not a plain file";
+        return {};
+    }
+    return p;
+}
+
 // The bytes of a wide string in the ANSI code page ("" when it cannot be converted).
 std::string ansiBytes(const std::wstring& w) {
     if (w.empty()) return {};
@@ -145,11 +179,38 @@ std::wstring launcherLogFolder() {
     return base.empty() ? std::wstring() : base + L"\\d1reimagined";
 }
 
-std::wstring lastRunFolder(const std::wstring& launcherLog) {
-    const std::wstring run = widen(d1l::runFolderFromLog(d1lw::readFile(launcherLog)));
-    std::error_code ec;
-    return !run.empty() && fs::is_directory(fs::path(run), ec) ? run : std::wstring();
+std::wstring previousLogPath(const std::wstring& launcherLog) {
+    fs::path p(launcherLog);
+    return p.replace_extension(L".prev.log").wstring();
 }
+
+std::wstring lastRunFolder(const std::wstring& launcherLog, bool* fromPrevious) {
+    const d1l::RunPick pick = d1l::chooseRunFolder(d1lw::readFile(launcherLog), d1lw::readFile(previousLogPath(launcherLog)), [](const std::string& folder) {
+        std::error_code ec;
+        return fs::is_directory(fs::path(widen(folder)), ec);
+    });
+    if (fromPrevious) *fromPrevious = pick.fromPrevious;
+    return widen(pick.folder);
+}
+
+std::string relaySessionOf(const std::wstring& runFolder) {
+    if (runFolder.empty()) return {};
+    for (const std::string& rel : d1l::relaySessionFiles()) {
+        std::wstring name = widen(rel);
+        std::replace(name.begin(), name.end(), L'/', L'\\');
+        const fs::path file = fs::path(runFolder) / name;
+        if (isReparse(file)) continue;  // missing, or a link
+        std::string text = d1lw::readFile(file.wstring());
+        const size_t end = text.find_first_of("\r\n");
+        if (end != std::string::npos) text.resize(end);
+        while (!text.empty() && (text.back() == ' ' || text.back() == '\t')) text.pop_back();
+        while (!text.empty() && (text.front() == ' ' || text.front() == '\t')) text.erase(0, 1);
+        if (!text.empty()) return text;
+    }
+    return {};
+}
+
+void setEmulatorFolder(const std::wstring& folder) { emulatorFolder() = folder; }
 
 void openFolder(const std::wstring& folder) {
     if (folder.empty()) return;
@@ -162,16 +223,35 @@ std::wstring collect(const std::wstring& root, const std::string& releaseLabel, 
     std::vector<std::string> notes;
 
     std::vector<std::pair<std::string, fs::path>> sources;
-    const std::wstring run = lastRunFolder(launcherLog);
+    bool fromPrevious = false;
+    const std::wstring run = lastRunFolder(launcherLog, &fromPrevious);
     if (run.empty()) {
-        notes.push_back("no run folder is named in the start log: only the launcher's own logs are included");
+        notes.push_back("no run folder is named in the start log or in the previous one: only the launcher's own logs are included");
     } else {
         bool inside = false;
         for (const std::wstring& r : runRoots) inside = inside || d1l::pathInside(fs::path(run), fs::path(r));
+        notes.push_back(d1l::runFolderNote(fromPrevious));
         if (inside) collectRunLogs(fs::path(run), sources);
         else notes.push_back("the last run folder named in the start log is not inside the data folder, so its logs were left out");
     }
-    for (const wchar_t* name : {L"destiny-launcher.log", L"destiny-launcher-events.log"}) {
+    // The emulator's own log: the boot copies it into the run folder only when it ends, so a game still sitting on an error
+    // screen has none there. Its live log (tail, same limits and redaction) stands in.
+    {
+        std::vector<std::string> names;
+        for (const auto& s : sources) names.push_back(s.first);
+        if (d1l::needsLiveEmulatorLog(names)) {
+            std::string why;
+            const fs::path live = liveEmulatorLog(why);
+            if (live.empty()) {
+                notes.push_back(why);
+            } else {
+                sources.push_back({d1l::kLiveEmulatorLogName, live});
+                notes.push_back("the run folder has no emulator.log yet, so the tail of the emulator's live log is included (emulator/shad_log.txt); "
+                                "it may be from an earlier start if the game did not run this time");
+            }
+        }
+    }
+    for (const wchar_t* name : {L"destiny-launcher.log", L"destiny-launcher.prev.log", L"destiny-launcher-events.log"}) {
         const fs::path p = fs::path(launcherLogFolder()) / name;
         std::error_code ec;
         if (!launcherLogFolder().empty() && fs::is_regular_file(p, ec)) sources.push_back({"launcher/" + narrow(name), p});

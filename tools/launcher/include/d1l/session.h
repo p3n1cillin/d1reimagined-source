@@ -6,6 +6,7 @@
 // helpers are theirs; the session commands and the settings-to-knob mapping are written for this repository.
 #pragma once
 
+#include <functional>
 #include <map>
 #include <string>
 #include <string_view>
@@ -23,6 +24,29 @@ std::string lastLines(std::string_view text, std::size_t count);
 // The run folder d1-full-game.ps1 reports in the start log ("run folder: <path> (manifest.json, ...)"; the last
 // such line wins; a timestamp in front of it is fine). "" when the log has no such line.
 std::string runFolderFromLog(std::string_view log);
+
+// Which start log a report takes its run folder from. The launcher keeps the last start log that named a run folder as
+// destiny-launcher.prev.log (one generation) before it truncates the log for a new start. The current log wins; when it names no
+// folder (or one that is gone, per `exists`), the previous log's is used and `fromPrevious` says so. `folder` is "" when neither names one.
+struct RunPick {
+    std::string folder;
+    bool fromPrevious = false;
+};
+RunPick chooseRunFolder(std::string_view currentLog, std::string_view previousLog, const std::function<bool(const std::string&)>& exists);
+// The line in report.txt that says which log the run folder came from.
+std::string runFolderNote(bool fromPrevious);
+// True when a start log is worth keeping as the previous one: it names a run folder. A start that failed before it got that far
+// must not push out the log of the run before it.
+bool keepAsPreviousLog(std::string_view log);
+// Where a hosted run writes its relay session id, relative to the run folder named in the log, in the order tried: beside the logs
+// (the folder of a contained boot, named by the mission1 start) and in boot\ (the orbit and tower starts name the folder above it).
+const std::vector<std::string>& relaySessionFiles();
+
+// Whether a shadPS4.exe process is this session's emulator. In the session's job: yes. Outside it (it was left out of the job for a
+// reason not known): only when its full image path equals the configured emulator's shadPS4.exe (slash style and case ignored) AND it
+// was created after the session started (FILETIME values), never by name alone, so another shadPS4 on the PC is not taken.
+bool isSessionEmulator(bool inJob, std::wstring_view imagePath, std::wstring_view emulatorExe, unsigned long long createdAt,
+                       unsigned long long sessionStart);
 
 // The text of the "game did not start" dialog. A refusal of the contained boot comes first: the lines of
 // boot-refused.txt (`refused`), else the last lines of boot.err (`bootErr`); then, in tester mode, the Setup

@@ -29,8 +29,19 @@ std::wstring collect(const std::wstring& root, const std::string& releaseLabel, 
 // Desktop, Documents and Downloads when they are elsewhere), the user name and the computer name, each also in the ANSI code page.
 d1l::Redaction thisPcRedaction();
 
-// The last run folder named by the start log ("run folder: ..."), "" when none or it no longer exists.
-std::wstring lastRunFolder(const std::wstring& launcherLog);
+// The last run folder named by the start log ("run folder: ..."), else by the previous start log (destiny-launcher.prev.log, beside
+// it); "" when neither names one that exists. `fromPrevious` (when given) says which log it came from.
+std::wstring lastRunFolder(const std::wstring& launcherLog, bool* fromPrevious = nullptr);
+
+// The relay session id of a hosted run: the first line of relay-session.txt in the run folder or in its boot\ folder; "" when none.
+std::string relaySessionOf(const std::wstring& runFolder);
+
+// Where the emulator lives (the folder with shadPS4.exe, as the launcher resolved it). The report adds the tail of the emulator's live
+// log (<folder>\user\log\shad_log.txt) when the run has no emulator.log yet. Empty (the default): the log is left out, with a note.
+void setEmulatorFolder(const std::wstring& folder);
+
+// The previous start log's path for a start log's path: destiny-launcher.log -> destiny-launcher.prev.log.
+std::wstring previousLogPath(const std::wstring& launcherLog);
 
 // The folder that holds the launcher's own logs (%LOCALAPPDATA%\d1reimagined).
 std::wstring launcherLogFolder();

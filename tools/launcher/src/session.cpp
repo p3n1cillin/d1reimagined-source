@@ -105,6 +105,43 @@ std::string runFolderFromLog(std::string_view log) {
     return found;
 }
 
+RunPick chooseRunFolder(std::string_view currentLog, std::string_view previousLog, const std::function<bool(const std::string&)>& exists) {
+    if (std::string cur = runFolderFromLog(currentLog); !cur.empty() && exists(cur)) return {std::move(cur), false};
+    if (std::string prev = runFolderFromLog(previousLog); !prev.empty() && exists(prev)) return {std::move(prev), true};
+    return {};
+}
+
+std::string runFolderNote(bool fromPrevious) {
+    return fromPrevious ? "the run folder comes from the previous start log (destiny-launcher.prev.log): the latest start named none"
+                        : "the run folder comes from the latest start log (destiny-launcher.log)";
+}
+
+bool keepAsPreviousLog(std::string_view log) { return !runFolderFromLog(log).empty(); }
+
+const std::vector<std::string>& relaySessionFiles() {
+    static const std::vector<std::string> files = {"relay-session.txt", "boot/relay-session.txt"};
+    return files;
+}
+
+bool isSessionEmulator(bool inJob, std::wstring_view imagePath, std::wstring_view emulatorExe, unsigned long long createdAt,
+                       unsigned long long sessionStart) {
+    if (inJob) return true;
+    if (imagePath.empty() || emulatorExe.empty() || createdAt == 0 || createdAt <= sessionStart) return false;
+    const auto same = [](std::wstring_view a, std::wstring_view b) {
+        if (a.size() != b.size()) return false;
+        for (std::size_t i = 0; i < a.size(); ++i) {
+            wchar_t x = a[i], y = b[i];
+            if (x == L'/') x = L'\\';
+            if (y == L'/') y = L'\\';
+            if (x >= L'A' && x <= L'Z') x = static_cast<wchar_t>(x - L'A' + L'a');
+            if (y >= L'A' && y <= L'Z') y = static_cast<wchar_t>(y - L'A' + L'a');
+            if (x != y) return false;
+        }
+        return true;
+    };
+    return same(imagePath, emulatorExe);
+}
+
 std::string startFailureText(std::string_view refused, std::string_view bootErr, std::string_view logTail,
                              std::string_view logPath, bool tester) {
     std::string refusal = lastLines(refused, 6);

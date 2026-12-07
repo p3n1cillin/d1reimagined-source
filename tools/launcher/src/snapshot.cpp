@@ -220,6 +220,10 @@ std::vector<Shot> screens() {
     list.push_back({"starting", [](ImVec2 size) {
                         d1ui::drawProgress("Starting the local servers\xE2\x80\xA6  12 s", "Orbit, with the Director open", size);
                     }});
+    list.push_back({"starting-tester", [](ImVec2 size) {  // tester mode: Save bug report beside Cancel
+                        bool save = false;
+                        d1ui::drawProgress("Starting the game\xE2\x80\xA6  120 s", "Orbit, with the Director open", size, &save);
+                    }});
     list.push_back({"checking", [](ImVec2 size) { d1ui::drawProgress("Checking your files\xE2\x80\xA6", "Orbit, with the Director open", size); }});
 
     const auto settings = [&list](const std::string& name, int tab, int capturing) {
