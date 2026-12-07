@@ -32,6 +32,8 @@ pub struct ClientConfig {
     pub launcher_version: String,
     /// One of `ws::SESSIONS`.
     pub session_name: String,
+    /// How long "session busy" is retried (as a transient condition) before the client gives up.
+    pub busy_retry: Duration,
     pub lab_addr: IpAddr,
     pub loop_addr: IpAddr,
     pub ports: Arc<Allowlist>,
@@ -251,6 +253,7 @@ pub async fn run(cfg: ClientConfig, events: mpsc::UnboundedSender<ClientEvent>) 
     };
     let mut backoff = 1u64;
     let mut announced = false;
+    let mut busy_since: Option<tokio::time::Instant> = None;
     loop {
         let attempt = async {
             let (mut sink, mut stream) = match connect(&cfg.url).await {
@@ -267,6 +270,7 @@ pub async fn run(cfg: ClientConfig, events: mpsc::UnboundedSender<ClientEvent>) 
         match attempt {
             Attempt::Up(sink, stream, session, slot) => {
                 backoff = 1;
+                busy_since = None;
                 tracing::info!(%session, slot, "relay session up");
                 if !announced {
                     announced = true;
@@ -278,6 +282,13 @@ pub async fn run(cfg: ClientConfig, events: mpsc::UnboundedSender<ClientEvent>) 
                 let end = pump(mux, stream, sink, out_rx, None).await;
                 let _ = cur_tx.send(None);
                 tracing::warn!(%session, ?end, "relay session ended");
+            }
+            Attempt::Refused(r) if r == "session busy" => {
+                // the server is still tearing down this tester's previous session: wait it out
+                let since = *busy_since.get_or_insert_with(tokio::time::Instant::now);
+                if since.elapsed() >= cfg.busy_retry {
+                    return ClientError::Refused(r);
+                }
             }
             Attempt::Refused(r) => return ClientError::Refused(r),
             Attempt::Failed(e) => tracing::warn!("relay connect failed: {e}"),

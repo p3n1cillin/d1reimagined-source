@@ -24,39 +24,73 @@ exit 2), then connects. stdout lines:
 - `d1-relay: refused: <error>` then exit 3
 - `d1-relay: reconnecting` before each retry (backoff 1, 2, 4 ... 30 s; local streams are closed)
 
+`session busy` is treated as transient: the client prints `d1-relay: reconnecting` and retries with
+backoff for up to 60 s before refusing (exit 3).
+
 Logs go to stderr (`RUST_LOG` to adjust) and never contain the key.
+
+A TCP stream is closed in both directions as soon as either side closes; half-close (shutting down only
+the write side and still reading) is not supported.
 
 ## Server
 
 ```
 d1-relay server --keys keys.json [--listen 127.0.0.1:7000] [--ports allowlist.json] \
-    [--max-sets 4] [--max-conns 64] [--max-sessions-per-tester 2] --launch-cmd CMD [--stop-cmd CMD] \
+    [--max-sets 4] [--max-conns 64] [--max-sessions-per-tester 2] [--busy-wait 15] \
+    [--sentinel-addr 127.77.255.254] --launch-cmd CMD [--stop-cmd CMD] \
     [--store-root DIR] [--log-root DIR] [--ready-timeout 120] [--idle-stop 600] \
     [--addr-template 127.77.{slot}.2] [--loop-template 127.77.{slot}.1] [--target-port-offset N]
 ```
 
-Run the server on a VPS behind a TLS-terminating reverse proxy; it listens on plain HTTP on `--listen` and never sees or logs a peer address. `GET /healthz` returns `ok`; the
-WebSocket is `/relay/v1` with subprotocol `d1-relay.v1`.
+Run the server on a VPS behind a TLS-terminating reverse proxy; it listens on plain HTTP on `--listen`
+and never sees or logs a peer address. `GET /healthz` returns `ok`; the WebSocket is `/relay/v1` with
+subprotocol `d1-relay.v1`.
 
-Keys file: `{"keys":[{"key_sha256":"<hex of sha256(utf8 key)>","tester":"<id>"}]}`, re-read when its
-mtime changes. Tester ids may use letters, digits, `.`, `_`, `-` only.
+Keys file: `{"keys":[{"key_sha256":"<hex of sha256(utf8 key)>","tester":"<id>"}]}`. It is re-read
+whenever its content hash changes (a rewrite that keeps the mtime and size is still noticed). Tester
+ids are lowercase letters, digits, `.`, `_` and `-`; they may not end in `.`, be all dots, or be a
+Windows device name (`con`, `nul`, `com1` ...). An unreadable or invalid file keeps the previous keys
+(so a feed puller can fail without locking everyone out); only `{"keys":[]}` revokes everybody.
 
 ### Limits and shutdown
 
-- `--max-conns` (default 64) caps concurrent connections; an HTTP request head must arrive within 10 s; the handshake text frame is at most 4 KiB; WebSocket messages are at most 70000 bytes.
-- `--max-sessions-per-tester` (default 2); more are refused with `too many sessions`. There are no per-IP limits: behind a reverse proxy every peer is the proxy.
-- Queues are bounded on both sides. A stream with more than 4 MiB waiting for its local socket holds up the session (the WebSocket is not read) for up to 10 s, which gives bulk transfers hop-by-hop flow control; if the local socket still has not drained, that stream is reset (CLOSE) and the rest of the session carries on. The other direction keeps flowing during the wait, so it cannot deadlock; a session holding more than 64 MiB inbound, or more than 16 MiB queued outgoing, is closed (WebSocket code 1008). PING is answered at most 4 times a second.
-- A tester removed from the keys file has their live sessions ended within 10 s (the file is re-checked by content hash, not only mtime).
-- Ctrl-C (and SIGTERM on unix) stops the server and runs `--stop-cmd` for every running set.
-- Timers (ping every 15 s, 45 s silence, UDP idle 120 s) are checked on a 5 s tick, so they fire up to 5 s late. That is intended.
-- Logs carry tester id, session id, install id (sanitised, 64 characters at most), release, launcher version and connect/disconnect events. The peer address is never logged.
+- `--max-conns` (default 64) caps concurrent connections; an HTTP request head must arrive within 10 s;
+  the WebSocket handshake message within 5 s; the handshake text frame is at most 4 KiB; WebSocket
+  messages are at most 70000 bytes. Pre-authentication connection limits beyond that (per-IP rates,
+  slowloris) are the reverse proxy's job; behind it every peer is the proxy, so there are no per-IP
+  limits here.
+- `--max-sessions-per-tester` (default 2); more are refused with `too many sessions`.
+- Queues are bounded on both sides. A stream with more than 4 MiB waiting for its local socket holds up
+  the session (the WebSocket is not read) for up to 10 s, which gives bulk transfers hop-by-hop flow
+  control; if the local socket still has not drained, that stream is reset (CLOSE) and the rest of the
+  session carries on. The other direction keeps flowing during the wait, so it cannot deadlock. A
+  session holding more than 64 MiB inbound, or more than 16 MiB queued outgoing, is closed (WebSocket
+  code 1008). PING is answered at most 4 times a second.
+- A tester removed from the keys file has their live sessions ended within about 20 s (the 10 s key
+  poll, plus up to 10 s while a stalled stream holds the session).
+- Ctrl-C (and SIGTERM on unix) stops the server: new sets are refused (`server stopping`), live
+  sessions are ended, a set that is still starting is waited for, and then `--stop-cmd` runs for every
+  running set.
+- Timers (ping every 15 s, 45 s silence, UDP idle 120 s) are checked on a 5 s tick, so they fire up to
+  5 s late. That is intended.
+- Logs carry tester id, session id, session name, install id (sanitised, 64 characters at most),
+  release, launcher version and connect/disconnect events. The peer address is never logged. That
+  holds at the default `RUST_LOG=info`; debug or trace output from hyper, tungstenite and axum is not
+  audited and must not be enabled in production.
 
 ### Server sets (the launch hook)
 
 The handshake names a tester session (`orbit`, `mission1`, `tower`); anything else is refused with
 `unknown session`. A running set is reused only for the same session. If the tester switches session,
-the set is stopped (`--stop-cmd`) and started again with the new `D1R_SESSION` in the same slot; while
-the tester still has a live relay session on the old set the handshake is refused with `session busy`.
+the set is stopped (`--stop-cmd`) and started again with the new `D1R_SESSION` in the same slot.
+
+Switching waits for the tester's old sessions to end:
+
+- A new authenticated hello from the same tester and the same `install_id` supersedes that install's
+  older sessions: they are closed with WebSocket code 4001 and the new one waits for them to finish.
+  This is what makes a switch work when the old socket is half-open.
+- Any other session of that tester on the old set (a different install) is waited for up to
+  `--busy-wait` seconds (default 15); then the handshake is refused with `session busy`.
 
 On a valid handshake the server reuses the tester's running set or starts one in a free slot
 (`1..=max-sets`; none free replies `{"ok":false,"error":"server full"}`). `--launch-cmd` and
@@ -71,12 +105,24 @@ On a valid handshake the server reuses the tester's running set or starts one in
 | `D1R_STORE_DIR` | `<store-root>/<tester>` (created) |
 | `D1R_LOG_DIR` | `<log-root>/<tester>/<session>` (created; the session that started the set) |
 
-**Isolation: each set MUST bind only its own `D1R_LAB_ADDR` and `D1R_LOOP_ADDR`, never `0.0.0.0`**, or one tester's servers become reachable by another tester's relay session. The server refuses to start unless both address templates contain `{slot}`.
+**Isolation: each set MUST bind only its own `D1R_LAB_ADDR` and `D1R_LOOP_ADDR`, never `0.0.0.0`**, or
+one tester's servers become reachable by another tester's relay session. The server refuses to start
+unless both address templates contain `{slot}`.
+
+**No host service may bind `0.0.0.0` or `::` on the allowlisted ports, and the TLS reverse proxy must
+bind a specific address.** On Linux a service bound to every address also answers on all of
+127.0.0.0/8, so it would make a failed set look ready and let a tester reach it through the relay. The
+server checks this: at start it connects to every allowlisted TCP port on a sentinel address no slot
+uses (`--sentinel-addr`, default `127.77.255.254`) and refuses to start if anything accepts
+(`port N on the loopback range is served by something bound to all addresses`). The same check runs
+before each set's readiness probe is accepted; if it fails, the set fails to start.
 
 The launch command may exit once the set is started or keep running; a non-zero exit before the set is
 ready fails the handshake. Ready means `D1R_LAB_ADDR:443` accepts a TCP connection within
 `--ready-timeout`. The set is stopped `--idle-stop` seconds after the tester's last session closes, and
-on server shutdown: `--stop-cmd` runs, then a launch process still alive is killed.
+on server shutdown: `--stop-cmd` runs, then a launch process still alive is killed. If a launch process
+that kept running exits with a failure status after the set was ready, the set is treated as gone and the next handshake
+restarts it.
 
 ## Wire protocol (v1)
 
@@ -84,8 +130,9 @@ First client message, text JSON: `{"v":1,"session":"orbit"|"mission1"|"tower","t
 reply `{"ok":true,"session":..,"slot":N}` or `{"ok":false,"error":..}` then close. Then binary frames,
 `u8 type | u32 id BE | payload`: `0x01 OPEN_TCP` (u8 role, u16 port), `0x04 OPEN_RESULT` (u8 status:
 0 ok, 1 failed, 2 port not allowed, 3 too many streams), `0x02 DATA` (at most 65536 bytes), `0x03 CLOSE`,
-`0x10 UDP` (u8 role, u16 port, datagram), `0x20/0x21 PING/PONG` (u64). Role 0 is the lab address
-(10.77.0.2 on the client), role 1 the loopback address. Unknown frame types close the socket with 1002.
+`0x10 UDP` (u8 role, u16 port, datagram), `0x20/0x21 PING/PONG` (u64; an empty payload reads as 0).
+Role 0 is the lab address (10.77.0.2 on the client), role 1 the loopback address. Stream ids must
+increase strictly; reusing one is a protocol error. Unknown frame types close the socket with 1002.
 Limits: 256 streams and 64 UDP flows per session; UDP flows idle 120 s are dropped; 45 s of silence
 ends the session.
 
@@ -96,4 +143,15 @@ ephemeral ports. They are offline results, not in-game ones.
 
 ## Dependencies added
 
-All are permissively licensed (this project is GPL-2.0-or-later; no AGPL): `tokio-tungstenite` and `tungstenite` (MIT, MIT OR Apache-2.0), `futures-util` (MIT OR Apache-2.0), `hyper` and `hyper-util` (MIT), `tower-service` (MIT), `rustls` with the `ring` provider (Apache-2.0 OR ISC OR MIT, ring's own terms), `webpki-roots` (CDLA-Permissive-2.0), `sha2` (MIT OR Apache-2.0), and axum's `ws` feature (MIT).
+None is AGPL; all are compatible with GPL-2.0-or-later as distributed (Apache-2.0 code is used via
+GPLv3).
+
+| Crate | Licence |
+|---|---|
+| tokio-tungstenite, tungstenite | MIT, MIT OR Apache-2.0 |
+| futures-util, sha2, clap, anyhow | MIT OR Apache-2.0 |
+| hyper, hyper-util, tower-service, axum (`ws`), data-encoding, tracing | MIT |
+| base64, sha1, rand 0.8 and 0.9, rand_chacha, ppv-lite86 | MIT OR Apache-2.0 |
+| zerocopy | BSD-2-Clause OR Apache-2.0 OR MIT |
+| rustls (with the `ring` provider) | Apache-2.0 OR ISC OR MIT; ring: Apache-2.0 AND ISC |
+| webpki-roots | CDLA-Permissive-2.0 |

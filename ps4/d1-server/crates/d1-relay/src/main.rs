@@ -63,6 +63,12 @@ enum Mode {
         max_conns: usize,
         #[arg(long, default_value_t = 2)]
         max_sessions_per_tester: usize,
+        /// Seconds a session switch waits for the tester's old sessions before "session busy".
+        #[arg(long, default_value_t = 15)]
+        busy_wait: u64,
+        /// An address no slot uses; allowlisted TCP ports must not answer there.
+        #[arg(long, default_value = "127.77.255.254")]
+        sentinel_addr: IpAddr,
         /// Shell command that starts a tester's server set (env D1R_*).
         #[arg(long)]
         launch_cmd: Option<String>,
@@ -134,6 +140,7 @@ async fn real_main(cli: Cli) -> anyhow::Result<i32> {
                 release,
                 launcher_version,
                 session_name: session,
+                busy_retry: Duration::from_secs(60),
                 lab_addr,
                 loop_addr,
                 ports: Arc::new(load_ports(&ports)?),
@@ -165,7 +172,7 @@ async fn real_main(cli: Cli) -> anyhow::Result<i32> {
             }
         }
         Mode::Server {
-            listen, keys, ports, max_sets, max_conns, max_sessions_per_tester, launch_cmd, stop_cmd, store_root, log_root, ready_timeout,
+            listen, keys, ports, max_sets, max_conns, max_sessions_per_tester, busy_wait, sentinel_addr, launch_cmd, stop_cmd, store_root, log_root, ready_timeout,
             idle_stop, addr_template, loop_template, target_port_offset,
         } => {
             for t in [&addr_template, &loop_template] {
@@ -173,7 +180,13 @@ async fn real_main(cli: Cli) -> anyhow::Result<i32> {
                     anyhow::bail!("address template {t:?} must contain {{slot}} so sets cannot share an address");
                 }
             }
+            let ports = Arc::new(load_ports(&ports)?);
+            if let Err(e) = d1_relay::sets::check_exposure(&ports, sentinel_addr).await {
+                anyhow::bail!("{e}");
+            }
             let sets = Manager::new(SetConfig {
+                busy_wait: Duration::from_secs(busy_wait),
+                exposure: Some((ports.clone(), sentinel_addr)),
                 max_sets,
                 launch_cmd,
                 stop_cmd,
@@ -189,7 +202,7 @@ async fn real_main(cli: Cli) -> anyhow::Result<i32> {
             .map_err(anyhow::Error::msg)?;
             let state = Arc::new(ServerState::new(
                 KeyStore::open(keys)?,
-                Arc::new(load_ports(&ports)?),
+                ports,
                 Sets::Managed(sets),
                 ServerLimits { max_conns, max_sessions_per_tester, ..ServerLimits::default() },
             ));

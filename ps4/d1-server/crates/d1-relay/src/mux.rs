@@ -73,6 +73,8 @@ pub enum End {
     Overload(String),
     /// The tester's key was removed; closes with 1008.
     Revoked,
+    /// A newer session from the same install replaced this one; closes with 4001.
+    Superseded,
 }
 
 // ---------------------------------------------------------------------------------------------
