@@ -182,7 +182,9 @@ The token file holds one line (trimmed, at least 32 characters; a shorter one is
 does not print it). It is read once at start, so changing it needs a restart. Every `/admin` request
 needs `Authorization: Bearer <token>`, compared in constant time and checked before the body is read;
 without it, or with a wrong or empty token, the answer is 401 `{"error":"unauthorized"}`. The token
-is never logged. A web page or another local user without the token can do nothing.
+is never logged. A web page or another local user without the token can do nothing, so keep the file
+readable only by the account that runs the relay and the one that calls it. A request that is dropped
+halfway still finishes.
 
 ```
 POST /admin/end

@@ -349,7 +349,13 @@ async fn admin_end(
     if reason.chars().count() > ADMIN_REASON_MAX {
         return bad("reason too long");
     }
-    let (sessions, set_stopped) = s.sets.end_tester(&req.tester, s.sessions.as_ref(), End::Staff).await;
+    // In its own task: a request that is dropped halfway (the caller gave up) must not leave the set
+    // marked dying with nobody to stop it.
+    let (st, tester) = (s.clone(), req.tester.clone());
+    let end = tokio::spawn(async move { st.sets.end_tester(&tester, st.sessions.as_ref(), End::Staff).await });
+    let Ok((sessions, set_stopped)) = end.await else {
+        return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error": "end failed"}))).into_response();
+    };
     if sessions == 0 && !set_stopped {
         return (StatusCode::NOT_FOUND, Json(serde_json::json!({"error": "no session or set"}))).into_response();
     }
