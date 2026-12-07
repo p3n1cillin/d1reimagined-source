@@ -373,6 +373,19 @@ pub struct ServedWorld {
     pub public_regions: Vec<u32>,
     pub team0: Vec<u8>,
     pub team_minus1: Vec<u8>,
+    /// `D1_AH_WORLDS_PLAYER_BUNDLE`: rebuilds `(team0, team_minus1)` for the joining client's
+    /// identity (40 bytes), with its player bundle valued. `None` = serve the frames above as built.
+    pub personal: Option<PersonalFrames>,
+}
+
+/// Builds a generated world's two frames for one joining identity (`None`: it could not).
+#[derive(Clone)]
+pub struct PersonalFrames(pub std::sync::Arc<dyn Fn(&[u8]) -> Option<(Vec<u8>, Vec<u8>)> + Send + Sync>);
+
+impl std::fmt::Debug for PersonalFrames {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PersonalFrames")
+    }
 }
 
 /// Encodes a sensor-client list file into a frame for the given spawn team (`clients GROUP PATH`
@@ -1634,10 +1647,18 @@ impl ActivityInstance {
                     if let Some((_, peer, token)) = self.pah_region {
                         self.pah_region = Some((region, peer, token));
                     }
-                    self.sensor_payload = Some(w.team_minus1.clone());
+                    let (w_team0, w_team_minus1) = match &w.personal {
+                        Some(p) => {
+                            let end = (crate::public_host::JOIN_IDENTITY + crate::public_host::JOIN_IDENTITY_SIZE).min(struct_image.len());
+                            let identity = struct_image.get(crate::public_host::JOIN_IDENTITY..end).unwrap_or_default();
+                            (p.0)(identity).unwrap_or((w.team0, w.team_minus1))
+                        }
+                        None => (w.team0, w.team_minus1),
+                    };
+                    self.sensor_payload = Some(w_team_minus1.clone());
                     self.frames_installed += 1;
                     if let Some((_, _, set)) = self.sensor_team_frames.take() {
-                        self.sensor_team_frames = Some((w.team0, w.team_minus1, set));
+                        self.sensor_team_frames = Some((w_team0, w_team_minus1, set));
                     }
                 }
                 if let Some((t0, tm1, set)) = &self.sensor_team_frames {
@@ -4004,5 +4025,71 @@ mod tests {
             assert_eq!(again.len(), delta.len(), "the same rows ({} bytes)", delta.len());
             assert!(next(&mut i, t + Duration::from_millis(600)).is_none(), "once");
         }
+    }
+
+    /// `D1_AH_WORLDS_PLAYER_BUNDLE` at the join: a world's `personal` builder, called with the
+    /// join's identity, replaces the startup frames; markers make an order mix-up fail.
+    fn served_world(personal: Option<PersonalFrames>) -> ServedWorld {
+        ServedWorld {
+            name: "w".into(),
+            checksum: 1,
+            bubble_count: 1,
+            chosen: vec![],
+            start_region: None,
+            public_regions: vec![],
+            team0: vec![0xA0],
+            team_minus1: vec![0xA1],
+            personal,
+        }
+    }
+
+    fn join_with_world(world: ServedWorld, team0_set: Option<&[u16]>, image: &[u8]) -> Option<Vec<u8>> {
+        let (mut i, now) = instance();
+        i.set_world_table(std::collections::HashMap::from([(i.activity_index(), world)]));
+        if let Some(set) = team0_set {
+            i.set_sensor_team_frames(vec![0xEE], vec![0xEF], set.iter().copied().collect());
+        }
+        i.on_client_message(&ClientMessage::from_struct_image(3, image).unwrap(), now);
+        i.sensor_payload.clone()
+    }
+
+    fn stub_personal() -> PersonalFrames {
+        PersonalFrames(std::sync::Arc::new(|identity: &[u8]| {
+            assert_eq!(identity.len(), 40, "the join's identity bytes");
+            Some((vec![0xB0, identity[0x18]], vec![0xB1, identity[0x18]]))
+        }))
+    }
+
+    #[test]
+    fn a_personal_world_serves_the_joining_clients_frames() {
+        let mut img = vec![0u8; 0x100];
+        img[crate::public_host::JOIN_IDENTITY + 0x18] = 0x77;
+        // No team table: the team -1 frame.
+        assert_eq!(join_with_world(served_world(Some(stub_personal())), None, &img), Some(vec![0xB1, 0x77]));
+        // A team table that lists the index serves team 0, otherwise team -1; the pair is the
+        // personal one, not the table's own or the startup frames.
+        assert_eq!(join_with_world(served_world(Some(stub_personal())), Some(&[0]), &img), Some(vec![0xB0, 0x77]));
+        assert_eq!(join_with_world(served_world(Some(stub_personal())), Some(&[9]), &img), Some(vec![0xB1, 0x77]));
+    }
+
+    #[test]
+    fn a_personal_world_falls_back_to_the_startup_frames() {
+        // A closure that cannot build (no key), and an image too short for the identity (the
+        // closure sees fewer bytes and says no), both serve the startup pair in the right order.
+        let none = || PersonalFrames(std::sync::Arc::new(|_: &[u8]| None));
+        let img = vec![0u8; 0x100];
+        assert_eq!(join_with_world(served_world(Some(none())), None, &img), Some(vec![0xA1]));
+        assert_eq!(join_with_world(served_world(Some(none())), Some(&[0]), &img), Some(vec![0xA0]));
+        let by_len = PersonalFrames(std::sync::Arc::new(|id: &[u8]| (id.len() == 40).then(|| (vec![0xB0], vec![0xB1]))));
+        assert_eq!(join_with_world(served_world(Some(by_len.clone())), Some(&[9]), &[0u8; 8]), Some(vec![0xA1]));
+        assert_eq!(join_with_world(served_world(Some(by_len)), Some(&[0]), &[0u8; 8]), Some(vec![0xA0]));
+    }
+
+    #[test]
+    fn a_world_without_personal_serves_its_startup_frames() {
+        let img = vec![0u8; 0x100];
+        assert_eq!(join_with_world(served_world(None), None, &img), Some(vec![0xA1]));
+        assert_eq!(join_with_world(served_world(None), Some(&[0]), &img), Some(vec![0xA0]));
+        assert_eq!(join_with_world(served_world(None), Some(&[9]), &img), Some(vec![0xA1]));
     }
 }

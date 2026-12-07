@@ -792,6 +792,7 @@ fn main() -> anyhow::Result<()> {
                                 public_regions: Vec::new(),
                                 team0,
                                 team_minus1,
+                                personal: None,
                             });
                         }
                     }
@@ -813,6 +814,10 @@ fn main() -> anyhow::Result<()> {
                         let mut frames: std::collections::HashMap<(String, u32, u32), (Vec<u8>, Vec<u8>)> =
                             std::collections::HashMap::new();
                         let mut added = 0usize;
+                        let player_bundle = d1_activity_host::generated::player_bundle_enabled();
+                        if player_bundle {
+                            tracing::info!("⭐ D1_AH_WORLDS_PLAYER_BUNDLE: generated worlds serve the joining player's bundle");
+                        }
                         for p in plans {
                             if world_table.contains_key(&p.index) {
                                 continue;
@@ -836,6 +841,10 @@ fn main() -> anyhow::Result<()> {
                                 frames.insert(key.clone(), built);
                             }
                             let (team0, team_minus1) = frames[&key].clone();
+                            // ⭐ D1_AH_WORLDS_PLAYER_BUNDLE=1: the joining client's player bundle is
+                            // valued on the world's lowest kind-12 lifetime-group record; the frames
+                            // are rebuilt per join (state.rs) with that client's key.
+                            let personal = d1_activity_host::generated::personal_frames(player_bundle, &p.world.name, &params, p.group, &p.list);
                             world_table.insert(p.index, d1_activity_host::state::ServedWorld {
                                 name: p.world.name.clone(),
                                 checksum: p.world.checksum,
@@ -845,6 +854,7 @@ fn main() -> anyhow::Result<()> {
                                 public_regions: generated.public_slice_sets(&p.world.name),
                                 team0,
                                 team_minus1,
+                                personal,
                             });
                             added += 1;
                         }
