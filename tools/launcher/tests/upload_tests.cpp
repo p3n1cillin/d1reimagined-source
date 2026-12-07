@@ -169,8 +169,38 @@ int main() {
         EXPECT(has(outcomeText(SendOutcome::BadRequest, "description missing"), "description missing"));
         EXPECT(has(outcomeText(SendOutcome::RateLimited, ""), "later"));
         EXPECT(parseReportId("{\"id\":\"R-ab12cd34\"}") == "R-ab12cd34");
-        EXPECT(parseReportId("{\"id\":\"x\"}").empty() && parseReportId("not json").empty() && parseReportId("{}").empty() &&
-               parseReportId("{\"id\":\"R-a b\"}").empty());
+        // any non-empty id is shown (sanitised); none is "" (the caller says "sent (no id returned)"), never an error
+        EXPECT(parseReportId("{\"id\":\"x\"}") == "x" && parseReportId("{\"id\":\"R-a b\"}") == "R-ab");
+        EXPECT(parseReportId("not json").empty() && parseReportId("{}").empty() && parseReportId("{\"id\":5}").empty() && parseReportId("").empty());
+        EXPECT(parseReportId("{\"id\":\"a\\nb\\u0001c\"}") == "abc");
+        EXPECT(parseReportId("{\"id\":\"" + std::string(100, 'z') + "\"}") == std::string(64, 'z'));
+        EXPECT(outcomeFromStatus(301) == SendOutcome::Other && outcomeFromStatus(302) == SendOutcome::Other && !outcomeRetryable(SendOutcome::Other));
+    }
+
+    // --- the meta is redacted: the typed text and every free-text field, like the logs.
+    {
+        const std::string home = "C:\\Us" "ers\\Jane Doe";
+        const Redaction hide = Redaction::forProfile(home);
+        ReportMeta m;
+        m.launcherVersion = "0.1.0";
+        m.release = "r " + home + "\\x";
+        m.emulatorRev = "abc";
+        m.os = "Windows";
+        m.cpu = "CPU";
+        m.gpu = "GPU";
+        m.description = "crashed in " + home + "\\Desktop\\a.txt";
+        m.contact = home + "\\mail";
+        m.relaySession = home + "\\s";
+        m.activity = "orbit";
+        const ReportMeta r = redactMeta(m, hide);
+        EXPECT(r.description == "crashed in %USERPROFILE%\\Desktop\\a.txt");
+        EXPECT(r.contact && *r.contact == "%USERPROFILE%\\mail");
+        EXPECT(r.relaySession && *r.relaySession == "%USERPROFILE%\\s");
+        EXPECT(r.release == "r %USERPROFILE%\\x" && r.launcherVersion == "0.1.0");
+        const std::string j = buildMetaJson(r);
+        EXPECT(!has(j, "Jane") && has(j, "%USERPROFILE%") && has(j, "\"activity\":\"orbit\""));
+        const ReportMeta none = redactMeta(ReportMeta{}, hide);
+        EXPECT(!none.contact && !none.relaySession && !none.activity);
     }
 
     // --- the pending queue: at most 3 attempts, 400/413 never retried, a drop is reported once.
@@ -180,6 +210,11 @@ int main() {
         s = pendingAfterAttempt(s.attempts, SendOutcome::Unavailable);
         EXPECT(s.action == PendingAction::Keep && s.attempts == 2);
         s = pendingAfterAttempt(s.attempts, SendOutcome::RateLimited);
+        EXPECT(s.action == PendingAction::DropGaveUp && s.attempts == 3);
+        // the cap is 3 attempts in all: a report saved after the failed first Send has attempts=1, so two retries remain
+        s = pendingAfterAttempt(1, SendOutcome::NetworkError);
+        EXPECT(s.action == PendingAction::Keep && s.attempts == 2);
+        s = pendingAfterAttempt(s.attempts, SendOutcome::Unavailable);
         EXPECT(s.action == PendingAction::DropGaveUp && s.attempts == 3);
         EXPECT(pendingAfterAttempt(1, SendOutcome::Created).action == PendingAction::Sent);
         EXPECT(pendingAfterAttempt(2, SendOutcome::Created).action == PendingAction::Sent);  // a success on the last try is a success
