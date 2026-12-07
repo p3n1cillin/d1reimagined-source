@@ -30,7 +30,15 @@ param(
     # The client patch, passed to d1-lab-served.ps1 (empty: its default, lab-orbit.xml).
     [string]$ClientPatch = '',
     # Tester sessions: cutscenes play and the player skips; this script presses no skip key.
-    [switch]$NoAutoSkip
+    [switch]$NoAutoSkip,
+    # Hosted servers (Start-D1Session.ps1 with D1_SERVERS=hosted): the relay is started instead of the servers. The relay's
+    # settings are passed explicitly (never read from the environment); the tester key is a file path, never the key.
+    [switch]$Hosted,
+    [string]$RelayUrl = '',
+    [string]$RelayKeyFile = '',
+    [string]$RelayInstallId = '',
+    [string]$RelayRelease = '',
+    [string]$RelaySession = ''
 )
 # A Guardian Rises tutorial lab boot: title (X), skip the opening Mars
 # cinematic in character:prologue (X, then O - left playing it can trip the BLOCK_DETECT watchdog),
@@ -38,7 +46,7 @@ param(
 # teleport to 112. Keep the emulator window focused: input only reaches the focused window.
 $ErrorActionPreference = 'Continue'
 . "$PSScriptRoot\D1Paths.ps1"
-$existing = @(Get-Process shadPS4, d1-activity-host, d1-responder, shadnet-server -ErrorAction SilentlyContinue)
+$existing = @(Get-Process shadPS4, d1-activity-host, d1-responder, shadnet-server, d1-relay -ErrorAction SilentlyContinue)
 if ($existing.Count) { throw "Refusing to replace an active lab run (process ids: $($existing.Id -join ', ')). End that run first." }
 if (-not (Test-Path -LiteralPath $Steps -PathType Leaf)) { throw "Missing mission schedule: $Steps" }
 $runStartedAt = Get-Date
@@ -82,10 +90,30 @@ $served = @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'd1-lab-served.ps1')
     '-UnlockFlags', $UnlockFlags,
     '-Extra', $x)
 if ($ClientPatch) { $served += '-ClientPatch', $ClientPatch }
-Start-Process pwsh -WindowStyle Hidden -ArgumentList $served
+if ($Hosted) {
+    # The key file's path has no blanks here (Start-D1Session.ps1 gives its 8.3 name): Start-Process joins these with blanks.
+    $served += @('-Hosted', '-RelayUrl', $RelayUrl, '-RelayKeyFile', $RelayKeyFile, '-RelayInstallId', $RelayInstallId, '-RelaySession', $RelaySession)
+    if ($RelayRelease) { $served += @('-RelayRelease', $RelayRelease) }
+}
+$servedProc = Start-Process pwsh -WindowStyle Hidden -ArgumentList $served -PassThru
+# Hosted servers: when the boot refuses (the relay's refusal, a missing firewall rule, a bind failure) it writes boot-refused.txt
+# into its run folder, and the session script ends. Say why at once instead of waiting out the emulator's start-up timeout.
+function Stop-IfHostedFailed {
+    if (-not $Hosted) { return }
+    $why = $null
+    $dirs = @(Get-ChildItem -LiteralPath (Get-D1Path Staging 'contained-boot') -Directory -Filter "*-$Name" -ErrorAction SilentlyContinue |
+        Where-Object { $_.CreationTime -ge $runStartedAt.AddSeconds(-5) })
+    foreach ($d in $dirs) {
+        $f = Join-Path $d.FullName 'boot-refused.txt'
+        if (Test-Path -LiteralPath $f -PathType Leaf) { $why = (@(Get-Content -LiteralPath $f -TotalCount 1)[0]); break }
+    }
+    if (-not $why -and $servedProc.HasExited) { $why = "Hosted servers: the session script ended (exit $($servedProc.ExitCode)) before the game started; see $(Get-D1Path Staging)\$Name.console" }
+    if ($why) { Say "REFUSED: $why"; exit 2 }
+}
 function WaitFor($pattern, $seconds) {
     $t = 0
     while ($t -lt $seconds) {
+        Stop-IfHostedFailed
         $client = @(Get-Process shadPS4 -ErrorAction SilentlyContinue | Where-Object { $_.StartTime -ge $runStartedAt })
         if ($client.Count -eq 1 -and (Test-Path $L) -and (Get-Item -LiteralPath $L).LastWriteTime -ge $runStartedAt -and
             (Select-String -Path $L -Pattern $pattern -Quiet)) { return $true }
@@ -100,6 +128,7 @@ function Skip {
 function WaitForHost($seconds) {
     $deadline = (Get-Date).AddSeconds($seconds)
     while ((Get-Date) -lt $deadline) {
+        Stop-IfHostedFailed
         foreach ($listener in @(Get-NetTCPConnection -LocalPort 4110 -State Listen -ErrorAction SilentlyContinue)) {
             $server = Get-Process -Id $listener.OwningProcess -ErrorAction SilentlyContinue
             if ($server -and $server.StartTime -ge $runStartedAt -and
@@ -120,7 +149,7 @@ if (-not (WaitFor "Entering state 'bootflow:start'" 300)) { exit 2 }
 # Start-D1ContainedBoot.ps1 -ActivityHost now waits for the host too before it starts the emulator,
 # so this wait is a second check (harmless) rather than the only one.
 # Hosted servers: there is no local host to wait for; the boot started the emulator only after the relay was ready.
-if ($env:D1_SERVERS -ne 'hosted' -and -not (WaitForHost $HostTimeoutSeconds)) { exit 2 }
+if (-not $Hosted -and -not (WaitForHost $HostTimeoutSeconds)) { exit 2 }
 Start-Sleep 6; & $pad -Keys NumPad2 | Out-Null
 if (WaitFor "Entering state 'character:prologue'" 300) {
     # A skip can be lost (focus, or pressed before the cinematic accepts input): retry until the

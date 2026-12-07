@@ -179,6 +179,9 @@ $pwsh = (Get-Process -Id $PID).Path
 $serversMode = if ($hosting.Contains('D1_SERVERS')) { $hosting['D1_SERVERS'].ToLowerInvariant() } else { '' }
 if ($serversMode -notin '', 'local', 'hosted') { throw "D1_SERVERS must be local or hosted (launcher.env says '$($hosting['D1_SERVERS'])')." }
 $Hosted = $serversMode -eq 'hosted'
+# The mode is decided by launcher.env alone: an ambient D1_SERVERS or D1_RELAY_* in this environment is neither read nor passed on
+# to the emulator or the servers.
+foreach ($ambient in @(Get-ChildItem env: | Where-Object { $_.Name -eq 'D1_SERVERS' -or $_.Name -like 'D1_RELAY_*' })) { Remove-Item -Path "env:$($ambient.Name)" }
 # The install id: one lowercase UUIDv4 line, made once and kept. -NoWrite (a dry run) makes none.
 function Get-D1InstallId([string]$Path, [switch]$NoWrite) {
     if (Test-Path -LiteralPath $Path -PathType Leaf) {
@@ -401,6 +404,11 @@ if (-not $DryRun -and (($extra -join ',') -match '\s' -or $steps -match '\s')) {
 }
 $agr = @($pwsh, '-NoProfile', '-File', (Join-Path $SetupRun 'd1-agr-run.ps1'), '-Name', $Name, '-Minutes', "$Minutes",
     '-UnlockFlags', $unlock, '-Extra', ($extra -join ','), '-Steps', $steps, '-HostTimeoutSeconds', '1800')
+if ($Hosted) {
+    # d1-agr-run.ps1 passes these on to d1-lab-served.ps1 unquoted, so the key file is given by its 8.3 name when its path has a blank.
+    $agr += @('-Hosted', '-RelayUrl', $relay.Url, '-RelayKeyFile', (Get-ShortPath $relay.KeyFile), '-RelayInstallId', $relay.InstallId, '-RelaySession', $relay.Session)
+    if ($relay.Release) { $agr += @('-RelayRelease', $relay.Release) }
+}
 if (Test-D1TesterMode) { $agr += '-NoAutoSkip' }   # tester sessions: cutscenes play and the player skips (the lab keeps auto-skipping)
 $watch = @($pwsh, '-NoProfile', '-File', (Join-Path $SetupRun 'd1-agr-postgame-watch.ps1'), '-Name', $Name)
 
@@ -417,7 +425,7 @@ if ($DryRun) {
     $env_.GetEnumerator() | ForEach-Object { '  {0,-26} {1}' -f $_.Key, $(if ($_.Value -eq '') { '(unset)' } else { $_.Value }) }
     if ($Hosted) { "hosted servers: d1-relay.exe client --url $($relay.Url) --key-file $($relay.KeyFile) --install-id $($relay.InstallId) --release `"$($relay.Release)`" --session $($relay.Session) (started by d1-lab-served.ps1 instead of the servers; the tester key is not printed)" }
     "would remove before the start: $S\profile-push.bin, .item, .soid, $S\ah-control.txt, $S\account-push.bin"
-    Show-Command 'background, hidden: the post-game screens' $watch
+    if ($Hosted) { 'post-game screens: not started (the hosted servers run their own copy)' } else { Show-Command 'background, hidden: the post-game screens' $watch }
     Show-Command 'waits for "in gameplay (112)"' $agr
     'inputs:'
     $inputs = @(@('schedule', $steps), @('world table', (Join-Path $mission 'world-table-tower.txt')), @('d1-agr-run.ps1', $agr[3]), @('post-game watch', $watch[3]))
@@ -436,12 +444,10 @@ foreach ($f in 'profile-push.bin', 'profile-push.item', 'profile-push.soid', 'ah
 foreach ($e in $env_.GetEnumerator()) {
     if ($e.Value -eq '') { Remove-Item -Path "env:$($e.Key)" -ErrorAction SilentlyContinue } else { Set-Item -Path "env:$($e.Key)" -Value $e.Value }
 }
-# Hosted servers: d1-agr-run.ps1 starts d1-lab-served.ps1, which starts the relay instead of the servers when these are set.
-if ($Hosted) {
-    $env:D1_SERVERS = 'hosted'; $env:D1_RELAY_URL = $relay.Url; $env:D1_RELAY_KEY_FILE = $relay.KeyFile
-    $env:D1_RELAY_INSTALL_ID = $relay.InstallId; $env:D1_RELAY_RELEASE = $relay.Release; $env:D1_RELAY_SESSION = $relay.Session
+# Beside the session, hidden: the post-game pushes. It waits for this run's host log by name. Hosted servers run their own
+# copy beside the servers, so none starts here.
+if (-not $Hosted) {
+    Start-Process -FilePath $watch[0] -WindowStyle Hidden -ArgumentList ($watch[1..($watch.Count - 1)] | ForEach-Object { if ($_ -match '\s') { "`"$_`"" } else { $_ } }) | Out-Null
 }
-# Beside the session, hidden: the post-game pushes. It waits for this run's host log by name.
-Start-Process -FilePath $watch[0] -WindowStyle Hidden -ArgumentList ($watch[1..($watch.Count - 1)] | ForEach-Object { if ($_ -match '\s') { "`"$_`"" } else { $_ } }) | Out-Null
 & $agr[0] $agr[1..($agr.Count - 1)]
 exit $LASTEXITCODE

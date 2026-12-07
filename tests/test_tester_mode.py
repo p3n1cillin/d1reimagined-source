@@ -34,7 +34,7 @@ FULL_GAME = SETUP / 'd1-full-game.ps1'
 TESTER_SETUP = SETUP / 'd1-tester-setup.ps1'
 BOOT = SETUP / 'Start-D1ContainedBoot.ps1'
 SESSION_PROFILE = REPO / 'tools' / 'launcher' / 'session-base.env'
-SERVERS = ('d1-responder', 'd1-activity-host', 'shadnet-server', 'd1-oracle', 'd1-pkg')
+SERVERS = ('d1-responder', 'd1-activity-host', 'shadnet-server', 'd1-oracle', 'd1-pkg', 'd1-relay')
 IDS = ['pwsh', 'game', 'eboot_pin', 'param_sfo', 'packages', 'manifest', 'eboot_elf', 'emulator', 'emulator_config', 'servers', 'network']
 EXE = '.exe' if os.name == 'nt' else ''
 

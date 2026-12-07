@@ -4,8 +4,8 @@
 #            gateway, no DNS registration), point the D1 hosts redirects at 10.77.0.2, and narrow the
 #            shadPS4 outbound block to every address EXCEPT 10.77.0.0/24.
 #            When this release's own server folder exists (<repo root>\bin\servers, found from this script's
-#            location, never from D1_SERVER_BIN) it also allows the three servers (d1-responder,
-#            d1-activity-host, shadnet-server) inbound on the lab address, by exact program path, in the
+#            location, never from D1_SERVER_BIN) it also allows the servers (d1-responder,
+#            d1-activity-host, shadnet-server and the hosted-servers relay d1-relay) inbound on the lab address, by exact program path, in the
 #            firewall group "D1 Reimagined servers", and removes the block rules Windows creates when its
 #            prompt for those exact programs is cancelled (Block beats Allow). Every removed rule is logged.
 #   remove : restore 127.0.0.1 redirects and the full outbound block; remove the lab address and the
@@ -22,11 +22,13 @@ $ErrorActionPreference = 'Stop'
 
 # -- the release's servers: inbound allow rules on the lab address (pure logic first) ---------------------
 $D1ServerGroup = 'D1 Reimagined servers'
-$D1ServerExes = @('d1-responder.exe', 'd1-activity-host.exe', 'shadnet-server.exe')
+$D1ServerExes = @('d1-responder.exe', 'd1-activity-host.exe', 'shadnet-server.exe', 'd1-relay.exe')
 # Listeners (read from the servers' code and Start-D1ContainedBoot.ps1):
 #   d1-responder      TCP 80,8080,31315,8788 / 443,32556 / 3075 (BAP), UDP 3075 (BAP observer), bound to --bind <lab address>
 #   d1-activity-host  TCP 4110 on <lab address>
 #   shadnet-server    TCP 31313 on 127.0.0.1 (UDP port+1 only with --matching2, which the session does not pass)
+#   d1-relay          hosted servers: stands in for all of the above on the same addresses (D1_SERVERS=hosted); its ports are
+#                     not listed here, so its rule covers every local port, TCP and UDP, on the lab address and loopback only
 $D1ServerPorts = @{ 'd1-responder' = @(80, 8080, 31315, 8788, 443, 32556, 3075); 'd1-activity-host' = @(4110); 'shadnet-server' = @(31313) }
 
 # One spec per rule, as the New-NetFirewallRule parameters, for the given exes of $BinDir.
@@ -35,7 +37,7 @@ function Get-D1ServerFirewallSpecs([string]$BinDir, [string]$LabIp = '10.77.0.2'
     foreach ($exe in $Exes) {
         $name = [IO.Path]::GetFileNameWithoutExtension($exe)
         $program = Join-Path $BinDir $exe
-        foreach ($proto in $(if ($name -eq 'd1-responder') { @('TCP', 'UDP') } else { @('TCP') })) {
+        foreach ($proto in $(if ($name -in 'd1-responder', 'd1-relay') { @('TCP', 'UDP') } else { @('TCP') })) {
             [ordered]@{
                 DisplayName   = "D1 server - $name$(if ($proto -eq 'UDP') { ' (UDP)' })"
                 Group         = $D1ServerGroup
