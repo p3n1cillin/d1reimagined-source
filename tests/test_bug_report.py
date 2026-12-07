@@ -52,8 +52,19 @@ class WindowsSide(unittest.TestCase):
         self.assertIn('redactUserPaths(', self.src)
 
     def test_nothing_that_must_stay_out_is_read(self):
-        for name in ('paths.json', 'config.json', 'manifest', 'eboot', '.elf', '.png', 'screenshot', 'frames'):
+        for name in ('config.json', 'manifest', 'eboot', '.elf', '.png', 'screenshot', 'frames'):
             self.assertNotIn(name, self.src.lower(), f'bug_report.cpp must not name {name}')
+
+    def test_paths_json_only_says_where_folders_are_and_is_never_in_the_report(self):
+        # It is parsed for the game folder (whose drive and size are reported) and for the network setup's log folder.
+        code = [l for l in self.src.splitlines() if 'paths.json' in l and not l.lstrip().startswith('//')]
+        self.assertEqual(len(code), 2, code)
+        for line in code:
+            self.assertRegex(line, r' (file|config) = appdata \+ L')
+        for line in self.src.splitlines():
+            if 'sources.push_back(' in line or 'logs.push_back(' in line:
+                self.assertNotIn('config', line)
+                self.assertNotIn('paths', line.lower().replace('redactuserpaths', ''))
 
     def test_the_exclusion_list_names_the_things_that_must_stay_out(self):
         for name in ('config.json', 'paths.json', 'manifest', 'eboot', 'screenshot', 'frame', '.key', '.pem', '.pkg', '.elf'):
@@ -94,7 +105,7 @@ class WindowsSide(unittest.TestCase):
         self.assertIn('L"user", L"log", L"shad_log.txt"', self.src)   # never a path from anywhere else
         self.assertIn('FILE_ATTRIBUTE_REPARSE_POINT', self.src)
         # it joins the same sources as every other log, so the same tail limit and redaction apply
-        self.assertLess(self.src.index('sources.push_back({d1l::kLiveEmulatorLogName'), self.src.index('readTail(path, kPerFile)'))
+        self.assertLess(self.src.index('sources.push_back({d1l::kLiveEmulatorLogName'), self.src.index('readTail(s.path, s.maxBytes)'))
 
     def test_a_previous_runs_relay_session_is_not_sent_as_the_current_one(self):
         upload = (LAUNCHER / 'src' / 'report_upload.cpp').read_text(encoding='utf-8')
