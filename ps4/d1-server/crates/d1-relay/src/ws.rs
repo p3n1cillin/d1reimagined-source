@@ -12,6 +12,13 @@ use tokio::sync::{mpsc, oneshot};
 
 pub const SUBPROTOCOL: &str = "d1-relay.v1";
 pub const PATH: &str = "/relay/v1";
+/// Largest WebSocket message either side accepts: a 65536-byte DATA or a maximal UDP datagram plus
+/// headers.
+pub const MAX_MESSAGE: usize = 70_000;
+/// Largest handshake text frame.
+pub const MAX_HANDSHAKE: usize = 4096;
+/// The session names a tester may ask for; each has its own server settings.
+pub const SESSIONS: [&str; 3] = ["orbit", "mission1", "tower"];
 
 pub enum WsIn {
     Text(String),
@@ -35,13 +42,21 @@ fn close_code(end: &End) -> u16 {
         End::Protocol(_) => 1002,
         End::Timeout => 1001,
         End::Closed => 1000,
+        End::Overload(_) | End::Revoked => 1008,
     }
 }
 
 /// Run one established session (handshake already done) until it ends. Reading and writing the
 /// WebSocket are separate tasks, so two busy directions cannot deadlock on full socket buffers.
-pub async fn pump(mux: Arc<Mux>, mut stream: BoxStream, mut sink: BoxSink, mut out_rx: OutRx) -> End {
-    let (in_tx, in_rx) = mpsc::unbounded_channel::<Vec<u8>>();
+/// `kill` ends the session early (a revoked key) when it fires.
+pub async fn pump(
+    mux: Arc<Mux>,
+    mut stream: BoxStream,
+    mut sink: BoxSink,
+    mut out_rx: OutRx,
+    mut kill: Option<oneshot::Receiver<()>>,
+) -> End {
+    let (in_tx, in_rx) = mpsc::channel::<Vec<u8>>(64);
     let mut core = tokio::spawn(mux.clone().run(in_rx));
     let (close_tx, mut close_rx) = oneshot::channel::<u16>();
     let writer = tokio::spawn(async move {
@@ -67,11 +82,23 @@ pub async fn pump(mux: Arc<Mux>, mut stream: BoxStream, mut sink: BoxSink, mut o
         tokio::select! {
             m = stream.next() => match m {
                 None | Some(Err(_)) | Some(Ok(WsIn::Close)) => break End::Closed,
-                Some(Ok(WsIn::Binary(b))) => { let _ = in_tx.send(b); }
+                Some(Ok(WsIn::Binary(b))) => {
+                    // bounded: while the core waits on a stream, the WebSocket is not read either
+                    tokio::select! {
+                        r = in_tx.send(b) => if r.is_err() { break (&mut core).await.unwrap_or(End::Closed) },
+                        r = &mut core => break r.unwrap_or(End::Closed),
+                    }
+                }
                 Some(Ok(WsIn::Text(_))) => break End::Protocol("text frame after handshake".into()),
                 Some(Ok(WsIn::Other)) => {}
             },
             r = &mut core => break r.unwrap_or(End::Closed),
+            _ = async {
+                match kill.as_mut() {
+                    Some(k) => { if k.await.is_err() { std::future::pending::<()>().await } }
+                    None => std::future::pending::<()>().await,
+                }
+            } => break End::Revoked,
         }
     };
     core.abort();
@@ -85,6 +112,8 @@ pub async fn pump(mux: Arc<Mux>, mut stream: BoxStream, mut sink: BoxSink, mut o
 #[derive(serde::Serialize, serde::Deserialize, Debug)]
 pub struct Hello {
     pub v: u32,
+    /// Which tester session this is: one of `SESSIONS`.
+    pub session: String,
     pub tester_key: String,
     pub install_id: String,
     pub launcher_version: String,

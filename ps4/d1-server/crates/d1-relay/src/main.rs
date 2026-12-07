@@ -4,7 +4,7 @@ use clap::{Parser, Subcommand};
 use d1_relay::client::{self, ClientConfig, ClientEvent};
 use d1_relay::keys::KeyStore;
 use d1_relay::ports::Allowlist;
-use d1_relay::server::{self, ServerState};
+use d1_relay::server::{self, ServerLimits, ServerState};
 use d1_relay::sets::{Manager, SetConfig, Sets};
 use std::net::IpAddr;
 use std::path::PathBuf;
@@ -32,6 +32,9 @@ enum Mode {
         install_id: String,
         #[arg(long)]
         release: String,
+        /// orbit, mission1 or tower
+        #[arg(long)]
+        session: String,
         #[arg(long, default_value = env!("CARGO_PKG_VERSION"))]
         launcher_version: String,
         #[arg(long, default_value = "10.77.0.2")]
@@ -55,6 +58,11 @@ enum Mode {
         ports: Option<PathBuf>,
         #[arg(long, default_value_t = 4)]
         max_sets: usize,
+        /// Concurrent connections.
+        #[arg(long, default_value_t = 64)]
+        max_conns: usize,
+        #[arg(long, default_value_t = 2)]
+        max_sessions_per_tester: usize,
         /// Shell command that starts a tester's server set (env D1R_*).
         #[arg(long)]
         launch_cmd: Option<String>,
@@ -112,7 +120,7 @@ fn main() {
 async fn real_main(cli: Cli) -> anyhow::Result<i32> {
     match cli.mode {
         Mode::Client {
-            url, key_file, install_id, release, launcher_version, lab_addr, loop_addr, ports, port_offset,
+            url, key_file, install_id, release, session, launcher_version, lab_addr, loop_addr, ports, port_offset,
         } => {
             let key = match (key_file, std::env::var("D1_RELAY_KEY")) {
                 (Some(p), _) => std::fs::read_to_string(p)?,
@@ -125,6 +133,7 @@ async fn real_main(cli: Cli) -> anyhow::Result<i32> {
                 install_id,
                 release,
                 launcher_version,
+                session_name: session,
                 lab_addr,
                 loop_addr,
                 ports: Arc::new(load_ports(&ports)?),
@@ -156,9 +165,14 @@ async fn real_main(cli: Cli) -> anyhow::Result<i32> {
             }
         }
         Mode::Server {
-            listen, keys, ports, max_sets, launch_cmd, stop_cmd, store_root, log_root, ready_timeout,
+            listen, keys, ports, max_sets, max_conns, max_sessions_per_tester, launch_cmd, stop_cmd, store_root, log_root, ready_timeout,
             idle_stop, addr_template, loop_template, target_port_offset,
         } => {
+            for t in [&addr_template, &loop_template] {
+                if !t.contains("{slot}") {
+                    anyhow::bail!("address template {t:?} must contain {{slot}} so sets cannot share an address");
+                }
+            }
             let sets = Manager::new(SetConfig {
                 max_sets,
                 launch_cmd,
@@ -173,18 +187,39 @@ async fn real_main(cli: Cli) -> anyhow::Result<i32> {
                 target_port_offset,
             })
             .map_err(anyhow::Error::msg)?;
-            let state = Arc::new(ServerState {
-                keys: KeyStore::open(keys)?,
-                ports: Arc::new(load_ports(&ports)?),
-                sets: Sets::Managed(sets),
-            });
+            let state = Arc::new(ServerState::new(
+                KeyStore::open(keys)?,
+                Arc::new(load_ports(&ports)?),
+                Sets::Managed(sets),
+                ServerLimits { max_conns, max_sessions_per_tester, ..ServerLimits::default() },
+            ));
             let listener = tokio::net::TcpListener::bind(listen).await?;
             tracing::info!("d1-relay server listening on {listen}");
-            server::serve(listener, state, async {
-                let _ = tokio::signal::ctrl_c().await;
-            })
-            .await?;
+            server::serve(listener, state, shutdown_signal()).await?;
             Ok(0)
         }
+    }
+}
+
+/// Ctrl-C everywhere, and SIGTERM on unix, so running sets are stopped on the way out.
+async fn shutdown_signal() {
+    #[cfg(unix)]
+    {
+        use tokio::signal::unix::{signal, SignalKind};
+        match signal(SignalKind::terminate()) {
+            Ok(mut term) => {
+                tokio::select! {
+                    _ = tokio::signal::ctrl_c() => {}
+                    _ = term.recv() => {}
+                }
+            }
+            Err(_) => {
+                let _ = tokio::signal::ctrl_c().await;
+            }
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = tokio::signal::ctrl_c().await;
     }
 }

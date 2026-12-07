@@ -10,9 +10,9 @@
 use d1_relay::client::{self, ClientConfig, ClientEvent};
 use d1_relay::frame::Frame;
 use d1_relay::keys::{sha256_hex, KeyStore};
-use d1_relay::mux::Targets;
+use d1_relay::mux::{out_queue_with_cap, End, Limits, Mux, OutRx, Side, Targets, PINGS_PER_SEC};
 use d1_relay::ports::{Allowlist, RolePorts};
-use d1_relay::server::{self, ServerState};
+use d1_relay::server::{self, ServerLimits, ServerState};
 use d1_relay::sets::{Manager, SetConfig, Sets};
 use futures_util::{SinkExt, StreamExt};
 use std::io::BufRead;
@@ -64,6 +64,8 @@ struct Rig {
     echo: u16,
     closer: u16,
     watch: u16,
+    #[allow(dead_code)]
+    mute: u16,
     loop_echo: u16,
     udp: u16,
     eof_rx: mpsc::UnboundedReceiver<()>,
@@ -73,6 +75,10 @@ struct Rig {
 }
 
 async fn rig() -> Rig {
+    rig_with(ServerLimits::default()).await
+}
+
+async fn rig_with(limits: ServerLimits) -> Rig {
     let (echo_l, echo) = tcp_listener(TARGET_LAB).await;
     tokio::spawn(async move {
         loop {
@@ -118,6 +124,15 @@ async fn rig() -> Rig {
             });
         }
     });
+    // accepts and never reads, holding every connection open
+    let (mute_l, mute) = tcp_listener(TARGET_LAB).await;
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        loop {
+            let (s, _) = mute_l.accept().await.unwrap();
+            held.push(s);
+        }
+    });
     // UDP echo that reports the peer port it saw, so flow separation is visible.
     let usock = UdpSocket::bind((ip(TARGET_LAB), 0)).await.unwrap();
     let udp = usock.local_addr().unwrap().port();
@@ -132,18 +147,19 @@ async fn rig() -> Rig {
     });
 
     let ports = Arc::new(Allowlist {
-        role0: RolePorts { tcp: vec![echo, closer, watch], udp: vec![udp] },
+        role0: RolePorts { tcp: vec![echo, closer, watch, mute], udp: vec![udp] },
         role1: RolePorts { tcp: vec![loop_echo], udp: vec![] },
     });
     let keys_path = write_keys(&[(KEY, "alice")]);
-    let state = Arc::new(ServerState {
-        keys: KeyStore::open(keys_path.clone()).unwrap(),
-        ports: ports.clone(),
-        sets: Sets::Static {
+    let state = Arc::new(ServerState::new(
+        KeyStore::open(keys_path.clone()).unwrap(),
+        ports.clone(),
+        Sets::Static {
             slot: 7,
             targets: Targets { lab: ip(TARGET_LAB), loopback: ip(TARGET_LOOP), port_offset: 0 },
         },
-    });
+        limits,
+    ));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let server = tokio::spawn(async move {
@@ -153,7 +169,7 @@ async fn rig() -> Rig {
     std::fs::write(
         &ports_path,
         format!(
-            r#"{{"role0":{{"tcp":[{echo},{closer},{watch}],"udp":[{udp}]}},"role1":{{"tcp":[{loop_echo}]}}}}"#
+            r#"{{"role0":{{"tcp":[{echo},{closer},{watch},{mute}],"udp":[{udp}]}},"role1":{{"tcp":[{loop_echo}]}}}}"#
         ),
     )
     .unwrap();
@@ -163,6 +179,7 @@ async fn rig() -> Rig {
         echo,
         closer,
         watch,
+        mute,
         loop_echo,
         udp,
         eof_rx,
@@ -179,6 +196,7 @@ fn client_cfg(r: &Rig, key: &str) -> ClientConfig {
         install_id: "install-1".into(),
         release: "test".into(),
         launcher_version: "0".into(),
+        session_name: "orbit".into(),
         lab_addr: ip(CLIENT_LAB),
         loop_addr: ip(CLIENT_LOOP),
         ports: r.ports.clone(),
@@ -333,7 +351,11 @@ async fn raw_connect(url: &str) -> (RawSink, RawStream) {
 }
 
 async fn raw_hello(sink: &mut RawSink, stream: &mut RawStream, key: &str) -> serde_json::Value {
-    let hello = serde_json::json!({"v":1,"tester_key":key,"install_id":"i","launcher_version":"0","release":"r"});
+    raw_hello_as(sink, stream, key, "orbit").await
+}
+
+async fn raw_hello_as(sink: &mut RawSink, stream: &mut RawStream, key: &str, session: &str) -> serde_json::Value {
+    let hello = serde_json::json!({"session":session,"v":1,"tester_key":key,"install_id":"i","launcher_version":"0","release":"r"});
     sink.send(Message::Text(hello.to_string().into())).await.unwrap();
     match tokio::time::timeout(Duration::from_secs(10), stream.next()).await.unwrap().unwrap().unwrap() {
         Message::Text(t) => serde_json::from_str(t.as_str()).unwrap(),
@@ -390,17 +412,18 @@ async fn connect_refused_gets_status_1() {
         l.local_addr().unwrap().port()
     };
     let keys = write_keys(&[(KEY, "alice")]);
-    let state = Arc::new(ServerState {
-        keys: KeyStore::open(keys).unwrap(),
-        ports: Arc::new(Allowlist {
+    let state = Arc::new(ServerState::new(
+        KeyStore::open(keys).unwrap(),
+        Arc::new(Allowlist {
             role0: RolePorts { tcp: vec![dead], udp: vec![] },
             role1: RolePorts::default(),
         }),
-        sets: Sets::Static {
+        Sets::Static {
             slot: 1,
             targets: Targets { lab: ip(TARGET_LAB), loopback: ip(TARGET_LOOP), port_offset: 0 },
         },
-    });
+        ServerLimits::default(),
+    ));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     tokio::spawn(async move {
@@ -441,7 +464,7 @@ fn spawn_bin(r: &Rig, key: &str) -> std::process::Child {
     let key_file = r.keys_path.with_file_name(format!("keyfile-{}", key.len()));
     std::fs::write(&key_file, key).unwrap();
     Command::new(env!("CARGO_BIN_EXE_d1-relay"))
-        .args(["client", "--url", &r.url, "--install-id", "abc", "--release", "t"])
+        .args(["client", "--url", &r.url, "--install-id", "abc", "--release", "t", "--session", "orbit"])
         .args(["--lab-addr", CLIENT_LAB, "--loop-addr", CLIENT_LOOP])
         .arg("--key-file")
         .arg(&key_file)
@@ -521,11 +544,12 @@ async fn sets_reuse_full_and_idle_stop() {
     })
     .unwrap();
     let keys = write_keys(&[("key-a", "alice"), ("key-b", "bob")]);
-    let state = Arc::new(ServerState {
-        keys: KeyStore::open(keys).unwrap(),
-        ports: Arc::new(Allowlist::standard()),
-        sets: Sets::Managed(mgr),
-    });
+    let state = Arc::new(ServerState::new(
+        KeyStore::open(keys).unwrap(),
+        Arc::new(Allowlist::standard()),
+        Sets::Managed(mgr),
+        ServerLimits { max_sessions_per_tester: 4, ..ServerLimits::default() },
+    ));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("ws://{}/relay/v1", listener.local_addr().unwrap());
     tokio::spawn(async move {
@@ -558,4 +582,343 @@ async fn sets_reuse_full_and_idle_stop() {
         }
     }
     assert!(got, "idle stop never freed the slot");
+}
+
+// ---- caps, limits, revocation ----
+
+struct Direct {
+    tx: mpsc::Sender<Vec<u8>>,
+    out: OutRx,
+    mux: Arc<Mux>,
+    run: tokio::task::JoinHandle<End>,
+}
+
+fn direct(side: Side, ports: Allowlist, limits: Limits, out_cap: usize) -> Direct {
+    let (q, out) = out_queue_with_cap(out_cap);
+    let mux = Mux::with_limits(side, q, Arc::new(ports), "test".into(), limits);
+    let (tx, rx) = mpsc::channel(1 << 20);
+    let run = tokio::spawn(mux.clone().run(rx));
+    Direct { tx, out, mux, run }
+}
+
+impl Direct {
+    fn feed(&self, f: Frame) {
+        let _ = self.tx.try_send(f.encode());
+    }
+
+    async fn next(&mut self) -> Frame {
+        let b = tokio::time::timeout(Duration::from_secs(10), self.out.recv()).await.unwrap().unwrap();
+        Frame::decode(&b).unwrap()
+    }
+}
+
+fn server_side() -> Side {
+    Side::Server(Targets { lab: ip(TARGET_LAB), loopback: ip(TARGET_LOOP), port_offset: 0 })
+}
+
+async fn mute_port() -> u16 {
+    let (l, p) = tcp_listener(TARGET_LAB).await;
+    tokio::spawn(async move {
+        let mut held = Vec::new();
+        loop {
+            held.push(l.accept().await.unwrap().0);
+        }
+    });
+    p
+}
+
+fn only_port(p: u16) -> Allowlist {
+    Allowlist { role0: RolePorts { tcp: vec![p], udp: vec![] }, role1: RolePorts::default() }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn stream_over_its_cap_is_reset_and_the_session_survives() {
+    let p = mute_port().await;
+    let limits = Limits { stream_cap: 64 * 1024, session_cap: 1 << 30, stall_grace: Duration::from_millis(300) };
+    let mut d = direct(server_side(), only_port(p), limits, 1 << 24);
+    d.feed(Frame::OpenTcp { id: 1, role: 0, port: p });
+    assert_eq!(d.next().await, Frame::OpenResult { id: 1, status: 0 });
+    // the target never reads: flood until the server resets the stream
+    let mut sent = 0usize;
+    let mut reset = false;
+    while sent < 256 * 1024 * 1024 && !reset {
+        for _ in 0..64 {
+            d.feed(Frame::Data { id: 1, data: vec![7; 16 * 1024] });
+            sent += 16 * 1024;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+        while let Ok(Some(b)) = tokio::time::timeout(Duration::from_millis(1), d.out.recv()).await {
+            if Frame::decode(&b).unwrap() == (Frame::Close { id: 1 }) {
+                reset = true;
+            }
+        }
+    }
+    assert!(reset, "stream was never reset after {sent} bytes");
+    assert!(!d.run.is_finished(), "only the stream should have been reset");
+    // the queued bytes are released with the stream
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert!(d.mux.inbound_queued() < 1 << 20, "queued {}", d.mux.inbound_queued());
+    // and the session still opens new streams
+    d.feed(Frame::OpenTcp { id: 2, role: 0, port: p });
+    assert_eq!(d.next().await, Frame::OpenResult { id: 2, status: 0 });
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn session_over_its_inbound_cap_is_closed() {
+    let p = mute_port().await;
+    let limits = Limits { stream_cap: 1 << 30, session_cap: 256 * 1024, ..Limits::default() };
+    let mut d = direct(server_side(), only_port(p), limits, 1 << 24);
+    d.feed(Frame::OpenTcp { id: 1, role: 0, port: p });
+    assert_eq!(d.next().await, Frame::OpenResult { id: 1, status: 0 });
+    let mut sent = 0usize;
+    while !d.run.is_finished() && sent < 512 * 1024 * 1024 {
+        for _ in 0..64 {
+            d.feed(Frame::Data { id: 1, data: vec![7; 16 * 1024] });
+            sent += 16 * 1024;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let end = tokio::time::timeout(Duration::from_secs(5), d.run).await.expect("session not closed").unwrap();
+    assert!(matches!(end, End::Overload(_)), "{end:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn ping_flood_is_rate_limited_and_cannot_fill_the_queue() {
+    // a tiny hard cap and nobody reading the queue, like a client that never reads
+    let d = direct(Side::Client, Allowlist::default(), Limits::default(), 2048);
+    for i in 0..5000u64 {
+        d.feed(Frame::Ping(i));
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(!d.run.is_finished(), "rate-limited pings must not overflow the queue");
+    let mut d = d;
+    let mut pongs = 0;
+    while let Ok(Some(_)) = tokio::time::timeout(Duration::from_millis(100), d.out.recv()).await {
+        pongs += 1;
+    }
+    assert!(pongs >= 1 && pongs <= 2 * PINGS_PER_SEC as usize, "{pongs} pongs");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unread_replies_hit_the_outgoing_cap() {
+    // OPEN_RESULT refusals bypass wait_room; a peer that never reads them gets cut off
+    let d = direct(server_side(), Allowlist::default(), Limits::default(), 2048);
+    for id in 1..=2000u32 {
+        d.feed(Frame::OpenTcp { id, role: 0, port: 80 });
+    }
+    let end = tokio::time::timeout(Duration::from_secs(5), d.run).await.expect("not closed").unwrap();
+    assert!(matches!(end, End::Overload(_)), "{end:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn close_then_reopen_of_the_same_id_is_a_protocol_error() {
+    let p = mute_port().await;
+    let mut d = direct(server_side(), only_port(p), Limits::default(), 1 << 24);
+    d.feed(Frame::OpenTcp { id: 1, role: 0, port: p });
+    assert_eq!(d.next().await, Frame::OpenResult { id: 1, status: 0 });
+    d.feed(Frame::Close { id: 1 });
+    d.feed(Frame::OpenTcp { id: 1, role: 0, port: p });
+    let end = tokio::time::timeout(Duration::from_secs(5), d.run).await.expect("not closed").unwrap();
+    assert!(matches!(end, End::Protocol(_)), "{end:?}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn oversize_handshake_is_refused() {
+    let r = rig().await;
+    let (mut sink, mut stream) = raw_connect(&r.url).await;
+    let hello = serde_json::json!({"v":1,"session":"orbit","tester_key":KEY,"install_id":"a".repeat(5000),"launcher_version":"0","release":"r"});
+    sink.send(Message::Text(hello.to_string().into())).await.unwrap();
+    match tokio::time::timeout(Duration::from_secs(10), stream.next()).await.unwrap().unwrap().unwrap() {
+        Message::Text(t) => {
+            let v: serde_json::Value = serde_json::from_str(t.as_str()).unwrap();
+            assert_eq!(v["ok"], false);
+            assert_eq!(v["error"], "handshake too large");
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+async fn try_raw_connect(url: &str) -> bool {
+    let mut req = url.into_client_request().unwrap();
+    req.headers_mut().insert("Sec-WebSocket-Protocol", "d1-relay.v1".parse().unwrap());
+    matches!(
+        tokio::time::timeout(Duration::from_secs(5), tokio_tungstenite::connect_async(req)).await,
+        Ok(Ok(_))
+    )
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn max_conns_is_enforced_and_freed() {
+    let r = rig_with(ServerLimits { max_conns: 2, max_sessions_per_tester: 8, ..Default::default() }).await;
+    let (mut s1, mut r1) = raw_connect(&r.url).await;
+    assert_eq!(raw_hello(&mut s1, &mut r1, KEY).await["ok"], true);
+    let (mut s2, mut r2) = raw_connect(&r.url).await;
+    assert_eq!(raw_hello(&mut s2, &mut r2, KEY).await["ok"], true);
+    assert!(!try_raw_connect(&r.url).await, "third connection should be refused");
+    drop((s1, r1));
+    let mut ok = false;
+    for _ in 0..40 {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        if try_raw_connect(&r.url).await {
+            ok = true;
+            break;
+        }
+    }
+    assert!(ok, "slot never freed");
+    drop((s2, r2));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn max_sessions_per_tester_is_enforced() {
+    let r = rig_with(ServerLimits { max_sessions_per_tester: 1, ..Default::default() }).await;
+    let (mut s1, mut r1) = raw_connect(&r.url).await;
+    assert_eq!(raw_hello(&mut s1, &mut r1, KEY).await["ok"], true);
+    let (mut s2, mut r2) = raw_connect(&r.url).await;
+    let a = raw_hello(&mut s2, &mut r2, KEY).await;
+    assert_eq!(a["ok"], false);
+    assert_eq!(a["error"], "too many sessions");
+    drop((s1, r1));
+    let mut ok = false;
+    for _ in 0..40 {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        let (mut s3, mut r3) = raw_connect(&r.url).await;
+        if raw_hello(&mut s3, &mut r3, KEY).await["ok"] == true {
+            ok = true;
+            break;
+        }
+    }
+    assert!(ok, "session count never dropped");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn revoked_key_ends_the_live_session() {
+    let r = rig_with(ServerLimits { keys_poll: Duration::from_millis(200), ..Default::default() }).await;
+    let (mut sink, mut stream) = raw_connect(&r.url).await;
+    assert_eq!(raw_hello(&mut sink, &mut stream, KEY).await["ok"], true);
+    // revoke: rewrite the file without alice
+    std::fs::write(
+        &r.keys_path,
+        format!(r#"{{"keys":[{{"key_sha256":"{}","tester":"bobby"}}]}}"#, sha256_hex("other")),
+    )
+    .unwrap();
+    let mut ended = false;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    while tokio::time::Instant::now() < deadline {
+        match tokio::time::timeout(Duration::from_secs(1), stream.next()).await {
+            Ok(Some(Ok(Message::Close(Some(cf))))) => {
+                assert_eq!(u16::from(cf.code), 1008);
+                ended = true;
+                break;
+            }
+            Ok(None) | Ok(Some(Err(_))) => {
+                ended = true;
+                break;
+            }
+            _ => {}
+        }
+    }
+    assert!(ended, "session survived key revocation");
+}
+
+// ---- tester sessions ----
+
+#[tokio::test(flavor = "multi_thread")]
+async fn unknown_session_is_refused() {
+    let r = rig().await;
+    for bad in ["", "hangar", "Orbit", "orbit "] {
+        let (mut sink, mut stream) = raw_connect(&r.url).await;
+        let a = raw_hello_as(&mut sink, &mut stream, KEY, bad).await;
+        assert_eq!(a["ok"], false, "{bad:?}");
+        assert_eq!(a["error"], "unknown session");
+    }
+    for good in ["orbit", "mission1", "tower"] {
+        let (mut sink, mut stream) = raw_connect(&r.url).await;
+        assert_eq!(raw_hello_as(&mut sink, &mut stream, KEY, good).await["ok"], true, "{good}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn session_switch_restarts_the_set_in_the_same_slot() {
+    let (ready_l, ready_port) = tcp_listener(TARGET_LAB).await;
+    tokio::spawn(async move {
+        loop {
+            let _ = ready_l.accept().await;
+        }
+    });
+    let log = std::env::temp_dir().join(format!("d1relay-hooklog-{}.txt", std::process::id()));
+    let _ = std::fs::remove_file(&log);
+    let (launch, stop) = if cfg!(windows) {
+        (
+            format!("echo start-%D1R_SESSION%-%D1R_SLOT% >>\"{}\"", log.display()),
+            format!("echo stop-%D1R_SESSION% >>\"{}\"", log.display()),
+        )
+    } else {
+        (
+            format!("echo start-$D1R_SESSION-$D1R_SLOT >> '{}'", log.display()),
+            format!("echo stop-$D1R_SESSION >> '{}'", log.display()),
+        )
+    };
+    let mgr = Manager::new(SetConfig {
+        max_sets: 2,
+        launch_cmd: Some(launch),
+        stop_cmd: Some(stop),
+        store_root: std::env::temp_dir().join("d1relay-store-test2"),
+        log_root: std::env::temp_dir().join("d1relay-log-test2"),
+        ready_timeout: Duration::from_secs(10),
+        idle_stop: Duration::from_secs(600),
+        lab_template: TARGET_LAB.into(),
+        loop_template: TARGET_LOOP.into(),
+        ready_port,
+        target_port_offset: 0,
+    })
+    .unwrap();
+    let keys = write_keys(&[("key-a", "alice")]);
+    let state = Arc::new(ServerState::new(
+        KeyStore::open(keys).unwrap(),
+        Arc::new(Allowlist::standard()),
+        Sets::Managed(mgr),
+        ServerLimits { max_sessions_per_tester: 4, ..ServerLimits::default() },
+    ));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("ws://{}/relay/v1", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        let _ = server::serve(listener, state, std::future::pending::<()>()).await;
+    });
+
+    let (mut s1, mut r1) = raw_connect(&url).await;
+    let a = raw_hello_as(&mut s1, &mut r1, "key-a", "orbit").await;
+    assert_eq!((a["ok"].clone(), a["slot"].clone()), (true.into(), 1.into()));
+    // same session while live: reused
+    let (mut s1b, mut r1b) = raw_connect(&url).await;
+    assert_eq!(raw_hello_as(&mut s1b, &mut r1b, "key-a", "orbit").await["ok"], true);
+    // a different session while the old set is in use: refused
+    let (mut s2, mut r2) = raw_connect(&url).await;
+    let b = raw_hello_as(&mut s2, &mut r2, "key-a", "tower").await;
+    assert_eq!((b["ok"].clone(), b["error"].clone()), (false.into(), "session busy".into()));
+    // once the old sessions are gone, the switch restarts the set in the same slot
+    drop((s1, r1, s1b, r1b));
+    let mut slot = None;
+    for _ in 0..40 {
+        tokio::time::sleep(Duration::from_millis(250)).await;
+        let (mut s3, mut r3) = raw_connect(&url).await;
+        let c = raw_hello_as(&mut s3, &mut r3, "key-a", "tower").await;
+        if c["ok"] == true {
+            slot = Some(c["slot"].clone());
+            break;
+        }
+        assert_eq!(c["error"], "session busy");
+    }
+    assert_eq!(slot, Some(1.into()), "switch never succeeded");
+    // the launch process may still be finishing its echo when the ready probe passes
+    let mut text = String::new();
+    for _ in 0..50 {
+        text = std::fs::read_to_string(&log).unwrap_or_default();
+        if text.lines().count() >= 3 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let lines: Vec<&str> = text.lines().map(|l| l.trim()).collect();
+    assert_eq!(lines, ["start-orbit-1", "stop-orbit", "start-tower-1"]);
+    let _ = std::fs::remove_file(&log);
 }

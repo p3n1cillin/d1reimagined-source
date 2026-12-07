@@ -30,16 +30,26 @@ Logs go to stderr (`RUST_LOG` to adjust) and never contain the key.
 
 ```
 d1-relay server --keys keys.json [--listen 127.0.0.1:7000] [--ports allowlist.json] \
-    [--max-sets 4] --launch-cmd CMD [--stop-cmd CMD] \
+    [--max-sets 4] [--max-conns 64] [--max-sessions-per-tester 2] --launch-cmd CMD [--stop-cmd CMD] \
     [--store-root DIR] [--log-root DIR] [--ready-timeout 120] [--idle-stop 600] \
     [--addr-template 127.77.{slot}.2] [--loop-template 127.77.{slot}.1] [--target-port-offset N]
 ```
 
-Plain HTTP; put Tailscale Funnel (or any TLS terminator) in front. `GET /healthz` returns `ok`; the
+Run the server on a VPS behind a TLS-terminating reverse proxy; it listens on plain HTTP on `--listen` and never sees or logs a peer address. `GET /healthz` returns `ok`; the
 WebSocket is `/relay/v1` with subprotocol `d1-relay.v1`.
 
 Keys file: `{"keys":[{"key_sha256":"<hex of sha256(utf8 key)>","tester":"<id>"}]}`, re-read when its
 mtime changes. Tester ids may use letters, digits, `.`, `_`, `-` only.
+
+### Limits and shutdown
+
+- `--max-conns` (default 64) caps concurrent connections; an HTTP request head must arrive within 10 s; the handshake text frame is at most 4 KiB; WebSocket messages are at most 70000 bytes.
+- `--max-sessions-per-tester` (default 2); more are refused with `too many sessions`. There are no per-IP limits: behind a reverse proxy every peer is the proxy.
+- Queues are bounded on both sides. A stream with more than 4 MiB waiting for its local socket holds up the session (the WebSocket is not read) for up to 10 s, which gives bulk transfers hop-by-hop flow control; if the local socket still has not drained, that stream is reset (CLOSE) and the rest of the session carries on. The other direction keeps flowing during the wait, so it cannot deadlock; a session holding more than 64 MiB inbound, or more than 16 MiB queued outgoing, is closed (WebSocket code 1008). PING is answered at most 4 times a second.
+- A tester removed from the keys file has their live sessions ended within 10 s (the file is re-checked by content hash, not only mtime).
+- Ctrl-C (and SIGTERM on unix) stops the server and runs `--stop-cmd` for every running set.
+- Timers (ping every 15 s, 45 s silence, UDP idle 120 s) are checked on a 5 s tick, so they fire up to 5 s late. That is intended.
+- Logs carry tester id, session id, install id (sanitised, 64 characters at most), release, launcher version and connect/disconnect events. The peer address is never logged.
 
 ### Server sets (the launch hook)
 
@@ -54,6 +64,8 @@ On a valid handshake the server reuses the tester's running set or starts one in
 | `D1R_LAB_ADDR` / `D1R_LOOP_ADDR` | from `--addr-template` / `--loop-template`, `{slot}` replaced |
 | `D1R_STORE_DIR` | `<store-root>/<tester>` (created) |
 | `D1R_LOG_DIR` | `<log-root>/<tester>/<session>` (created; the session that started the set) |
+
+**Isolation: each set MUST bind only its own `D1R_LAB_ADDR` and `D1R_LOOP_ADDR`, never `0.0.0.0`**, or one tester's servers become reachable by another tester's relay session. The server refuses to start unless both address templates contain `{slot}`.
 
 The launch command may exit once the set is started or keep running; a non-zero exit before the set is
 ready fails the handshake. Ready means `D1R_LAB_ADDR:443` accepts a TCP connection within
@@ -75,3 +87,7 @@ ends the session.
 
 `cargo test -p d1-relay` runs the end-to-end tests in process on loopback (127.0.0.1 to 127.0.0.4) at
 ephemeral ports. They are offline results, not in-game ones.
+
+## Dependencies added
+
+All are permissively licensed (this project is GPL-2.0-or-later; no AGPL): `tokio-tungstenite` and `tungstenite` (MIT, MIT OR Apache-2.0), `futures-util` (MIT OR Apache-2.0), `hyper` and `hyper-util` (MIT), `tower-service` (MIT), `rustls` with the `ring` provider (Apache-2.0 OR ISC OR MIT, ring's own terms), `webpki-roots` (CDLA-Permissive-2.0), `sha2` (MIT OR Apache-2.0), and axum's `ws` feature (MIT).

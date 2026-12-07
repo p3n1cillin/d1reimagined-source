@@ -4,7 +4,7 @@
 
 use crate::mux::{out_queue, Mux, Side};
 use crate::ports::Allowlist;
-use crate::ws::{pump, Ack, BoxSink, BoxStream, Hello, WsIn, WsOut, SUBPROTOCOL};
+use crate::ws::{pump, Ack, BoxSink, BoxStream, Hello, WsIn, WsOut, MAX_MESSAGE, SUBPROTOCOL};
 use futures_util::{SinkExt, StreamExt};
 use std::fmt;
 use std::net::{IpAddr, SocketAddr};
@@ -30,6 +30,8 @@ pub struct ClientConfig {
     pub install_id: String,
     pub release: String,
     pub launcher_version: String,
+    /// One of `ws::SESSIONS`.
+    pub session_name: String,
     pub lab_addr: IpAddr,
     pub loop_addr: IpAddr,
     pub ports: Arc<Allowlist>,
@@ -157,20 +159,24 @@ fn tls_config() -> Arc<rustls::ClientConfig> {
 }
 
 async fn connect(url: &str) -> Result<(BoxSink, BoxStream), String> {
-    let mut req = url.into_client_request().map_err(|e| e.to_string())?;
+    let mut req = url.into_client_request().map_err(|_| "bad url".to_string())?;
     req.headers_mut().insert(
         "Sec-WebSocket-Protocol",
         SUBPROTOCOL.parse().map_err(|_| "bad subprotocol".to_string())?,
     );
     let connector = url.starts_with("wss://").then(|| Connector::Rustls(tls_config()));
-    let wsc = WebSocketConfig::default().max_message_size(Some(1 << 20)).max_frame_size(Some(1 << 20));
+    let wsc = WebSocketConfig::default().max_message_size(Some(MAX_MESSAGE)).max_frame_size(Some(MAX_MESSAGE));
     let (ws, resp) = tokio::time::timeout(
         CONNECT_TIMEOUT,
         tokio_tungstenite::connect_async_tls_with_config(req, Some(wsc), true, connector),
     )
     .await
     .map_err(|_| "connect timeout".to_string())?
-    .map_err(|e| e.to_string())?;
+    .map_err(|e| match e {
+        tokio_tungstenite::tungstenite::Error::Http(r) => format!("http status {}", r.status()),
+        tokio_tungstenite::tungstenite::Error::Tls(_) => "tls error".to_string(),
+        _ => "connection failed".to_string(), // never echo addresses
+    })?;
     let proto = resp.headers().get("Sec-WebSocket-Protocol").and_then(|v| v.to_str().ok());
     if proto != Some(SUBPROTOCOL) {
         return Err("server did not select subprotocol d1-relay.v1".into());
@@ -212,6 +218,7 @@ enum Handshake {
 async fn handshake(cfg: &ClientConfig, sink: &mut BoxSink, stream: &mut BoxStream) -> Handshake {
     let hello = Hello {
         v: 1,
+        session: cfg.session_name.clone(),
         tester_key: cfg.key.clone(),
         install_id: cfg.install_id.clone(),
         launcher_version: cfg.launcher_version.clone(),
@@ -268,7 +275,7 @@ pub async fn run(cfg: ClientConfig, events: mpsc::UnboundedSender<ClientEvent>) 
                 let (out, out_rx) = out_queue();
                 let mux = Mux::new(Side::Client, out, cfg.ports.clone(), session.clone());
                 let _ = cur_tx.send(Some(mux.clone()));
-                let end = pump(mux, stream, sink, out_rx).await;
+                let end = pump(mux, stream, sink, out_rx, None).await;
                 let _ = cur_tx.send(None);
                 tracing::warn!(%session, ?end, "relay session ended");
             }
