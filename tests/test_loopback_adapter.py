@@ -54,7 +54,7 @@ class Structure(unittest.TestCase):
         block = apply_block()
         tail = block[block.index('Could not add the adapter automatically'):]
         self.assertIn('Start-Process hdwwiz.exe', tail)
-        self.assertIn('exit 2', tail)
+        self.assertIn('Exit-D1LabNet 2', tail)
         self.assertIn('Win+R', tail)
         self.assertIn('can take a while to fill', tail)
 

@@ -28,8 +28,9 @@ WRAPPER = r'''
 $ErrorActionPreference = 'Stop'
 $global:Fw = New-Object System.Collections.ArrayList
 if ($env:T_PRELOAD) { [void]$global:Fw.Add([pscustomobject]@{ Name = 'old-1'; DisplayName = 'D1 shadPS4 - block outbound'; Direction = 'Outbound'; Group = '' }) }
+if ($env:T_STATE -and (Test-Path -LiteralPath $env:T_STATE)) { foreach ($l in @(Get-Content -LiteralPath $env:T_STATE)) { $f = $l -split '[|]'; [void]$global:Fw.Add([pscustomobject]@{ Name = $f[0]; DisplayName = $f[1]; Direction = $f[2]; Group = $f[3] }) } }
 function Test-D1Administrator { $env:T_ADMIN -ne '0' }
-function Read-Host { param($Prompt) '' }
+if (-not $env:T_REAL_READ) { function Read-Host { param($Prompt) '' } }   # T_REAL_READ: the real Read-Host, which throws without a console
 function ipconfig { }
 function Get-NetAdapter { [pscustomobject]@{ Name = 'D1 Lab'; ComponentID = '*msloop'; InterfaceDescription = 'stand-in' } }
 function Rename-NetAdapter { }
@@ -59,6 +60,7 @@ function Remove-NetFirewallRule {
     process {
         if ($env:T_FAIL_REMOVE) { throw 'stand-in: cannot remove a rule' }
         $n = if ($Name) { $Name } else { $InputObject.Name }
+        if ($env:T_FAIL_REMOVE_NAME -and $n -eq $env:T_FAIL_REMOVE_NAME) { throw 'stand-in: a policy rule cannot be removed' }
         foreach ($r in @($global:Fw | Where-Object { $_.Name -eq $n })) { $global:Fw.Remove($r) }
     }
 }
@@ -72,6 +74,7 @@ public static extern uint QueryDosDeviceW(string device, System.Text.StringBuild
 $env:SystemRoot = $env:T_SYSROOT
 & $env:T_SCRIPT -Mode $env:T_MODE
 $code = if ($null -eq $LASTEXITCODE) { 0 } else { $LASTEXITCODE }
+if ($env:T_STATE) { @($global:Fw | ForEach-Object { "$($_.Name)|$($_.DisplayName)|$($_.Direction)|$($_.Group)" }) | Set-Content -LiteralPath $env:T_STATE }
 foreach ($r in $global:Fw) { "FW|$($r.DisplayName)|$($r.Direction)|$($r.Name)" }
 "CODE=$code"
 '''
@@ -183,10 +186,81 @@ class LabNetErrors(unittest.TestCase):
         self.assertEqual(len(self.blocks(rules)), 1)
         self.assertIn('stand-in: cannot create the Inbound rule', self.log)
 
+    def test_real_read_host_without_a_console_still_exits_with_the_intended_code(self):
+        # no stand-in for Read-Host: -NonInteractive makes it throw, stdin is NUL
+        code, out, _ = self.run_setup(T_REAL_READ='1', T_FAIL_CREATE='Outbound')
+        self.assertEqual(code, 3, out)
+        code, out, _ = self.run_setup(T_REAL_READ='1', T_ADMIN='0')
+        self.assertEqual(code, 1, out)
+        servers = self.rel / 'bin' / 'servers'
+        servers.mkdir(parents=True)
+        for exe in ('d1-responder.exe', 'd1-activity-host.exe', 'shadnet-server.exe'):
+            (servers / exe).write_bytes(b'')
+        code, out, _ = self.run_setup(T_REAL_READ='1', T_FAIL_CREATE='Inbound')
+        self.assertEqual(code, 4, out)
+        code, out, _ = self.run_setup(T_REAL_READ='1')
+        self.assertEqual(code, 0, out)   # the same setup without a forced failure
+
+    def test_a_missing_helper_script_is_reported_not_silent(self):
+        (self.ps4 / 'D1Paths.ps1').unlink()
+        code, out, rules = self.run_setup(T_REAL_READ='1')
+        self.assertEqual(code, 3, out)
+        self.assertEqual(rules, [])
+        self.assertIn('failed in this step: load the helper scripts', out)
+        self.assertIn('D1Paths.ps1', self.log)
+
+    def test_an_unremovable_old_rule_does_not_pile_up_duplicates(self):
+        state = str(self.tmp / 'state.json')
+        extra = dict(T_STATE=state, T_FAIL_REMOVE_NAME='old-1')
+        code, out, rules = self.run_setup(T_PRELOAD='1', **extra)
+        self.assertEqual(code, 3, out)
+        self.assertIn("could not be removed: 'old-1'", out)
+        first = {r[3] for r in self.blocks(rules)}
+        self.assertEqual(len(first), 2)
+        code, out, rules = self.run_setup(**extra)
+        self.assertEqual(code, 3, out)
+        second = {r[3] for r in self.blocks(rules)}
+        self.assertEqual(len(second), 2)          # the rule that cannot be removed, plus one new rule
+        self.assertIn('old-1', second)
+        self.assertEqual(len(second & first), 1)  # the first run's new rule was replaced
+
+    def test_a_log_folder_that_is_a_junction_is_refused(self):
+        staging = self.tmp / 'root' / 'd1preservation-main' / 'cfw-staging'
+        staging.parent.mkdir(parents=True)
+        target = self.tmp / 'elsewhere'
+        target.mkdir()
+        made = subprocess.run(['cmd', '/c', 'mklink', '/J', str(staging), str(target)], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+        if made.returncode != 0:
+            self.skipTest('cannot create a junction here: ' + made.stdout + made.stderr)
+        self.addCleanup(os.rmdir, staging)   # runs before the temp folder is removed; never follows the junction
+        code, out, _ = self.run_setup()
+        self.assertEqual(code, 0, out)
+        self.assertIn('No log is written', out)
+        self.assertEqual(list(target.iterdir()), [])
+
+    def run_cmd(self, name, ps1_body):
+        d = self.tmp / 'cmd dir'
+        d.mkdir(exist_ok=True)
+        shutil.copy(SETUP / name, d / name)
+        (d / 'd1-lab-net.ps1').write_text(ps1_body, encoding='ascii')   # a stand-in script: the real one is never started here
+        r = subprocess.run(['cmd', '/c', str(d / name)], capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
+        return r.returncode, r.stdout + r.stderr
+
+    def test_cmd_files_pass_the_code_on_and_explain_a_start_failure(self):
+        for name in ('d1-lab-net.cmd', 'd1-lab-net-remove.cmd'):
+            with self.subTest(name=name):
+                code, out = self.run_cmd(name, "param([string]$Mode)\nthrow 'boom'\n")
+                self.assertEqual(code, 1, out)
+                self.assertIn('could not start, or it was not run as administrator', out)
+                self.assertIn('boom', out)
+                code, out = self.run_cmd(name, "param([string]$Mode)\nexit 3\n")
+                self.assertEqual(code, 3, out)
+                self.assertNotIn('could not start', out)
+
     def test_cmd_quotes_its_path_and_passes_the_exit_code_on(self):
         text = (SETUP / 'd1-lab-net.cmd').read_text(encoding='ascii')
         self.assertIn('-File "%~dp0d1-lab-net.ps1"', text)
-        self.assertIn('exit /b %errorlevel%', text)
+        self.assertIn('exit /b %D1RC%', text)
         self.assertIn('-File "%~dp0d1-lab-net.ps1" -Mode remove', (SETUP / 'd1-lab-net-remove.cmd').read_text(encoding='ascii'))
 
 
