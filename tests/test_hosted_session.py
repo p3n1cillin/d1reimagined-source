@@ -641,7 +641,7 @@ Publish-BootFolder; Publish-BootFolder
         lines = r.stdout.splitlines()
         self.assertEqual(sum(1 for l in lines if l.startswith('run folder: ')), 1, r.stdout)   # the boot folder, once
         self.assertLess(r.stdout.index('AFTER-NONE'), r.stdout.index('run folder: '))           # none said while there was no boot folder
-        self.assertEqual(self.folder_from_log(r.stdout), str(self.run_dir))
+        self.assertEqual(os.path.realpath(self.folder_from_log(r.stdout)), os.path.realpath(self.run_dir))   # Windows may give the temp folder by its short name
 
     def test_a_waits_loop_value_is_not_polluted_by_the_boot_folder_line(self):
         # WaitFor's output is the value `if` tests: the line must go to the host, not into that output.

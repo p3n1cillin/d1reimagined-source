@@ -7,6 +7,7 @@ the throwaway repository. Skipped where pwsh is absent.
 """
 import hashlib
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -20,6 +21,12 @@ PWSH = shutil.which("pwsh")
 SERVERS = ["d1-responder", "d1-activity-host", "shadnet-server", "d1-oracle", "d1-pkg", "d1-relay"]
 GIT_ENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
            "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+
+
+def said(r):
+    """Everything the script printed as one line: pwsh colours an error and wraps it at the terminal's width."""
+    text = re.sub(r"\x1b\[[0-9;]*m", "", r.stdout + r.stderr)
+    return " ".join(re.sub(r"\n\s*\|", " ", text).split())
 
 
 def git(repo, *args):
@@ -78,7 +85,7 @@ class TesterRelease(unittest.TestCase):
                "-PwshZip", str(self.pwsh_zip), *self.pin_args()]
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=300, env={k: v for k, v in os.environ.items() if k != "D1_RELEASE_TESTPIN"})
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("D1_RELEASE_TESTPIN", r.stdout + r.stderr)
+        self.assertIn("D1_RELEASE_TESTPIN", said(r))
         self.assertFalse(self.out.exists())
 
     def test_a_swapped_pin_is_marked_everywhere(self):
@@ -154,6 +161,22 @@ class TesterRelease(unittest.TestCase):
             self.assertIn(field, release)
         self.assertNotIn("third-party", release)
 
+    @unittest.skipUnless(os.name == "nt", "short (8.3) names are a Windows thing")
+    def test_an_output_folder_given_by_its_short_windows_name(self):
+        import ctypes
+        parent = self.tmp / "a long folder name"
+        parent.mkdir()
+        buf = ctypes.create_unicode_buffer(1024)
+        if not ctypes.windll.kernel32.GetShortPathNameW(str(parent), buf, 1024) or "~" not in Path(buf.value).name:
+            self.skipTest("this drive has no short names")
+        self.out = Path(buf.value) / "out"
+        r = self.run_script()
+        self.assertEqual(r.returncode, 0, said(r))
+        with zipfile.ZipFile(self.out / "D1Reimagined-tester-0.1.0-TESTPIN.zip") as z:
+            sums = [line.split("  ", 1)[1] for line in z.read("SHA256SUMS.txt").decode().splitlines()]
+            self.assertIn("bin/pwsh/pwsh.exe", sums)
+            self.assertLessEqual(set(sums), set(z.namelist()))
+
     def test_dry_run_names_the_bundled_powershell(self):
         r = self.run_script("-DryRun")
         self.assertIn("bin/pwsh/", r.stdout)
@@ -188,14 +211,14 @@ class TesterRelease(unittest.TestCase):
         for mode in ("-DryRun", None):
             r = self.run_script(*([mode] if mode else []))
             self.assertNotEqual(r.returncode, 0, r.stdout)
-            self.assertIn("not the pinned PowerShell", r.stdout + r.stderr)
+            self.assertIn("not the pinned PowerShell", said(r))
         self.assertFalse(self.out.exists())
 
     def test_the_real_pin_refuses_a_synthetic_zip(self):
         self.real_pin = True
         r = self.run_script("-DryRun")
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("not the pinned PowerShell 7.", r.stdout + r.stderr)
+        self.assertIn("not the pinned PowerShell 7.", said(r))
         self.assertFalse(self.out.exists())
 
     def test_the_test_pin_needs_both_values(self):
@@ -204,7 +227,7 @@ class TesterRelease(unittest.TestCase):
                "-TestPinVersion", "9.9.9", "-DryRun"]
         r = subprocess.run(cmd, capture_output=True, text=True, env={**os.environ, "D1_RELEASE_TESTPIN": "1"})
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("go together", r.stdout + r.stderr)
+        self.assertIn("go together", said(r))
 
     def test_refuses_a_zip_without_its_licence_files(self):
         for missing in ("LICENSE.txt", "ThirdPartyNotices.txt", "pwsh.exe"):
@@ -213,14 +236,14 @@ class TesterRelease(unittest.TestCase):
                 self.make_pwsh_zip(files)   # the pin follows the zip, so only the layout check can refuse it
                 r = self.run_script()
                 self.assertNotEqual(r.returncode, 0, r.stdout)
-                self.assertIn(f"no {missing}", r.stdout + r.stderr)
+                self.assertIn(f"no {missing}", said(r))
                 self.assertFalse(self.out.exists())
 
     def test_refuses_a_missing_powershell_zip(self):
         self.pwsh_zip.unlink()
         r = self.run_script("-DryRun")
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("missing PowerShell zip", r.stdout + r.stderr)
+        self.assertIn("missing PowerShell zip", said(r))
 
     def test_the_bundled_files_are_exempt_from_the_name_rules_only(self):
         # Inside the pinned zip a file the rules would refuse elsewhere is allowed ...
@@ -239,14 +262,14 @@ class TesterRelease(unittest.TestCase):
         (self.srv / "d1-oracle.exe").unlink()
         r = self.run_script()
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("d1-oracle.exe", r.stdout + r.stderr)
+        self.assertIn("d1-oracle.exe", said(r))
         self.assertFalse(self.out.exists())
 
     def test_refuses_a_dirty_tree(self):
         (self.repo / "README.md").write_text("changed\n")
         r = self.run_script()
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("uncommitted", r.stdout + r.stderr)
+        self.assertIn("uncommitted", said(r))
         self.assertFalse(self.out.exists())
 
     def test_refuses_forbidden_files(self):
@@ -259,7 +282,7 @@ class TesterRelease(unittest.TestCase):
                 git(self.repo, "commit", "-q", "-m", f"add {bad}")
                 r = self.run_script("-DryRun")
                 self.assertNotEqual(r.returncode, 0, r.stdout)
-                self.assertIn(Path(bad).name, r.stdout + r.stderr)
+                self.assertIn(Path(bad).name, said(r))
                 git(self.repo, "rm", "-q", "-r", "-f", bad.split("/")[0])
                 git(self.repo, "commit", "-q", "-m", f"remove {bad}")
         self.assertEqual(self.run_script("-DryRun").returncode, 0)
@@ -271,8 +294,8 @@ class TesterRelease(unittest.TestCase):
         git(self.repo, "commit", "-q", "-m", "big")
         r = self.run_script("-DryRun", "-MaxFileMB", "1")
         self.assertNotEqual(r.returncode, 0)
-        self.assertIn("big.bin", r.stdout + r.stderr)
-        self.assertNotIn("eboot-atlas", r.stdout + r.stderr)
+        self.assertIn("big.bin", said(r))
+        self.assertNotIn("eboot-atlas", said(r))
 
     def test_emulator_folder_is_an_allow_list(self):
         (self.emu / "audio-tap").mkdir()
@@ -283,7 +306,7 @@ class TesterRelease(unittest.TestCase):
             (self.emu / f).write_text("x")
         for mode in ("-DryRun", None):
             r = self.run_script(*([mode] if mode else []))
-            out = r.stdout + r.stderr
+            out = said(r)
             self.assertNotEqual(r.returncode, 0, out)
             self.assertIn("unexpected file in the emulator folder", out)
             for f in ["shadPS4.exe.before-x", "DEPLOYED.txt", "config.json.default", "CMakeCache.txt", "audio-tap", "user"]:
@@ -303,7 +326,7 @@ class TesterRelease(unittest.TestCase):
             git(self.repo, "commit", "-q", "-m", bad)
             r = self.run_script("-DryRun")
             self.assertNotEqual(r.returncode, 0, bad)
-            self.assertIn(Path(bad).name, r.stdout + r.stderr)
+            self.assertIn(Path(bad).name, said(r))
             git(self.repo, "rm", "-q", "-f", bad)
             git(self.repo, "commit", "-q", "-m", "rm")
 

@@ -43,6 +43,7 @@
 
 #include "d1l/file_guard.h"
 #include "d1l/session.h"
+#include "d1l/session_track.h"
 #include "bug_report.h"
 #include "d1l/hosted.h"
 #include "destiny_settings.h"
@@ -80,6 +81,10 @@ struct App {
     ULONGLONG startedAt = 0;
     ULONGLONG startedFileTime = 0;                     // FILETIME of this start: an emulator outside the job must be newer
     std::vector<std::pair<DWORD, ULONGLONG>> adopted;  // shadPS4 processes outside the job taken as the session's (id, creation time)
+    // Every process started by this session's script, found by parentage, held by handle: includes the ones Windows took out of the
+    // job (a Store PowerShell's children). Ended by their handles when the session ends.
+    std::unique_ptr<d1l::SessionTracker> tracker;
+    DWORD scriptId = 0;
     bool gameSeen = false;
     int exitCode = 0;
     std::atomic<bool> checking{false};
@@ -367,7 +372,41 @@ void stopAdopted() {
     app.adopted.clear();
 }
 
+// Seeds the tracker with the script and every job member, then adds every process they (or an exited one of them) started.
+void trackSession() {
+    if (!app.tracker) return;
+    app.tracker->seed(app.scriptId);
+    for (const DWORD id : jobProcessIds()) app.tracker->seed(id);
+    app.tracker->grow();
+}
+
+std::wstring processList(const std::vector<d1l::TrackedProcess>& list) {
+    std::wstring text;
+    for (const auto& p : list) text += (text.empty() ? L"" : L", ") + p.name + L" (" + std::to_wstring(p.id) + L")";
+    return text;
+}
+
+// Ends the tracked processes that are outside the job, by their handles: servers and helpers first, then the emulator (it rewrites
+// config.json as it ends, so it gets its long wait). One event-log line says which they were.
+void stopOutsideJob() {
+    if (!app.tracker) return;
+    app.tracker->grow();
+    const auto isEmulator = [](const d1l::TrackedProcess& p) {
+        ProcInfo info;
+        return queryProcess(p.handle, info) && d1l::isSessionEmulator(false, info.path, emulatorExe(), info.created, app.startedFileTime);
+    };
+    std::vector<d1l::TrackedProcess> stopped, still;
+    app.tracker->stopOutside(app.job, isEmulator, 10000, stopped, still);
+    app.tracker->stopOutside(app.job, {}, 30000, stopped, still);  // what is left: the emulator
+    still.erase(std::remove_if(still.begin(), still.end(), [](const d1l::TrackedProcess& p) { return !d1l::SessionTracker::running(p); }), still.end());
+    if (!stopped.empty()) {
+        logEvent(std::to_wstring(stopped.size()) + L" process(es) of this session were outside the job and were stopped: " + processList(stopped));
+    }
+    if (!still.empty()) logEvent(L"could not be stopped: " + processList(still));
+}
+
 void stopEverything() {
+    trackSession();
     if (app.job) {
         TerminateJobObject(app.job, 1);
         // The emulator rewrites config.json as it ends: wait until every process is gone (10 s, then up to 20 s
@@ -380,10 +419,12 @@ void stopEverything() {
             }
             Sleep(50);
         }
+        stopOutsideJob();  // a child started while the job ended is found by its parent's handle
         CloseHandle(app.job);
         app.job = nullptr;
     }
     stopAdopted();
+    app.tracker.reset();  // closes the held handles; only now may an id be reused
     if (app.process) {
         CloseHandle(app.process);
         app.process = nullptr;
@@ -603,6 +644,13 @@ void launch() {
         CloseHandle(pi.hProcess);
         return giveUp(L"The start script could not be put in the job object, so it was not started (Windows error " + std::to_wstring(e) + L").");
     }
+    app.scriptId = pi.dwProcessId;
+    app.tracker = std::make_unique<d1l::SessionTracker>(GetCurrentProcessId(), app.startedFileTime,
+                                                       [](const std::wstring& name, DWORD id, DWORD error) {
+                                                           logEvent(L"a process of this session could not be opened to be tracked: " + name + L" (" +
+                                                                    std::to_wstring(id) + L"), Windows error " + std::to_wstring(error));
+                                                       });
+    app.tracker->seed(app.scriptId);  // before it runs: its children are found by this handle
     ResumeThread(pi.hThread);
     CloseHandle(pi.hThread);
     app.process = pi.hProcess;
@@ -800,10 +848,12 @@ void tick() {
     const bool scriptEnded = WaitForSingleObject(app.process, 0) == WAIT_OBJECT_0;
     const auto all = allProcesses();
     const auto inJob = jobProcessIds();
+    trackSession();
+    const auto tracked = [](DWORD id) { return app.tracker && app.tracker->isRunning(id); };  // started by the script, in the job or not
     std::vector<DWORD> emulators;
     for (const ProcessEntry& p : all) {
         if (_wcsicmp(p.name.c_str(), L"shadPS4.exe") != 0) continue;
-        if (std::find(inJob.begin(), inJob.end(), p.id) != inJob.end() || adoptOutsideJob(p.id)) emulators.push_back(p.id);
+        if (std::find(inJob.begin(), inJob.end(), p.id) != inJob.end() || tracked(p.id) || adoptOutsideJob(p.id)) emulators.push_back(p.id);
     }
     HWND game = gameWindow(emulators);
     if (game) {
@@ -831,9 +881,11 @@ void tick() {
     // (stopping it then would also lose its refusal message).
     bool bootAlive = false;
     for (const ProcessEntry& p : all) {
-        if (_wcsicmp(p.name.c_str(), L"pwsh.exe") == 0 && std::find(inJob.begin(), inJob.end(), p.id) != inJob.end()) bootAlive = true;
+        if (_wcsicmp(p.name.c_str(), L"pwsh.exe") == 0 && (std::find(inJob.begin(), inJob.end(), p.id) != inJob.end() || tracked(p.id))) bootAlive = true;
     }
-    const bool startFailed = !app.gameSeen && scriptEnded && inJob.size() <= 1 && emulators.empty() && !bootAlive;
+    // Processes of the session outside the job count like job members (none in the normal case).
+    const size_t outsideJob = app.tracker ? app.tracker->runningOutside(app.job).size() : 0;
+    const bool startFailed = !app.gameSeen && scriptEnded && inJob.size() <= 1 && outsideJob == 0 && emulators.empty() && !bootAlive;
     DWORD code = 0;
     if (scriptEnded) GetExitCodeProcess(app.process, &code);
     const bool scriptFailed = !app.gameSeen && scriptEnded && code != 0;
