@@ -12,8 +12,9 @@ before you start.
 ## What you need
 
 - Windows 10 or 11, 64-bit, with a GPU that runs Vulkan.
-- PowerShell 7.3 or newer. You do not have to install it first: if it is missing, the Setup window shows an
-  **Install PowerShell 7** button (see below). To install it yourself, run:
+- PowerShell 7: **included in the release** (`bin\pwsh`, the official portable build); there is nothing to install,
+  and nothing changes on your PC. If you run from the source tree instead, you need PowerShell 7.3 or newer: if it is
+  missing, the Setup window shows an **Install PowerShell 7** button (see below). To install it yourself, run:
 
   ```
   winget install --id Microsoft.PowerShell
