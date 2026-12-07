@@ -9,14 +9,20 @@
 //! a non-zero exit before the set is ready is a failure. The set is ready when
 //! `D1R_LAB_ADDR:443` accepts a TCP connection. `--stop-cmd` runs with the same environment; a
 //! launch process still alive after that is killed.
+//!
+//! Liveness: the hook may be a detached starter, so the relay cannot see the servers die. While a
+//! managed set runs (and only when there is a `--launch-cmd`), a watcher probes
+//! `D1R_LAB_ADDR:<ready_port>` and, once it has answered, `D1R_LAB_ADDR:<host_port>` by TCP connect.
+//! `check_failures` failed checks in a row (`check_gap` apart) end the tester's sessions with close
+//! code 4002, stop the set and free the slot. `acquire` checks a running set once as well.
 
-use crate::mux::Targets;
+use crate::mux::{End, Targets};
 use crate::ports::Allowlist;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::collections::HashMap;
 use std::net::IpAddr;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
 use tokio::process::{Child, Command};
 
@@ -38,6 +44,15 @@ pub struct SetConfig {
     pub busy_wait: Duration,
     /// When set, every readiness probe is preceded by an exposure check (see `check_exposure`).
     pub exposure: Option<(Arc<Allowlist>, IpAddr)>,
+    /// The activity host's port. It is only expected to answer once it has answered at least once
+    /// since the set started (see `Manager::check_set`).
+    pub host_port: u16,
+    /// How often a running set is checked (liveness, see the module docs).
+    pub check_interval: Duration,
+    /// Wait before re-checking after a failed check.
+    pub check_gap: Duration,
+    /// Failed checks in a row after which the set counts as dead.
+    pub check_failures: u32,
 }
 
 impl Default for SetConfig {
@@ -56,6 +71,10 @@ impl Default for SetConfig {
             target_port_offset: 0,
             busy_wait: Duration::from_secs(15),
             exposure: None,
+            host_port: 4110,
+            check_interval: Duration::from_secs(15),
+            check_gap: Duration::from_secs(3),
+            check_failures: 3,
         }
     }
 }
@@ -68,6 +87,33 @@ impl SetConfig {
         };
         Ok((f(&self.lab_template)?, f(&self.loop_template)?))
     }
+}
+
+/// How long a probe waits for a TCP connect.
+const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
+/// How long ending a tester's sessions is waited for.
+pub const END_WAIT: Duration = Duration::from_secs(10);
+
+/// What the set manager needs from the session registry: ending a tester's live sessions.
+pub trait SessionEnder: Send + Sync {
+    /// Ask every live session of `tester` except the one named `except` to end with `why`.
+    /// Returns how many such sessions exist.
+    fn end(&self, tester: &str, except: Option<&str>, why: End) -> usize;
+    /// How many sessions of `tester` other than `except` are still live.
+    fn live(&self, tester: &str, except: Option<&str>) -> usize;
+}
+
+/// End the sessions and wait (up to `END_WAIT`) until they are gone. Never call it holding a set's
+/// state lock: a session releasing its lease needs that lock to finish.
+pub async fn end_and_wait(e: &dyn SessionEnder, tester: &str, except: Option<&str>, why: End) -> usize {
+    let n = e.end(tester, except, why);
+    if n > 0 {
+        let deadline = tokio::time::Instant::now() + END_WAIT;
+        while e.live(tester, except) > 0 && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+    n
 }
 
 /// How the server obtains a set for a tester.
@@ -105,6 +151,15 @@ impl Sets {
                 let m = m.clone();
                 tokio::spawn(async move { m.acquire(&tester, &session, &set_session).await })
             }
+        }
+    }
+
+    /// Stop the tester's set (if any) and free its slot; true when a set was stopped. The caller has
+    /// ended the tester's sessions first.
+    pub async fn stop_tester(&self, tester: &str) -> bool {
+        match self {
+            Sets::Static { .. } => false,
+            Sets::Managed(m) => m.stop_tester(tester).await,
         }
     }
 
@@ -172,6 +227,10 @@ struct RunState {
     dead: bool,
     refs: usize,
     gen: u64,
+    /// Counts starts of this slot's set; a watcher only acts on the start it was spawned for.
+    start_gen: u64,
+    /// The activity host has answered since this start.
+    host_seen: bool,
     env: Vec<(String, String)>,
     child: Option<Child>,
     /// The session name the running set was started for (D1R_SESSION).
@@ -194,6 +253,7 @@ pub struct Manager {
     pub(crate) stopping: AtomicBool,
     cfg: SetConfig,
     inner: Mutex<Inner>,
+    ender: OnceLock<Arc<dyn SessionEnder>>,
 }
 
 // `raw_arg` exists only on Windows, so each platform gets its own function (a runtime `cfg!` branch
@@ -216,7 +276,7 @@ impl Manager {
     pub fn new(cfg: SetConfig) -> Result<Arc<Manager>, String> {
         cfg.addrs(1)?; // validate the templates up front
         let used = vec![false; cfg.max_sets];
-        Ok(Arc::new(Manager { stopping: AtomicBool::new(false), cfg, inner: Mutex::new(Inner { by_tester: HashMap::new(), used }) }))
+        Ok(Arc::new(Manager { stopping: AtomicBool::new(false), cfg, inner: Mutex::new(Inner { by_tester: HashMap::new(), used }), ender: OnceLock::new() }))
     }
 
     fn remove(&self, ts: &Arc<TesterSet>) {
@@ -258,6 +318,8 @@ impl Manager {
                             dead: false,
                             refs: 0,
                             gen: 0,
+                            start_gen: 0,
+                            host_seen: false,
                             env: Vec::new(),
                             child: None,
                             set_session: String::new(),
@@ -287,6 +349,46 @@ impl Manager {
                 }
             }
             let (lab, lp) = ts.addrs;
+            // A detached starter exits 0, so the servers can die unnoticed: probe the set.
+            if st.running && st.set_session == set_session && self.cfg.launch_cmd.is_some() {
+                let start = st.start_gen;
+                let mut failed = match self.check_set(lab, st.host_seen).await {
+                    Ok(seen) => {
+                        st.host_seen = seen;
+                        None
+                    }
+                    Err(port) => Some(port),
+                };
+                if failed.is_some() && st.refs > 0 {
+                    // sessions are open: one more look after the gap before ending them
+                    drop(st);
+                    tokio::time::sleep(self.cfg.check_gap).await;
+                    st = ts.state.lock().await;
+                    if st.dead || !st.running || st.start_gen != start {
+                        continue;
+                    }
+                    failed = match self.check_set(lab, st.host_seen).await {
+                        Ok(seen) => {
+                            st.host_seen = seen;
+                            None
+                        }
+                        Err(port) => Some(port),
+                    };
+                }
+                if let Some(port) = failed {
+                    tracing::warn!(tester = %ts.tester, port, "server set not answering; restarting set");
+                    if st.refs > 0 {
+                        drop(st);
+                        self.end_sessions(&ts.tester, Some(session), End::Dead).await;
+                        st = ts.state.lock().await;
+                        if st.dead || st.start_gen != start {
+                            continue; // someone else already dealt with it
+                        }
+                    }
+                    self.stop_locked(&ts, &mut st).await;
+                    continue;
+                }
+            }
             if st.running && st.set_session != set_session {
                 // the tester switched session: the old set goes, a new one starts in the same slot
                 if st.refs > 0 {
@@ -326,7 +428,14 @@ impl Manager {
                 st.set_session = set_session.to_string();
                 tracing::info!(tester = %ts.tester, slot = ts.slot, "starting server set");
                 match self.start(&mut st, lab).await {
-                    Ok(()) => st.running = true,
+                    Ok(()) => {
+                        st.running = true;
+                        st.start_gen += 1;
+                        st.host_seen = false;
+                        if self.cfg.launch_cmd.is_some() {
+                            tokio::spawn(self.clone().watch(ts.clone(), st.start_gen));
+                        }
+                    }
                     Err(e) => {
                         tracing::warn!(tester = %ts.tester, "server set failed to start: {e}");
                         self.stop_locked(&ts, &mut st).await;
@@ -342,6 +451,108 @@ impl Manager {
                 release: Some((self.clone(), ts.clone())),
             });
         }
+    }
+
+    /// Where the registry that can end sessions is plugged in (done by `ServerState::new`).
+    pub fn set_ender(&self, e: Arc<dyn SessionEnder>) {
+        let _ = self.ender.set(e);
+    }
+
+    async fn end_sessions(&self, tester: &str, except: Option<&str>, why: End) -> usize {
+        match self.ender.get() {
+            Some(e) => end_and_wait(e.as_ref(), tester, except, why).await,
+            None => 0,
+        }
+    }
+
+    /// One liveness check: the ready port must answer; the host port must answer once it has been
+    /// seen. Ok carries the new "seen"; Err the port that failed.
+    async fn check_set(&self, lab: IpAddr, seen: bool) -> Result<bool, u16> {
+        let up = |port: u16| async move {
+            matches!(
+                tokio::time::timeout(PROBE_TIMEOUT, tokio::net::TcpStream::connect((lab, port))).await,
+                Ok(Ok(_))
+            )
+        };
+        if !up(self.cfg.ready_port).await {
+            return Err(self.cfg.ready_port);
+        }
+        let host = up(self.cfg.host_port).await;
+        if seen && !host {
+            return Err(self.cfg.host_port);
+        }
+        Ok(seen || host)
+    }
+
+    /// The host-seen flag, if the start `gen` is still the running one.
+    async fn current(&self, ts: &Arc<TesterSet>, gen: u64) -> Option<bool> {
+        let st = ts.state.lock().await;
+        (!st.dead && st.running && st.start_gen == gen).then_some(st.host_seen)
+    }
+
+    /// Watches one start of a set; ends when that start is gone. The lock is held only to read or
+    /// change the state, never while probing or while sessions end.
+    async fn watch(self: Arc<Self>, ts: Arc<TesterSet>, gen: u64) {
+        let lab = ts.addrs.0;
+        let limit = self.cfg.check_failures.max(1);
+        loop {
+            tokio::time::sleep(self.cfg.check_interval).await;
+            let Some(mut seen) = self.current(&ts, gen).await else { return };
+            let mut fails = 0;
+            let mut port = 0;
+            loop {
+                match self.check_set(lab, seen).await {
+                    Ok(s) => {
+                        seen = s;
+                        fails = 0;
+                        break;
+                    }
+                    Err(p) => {
+                        fails += 1;
+                        port = p;
+                        if fails >= limit {
+                            break;
+                        }
+                        tokio::time::sleep(self.cfg.check_gap).await;
+                        // keep our own `seen`: it is what this start showed us
+                        if self.current(&ts, gen).await.is_none() {
+                            return;
+                        }
+                    }
+                }
+            }
+            if fails == 0 {
+                let mut st = ts.state.lock().await;
+                if st.dead || !st.running || st.start_gen != gen {
+                    return;
+                }
+                st.host_seen = seen;
+                continue;
+            }
+            tracing::warn!(tester = %ts.tester, port, "server set stopped answering; stopping it");
+            self.end_sessions(&ts.tester, None, End::Dead).await;
+            let mut st = ts.state.lock().await;
+            if !st.dead && st.running && st.start_gen == gen {
+                self.stop_locked(&ts, &mut st).await;
+            }
+        }
+    }
+
+    /// Stop the tester's set and free its slot (staff end). True when a set was stopped.
+    pub async fn stop_tester(&self, tester: &str) -> bool {
+        let ts = self.inner.lock().unwrap().by_tester.get(tester).cloned();
+        let Some(ts) = ts else { return false };
+        let mut st = ts.state.lock().await;
+        if st.dead {
+            return false;
+        }
+        if st.running {
+            self.stop_locked(&ts, &mut st).await;
+        } else {
+            st.dead = true;
+            self.remove(&ts);
+        }
+        true
     }
 
     async fn start(&self, st: &mut RunState, lab: IpAddr) -> Result<(), String> {
