@@ -34,11 +34,47 @@ before you start.
   If the update folder has another name, the Game info check fails and names the exact rename; the **Rename update folder**
   button (or `d1-tester-setup.ps1 -RenameUpdate`) renames it to `<base folder name>-UPDATE` beside the base. Nothing is
   renamed unless you press it (or run Set up everything, which presses it once).
-- Plenty of free disk space: the dump, plus the prepared game data the Setup window writes.
-- Administrator rights, once, for the network setup. Windows asks you with its own permission prompt (UAC); the
-  launcher never asks a second time in the same run.
+- A tester key from our Discord: type `/tester-key` there. You paste it into the launcher once.
+- Only for "This PC" (the section after this one): plenty of free disk space for the prepared game data, and administrator
+  rights, once, for the network setup. Windows asks you with its own permission prompt (UAC); the launcher never asks a
+  second time in the same run.
 
 ## Step by step
+
+By default the game connects to our servers over the internet. There is no network setup, no game-data preparation, no
+PowerShell to install and no settings file to edit. (Playing on your own PC's servers is the separate section "Playing on
+This PC" below.)
+
+1. Download `D1Reimagined-tester-<version>.zip` from the GitHub release and unzip it to a folder with a short path, on a
+   normal drive (not a network or WSL path). `RELEASE.txt` inside lists the exact source and emulator commits and a SHA-256
+   for every program. `SHA256SUMS.txt` lets you check them.
+2. Run `Destiny.exe`. The home screen shows **Play** when your game and your key are already fine. The first time, the Setup
+   window opens by itself ("Let's get your game ready") and shows three steps: **Find your game**, **Your tester key** and
+   **Check everything**.
+3. **Find your game.** Press **Set up everything**: Destiny looks for your dump (see "Finding your dump" below). One
+   supported dump is filled in for you. If several are found, pick one from **Games found** (**Use this**). If it finds none,
+   press **Browse...** and choose the dump folder yourself.
+4. **Your tester key.** In Discord, type `/tester-key` in our server and copy the key it gives you. In Setup, press **Paste**
+   (or click the box and press Ctrl+V). Spaces, quotes and capital letters do not matter. A text that is not a key is refused at
+   once, and nothing is sent. The key is kept on this PC, for your Windows user only, and shown with all but its last four
+   characters hidden; **Change key** replaces it (also in **Settings**, on the **Servers** tab). Never post your key.
+5. **Check everything.** Setup lists the checks it ran (the list can differ between releases; each row says what it found), and
+   the count includes your key. When all pass, Setup shows "Everything is ready. Taking you to Play..." and opens the home
+   screen with **Play** selected.
+6. Press **Play** on **Orbit** or **Mission 1**. Destiny asks our servers for a place (**Cancel** goes back to the home
+   screen), then starts the game. If the servers are full it says so and tries again every 30 seconds until you press
+   **Cancel**. If your key is new, it waits up to three minutes for the servers to learn it, then asks you to check the key. If
+   our servers refuse your key, are paused, or you are offline, a message says so in plain words. Leave the launcher open while
+   you play. Close the game, then the launcher, when you are done.
+
+**Settings** (the gear at the top right, or **Options**) has four tabs: Display, Controls, Keys and **Servers**. On Servers you
+choose **Our servers (recommended)** or **This PC**, and change your key. **Save** keeps your changes and **Cancel** leaves
+without saving.
+
+## Playing on This PC
+
+Choose **This PC** under Settings, Servers, to run the game's servers on your own PC instead of using ours. It needs the
+one-time network setup (below) and prepared game data. Everything in this section only applies then.
 
 1. Download `D1Reimagined-tester-<version>.zip` from the GitHub release and unzip it to a folder with a
    short path, on a normal drive (not a network or WSL path). `RELEASE.txt` inside lists the exact source
@@ -94,7 +130,7 @@ before you start.
    the emulator for you, so the title screen never reaches a host that is not up yet. Leave the launcher open
    while you play. Close the game, then the launcher, when you are done.
 
-**Settings** (the gear at the top right, or **Options**) is a screen inside the launcher with three tabs: Display,
+**Settings** (the gear at the top right, or **Options**) is a screen inside the launcher; besides Servers it has three tabs: Display,
 Controls and Keys. **Save** keeps your changes and **Cancel** leaves without saving.
 
 ## What the network setup changes

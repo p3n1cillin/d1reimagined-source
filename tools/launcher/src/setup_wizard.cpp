@@ -58,6 +58,7 @@ struct JobState {
     std::wstring warning;   // shown with the result, does not stop the job (low disk space)
     std::vector<d1l::CheckResult> checks;
     unsigned long exitCode = 1;
+    std::string servers;  // "hosted" or "local" from the check output's first line, "" when the script printed none
     std::wstring note;  // a problem that stopped the job (script missing, UAC declined...)
     bool networkLeftRunning = false;  // the elevated network setup outlived the wait
     Summary::Problem problem = Summary::Problem::None;
@@ -143,6 +144,7 @@ void recordLast(const JobState& j) {
     last.have = j.problem == Summary::Problem::None || j.problem == Summary::Problem::ScriptMissing;
     last.checks = j.checks;
     last.exitCode = j.exitCode;
+    if (!j.servers.empty() && j.problem == Summary::Problem::None) g_hosted = j.servers == "hosted";  // the script's own answer (rule E)
 }
 
 struct CheckingScope {  // counts the running checks for the "Checking" state of the home status
@@ -356,6 +358,7 @@ void workCheck(JobState& j) {
     }
     j.exitCode = code;
     j.checks = d1l::parseCheckOutput(out);
+    j.servers = d1l::serversFromCheckOutput(out);
     if (j.checks.empty()) {
         j.note = L"The setup script printed no check results.\n" + widen(d1l::lastLines(out, 8));
         j.problem = Summary::Problem::NoResults;
@@ -896,6 +899,10 @@ void onWorkerDone() {
     // The rename script moved the saved game folder from the update folder to the base (paths.json); show that, so the next save keeps it.
     if (j.job == Job::RenameUpdate && j.note.empty()) loadBoxes();
     w.checks = j.checks;
+    if (!j.servers.empty()) {
+        w.hosted = j.servers == "hosted";
+        if (w.hosted && !w.keySaved) w.keyEditing = true;
+    }
     w.view = View::Checks;
     if (!j.warning.empty()) w.message += std::string(w.message.empty() ? "" : "\n") + narrow(j.warning);
     if (j.networkLeftRunning) w.networkLeftRunning = true;

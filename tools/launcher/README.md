@@ -26,7 +26,40 @@ does this folder.
   then under `%ProgramFiles%\PowerShell\7`, as before. The pure part is `include/d1l/pwsh_path.h`.
 - To build it: the Visual Studio (or Build Tools) C++ workload. Nothing else is installed.
 
-## First run (tester release)
+## First run on the hosted servers (the tester release's default)
+
+In tester mode the game plays on the project's hosted servers (the VPS) unless `launcher.env` says `D1_SERVERS=local`
+(`d1l::serversFor`, `include/d1l/hosted.h`; a developer checkout is local unless `D1_SERVERS=hosted`). A new tester needs
+no network setup, no game-data preparation and no PowerShell install (`bin\pwsh` comes with the release):
+
+1. Unzip, run `Destiny.exe`. **Setup** opens by itself only when something is missing. It shows three steps, **Find your
+   game**, **Your tester key** and **Check everything**. With the game found and a key saved it does not open, and the home
+   screen opens on **Play**.
+2. **Your tester key**: paste the key from `/tester-key` in the Discord (**Paste**, or Ctrl+V into the box; the box hides what
+   is typed). The text is trimmed of blanks and quotes, lower case is accepted and raised (`d1t_` stays), and a text that is
+   not shaped like a key (`d1t_` and 32 characters of 0-9, A-Z without I, L, O, U) is refused at once with a plain sentence and
+   no request (`d1l::parseTesterKey`). A kept key is replaced atomically in `%LOCALAPPDATA%\d1reimagined\tester-key.txt` (one
+   line, UTF-8, readable by this Windows user only) and shown with all but its last four characters hidden, with **Change key**.
+   **Open Discord** opens `https://d1reimagined.com/discord`. The key is never logged, shown in full after saving, put in a report
+   (it is in the report redaction), on a command line or in the environment.
+3. The checks are the list `d1-tester-setup.ps1 -Json` returns (first line `{"servers":"hosted"}`; without it the mode is the
+   launcher's own rule). Nothing else is listed or offered: **Prepare data** and **Set up network** appear only when the list has
+   a `manifest`/`eboot_elf` or `network` check (an older emulator), and an id the launcher does not know is shown as a plain row
+   (`relay` is "Server connection program"). Counts such as "9 of 9 checks" are the number of checks returned plus one for the key.
+4. **Play** asks `GET https://d1reimagined.com/api/tester/relay` (`Authorization: Bearer <key>`; `src/hosted_win.cpp`, WinHTTP
+   with TLS checks, no redirects, the answer read up to 16 KB, off the UI thread; **Cancel** returns to Home). `relay_url` is taken
+   only when it starts with `wss://`, is at most 512 characters and has no blanks, quotes or control characters. It is handed to
+   `Start-D1Session.ps1` as `D1_LAUNCHER_RELAY_URL` in that child's environment block alone (and to the preflight's `-DryRun`), kept in
+   memory for the retries, never in this process' environment, a file, a log or a report (`d1_hosted::childEnvironment`). 401 and
+   403 show the server's `message` (untrusted: cleaned and cut at 200 characters) with **Enter key**; 429 and 503 show it, with
+   Retry-After in minutes for 429; no connection says "Can't reach d1reimagined.com. Check your internet connection and try again."
+5. Exit code 75 (servers full): the Starting screen counts down from 30 s and starts the script again with the same address, until
+   Cancel. Exit code 76 (a new key the VPS has not learned): every 15 s for at most 3 minutes, then the key dialog. Neither is a
+   crash: no error dialog and no crash-report offer (`d1l::nextRetry`). Cancel during a countdown returns to Home at once.
+6. **Settings > Servers** (tester release): "Our servers (recommended)" or "This PC", written as `D1_SERVERS` in `launcher.env`;
+   "This PC" needs the one-time network setup and prepared game data (the steps below). The tab also has **Change key**.
+
+## First run on this PC's own servers (local mode)
 
 The tester release is a zip whose root is a snapshot of this repository with `Destiny.exe` at the root, plus
 `bin\shadPS4\shadPS4.exe` and `bin\servers\*.exe` (our prebuilt binaries). When `bin\shadPS4\shadPS4.exe` sits next
@@ -218,7 +251,7 @@ The emulator's folder is where `tools/ps4_setup/D1Paths.ps1 ShadPS4` puts it. Th
 
 ## Hosted servers
 
-By default every session starts the game's servers on this PC. With `D1_SERVERS=hosted` in `launcher.env` it starts the
+Outside a tester release every session starts the game's servers on this PC (a tester release plays on the hosted servers by default, see above). With `D1_SERVERS=hosted` in `launcher.env` it starts the
 local `d1-relay client` instead (`bin/servers/d1-relay.exe` in the release), which carries the game's traffic to the hosted
 servers; the emulator side is the same (the D1 Lab adapter, the hosts redirects, the firewall scope, the emulator config).
 No `shadnet-server`, `d1-responder`, `d1-activity-host`, script host or `d1-oracle` is started.
@@ -293,4 +326,5 @@ keeps a line for it, for a settings value that was ignored, and for a restore th
 | `Start-D1Session.ps1` | chooses and runs the lab scripts for a session (`-DryRun` prints, starts nothing) |
 | `src/file_guard.cpp` | the session's changes to the emulator's files, and their restore |
 | `session-base.env`, `session-tower.env` | the launch profiles of the orbit and Tower sessions |
-| `build.ps1`, `CMakeLists.txt`, `tests/` | the build and its tests (`launcher_tests`, `guard_tests`, `setup_tests`, `report_tests`, `upload_tests`) |
+| `build.ps1`, `CMakeLists.txt`, `tests/` | the build and its tests (`launcher_tests`, `guard_tests`, `setup_tests`, `report_tests`, `upload_tests`, `hosted_tests`) |
+| `include/d1l/hosted.h`, `src/hosted.cpp`, `src/hosted_win.cpp` | the hosted servers: the mode rule, the tester key, the address request and its answer parser, the 75 and 76 retries, the child environment block (portable core, tested by `hosted_tests`) and the Windows side (key file, WinHTTP) |
