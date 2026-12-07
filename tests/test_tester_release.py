@@ -65,11 +65,50 @@ class TesterRelease(unittest.TestCase):
         """The pin is swapped for the synthetic zip's hash; the tests of the real pin set real_pin instead."""
         return [] if getattr(self, "real_pin", False) else ["-TestPinVersion", "9.9.9", "-TestPinSha256", self.pin]
 
+    def script_env(self):
+        """Only the tests of a swapped pin set D1_RELEASE_TESTPIN; a real pinned run never has it."""
+        env = {k: v for k, v in os.environ.items() if k != "D1_RELEASE_TESTPIN"}
+        if not getattr(self, "real_pin", False):
+            env["D1_RELEASE_TESTPIN"] = "1"
+        return env
+
+    def test_a_swapped_pin_is_refused_without_the_environment_variable(self):
+        cmd = [PWSH, "-NoProfile", "-File", str(SCRIPT), "-Version", "0.1.0", "-Repo", str(self.repo), "-LauncherExe", str(self.launcher),
+               "-EmulatorDir", str(self.emu), "-ServerDir", str(self.srv), "-ForkCommit", "abc1234", "-Out", str(self.out),
+               "-PwshZip", str(self.pwsh_zip), *self.pin_args()]
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=300, env={k: v for k, v in os.environ.items() if k != "D1_RELEASE_TESTPIN"})
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("D1_RELEASE_TESTPIN", r.stdout + r.stderr)
+        self.assertFalse(self.out.exists())
+
+    def test_a_swapped_pin_is_marked_everywhere(self):
+        r = self.run_script()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn("WARNING: TEST PIN, NOT A RELEASE", r.stdout)
+        zpath = self.out / "D1Reimagined-tester-0.1.0-TESTPIN.zip"
+        self.assertTrue(zpath.is_file())
+        with zipfile.ZipFile(zpath) as z:
+            lines = z.read("RELEASE.txt").decode().splitlines()
+        self.assertIn("TEST PIN, NOT A RELEASE", "\n".join(lines[:3]))
+
+    def test_the_zip_is_copied_once_and_the_copy_is_cleaned_up(self):
+        import glob
+        pattern = os.path.join(tempfile.gettempdir(), "d1-pwsh-*.zip")
+        before = set(glob.glob(pattern))
+        self.assertEqual(self.run_script().returncode, 0)
+        self.assertEqual(self.run_script("-DryRun").returncode, 0)
+        self.pwsh_files["pwsh.exe"] = b"tampered"
+        pin = self.pin
+        self.make_pwsh_zip(self.pwsh_files)
+        self.pin = pin
+        self.assertNotEqual(self.run_script().returncode, 0)
+        self.assertEqual(set(glob.glob(pattern)), before)
+
     def run_script(self, *extra, version="0.1.0"):
         cmd = [PWSH, "-NoProfile", "-File", str(SCRIPT), "-Version", version, "-Repo", str(self.repo),
                "-LauncherExe", str(self.launcher), "-EmulatorDir", str(self.emu), "-ServerDir", str(self.srv),
                "-ForkCommit", "abc1234def", "-Out", str(self.out), "-PwshZip", str(self.pwsh_zip), *self.pin_args(), *extra]
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+        return subprocess.run(cmd, capture_output=True, text=True, timeout=300, env=self.script_env())
 
     def test_dry_run_lists_and_writes_nothing(self):
         r = self.run_script("-DryRun")
@@ -82,7 +121,7 @@ class TesterRelease(unittest.TestCase):
     def test_builds_the_pinned_layout(self):
         r = self.run_script()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        zpath = self.out / "D1Reimagined-tester-0.1.0.zip"
+        zpath = self.out / "D1Reimagined-tester-0.1.0-TESTPIN.zip"
         self.assertTrue(zpath.is_file(), r.stdout)
         self.assertIn(hashlib.sha256(zpath.read_bytes()).hexdigest(), r.stdout)
         self.assertEqual([p.name for p in self.out.iterdir()], [zpath.name], "staging was not cleaned up")
@@ -130,6 +169,14 @@ class TesterRelease(unittest.TestCase):
         r = self.run_script("-DryRun")
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("hash verified", r.stdout)
+        # A normal pinned build carries no test marker anywhere.
+        r = self.run_script()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertNotIn("TEST PIN", r.stdout)
+        zpath = self.out / "D1Reimagined-tester-0.1.0.zip"
+        self.assertTrue(zpath.is_file())
+        with zipfile.ZipFile(zpath) as z:
+            self.assertNotIn("TEST PIN", z.read("RELEASE.txt").decode())
 
     def test_refuses_a_zip_with_a_different_hash(self):
         # A zip that is not the pinned one is refused, with or without a licence file, before anything is written.
@@ -155,7 +202,7 @@ class TesterRelease(unittest.TestCase):
         cmd = [PWSH, "-NoProfile", "-File", str(SCRIPT), "-Version", "0.1.0", "-Repo", str(self.repo), "-LauncherExe", str(self.launcher),
                "-EmulatorDir", str(self.emu), "-ServerDir", str(self.srv), "-ForkCommit", "abc1234", "-PwshZip", str(self.pwsh_zip),
                "-TestPinVersion", "9.9.9", "-DryRun"]
-        r = subprocess.run(cmd, capture_output=True, text=True)
+        r = subprocess.run(cmd, capture_output=True, text=True, env={**os.environ, "D1_RELEASE_TESTPIN": "1"})
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("go together", r.stdout + r.stderr)
 
@@ -181,7 +228,7 @@ class TesterRelease(unittest.TestCase):
         self.make_pwsh_zip(self.pwsh_files)
         r = self.run_script()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        with zipfile.ZipFile(self.out / "D1Reimagined-tester-0.1.0.zip") as z:
+        with zipfile.ZipFile(self.out / "D1Reimagined-tester-0.1.0-TESTPIN.zip") as z:
             self.assertIn("bin/pwsh/Modules/x/cert.pfx", z.namelist())
         # ... while the same name in the emulator folder or the repository is still refused.
         shutil.rmtree(self.out)
@@ -266,7 +313,7 @@ class TesterRelease(unittest.TestCase):
         git(self.repo, "commit", "-q", "-m", "later")
         r = self.run_script("-Commit", self.sha)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        with zipfile.ZipFile(self.out / "D1Reimagined-tester-0.1.0.zip") as z:
+        with zipfile.ZipFile(self.out / "D1Reimagined-tester-0.1.0-TESTPIN.zip") as z:
             self.assertNotIn("later.txt", z.namelist())
             self.assertIn(f"Source commit (d1reimagined-source): {self.sha}", z.read("RELEASE.txt").decode())
 
