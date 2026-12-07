@@ -96,6 +96,17 @@ class WindowsSide(unittest.TestCase):
         # it joins the same sources as every other log, so the same tail limit and redaction apply
         self.assertLess(self.src.index('sources.push_back({d1l::kLiveEmulatorLogName'), self.src.index('readTail(path, kPerFile)'))
 
+    def test_a_previous_runs_relay_session_is_not_sent_as_the_current_one(self):
+        upload = (LAUNCHER / 'src' / 'report_upload.cpp').read_text(encoding='utf-8')
+        self.assertIn('chooseRelaySession(fromPrevious', upload)
+        self.assertIn('chooseRelaySession(fromPrevious', self.src)   # the note in report.txt
+
+    def test_adopted_emulators_are_rechecked_and_a_failed_stop_is_logged(self):
+        main = (LAUNCHER / 'src' / 'destiny_main.cpp').read_text(encoding='utf-8')
+        self.assertIn('it->second == info.created', main)          # an adopted id counts only while it is the same process
+        self.assertIn('could not be stopped', main)
+        self.assertIn('ERROR_INVALID_PARAMETER', main)             # a process that is gone is not a failure
+
     def test_an_emulator_outside_the_job_is_adopted_only_by_path_and_start_time(self):
         main = (LAUNCHER / 'src' / 'destiny_main.cpp').read_text(encoding='utf-8')
         self.assertIn('isSessionEmulator(', main)

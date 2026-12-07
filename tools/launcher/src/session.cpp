@@ -116,6 +116,14 @@ std::string runFolderNote(bool fromPrevious) {
                         : "the run folder comes from the latest start log (destiny-launcher.log)";
 }
 
+RelayChoice chooseRelaySession(bool fromPrevious, std::string_view sessionOfRun) {
+    RelayChoice c;
+    if (sessionOfRun.empty()) return c;
+    if (fromPrevious) c.note = "relay session of the previous run (not the latest start): " + std::string(sessionOfRun);
+    else c.meta = std::string(sessionOfRun);
+    return c;
+}
+
 bool keepAsPreviousLog(std::string_view log) { return !runFolderFromLog(log).empty(); }
 
 const std::vector<std::string>& relaySessionFiles() {

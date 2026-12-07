@@ -175,9 +175,10 @@ The log is `%LOCALAPPDATA%\d1reimagined\destiny-launcher.log`; the lab's own run
 Before a start truncates the log, the previous one is kept as `destiny-launcher.prev.log` when it named a run folder (one
 generation; a start that got nowhere does not push it out). The bug report takes the run folder from the current log, else from
 the previous one, says which in `report.txt`, and includes both logs. Every session script says its run folder as soon as it
-is known (`run folder: <path> (manifest.json ...`: the report reads up to ` (manifest.json`); mission1 says its staging folder
-first and the contained boot's own folder once it exists, the last line wins. `relay-session.txt` is read beside the logs or in
-`boot\`. While the run has no `emulator.log` (the boot copies it when it ends), the report adds the tail of
+is known (`run folder: <path> (manifest.json ...`: the report reads up to ` (manifest.json`); mission1 says the contained
+boot's own folder once it exists (not earlier: a start that fails in its first seconds names no run, so it does not replace the
+previous run's log). `relay-session.txt` is read beside the logs or in `boot\`; the report's relay_session comes only from the
+current log's run, and one found through the previous log is named in `report.txt` as the previous run's. While the run has no `emulator.log` (the boot copies it when it ends), the report adds the tail of
 `<emulator folder>\user\log\shad_log.txt` as `emulator/shad_log.txt`, only from the emulator folder the launcher resolved (a link
 is never followed; unknown folder: left out, with a note). A shadPS4.exe outside the session's job is taken as the session's only
 when its full path is the configured emulator's and it started after the session did; it is then ended with the session (path

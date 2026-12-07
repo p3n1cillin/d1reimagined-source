@@ -307,14 +307,17 @@ std::wstring emulatorExe() { return app.emulatorDir.empty() ? std::wstring() : a
 // A shadPS4.exe outside the session's job that is this session's emulator by path and start time (d1l::isSessionEmulator). The
 // process is adopted (kept with its creation time) so that stopEverything can stop exactly it.
 bool adoptOutsideJob(DWORD pid) {
-    for (const auto& a : app.adopted) {
-        if (a.first == pid) return true;
-    }
     HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
-    if (!h) return false;
     ProcInfo info;
-    const bool ok = queryProcess(h, info) && d1l::isSessionEmulator(false, info.path, emulatorExe(), info.created, app.startedFileTime);
-    CloseHandle(h);
+    const bool ok = h && queryProcess(h, info) && d1l::isSessionEmulator(false, info.path, emulatorExe(), info.created, app.startedFileTime);
+    if (h) CloseHandle(h);
+    // An id already adopted counts only while it is still the same process (same creation time): a reused id is dropped.
+    for (auto it = app.adopted.begin(); it != app.adopted.end(); ++it) {
+        if (it->first != pid) continue;
+        if (ok && it->second == info.created) return true;
+        app.adopted.erase(it);
+        break;
+    }
     if (!ok) return false;
     app.adopted.push_back({pid, info.created});
     logEvent(L"the emulator (process " + std::to_wstring(pid) + L") was not in the session's job; recognised by its path and start time");
@@ -325,7 +328,15 @@ bool adoptOutsideJob(DWORD pid) {
 void stopAdopted() {
     for (const auto& a : app.adopted) {
         HANDLE h = OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, a.first);
-        if (!h) continue;
+        if (!h) {
+            // ERROR_INVALID_PARAMETER: the process is gone (nothing to stop). Anything else: it may still run.
+            const DWORD e = GetLastError();
+            if (e != ERROR_INVALID_PARAMETER) {
+                logEvent(L"the emulator (process " + std::to_wstring(a.first) + L") could not be stopped (Windows error " + std::to_wstring(e) +
+                         L"); the settings files may be overwritten when it closes");
+            }
+            continue;
+        }
         ProcInfo info;
         if (queryProcess(h, info) && info.created == a.second &&
             d1l::isSessionEmulator(false, info.path, emulatorExe(), info.created, app.startedFileTime)) {

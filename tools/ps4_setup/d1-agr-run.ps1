@@ -59,11 +59,10 @@ New-Item -ItemType Directory -Force $D | Out-Null
 $LaunchLog = "$D\launcher.log"
 Set-Content -LiteralPath $LaunchLog -Value "launch $(Get-Date -Format o) $Name"
 function Say($m) { $m; Add-Content -LiteralPath $LaunchLog -Value $m }
-# The launcher's bug report finds a run through the last "run folder: <path> (manifest.json..." line of its start log (the
-# paren text is only for people; the report reads up to " (manifest.json"). Said now, so a run that fails or is stopped early
-# is still found. This folder holds launcher.log; the servers', relay's and emulator's logs are in the contained boot's own
-# folder, said again as soon as it exists (Publish-BootFolder); the last line wins.
-Say "run folder: $D (manifest.json is not written here; launcher.log of this start)"
+# The launcher's bug report finds a run through a "run folder: <path> (manifest.json..." line of its start log (the paren text is
+# only for people; the report reads up to " (manifest.json"). It is said by Publish-BootFolder once the contained boot's own
+# folder exists (the servers', relay's and emulator's logs are there), not before: a start that fails in its first seconds names
+# no run, so the launcher keeps the log of the run before it as destiny-launcher.prev.log.
 $L = Get-D1Path ShadPS4 'user\log\shad_log.txt'
 $pad = (Join-Path $PSScriptRoot 'd1-pad.ps1')
 # Prebuilt servers (D1_SERVER_BIN, tester mode) run from that folder (d1-lab-served.ps1 passes it on); else the workspace's build.
@@ -160,6 +159,7 @@ function WaitForHost($seconds) {
     return $false
 }
 Start-Sleep 20
+Publish-BootFolder   # the boot's folder usually exists by now; the waits below ask again
 if (-not (WaitFor "Entering state 'bootflow:start'" 300)) { exit 2 }
 # A cold host can finish its codec setup after the client reaches the title screen.
 # Starting the activity first produces Currant and leaves an error dialog waiting for input.
