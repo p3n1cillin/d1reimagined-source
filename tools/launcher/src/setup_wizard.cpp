@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "bug_report.h"
+#include "report_upload.h"
 #include "ui_controls.h"
 #include "d1l/json.h"
 #include "d1l/setup.h"
@@ -683,6 +684,16 @@ void bugReport(HWND, const std::wstring& root) {
                                  L"%USERPROFILE%. It never holds game files, screenshots, the manifest or ELF, config.json or paths.json. "
                                  L"Look through it, then attach it to your report."),
                     {{"OK", 1, true}});
+}
+
+void sendReport(HWND, const std::wstring& root, const char* kind) {
+    d1_upload::Inputs in;
+    in.root = root;
+    in.releaseLabel = releaseLabelText;
+    in.checks = lastChecks();
+    in.launcherLog = d1_report::launcherLogFolder() + L"\\destiny-launcher.log";
+    in.runRoots = runFolderRoots();
+    d1_upload::open(in, kind);
 }
 
 void startBackgroundCheck(HWND notify, const std::wstring& root, const std::wstring& pwsh) {

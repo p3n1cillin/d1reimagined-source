@@ -72,6 +72,8 @@ std::vector<d1l::CheckResult> lastChecks();
 void setReleaseLabel(const std::string& label);
 // "Save bug report": writes the zip to the Desktop, opens the folder and says so (see bug_report.h). Shows its own messages.
 void bugReport(HWND parent, const std::wstring& root);
+// "Send report": opens the dialog that sends the same report (see report_upload.h). `kind` is "bug" or "crash". Nothing is sent before Send.
+void sendReport(HWND parent, const std::wstring& root, const char* kind);
 
 // Snapshot mode only (snapshot.cpp): fills the Setup screen with sample data. Nothing is read from disk, no worker starts and
 // no paths are written; it is how every state of the screen is drawn for review.

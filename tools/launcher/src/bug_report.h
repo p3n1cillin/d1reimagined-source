@@ -20,6 +20,11 @@ namespace d1_report {
 std::wstring write(const std::wstring& root, const std::string& releaseLabel, const std::vector<d1l::CheckResult>& checks,
                    const std::wstring& launcherLog, const std::vector<std::wstring>& runRoots, std::wstring& zipPath);
 
+// The files `write` puts in the zip (report.txt first, then the logs, all redacted), without writing anything: what "Send report"
+// shows and sends. Same inputs as `write`. Returns "" and fills `files` on success, else what went wrong.
+std::wstring collect(const std::wstring& root, const std::string& releaseLabel, const std::vector<d1l::CheckResult>& checks,
+                     const std::wstring& launcherLog, const std::vector<std::wstring>& runRoots, std::vector<d1l::ReportFile>& files);
+
 // What the report hides on this PC: the user's folders (%USERPROFILE%, %LOCALAPPDATA%, %APPDATA%, %HOMESHARE%, OneDrive, and
 // Desktop, Documents and Downloads when they are elsewhere), the user name and the computer name, each also in the ANSI code page.
 d1l::Redaction thisPcRedaction();
