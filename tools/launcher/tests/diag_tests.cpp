@@ -4,7 +4,10 @@
 // Unit tests for the detail of a bug report (d1l/diag.h): the timeline's lines, rotation and exit codes, the PC facts text, the Windows
 // event records (a sample written for this test, with made-up names), the summary, the allow-list, the run folders and the order in which
 // a too-large report is shortened. Synthetic text only: no key, address or name below is real. Run: build.ps1 -Test.
+#include <chrono>
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -262,7 +265,7 @@ int main() {
     {
         for (const char* ok : {"boot.console", "run/boot/plan.txt", "receipt.json", "listeners.txt", "servers-stopped.txt", "boot-refused.txt", "emulator.env", "server-environment.txt",
                                "server.env", "relay-session.txt", "boot\\guest-files\\a\\crash_info.txt", "play-1.console", "emulator-exit.log", "settings-play-1.env",
-                               "launcher.log", "boot.err", "BOOT.CONSOLE"}) {
+                               "launcher.log", "boot.err", "BOOT.CONSOLE", "boot-progress.log", "run/boot-progress.log"}) {
             EXPECT(reportFileAllowed(ok));
         }
         for (const char* bad : {"notes.txt", "manifest.json", "config.json", "paths.json", "launcher-state.txt", "player-store.json", "tester-key.txt", "tls.key", "server.env.bak",
@@ -275,6 +278,42 @@ int main() {
     // --- run folders: the sibling names of a mission1 run and the previous runs.
     {
         EXPECT((siblingNames("a-b-c") == std::vector<std::string>{"b-c", "c"}) && siblingNames("nodash").empty() && siblingNames("trailing-").empty());
+        // The session's logs: a hosted start's run folder is one level below the staging folder that holds "<name>" and "<name>.console";
+        // an older layout has them beside the run folder. Both are looked for; the first existing one wins.
+        {
+            namespace fs = std::filesystem;
+            const fs::path tmp = fs::temp_directory_path() / ("d1l-sessionlogs-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+            const auto touch = [](const fs::path& p) { fs::create_directories(p.parent_path()); std::ofstream(p) << "x"; };
+            const auto firstExisting = [&](const fs::path& run) -> std::string {
+                for (const SessionLogPath& c : sessionLogPaths(run)) {
+                    if (fs::is_regular_file(c.dir / "launcher.log") || fs::is_regular_file(c.console)) return c.name + "|" + (fs::is_regular_file(c.console) ? c.console.parent_path().filename().string() : c.dir.parent_path().filename().string());
+                }
+                return "";
+            };
+            // pure choice: for "<time>-<name>" the same level first, then the one above
+            const fs::path hostedRun = tmp / "cfw-staging" / "contained-boot" / "20261207-210946-play-1";
+            const std::vector<SessionLogPath> paths = sessionLogPaths(hostedRun);
+            EXPECT(paths.size() == 6 && paths[0].name == "210946-play-1" && paths[1].dir == tmp / "cfw-staging" / "210946-play-1" && paths[2].name == "play-1" &&
+                   paths[2].console == hostedRun.parent_path() / "play-1.console" && paths[3].console == tmp / "cfw-staging" / "play-1.console" &&
+                   paths[3].dir == tmp / "cfw-staging" / "play-1" && paths[4].name == "1");
+            EXPECT(sessionLogPaths(tmp / "nodash").empty());
+            // hosted layout: nothing beside the run folder, the logs one level up
+            touch(tmp / "cfw-staging" / "play-1.console");
+            touch(tmp / "cfw-staging" / "play-1" / "launcher.log");
+            fs::create_directories(hostedRun);
+            EXPECT(firstExisting(hostedRun) == "play-1|cfw-staging");
+            // old layout: beside the run folder, found first
+            const fs::path oldRun = tmp / "runs" / "20261207-210946-old-2";
+            fs::create_directories(oldRun);
+            touch(tmp / "runs" / "old-2.console");
+            EXPECT(firstExisting(oldRun) == "old-2|runs");
+            // neither: nothing
+            const fs::path none = tmp / "elsewhere" / "t-nothing";
+            fs::create_directories(none);
+            EXPECT(firstExisting(none).empty());
+            std::error_code ec;
+            fs::remove_all(tmp, ec);
+        }
         const std::vector<DirInfo> dirs = {{"t1-runA", 10}, {"runA", 11}, {"t2-runB", 20}, {"runB", 21}, {"t3-runC", 30}, {"runC", 31}, {"t4-runD", 40}, {"runD", 41}, {"loose", 5}};
         EXPECT((pickPreviousRuns(dirs, "t3-runC", 2) == std::vector<std::string>{"t2-runB", "t1-runA"}));  // not the siblings, nothing newer
         EXPECT((pickPreviousRuns(dirs, "t3-runC", 1) == std::vector<std::string>{"t2-runB"}));
