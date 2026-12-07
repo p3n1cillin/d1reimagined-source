@@ -755,6 +755,7 @@ void start(d1l::Session s) {
     if (app.phase != Phase::Choose || app.checking.load()) return;
     app.hosted = d1l_wizard::testerMode() && d1_hosted::servers(true) == d1l::Servers::Hosted;
     app.testerId.clear();  // a new Play: the id of an earlier one does not carry over
+    d1_upload::setTesterId(std::string());  // nor into a report about this Play when it fails before launch (This PC, or a refused hosted start)
     logEvent(std::wstring(L"Play pressed: session ") + widen(d1l::sessionId(s)) + (app.hosted ? L", our servers" : L", This PC"));
     if (app.hosted) {
         // The tester key first: with none, the key box opens instead of a request.
