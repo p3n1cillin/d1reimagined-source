@@ -114,7 +114,7 @@ function Publish-BootFolder {
     }
 }
 function Stop-HostedStart($why) {
-    Say "REFUSED: $why"
+    Say "REFUSED: $why" | Out-Host   # not output: `if (WaitFor ...)` would collect it, and `exit` would throw it away
     # What this script started is stopped by its pid (the boot stops its emulator and relay by pid, up to 15 s plus 10 s each, then ends itself; the wait is for that).
     if ($servedProc -and -not $servedProc.HasExited) {
         $servedProc.WaitForExit(90000) | Out-Null   # longer than the boot's own stops can take (emulator 15 s, each server 10 s)
@@ -155,7 +155,9 @@ function Stop-IfHostedFailed {
         foreach ($d in $dirs) {
             $x = Join-Path $d.FullName 'emulator-exit.log'
             if (-not (Test-Path -LiteralPath $x -PathType Leaf)) { continue }
-            $exited = @(Get-Content -LiteralPath $x -ErrorAction SilentlyContinue | Where-Object { $_ -like 'exited *' } | Select-Object -First 1)
+            $raw = [string](Get-Content -LiteralPath $x -Raw -ErrorAction SilentlyContinue)
+            if (-not $raw.EndsWith("`n")) { continue }   # still being written: the next look has the whole line
+            $exited = @($raw -split "`r?`n" | Where-Object { $_ -like 'exited *' } | Select-Object -First 1)
             $text = if ($exited.Count) { Get-D1EmulatorExitText $exited[0] } else { $null }
             if ($text) {
                 $why = $text
@@ -252,8 +254,9 @@ if (WaitFor "Entering state 'character:prologue'" $PrologueWaitSeconds) {
     for ($k = 0; $k -lt 4; $k++) {
         Start-Sleep 8
         $state = Get-D1ClientState
-        # Nothing is pressed once the state is anything but the prologue, an unknown one included.
-        if ($state -ne 'character:prologue') { Say $(if ($state) { 'prologue skipped' } else { 'prologue: the client state is not known; no key pressed' }); break }
+        # Nothing is pressed once the state is anything but the prologue. An unknown one presses nothing either, but is looked at again.
+        if (-not $state) { Say 'prologue: the client state is not known; no key pressed'; continue }
+        if ($state -ne 'character:prologue') { Say 'prologue skipped'; break }
         Skip
         if (WaitFor "Leaving state 'character:prologue'" 20) { Say 'prologue skipped'; break }
     }
