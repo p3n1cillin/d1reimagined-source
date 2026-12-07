@@ -340,6 +340,28 @@ bool parseCheckLine(std::string_view line, CheckResult& out) {
     return true;
 }
 
+std::string serversFromCheckOutput(std::string_view text) {
+    size_t pos = 0;
+    while (pos <= text.size()) {
+        size_t end = text.find('\n', pos);
+        if (end == std::string_view::npos) end = text.size();
+        std::string_view line = text.substr(pos, end - pos);
+        pos = end + 1;
+        if (line.substr(0, 3) == "\xEF\xBB\xBF") line.remove_prefix(3);
+        while (!line.empty() && (line.front() == ' ' || line.front() == '\t')) line.remove_prefix(1);
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) line.remove_suffix(1);
+        if (line.empty() || line.front() != '{') continue;
+        Json j;
+        std::string err;
+        if (!Json::parse(line, j, err) || !j.isObject() || j.find("check")) continue;
+        const Json* s = j.find("servers");
+        if (!s || !s->isString()) continue;
+        if (s->asString() == "hosted" || s->asString() == "local") return s->asString();
+        return {};
+    }
+    return {};
+}
+
 std::vector<CheckResult> parseCheckOutput(std::string_view text) {
     std::vector<CheckResult> all;
     size_t pos = 0;

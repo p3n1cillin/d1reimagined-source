@@ -76,6 +76,9 @@ struct CheckResult {
 bool parseCheckLine(std::string_view line, CheckResult& out);
 // Every check line of the script's stdout, in order; other lines are skipped.
 std::vector<CheckResult> parseCheckOutput(std::string_view text);
+// The first line of the script's output is {"servers":"hosted"} or {"servers":"local"} (rule E). Returns "hosted", "local" or "" (no such
+// line: an older script; the caller then uses the launcher's own rule A). Any other value is "".
+std::string serversFromCheckOutput(std::string_view text);
 // Exit code 0, at least one check, and every check ok.
 bool allChecksPassed(const std::vector<CheckResult>& checks, unsigned long exitCode);
 // True when the check with this id is present and failed.

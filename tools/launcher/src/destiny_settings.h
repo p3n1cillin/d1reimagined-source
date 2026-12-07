@@ -19,6 +19,8 @@ namespace d1l_settings {
 // its own length only (destiny_main.cpp), and puts the originals back. Everything applies at the next start.
 void open();
 bool isOpen();
+// True once after "Change key" (Servers tab) was pressed: the caller opens Setup at the key box.
+bool takeKeyRequest();
 
 // Draws the screen (between gfxBegin and gfxEnd, inside the full-window ImGui window). True when it needs animation frames.
 bool draw(ImVec2 size);
