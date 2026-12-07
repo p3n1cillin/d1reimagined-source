@@ -134,7 +134,7 @@ int main() {
         f.monitors = {"2560x1440 at 144 Hz (primary)", "HDR (Windows advanced colour) of the active displays, in Windows' order: off"};
         FolderFacts rel;
         rel.label = "release";
-        rel.path = "E:\\d1-tester";
+        rel.path = "X:\\sample-release";
         rel.driveType = Val::of("fixed disk");
         rel.fileSystem = Val::of("NTFS");
         rel.freeSpace = Val::of("100.0 GB free of 500.0 GB");
@@ -164,7 +164,7 @@ int main() {
         const std::string crash =
             "<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='Application Error'/><EventID Qualifiers='0'>1000</EventID>"
             "<Level>2</Level><TimeCreated SystemTime='2026-12-06T10:11:12.1234567Z'/><Channel>Application</Channel></System><EventData>"
-            "<Data>shadPS4.exe</Data><Data>1.0.0.0</Data><Data>6543abcd</Data><Data>ntdll.dll</Data><Data>10.0.1.2</Data><Data>11223344</Data><Data>c0000005</Data>"
+            "<Data>shadPS4.exe</Data><Data>1.0.0.0</Data><Data>6543abcd</Data><Data>ntdll.dll</Data><Data>192.0.2.2</Data><Data>11223344</Data><Data>c0000005</Data>"
             "<Data>000000000001a2b3</Data><Data>1a2c</Data><Data>01dbfeedc0ffee</Data><Data>E:\\fake &amp; release\\emu\\shadPS4.exe</Data><Data>C:\\Windows\\SYSTEM32\\ntdll.dll</Data>"
             "</EventData></Event>";
         WinEvent e;
@@ -184,13 +184,13 @@ int main() {
             w.data = data;
             return w;
         };
-        const std::vector<std::string> roots = {"E:\\d1-tester"};
+        const std::vector<std::string> roots = {"X:\\sample-release"};
         EXPECT(isOurProgramText("Faulting application name: shadPS4.exe, version", roots) && isOurProgramText("C:\\x\\Destiny.exe", roots));
         EXPECT(isOurProgramText("d1-responder.exe | 1.0", roots) && isOurProgramText("E:\\a\\shadnet-server.exe", roots) && isOurProgramText("SHADPS4.EXE", roots));
         EXPECT(!isOurProgramText("notshadps4.exe", roots) && !isOurProgramText("xd1-foo.exe", roots) && !isOurProgramText("d1-.exe", roots) && !isOurProgramText("mydestiny.exe", roots));
         EXPECT(!isOurProgramText("othergame.exe | ntdll.dll", roots) && !isOurProgramText("", roots));
-        EXPECT(isOurProgramText("E:\\d1-tester\\bin\\pwsh\\pwsh.exe", roots) && isOurProgramText("e:/D1-TESTER/bin/pwsh/pwsh.exe", roots));
-        EXPECT(!isOurProgramText("C:\\Program Files\\PowerShell\\7\\pwsh.exe", roots) && !isOurProgramText("pwsh.exe", roots) && !isOurProgramText("E:\\d1-tester\\bin\\pwsh\\pwsh.exe", {}));
+        EXPECT(isOurProgramText("X:\\sample-release\\bin\\pwsh\\pwsh.exe", roots) && isOurProgramText("x:/SAMPLE-RELEASE/bin/pwsh/pwsh.exe", roots));
+        EXPECT(!isOurProgramText("C:\\Program Files\\PowerShell\\7\\pwsh.exe", roots) && !isOurProgramText("pwsh.exe", roots) && !isOurProgramText("X:\\sample-release\\bin\\pwsh\\pwsh.exe", {}));
 
         EXPECT(wantedEvent("Application", 1000, "Application Error") && wantedEvent("Application", 1001, "Windows Error Reporting") && wantedEvent("Application", 1002, "Application Hang") &&
                wantedEvent("Application", 1026, ".NET Runtime"));
@@ -486,6 +486,165 @@ int main() {
         EXPECT(x.started && x.exited && !x.haveCode && x.meaning == "the exit code could not be read");
         const std::string s = buildSummaryText("L", SessionFacts{}, x);
         EXPECT(has(s, "emulator exit code: not readable") && has(s, "the exit code could not be read") && !has(s, "code=0") && !has(s, "has a start but no end"));
+    }
+
+    // --- UTF-16 logs are converted to UTF-8 before the redaction sees them; a UTF-8 byte order mark does not hide the first line.
+    {
+        const auto utf16 = [](const std::string& ascii, bool bigEndian, bool bom) {
+            std::string out;
+            if (bom) out += bigEndian ? std::string("\xFE\xFF", 2) : std::string("\xFF\xFE", 2);
+            for (const char c : ascii) {
+                if (bigEndian) {
+                    out.push_back('\0');
+                    out.push_back(c);
+                } else {
+                    out.push_back(c);
+                    out.push_back('\0');
+                }
+            }
+            return out;
+        };
+        Redaction hide;
+        hide.paths = {{"D:\\Fake" "Home\\someone", "%USERPROFILE%"}};
+        hide.names = {{"someone", "%USERNAME%"}};
+        const std::string plain = "first line " + kKey + " path D:\\Fake" "Home\\someone\\x name someone end\n";
+        for (const bool big : {false, true}) {
+            for (const bool bom : {true, false}) {
+                const std::string raw = utf16(plain, big, bom);
+                EXPECT(looksUtf16(raw) && toUtf8Text(raw) == plain);
+                EXPECT(!has(raw, "d1t_"));  // the bytes as they are hold no readable key: the redaction would find nothing
+                const std::string red = redactUserPaths(toUtf8Text(raw), hide);
+                EXPECT(!has(red, kKey) && !has(red, "someone") && !has(red, "d1t_") && has(red, "(hidden)") && has(red, "%USERPROFILE%"));
+            }
+        }
+        // a surrogate pair becomes one 4-byte character; a lone one the replacement character
+        EXPECT(toUtf8Text(std::string("\xFF\xFE" "a\0" "\x3D\xD8\x00\xDE" "b\0", 10)) == "a\xF0\x9F\x98\x80" "b");
+        EXPECT(toUtf8Text(std::string("\xFF\xFE" "a\0" "\x3D\xD8" "b\0", 8)) == "a\xEF\xBF\xBD" "b");
+        // UTF-8 with a byte order mark: the mark goes, and the first line is redacted like any other
+        const std::string withBom = "\xEF\xBB\xBF" "someone said hi\n";
+        EXPECT(toUtf8Text(withBom) == "someone said hi\n" && redactUserPaths(toUtf8Text(withBom), hide) == "%USERNAME% said hi\n");
+        // anything else is returned as it is (a few NUL bytes in text are not UTF-16)
+        EXPECT(toUtf8Text("plain text\n") == "plain text\n" && toUtf8Text(std::string("ab\0cd", 5)) == std::string("ab\0cd", 5) && toUtf8Text("").empty());
+        EXPECT(!looksUtf16("plain text that is long enough to look at") && !looksUtf16(""));
+    }
+
+    // --- keys glued to each other or to other text are each hidden whole (no "_<body>" is left behind).
+    {
+        const std::string glued = std::string(37, 'x') + kKey + std::string(37, 'x') + kKey + std::string(5, 'y') + kKey + "\n";
+        const std::string out = redactUserPaths(glued, Redaction());
+        EXPECT(out == std::string(37, 'x') + "(hidden)(hidden)(hidden)\n");
+        EXPECT(redactUserPaths(kKey + kKey, Redaction()) == "(hidden)(hidden)" && redactUserPaths("a" + kKey + "b", Redaction()) == "a(hidden)");
+    }
+
+    // --- paths written with encoded separators, colons and blanks, a file: URL or doubled backslashes are hidden too.
+    {
+        Redaction hide;
+        hide.paths = {{"D:\\Fake" "Home\\someone", "%USERPROFILE%"}, {"D:\\Fake Home\\some one", "%DOCUMENTS%"}};
+        hide.names = {{"someone", "%USERNAME%"}, {"MYPC-1", "%COMPUTERNAME%"}, {"some one", "%USERNAME%"}};
+        hide.secrets = {kAddress};
+        for (const char* text : {"D%3A%5CFakeHome%5Csomeone%5Cx.log", "d%3a%5cfakehome%5csomeone%5cx.log", "D:%2FFakeHome%2Fsomeone%2Fx.log", "D%3A%2FFakeHome%2fsomeone",
+                                 "file:///D:/FakeHome/someone/x.log", "file:///D%3A/FakeHome/someone/x.log", "D:\\\\FakeHome\\\\someone\\\\x.log",
+                                 "{\"p\":\"D:\\\\FakeHome\\\\someone\\\\x\"}", "see D:/FakeHome/someone and more"}) {
+            const std::string out = redactUserPaths(text, hide);
+            EXPECT(!has(out, "someone") && !has(out, "FakeHome") && !has(out, "fakehome") && has(out, "%USERPROFILE%"));
+        }
+        const std::string spaced = redactUserPaths("D%3A%5CFake%20Home%5Csome%20one%5Cdoc.txt and D:\\Fake Home\\some one\\a", hide);
+        EXPECT(!has(spaced, "some%20one") && !has(spaced, "Fake%20Home") && !has(spaced, "some one") && has(spaced, "%DOCUMENTS%"));
+        // another user's folder, written encoded
+        for (const char* text : {"C%3A%5CUsers%5Cjane%20doe%5CDesktop%5Cx", "file:///C:/Users/jane/x", "c%3a%2fusers%2fjane"}) {
+            const std::string out = redactUserPaths(text, hide);
+            EXPECT(!has(out, "jane") && has(out, "%USERPROFILE%"));
+        }
+        // a bare name next to an encoded separator, the PC name in a UNC path (plain and encoded)
+        EXPECT(!has(redactUserPaths("a%5Csomeone%5Cb", hide), "someone"));
+        EXPECT(!has(redactUserPaths("\\\\mypc-1\\share and %5C%5CMYPC-1%5Cshare", hide), "mypc") && !has(redactUserPaths("\\\\mypc-1\\share and %5C%5CMYPC-1%5Cshare", hide), "MYPC"));
+        // the address, written with an encoded scheme separator
+        EXPECT(!has(redactUserPaths("to wss%3A%2F%2Frelay.example.test%2Fsession%2Fabc123 now", hide), "relay.example.test"));
+        // names that only look alike stay
+        EXPECT(redactUserPaths("D:\\Fake" "Home\\someone2\\x", hide).find("someone2") != std::string::npos);
+    }
+
+    // --- a tail cut leaves no half of a key behind: the partial first line goes, in a log with blanks and in one without.
+    {
+        std::string log;
+        for (int i = 0; i < 2000; ++i) log += "alpha beta ";
+        const std::size_t keyAt = log.size();
+        log += kKey + " tail of the single line";
+        for (int i = 0; i < 100; ++i) log += " gamma delta";
+        const std::size_t cutInKey = keyAt + 10;  // the kept part begins inside the key
+        const std::string t = tailBytes(log, log.size() - cutInKey);
+        EXPECT(has(t, "earlier lines left out") && has(t, "gamma delta") && !has(t, "ghijkl") && !has(t, "6789abcd") && !has(t, kKey.substr(10)));
+        EXPECT(!has(redactUserPaths(t, Redaction()), "mnopqr"));
+
+        // no blank anywhere: the first 4096 bytes go
+        const std::string solid = std::string(10000, 'z') + kKey + std::string(10000, 'y');
+        const std::string t2 = tailBytes(solid, solid.size() - (10000 + 10));
+        EXPECT(has(t2, "earlier lines left out") && !has(t2, "ghijkl") && has(t2, "yyyyyyyy") && t2.size() < solid.size() - 10000 - 10 - 4000 + 200);
+
+        // the cut falls right after a line end: nothing is partial, nothing more is dropped
+        EXPECT(has(tailBytes("aaa\nbbb ccc\n", 8), "bbb ccc\n") && !has(tailBytes("aaa\nbbb ccc\n", 8), "aaa"));
+        EXPECT(dropFirstPartialLine("par\nrest\n") == "rest\n" && dropFirstPartialLine("tok rest") == "rest" && dropFirstPartialLine("onetoken").empty() && dropFirstPartialLine("").empty());
+        EXPECT(dropFirstPartialLine(std::string(10000, 'q')).size() == 10000 - 4096);
+
+        // the shortened line of a fatal-line quote is hidden before it is cut to 400 characters
+        const std::string look = "networking:sku_manager: failed to validate signature";
+        const std::string longLine = look + " " + std::string(325, 'y') + " " + kKey + " end\n";  // the key straddles the 400-character mark
+        const std::string quoted = fatalLinesText(longLine, Redaction());
+        EXPECT(has(quoted, "(hidden)") && !has(quoted, "0123456789abcdefg") && !has(quoted, "d1t_") && has(quoted, "failed to validate signature"));
+        const std::string far = fatalLinesText(std::string(5000, 'p') + " " + look + " " + kKey + "\n", Redaction());  // the look text is far into the line
+        EXPECT(has(far, "failed to validate signature") && !has(far, "0123456789abcdefg") && far.size() < 1200);
+    }
+
+    // --- server addresses the exact-value hiding cannot know: URLs, hosts that stood in one, and resolved addresses with a port.
+    {
+        std::vector<ReportFile> files = {
+            {"run/relay.err.log", "relay connect failed: https://relay.example.test:8443/v1/x?y=1 (os error)\nconnect to 203.0.113.9:443 refused\n"
+                                  "loopback http://127.0.0.1:9000/ and http://localhost:80 and ws://localhost:1234 and [::1] stay\n"
+                                  "ours https://d1reimagined.com/a and https://github.com/someone/x stay\nuser http://bob:pw@elsewhere.example.test/z end\n"
+                                  "plain ws://other.example.test/s and Wss%3A%2F%2Fenc.example.test%2Fq done\n"},
+            {"run/boot.console", "resolving relay.example.test ... host Relay.Example.Test:8443 again; relay.example.testing is another; (relay.example.test)\n"},
+            {"launcher/destiny-launcher.log", "address 203.0.113.9 resolved, 203.0.113.99 is not it\n"},
+            {"emulator/shad_log.txt", "connect relay.example.test and https://game.example.test/x and 203.0.113.9:443\n"},
+            {"previous-1/emulator.log", "https://game.example.test/y relay.example.test\n"},
+        };
+        const std::string emulatorBefore = files[3].bytes + files[4].bytes;
+        hideServerAddresses(files);
+        const std::string& relayErr = files[0].bytes;
+        EXPECT(!has(relayErr, "relay.example.test") && !has(relayErr, "8443") && !has(relayErr, "203.0.113.9") && !has(relayErr, "elsewhere") && !has(relayErr, "bob") && !has(relayErr, "other.example"));
+        EXPECT(!has(relayErr, "enc.example.test"));
+        EXPECT(has(relayErr, "http://127.0.0.1:9000/") && has(relayErr, "http://localhost:80") && has(relayErr, "ws://localhost:1234") && has(relayErr, "[::1]"));
+        EXPECT(has(relayErr, "https://d1reimagined.com/a") && has(relayErr, "https://github.com/someone/x"));
+        EXPECT(has(relayErr, "(hidden)") && has(relayErr, "relay connect failed: "));
+        EXPECT(files[1].bytes == "resolving (hidden) ... host (hidden) again; relay.example.testing is another; ((hidden))\n");
+        EXPECT(!has(files[2].bytes, "203.0.113.9 ") && has(files[2].bytes, "203.0.113.99"));
+        EXPECT(files[3].bytes + files[4].bytes == emulatorBefore);  // the game's own host names stay in the emulator's logs
+        EXPECT(!serverAddressesApplyTo("run/emulator.log") && !serverAddressesApplyTo("previous-1/boot/emulator.log") && !serverAddressesApplyTo("emulator/shad_log.txt") &&
+               serverAddressesApplyTo("run/relay.log") && serverAddressesApplyTo("run/boot.console") && serverAddressesApplyTo("launcher/destiny-launcher.log"));
+        // nothing to hide: nothing changes
+        std::vector<ReportFile> calm = {{"run/relay.log", "d1-relay: ready session=s-1 slot=2 from http://localhost:8080\n"}};
+        hideServerAddresses(calm);
+        EXPECT(calm[0].bytes == "d1-relay: ready session=s-1 slot=2 from http://localhost:8080\n");
+    }
+
+    // --- the names of the zip entries are redacted like their contents.
+    {
+        Redaction hide;
+        hide.paths = {{"D:\\Fake" "Home\\someone", "%USERPROFILE%"}};
+        hide.names = {{"someone", "%USERNAME%"}};
+        std::vector<ReportFile> files = {{"run-sibling/someone-1/launcher.log", "x"}, {"run/D%3A%5CFakeHome%5Csomeone%5Cx.log", "y"}, {"run/relay.log", "z"}, {"previous-1/boot/boot.err", "w"}};
+        redactFileNames(files, hide);
+        EXPECT(files[0].name == "run-sibling/%USERNAME%-1/launcher.log" && !has(files[1].name, "someone") && files[2].name == "run/relay.log" && files[3].name == "previous-1/boot/boot.err");
+        EXPECT(files[0].bytes == "x" && files[1].bytes == "y");
+        const std::string zip = makeZip(files);
+        EXPECT(!has(zip, "someone") && has(zip, "%USERNAME%-1"));
+    }
+
+    // --- an online-only file is never opened: the decision from its attributes (the Windows side asks this before every open).
+    {
+        EXPECT(mayOpenForReport(0x20) && mayOpenForReport(0x80) && mayOpenForReport(0x10) && mayOpenForReport(0));
+        EXPECT(!mayOpenForReport(0x1000) && !mayOpenForReport(0x40000) && !mayOpenForReport(0x400000) && !mayOpenForReport(0x400020) && !mayOpenForReport(0x1020));
+        EXPECT(!mayOpenForReport(0xFFFFFFFFul));  // not readable at all (missing)
+        EXPECT(onlineOnlyNote("previous-1/emulator.log") == "previous-1/emulator.log: online only (stored in the cloud, not on this PC), not read");
     }
 
     if (failures) {

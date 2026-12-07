@@ -63,8 +63,12 @@ std::string hex4(unsigned v) {
     return buf;
 }
 
+// A small file as bytes, but never an online-only one (opening it would make Windows download it): "" for those and for a missing file.
+std::string readLocalFile(const std::wstring& path) { return d1l::mayOpenForReport(GetFileAttributesW(path.c_str())) ? d1lw::readFile(path) : std::string(); }
+
 // The file version "a.b.c.d" of a file, or false.
 bool fileVersion(const std::wstring& path, std::string& out) {
+    if (!d1l::mayOpenForReport(GetFileAttributesW(path.c_str()))) return false;  // missing, or online-only: never opened
     DWORD ignored = 0;
     const DWORD n = GetFileVersionInfoSizeW(path.c_str(), &ignored);
     if (n == 0) return false;
@@ -287,7 +291,10 @@ std::string hdrStates() {
 }
 
 d1l::Val dllVersion(const std::wstring& path) {
-    if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) return d1l::Val::fail("not found");
+    const DWORD attributes = GetFileAttributesW(path.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES) return d1l::Val::fail("not found");
+    // An online-only file is never opened (not even for its version): that would make Windows download it.
+    if (!d1l::mayOpenForReport(attributes)) return d1l::Val::fail("online only, not read");
     std::string v;
     return fileVersion(path, v) ? d1l::Val::of(v) : d1l::Val::fail("found, but its version could not be read");
 }
@@ -445,7 +452,7 @@ d1l::SystemFacts gatherSystemFacts(const Inputs& in) {
     f.folders.push_back(folderFacts("game", in.game, oneDrive));
 
     const std::wstring appdata = d1lw::envVar(L"APPDATA");
-    if (!appdata.empty()) f.settings = d1l::knownKnobLines(d1l::parseKnobs(d1lw::readFile(appdata + L"\\d1reimagined\\launcher.env")));
+    if (!appdata.empty()) f.settings = d1l::knownKnobLines(d1l::parseKnobs(readLocalFile(appdata + L"\\d1reimagined\\launcher.env")));
 
     const bool started = !in.session.mode.empty();
     f.mode = started ? d1l::Val::of(in.session.mode) : d1l::Val::fail("no session was started since the launcher opened");

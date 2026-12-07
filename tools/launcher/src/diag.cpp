@@ -153,6 +153,10 @@ bool isRecallAttribute(unsigned long attributes) {
     return (attributes & (kOffline | kRecallOnOpen | kRecallOnDataAccess)) != 0;
 }
 
+bool mayOpenForReport(unsigned long attributes) { return attributes != 0xFFFFFFFFul && !isRecallAttribute(attributes); }
+
+std::string onlineOnlyNote(std::string_view name) { return std::string(name) + ": online only (stored in the cloud, not on this PC), not read"; }
+
 bool hasNonAscii(std::string_view path) {
     return std::any_of(path.begin(), path.end(), [](char c) { return static_cast<unsigned char>(c) >= 0x80; });
 }
@@ -555,7 +559,7 @@ std::string fatalExplanation(std::string_view log, bool specificOnly) {
     return {};
 }
 
-std::string fatalLinesText(std::string_view log) {
+std::string fatalLinesText(std::string_view log, const Redaction& hide) {
     std::string out;
     for (const FatalEntry& e : kFatal) {
         const std::size_t at = log.find(e.look);
@@ -566,8 +570,17 @@ std::string fatalLinesText(std::string_view log) {
         if (end == std::string_view::npos) end = log.size();
         std::string line(log.substr(b, end - b));
         while (!line.empty() && line.back() == '\r') line.pop_back();
-        if (line.size() > 400) line.resize(400);
-        out += std::string("  known fatal line: ") + e.say + "\n    log line: " + flatten(line) + "\n";
+        // Hidden first, shortened after: a key or a path must not be cut in two before the redaction sees it whole.
+        line = flatten(redactUserPaths(line, hide));
+        if (line.size() > 400) {
+            const std::size_t at2 = line.find(e.look);
+            std::size_t from = at2 == std::string::npos || at2 < 120 ? 0 : at2 - 120;
+            while (from > 0 && from < line.size() && (static_cast<unsigned char>(line[from]) & 0xC0) == 0x80) --from;
+            std::size_t len = std::min<std::size_t>(400, line.size() - from);
+            while (from + len < line.size() && (static_cast<unsigned char>(line[from + len]) & 0xC0) == 0x80) --len;
+            line = (from > 0 ? "... " : "") + line.substr(from, len);
+        }
+        out += std::string("  known fatal line: ") + e.say + "\n    log line: " + line + "\n";
     }
     return out.empty() ? out : out + "\n";
 }

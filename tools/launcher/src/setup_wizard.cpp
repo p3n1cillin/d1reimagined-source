@@ -746,14 +746,61 @@ std::vector<std::wstring> runFolderRoots() {
     return roots;
 }
 
-void bugReport(HWND, const std::wstring& root) {
-    std::wstring zip;
-    const std::wstring problem = d1_report::write(root, releaseLabelText, lastChecks(), d1_report::launcherLogFolder() + L"\\destiny-launcher.log",
-                                                  runFolderRoots(), zip);
+namespace {
+// "Save bug report" gathers on a worker thread, so the window keeps drawing; the answer is shown when kMsgReportSaved arrives.
+struct SaveJob {
+    std::mutex lock;
+    bool running = false;
+    std::wstring problem, zip;
+};
+SaveJob& saveJob() {
+    static SaveJob* job = new SaveJob;  // never destroyed: the worker may still run when the process ends
+    return *job;
+}
+}  // namespace
+
+void bugReport(HWND parent, const std::wstring& root) {
+    SaveJob& job = saveJob();
+    {
+        std::lock_guard<std::mutex> g(job.lock);
+        if (job.running) return;  // one at a time
+        job.running = true;
+    }
+    d1_events::write(L"bug report requested: gathering the files");
+    d1ui::modalShow("Save bug report", "Gathering the files for your report. This takes a few seconds; the window stays usable.", {{"OK", 1, true}});
+    // Everything the worker reads is copied here, on the UI thread.
+    const d1l::SessionFacts facts = d1_report::sessionFacts();
+    const std::string label = releaseLabelText;
+    const std::vector<d1l::CheckResult> checks = lastChecks();
+    const std::wstring log = d1_report::launcherLogFolder() + L"\\destiny-launcher.log";
+    const std::vector<std::wstring> roots = runFolderRoots();
+    std::thread([parent, root, label, checks, log, roots, facts, &job] {
+        std::wstring zip;
+        const std::wstring problem = d1_report::write(root, label, checks, log, roots, zip, &facts, false);  // Explorer is opened on the UI thread
+        {
+            std::lock_guard<std::mutex> g(job.lock);
+            job.problem = problem;
+            job.zip = zip;
+        }
+        PostMessageW(parent, kMsgReportSaved, 0, 0);
+    }).detach();
+}
+
+void onReportSaved() {
+    SaveJob& job = saveJob();
+    std::wstring problem, zip;
+    {
+        std::lock_guard<std::mutex> g(job.lock);
+        problem = job.problem;
+        zip = job.zip;
+        job.running = false;
+    }
     if (!problem.empty()) {
         d1ui::modalShow("Destiny bug report", narrow(problem), {{"OK", 1, true}}, d1ui::ModalKind::Problem, true);
         return;
     }
+    const std::wstring args = L"/select,\"" + zip + L"\"";
+    ShellExecuteW(nullptr, L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
     d1_events::write(L"dialog shown: your bug report is on the Desktop");
     d1ui::modalShow("Your bug report is on the Desktop",
                     narrow(zip + L"\n\nIt holds a summary, the setup check results, facts about your PC (Windows, processor, memory, graphics card and driver, "
