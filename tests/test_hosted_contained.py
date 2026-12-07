@@ -34,6 +34,7 @@ CSC = Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'Microsoft.NET' / 'Fra
 SENTINEL = 'wss://sentinel-relay.example/ws-9f3a1c'
 KEY = 'd1t_0123456789ABCDEFGHJKMNPQRSTV'   # placeholder shape only; the tests write it to a throwaway file
 NEEDLE = b'D1_NET_CONTAINED'
+EMU_REFS = ('System.Windows.Forms.dll', 'System.Drawing.dll')
 
 RELAY_CS = r'''
 using System; using System.IO; using System.Threading;
@@ -49,10 +50,20 @@ class P { static int Main(string[] a) {
   Console.WriteLine("d1-relay: ready session=s-4242 slot=3");
   Thread.Sleep(120000); return 0; } }
 '''
+# The stand-in emulator opens an invisible top-level window (FAKE_EMU_WINDOW=0: none) before it does anything else, as the real one has a
+# window by the time it logs its network, writes standard error (FAKE_EMU_STDERR) and ends with FAKE_EMU_EXIT (a signed 32-bit code).
 EMU_CS = r'''
-using System; using System.IO; using System.Threading;
-class P { static int Main(string[] a) {
+using System; using System.IO; using System.Threading; using System.Windows.Forms;
+class P { [STAThread] static int Main(string[] a) {
   string dir = AppDomain.CurrentDomain.BaseDirectory;
+  Form form = null;
+  if (Environment.GetEnvironmentVariable("FAKE_EMU_WINDOW") != "0") {
+    form = new Form(); form.FormBorderStyle = FormBorderStyle.None; form.Opacity = 0;
+    form.StartPosition = FormStartPosition.Manual; form.Location = new System.Drawing.Point(-32000, -32000); form.Size = new System.Drawing.Size(1, 1);
+    form.Show(); Application.DoEvents();
+  }
+  string err = Environment.GetEnvironmentVariable("FAKE_EMU_STDERR");
+  if (!string.IsNullOrEmpty(err)) Console.Error.WriteLine(err);
   string seen = Environment.GetEnvironmentVariable("FAKE_EMU_SEEN");
   if (!string.IsNullOrEmpty(seen)) {
     string t = "pid=" + System.Diagnostics.Process.GetCurrentProcess().Id + "\n";
@@ -66,8 +77,11 @@ class P { static int Main(string[] a) {
     File.AppendAllText(Path.Combine(dir, "user", "log", "shad_log.txt"),
       "[2026-12-07 00:00:00.000] <Info> core/net/d1_contained.cpp:1: D1 contained network: 10.77.0.2 -> " + v + ", 3 names, everything else refused\n");
   }
-  int life; if (!int.TryParse(Environment.GetEnvironmentVariable("FAKE_EMU_LIFE_MS"), out life)) life = 1500;
-  Thread.Sleep(life); return 0; } }
+  int life; if (!int.TryParse(Environment.GetEnvironmentVariable("FAKE_EMU_LIFE_MS"), out life)) life = 3000;
+  DateTime end = DateTime.UtcNow.AddMilliseconds(life);
+  while (DateTime.UtcNow < end) { Application.DoEvents(); Thread.Sleep(20); }
+  int code; if (!int.TryParse(Environment.GetEnvironmentVariable("FAKE_EMU_EXIT"), out code)) code = 0;
+  return code; } }
 '''
 
 # The Windows network cmdlets the boot calls, as functions (a function beats a cmdlet of the same name). Each logs its name.
@@ -95,6 +109,11 @@ function Get-NetRoute { [CmdletBinding()] param($InterfaceIndex, $DestinationPre
 function Get-NetTCPConnection { [CmdletBinding()] param($State, $LocalPort)
     Log 'Get-NetTCPConnection'
     $relay = @(Microsoft.PowerShell.Management\Get-Process -Name 'd1-relay' -ErrorAction SilentlyContinue)
+    # Local servers (stand-in d1-responder / shadnet-server): the listeners a started set would have (lab address 443, loopback 31313).
+    $srv = @(Microsoft.PowerShell.Management\Get-Process -Name 'd1-responder', 'shadnet-server' -ErrorAction SilentlyContinue)
+    if ($srv.Count -and $env:FAKE_LISTEN_LOCAL) {
+        foreach ($s in $srv) { if ($s.ProcessName -eq 'shadnet-server') { [pscustomobject]@{ LocalAddress = '127.0.0.1'; LocalPort = 31313; OwningProcess = $s.Id } } else { [pscustomobject]@{ LocalAddress = '10.77.0.2'; LocalPort = 443; OwningProcess = $s.Id } } }
+    }
     if ($relay.Count -and $env:FAKE_LISTEN) { foreach ($l in $env:FAKE_LISTEN -split ',') { $a, $p = $l -split ':'; [pscustomobject]@{ LocalAddress = $a; LocalPort = [int]$p; OwningProcess = $relay[0].Id } } } }
 function Get-NetUDPEndpoint { [CmdletBinding()] param() Log 'Get-NetUDPEndpoint'; @() }
 function Test-NetConnection { [CmdletBinding()] param($ComputerName, $Port) Log "Test-NetConnection $ComputerName"; [pscustomobject]@{ TcpTestSucceeded = $true } }
@@ -113,10 +132,11 @@ def alive(pid):
     return f'"{pid}"' in r.stdout
 
 
-def compile_exe(src, out, capable=False):
+def compile_exe(src, out, capable=False, refs=()):
     cs = out.with_suffix('.cs')
     cs.write_text(src)
-    r = subprocess.run([str(CSC), '/nologo', '/target:exe', f'/out:{out}', str(cs)], capture_output=True, text=True, stdin=subprocess.DEVNULL)
+    r = subprocess.run([str(CSC), '/nologo', '/target:exe', *[f'/r:{x}' for x in refs], f'/out:{out}', str(cs)],
+                       capture_output=True, text=True, stdin=subprocess.DEVNULL)
     assert r.returncode == 0, r.stdout + r.stderr
     data = out.read_bytes()
     assert NEEDLE not in data, 'the stand-in names the contained network by accident'
@@ -132,8 +152,8 @@ class Base(unittest.TestCase):
         cls._tools = tempfile.TemporaryDirectory()
         t = Path(cls._tools.name)
         cls.relay_exe = compile_exe(RELAY_CS, t / 'd1-relay.exe')
-        cls.emu_plain = compile_exe(EMU_CS, t / 'emu-plain.exe')
-        cls.emu_capable = compile_exe(EMU_CS, t / 'emu-capable.exe', capable=True)
+        cls.emu_plain = compile_exe(EMU_CS, t / 'emu-plain.exe', refs=EMU_REFS)
+        cls.emu_capable = compile_exe(EMU_CS, t / 'emu-capable.exe', capable=True, refs=EMU_REFS)
 
     @classmethod
     def tearDownClass(cls):
@@ -315,7 +335,7 @@ class BootBase(Base):
         self.status = self.tmp / 'status.txt'
         self.relay_env = self.tmp / 'relay-env.txt'
 
-    def boot(self, emu, relay_mode='ready', hosted=True, line='1', life=1500, listen='', line_seconds=4, extra_env=None, session='orbit', extra_args=()):
+    def boot(self, emu, relay_mode='ready', hosted=True, line='1', life=3000, listen='', line_seconds=4, extra_env=None, session='orbit', extra_args=()):
         shutil.copy(emu, self.lay.emu / 'shadPS4.exe')
         exe = self.lay.emu / 'shadPS4.exe'
         env = self.lay.env()
