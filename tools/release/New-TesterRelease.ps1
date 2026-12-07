@@ -8,14 +8,14 @@
     <repo files from `git archive <Commit>`>
     Destiny.exe
     bin/shadPS4/shadPS4.exe (+ the fork build's runtime files, never user/ or config.json)
-    bin/servers/{d1-responder,d1-activity-host,shadnet-server,d1-oracle,d1-pkg}.exe
+    bin/servers/{d1-responder,d1-activity-host,shadnet-server,d1-oracle,d1-pkg,d1-relay}.exe
     RELEASE.txt, SHA256SUMS.txt
   It builds nothing, never touches the network and never uploads. It refuses a dirty tracked tree, a missing
   binary, and anything game-shaped (packages, eboot, captures, config.json, keys, files over -MaxFileMB).
   -DryRun lists what would go in and writes nothing.
 .EXAMPLE
   pwsh tools/release/New-TesterRelease.ps1 -Version 0.1.0 -LauncherExe <Destiny.exe> -EmulatorDir <fork build folder> `
-    -ServerDir <folder with the five server exes> -ForkCommit <fork sha> -Out <folder>
+    -ServerDir <folder with the six server exes> -ForkCommit <fork sha> -Out <folder>
 #>
 [CmdletBinding()]
 param(
@@ -32,7 +32,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 
-$ServerExes = 'd1-responder.exe', 'd1-activity-host.exe', 'shadnet-server.exe', 'd1-oracle.exe', 'd1-pkg.exe'
+$ServerExes = 'd1-responder.exe', 'd1-activity-host.exe', 'shadnet-server.exe', 'd1-oracle.exe', 'd1-pkg.exe', 'd1-relay.exe'
 $Licence = 'Licence: GPL-2.0-or-later. The source for everything in this zip is in this zip (the repository snapshot) and at https://github.com/p3n1cillin/d1reimagined-source ; the emulator is https://github.com/p3n1cillin/d1reimagined-shadps4 (branch d1).'
 # Names that must never ship, matched on the file name or a folder name of the relative path.
 $ForbiddenName = '(?i)\.(pkg|pcap|pcapng|rif|pfs|key|pem|pfx|p12)$|^eboot(\.[^/]*)?$|^config\.json$|^param\.sfo$|\.(elf|self|sprx|sdat|edat|rap|dmp|cap|har)$'

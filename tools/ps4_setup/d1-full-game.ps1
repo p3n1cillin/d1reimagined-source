@@ -204,6 +204,10 @@ foreach ($k in @($knobs.Keys)) {
     if ($e.section -ne 'launch') { $e.value = Tidy (Expand $e.raw $k) }
 }
 function L([string]$k, [string]$default = '') { if ($launch.Contains($k)) { $launch[$k] } else { $default } }
+# Hosted servers (-Set launch:HOSTED=1, from tools/launcher/Start-D1Session.ps1 with D1_SERVERS=hosted): the boot starts
+# d1-relay client instead of the servers, so d1-relay is one more program the run needs. Local runs never reach this.
+$Hosted = (L 'HOSTED') -eq '1'
+if ($Hosted) { $Servers += 'd1-relay' }
 $LabIp = L 'LAB_IP' '10.77.0.2'
 $Minutes = [int](L 'MINUTES' '240')
 
@@ -515,7 +519,13 @@ $dirty = try { [bool](git -C $Repo status --porcelain 2>$null) } catch { $null }
 function Q([string]$s) { if ($s -match '[\s"]') { '"' + $s.Replace('"', '\"') + '"' } else { $s } }
 $boot = Join-Path $PSScriptRoot 'Start-D1ContainedBoot.ps1'
 $bootArgs = @('-NoProfile', '-File', $boot, '-Name', $Name, '-LabIp', $LabIp, '-Minutes', "$Minutes", '-OutDir', (Join-Path $loc.RUN 'boot'))
-if ($Only -ne 'emulator') {
+if ($Only -ne 'emulator' -and $Hosted) {
+    # The relay's settings are paths and ids; the tester key itself is read by the relay from its file.
+    $bootArgs += @('-Hosted', '-ServerBin', $loc.BIN, '-RelayUrl', (L 'RELAY_URL'), '-RelayKeyFile', (L 'RELAY_KEY_FILE'),
+        '-RelayInstallId', (L 'RELAY_INSTALL_ID'), '-RelaySession', (L 'RELAY_SESSION'))
+    if (L 'RELAY_RELEASE') { $bootArgs += @('-RelayRelease', (L 'RELAY_RELEASE')) }   # empty (a developer checkout): the boot's default, ""
+}
+elseif ($Only -ne 'emulator') {
     $bootArgs += @('-ActivityHost', '-ServerBin', $loc.BIN, '-ServerEnvFile', (Join-Path $loc.RUN 'server.env'))
     if (L 'ACTIVITY') { $bootArgs += @('-Activity', (L 'ACTIVITY')) }
 }
