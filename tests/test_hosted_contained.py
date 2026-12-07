@@ -425,7 +425,7 @@ class Refusals(BootBase):
                 self.assertEqual(self.status.read_text().strip(), word)
                 self.assertFalse(self.seen.exists(), 'the emulator started')
                 self.assertFalse(alive(int((self.out / 'relay.pid').read_text())))
-                self.assertIn(f'Hosted servers: d1-relay: {text}', (self.tmp / 'run' / 'boot' / 'boot-refused.txt').read_text())
+                self.assertIn(f'Hosted servers: d1-relay: {text}', (self.tmp / 'run' / 'boot-refused.txt').read_text())
                 self.assert_address_only_in_relay_args(out)
 
 
@@ -439,6 +439,7 @@ def make_repo(tmp, session_dir):
     shutil.copy(REPO / 'tools' / 'launcher' / 'session-tower.env', root / 'tools' / 'launcher')
     shutil.copy(SETUP / 'D1Paths.ps1', root / 'tools' / 'ps4_setup')
     shutil.copy(SETUP / 'd1-geared-profile-flags.ps1', root / 'tools' / 'ps4_setup')
+    shutil.copytree(REPO / 'ps4' / 'profiles', root / 'ps4' / 'profiles')
     return root
 
 
@@ -605,6 +606,65 @@ class TesterSetupLists(unittest.TestCase):
             r, lines = self.run_setup(lay, 'D1_SERVERS=local\n', capable=True)
             self.assertEqual(lines[0], {'servers': 'local'})
             self.assertEqual([l['check'] for l in lines[1:]], self.LOCAL)
+
+
+class RealChain(BootBase):
+    """Start-D1Session.ps1 -Session mission1 through the REAL d1-agr-run.ps1 -> d1-lab-served.ps1 -> Start-D1ContainedBoot.ps1, with the
+    stand-in relay refusing and the stand-in contained-capable emulator (the Windows network cmdlets are the machine's own: a contained
+    boot only reads listeners). Nothing may be left running, the emulator never starts, and it must not take a minute."""
+
+    def chain(self, mode, session='mission1'):
+        import time
+        (self.tmp / 'launcher.env').write_text('D1_SERVERS=hosted' + chr(10))
+        appdata = self.tmp / 'localappdata'
+        (appdata / 'd1reimagined').mkdir(parents=True, exist_ok=True)
+        (appdata / 'd1reimagined' / 'tester-key.txt').write_text(KEY + chr(10))
+        shutil.copy(self.emu_capable, self.lay.emu / 'shadPS4.exe')
+        env = self.lay.env()
+        env.update(LOCALAPPDATA=str(appdata), D1_STAGING=str(self.tmp / 'staging'), D1_LAUNCHER_RELAY_URL=SENTINEL, FAKE_MODE=mode,
+                   FAKE_ARGS=str(self.args_file), FAKE_EMU_SEEN=str(self.seen), FAKE_RELAY_ENV=str(self.relay_env))
+        started = time.time()
+        r = run_pwsh(['-File', str(SESSION), '-Session', session, '-Name', 't-chain', '-Settings', str(self.tmp / 'launcher.env')], env, timeout=300)
+        return r, r.stdout + r.stderr, time.time() - started
+
+    def busy(self):
+        r = run_pwsh(['-Command', "Get-Process shadPS4,d1-relay,d1-responder,d1-activity-host,shadnet-server -ErrorAction SilentlyContinue | ForEach-Object Id"],
+                     dict(os.environ))
+        return r.stdout.split()
+
+    def test_the_real_chain_ends_with_75_and_76_in_under_a_minute_and_leaves_nothing(self):
+        if self.busy():
+            self.skipTest('a real emulator or server is running (pids %s): the real scripts refuse to start' % ' '.join(self.busy()))
+        for mode, code in (('full', 75), ('key', 76), ('other', 2)):
+            with self.subTest(mode=mode):
+                self.setUp()
+                r, out, secs = self.chain(mode)
+                print(f'real chain {mode}: exit {r.returncode} after {secs:.1f} s')
+                self.assertEqual(r.returncode, code, out)
+                self.assertLess(secs, 60)
+                self.assertFalse(self.seen.exists(), 'the emulator started')
+                folders = list((self.tmp / 'staging' / 'contained-boot').glob('*-t-chain'))
+                self.assertEqual(len(folders), 1, out)
+                self.assertFalse(alive(int((folders[0] / 'relay.pid').read_text())), 'the relay was left running')
+                self.assertEqual(self.busy(), [], 'a stand-in is still running')
+                self.assertNotIn(SENTINEL, out)
+                self.assert_address_only_in_relay_args(out)
+                self.assertIn('boot-refused.txt', ' '.join(p.name for p in folders[0].iterdir()))
+
+
+class FailurePaths(unittest.TestCase):
+    def test_the_boot_stops_what_it_started_by_pid_on_any_failure_before_it_reports(self):
+        text = BOOT.read_text(encoding='utf-8').replace(chr(13) + chr(10), chr(10))
+        trap = text[text.index('trap {'):text.index('if ($NoEmulator -and $NoServers)')]
+        self.assertIn('Stop-Process -Id $emu.Id', trap)
+        self.assertIn('Stop-Process -Id $sp.Id', trap)
+        self.assertLess(trap.index('Stop-Process -Id $sp.Id'), trap.index('Write-D1Status'))
+        self.assertNotRegex(text, r'Stop-Process -Name|taskkill')
+
+    def test_agr_run_stops_the_script_it_started_by_pid_when_it_gives_up(self):
+        text = (SETUP / 'd1-agr-run.ps1').read_text(encoding='utf-8')
+        self.assertIn('Stop-Process -Id $servedProc.Id', text)
+        self.assertNotRegex(text, r'Stop-Process -Name')
 
 
 if __name__ == '__main__':

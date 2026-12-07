@@ -343,7 +343,7 @@ class OrbitDryRun(unittest.TestCase):
         launcher = REPO / 'tools' / 'launcher' / 'Start-D1Session.ps1'
         with tempfile.TemporaryDirectory() as tmp:
             lay = Layout(tmp)
-            r = pwsh(['-File', str(launcher), '-Session', 'mission1', '-Name', 'tester2', '-DryRun'], lay.env())
+            r = pwsh(['-File', str(launcher), '-Session', 'mission1', '-Name', 'tester2', '-Settings', str(lay.tmp / 'appdata' / 'd1reimagined' / 'launcher.env'), '-DryRun'], lay.env())
             self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
             self.assertNotIn('MISSING', r.stdout)
             self.assertRegex(r.stdout, r'(?m)^\s*ok\s+d1-oracle \(vendor purchases\)')
