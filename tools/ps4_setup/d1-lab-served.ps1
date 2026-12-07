@@ -46,7 +46,16 @@ $envs = @(
 # and the folder in -Repo (the mission1 session of a tester release then looked for a lab workspace).
 $bootBin = @{}; $serverBin = Get-D1ServerBin
 if ($serverBin) { $bootBin = @{ ServerBin = $serverBin } }
+if ($env:D1_SERVERS -eq 'hosted') {
+    # Hosted servers (Start-D1Session.ps1 mission1 with D1_SERVERS=hosted): the relay stands in for the servers.
+    $relayBoot = @{ RelayUrl = $env:D1_RELAY_URL; RelayKeyFile = $env:D1_RELAY_KEY_FILE; RelayInstallId = $env:D1_RELAY_INSTALL_ID; RelaySession = $env:D1_RELAY_SESSION }
+    if ($env:D1_RELAY_RELEASE) { $relayBoot.RelayRelease = $env:D1_RELAY_RELEASE }
+    & (Join-Path $PSScriptRoot 'Start-D1ContainedBoot.ps1') -Name $Name -LabIp 10.77.0.2 -Minutes $Minutes -OperatorInput -Hosted `
+        -ClientPatch $ClientPatch @bootBin @relayBoot *> "$S\$Name.console"
+}
+else {
 & (Join-Path $PSScriptRoot 'Start-D1ContainedBoot.ps1') -Name $Name -LabIp 10.77.0.2 -Minutes $Minutes -OperatorInput -ActivityHost `
     -Activity $World -ClientPatch $ClientPatch @bootBin `
     -ExtraServerEnv $envs *> "$S\$Name.console"
+}
 "done exit=$LASTEXITCODE"

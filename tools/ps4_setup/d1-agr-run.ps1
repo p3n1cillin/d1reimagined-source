@@ -119,7 +119,8 @@ if (-not (WaitFor "Entering state 'bootflow:start'" 300)) { exit 2 }
 # Starting the activity first produces Currant and leaves an error dialog waiting for input.
 # Start-D1ContainedBoot.ps1 -ActivityHost now waits for the host too before it starts the emulator,
 # so this wait is a second check (harmless) rather than the only one.
-if (-not (WaitForHost $HostTimeoutSeconds)) { exit 2 }
+# Hosted servers: there is no local host to wait for; the boot started the emulator only after the relay was ready.
+if ($env:D1_SERVERS -ne 'hosted' -and -not (WaitForHost $HostTimeoutSeconds)) { exit 2 }
 Start-Sleep 6; & $pad -Keys NumPad2 | Out-Null
 if (WaitFor "Entering state 'character:prologue'" 300) {
     # A skip can be lost (focus, or pressed before the cinematic accepts input): retry until the
