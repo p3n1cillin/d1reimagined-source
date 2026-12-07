@@ -40,7 +40,7 @@ TABLE = [
     (0xC000007B, 'a damaged or wrong-architecture DLL'),
     (0xC0000142, 'a DLL failed to start'),
     (0xC0000005, 'crashed (access violation)'),
-    (0xC000001D, 'the processor lacks an instruction the emulator needs'),
+    (0xC000001D, 'the game ended itself after a fatal error, or the processor lacks an instruction the emulator needs'),
     (0xC0000409, 'stopped itself after an internal error'),
     (0xC0000374, 'crashed (heap corruption)'),
     (0x40010004, 'ended by Windows or another program'),
