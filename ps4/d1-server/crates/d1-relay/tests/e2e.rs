@@ -603,6 +603,7 @@ async fn sets_reuse_full_and_idle_stop() {
         check_interval: Duration::from_secs(3600),
         check_gap: Duration::from_secs(3),
         check_failures: 3,
+        check_fail_delay: Duration::ZERO,
     })
     .unwrap();
     let keys = write_keys(&[("key-a", "alice"), ("key-b", "bob")]);
@@ -938,6 +939,7 @@ async fn session_switch_restarts_the_set_in_the_same_slot() {
         check_interval: Duration::from_secs(3600),
         check_gap: Duration::from_secs(3),
         check_failures: 3,
+        check_fail_delay: Duration::ZERO,
     })
     .unwrap();
     let keys = write_keys(&[("key-a", "alice")]);
@@ -1041,6 +1043,19 @@ async fn managed_with(
     checks: (Duration, Duration, u32),
     tag: &str,
 ) -> Managed {
+    managed_full(busy_wait, ready_port, host_port, checks, Duration::ZERO, tag).await
+}
+
+const ADMIN_TOKEN: &str = "test-admin-token-0123456789-abcdefghij";
+
+async fn managed_full(
+    busy_wait: Duration,
+    ready_port: u16,
+    host_port: u16,
+    checks: (Duration, Duration, u32),
+    fail_delay: Duration,
+    tag: &str,
+) -> Managed {
     let log = std::env::temp_dir().join(format!("d1relay-{tag}-{}.txt", std::process::id()));
     let _ = std::fs::remove_file(&log);
     let (launch, stop_cmd) = hook_cmds(&log);
@@ -1062,6 +1077,7 @@ async fn managed_with(
         check_interval: checks.0,
         check_gap: checks.1,
         check_failures: checks.2,
+        check_fail_delay: fail_delay,
     })
     .unwrap();
     let keys = write_keys(&[("key-a", "alice")]);
@@ -1076,7 +1092,7 @@ async fn managed_with(
     let (stop_tx, stop_rx) = tokio::sync::oneshot::channel::<()>();
     let admin_l = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let admin = admin_l.local_addr().unwrap();
-    tokio::spawn(server::serve_admin(admin_l, state.clone(), std::future::pending::<()>()));
+    tokio::spawn(server::serve_admin(admin_l, state.clone(), ADMIN_TOKEN.to_string(), std::future::pending::<()>()));
     let join = tokio::spawn(async move {
         let _ = server::serve(listener, state, async {
             let _ = stop_rx.await;
@@ -1287,10 +1303,17 @@ async fn hello_ok(url: &str, session: &str) -> (RawSink, RawStream, serde_json::
 }
 
 /// One HTTP/1.1 request, no client library: (status, body).
+/// With the right token.
 async fn http(addr: SocketAddr, path: &str, content_type: &str, body: &str) -> (u16, String) {
+    http_auth(addr, path, content_type, body, Some(&format!("Bearer {ADMIN_TOKEN}"))).await
+}
+
+/// `auth` is the whole Authorization header value, or None for no header.
+async fn http_auth(addr: SocketAddr, path: &str, content_type: &str, body: &str, auth: Option<&str>) -> (u16, String) {
     let mut s = TcpStream::connect(addr).await.unwrap();
+    let auth = auth.map(|a| format!("Authorization: {a}\r\n")).unwrap_or_default();
     let req = format!(
-        "POST {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\r\n{body}",
+        "POST {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n{auth}Content-Type: {content_type}\r\nContent-Length: {}\r\n\r\n{body}",
         body.len()
     );
     s.write_all(req.as_bytes()).await.unwrap();
@@ -1312,8 +1335,7 @@ async fn dead_set_without_a_session_is_restarted_on_the_next_acquire() {
     let m = managed_with(Duration::from_secs(2), ready.port, host.port, NEVER, "deadacq").await;
     let (s1, r1, a) = hello_ok(&m.url, "orbit").await;
     assert_eq!(a["ok"], true);
-    drop((s1, r1));
-    tokio::time::sleep(Duration::from_millis(400)).await; // the session is gone: no refs
+    close_and_wait(s1, r1).await; // the session is gone: no refs
     ready.set(false).await;
     let url = m.url.clone();
     let second = tokio::spawn(async move { hello_ok(&url, "orbit").await });
@@ -1443,6 +1465,12 @@ async fn admin_end_error_answers_and_the_public_listener_has_no_admin() {
     assert_eq!((c, b.trim()), (404, r#"{"error":"no session or set"}"#));
     let (c, _) = http(m.admin, "/admin/end", "application/json", "not json").await;
     assert_eq!(c, 400);
+    for body in [r#"{}"#, r#"{"reason":"x"}"#, r#"{"tester":""}"#, r#"{"tester":5}"#] {
+        let (c, _) = http(m.admin, "/admin/end", "application/json", body).await;
+        assert_eq!(c, 400, "{body}");
+    }
+    let (c, _) = http(m.admin, "/admin/end", "application/json", &format!(r#"{{"tester":"{}"}}"#, "t".repeat(65))).await;
+    assert_eq!(c, 400);
     let (c, _) = http(m.admin, "/admin/end", "text/plain", r#"{"tester":"x"}"#).await;
     assert_eq!(c, 415);
     let long = format!(r#"{{"tester":"x","reason":"{}"}}"#, "a".repeat(201));
@@ -1465,8 +1493,12 @@ async fn a_non_loopback_admin_address_is_refused() {
     assert!(server::check_admin_addr("10.77.0.2:1".parse().unwrap()).is_err());
     // the binary refuses to start
     let keys = write_keys(&[("k", "t")]);
+    let token = keys.with_file_name("admin-token-loopback");
+    std::fs::write(&token, ADMIN_TOKEN).unwrap();
     let out = Command::new(env!("CARGO_BIN_EXE_d1-relay"))
-        .args(["server", "--listen", "127.0.0.1:0", "--admin-listen", "0.0.0.0:0", "--keys"])
+        .args(["server", "--listen", "127.0.0.1:0", "--admin-listen", "0.0.0.0:0", "--admin-token-file"])
+        .arg(&token)
+        .arg("--keys")
         .arg(&keys)
         .stdin(Stdio::null())
         .output()
@@ -1477,7 +1509,7 @@ async fn a_non_loopback_admin_address_is_refused() {
 
 // A scripted relay server: accepts WebSockets, acks the handshake, then closes with `code`.
 #[allow(clippy::result_large_err)] // the handshake callback type is fixed by tungstenite
-async fn fake_server(code: Option<u16>) -> (String, Arc<std::sync::atomic::AtomicUsize>) {
+async fn fake_server(code: Option<u16>, refuse_later: bool) -> (String, Arc<std::sync::atomic::AtomicUsize>) {
     use tokio_tungstenite::tungstenite::handshake::server::{Request, Response};
     use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
     use tokio_tungstenite::tungstenite::protocol::CloseFrame;
@@ -1496,7 +1528,11 @@ async fn fake_server(code: Option<u16>) -> (String, Arc<std::sync::atomic::Atomi
                 };
                 let Ok(mut ws) = tokio_tungstenite::accept_hdr_async(sock, cb).await else { return };
                 let _ = ws.next().await; // the hello
-                c3.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let n = c3.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                if refuse_later && n > 0 {
+                    let _ = ws.send(Message::Text(r#"{"ok":false,"error":"unknown key"}"#.into())).await;
+                    return;
+                }
                 let _ = ws.send(Message::Text(r#"{"ok":true,"session":"s","slot":1}"#.into())).await;
                 match code {
                     Some(code) => {
@@ -1530,13 +1566,12 @@ fn plain_client_cfg(url: &str, port: u16) -> ClientConfig {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn client_stops_on_4001_4003_and_1008_with_exit_4() {
+async fn client_stops_on_4001_and_4003_with_exit_4() {
     for (code, text) in [
         (4001, "a newer session from this PC replaced this one"),
         (4003, "staff ended this session"),
-        (1008, "this key is no longer valid"),
     ] {
-        let (url, count) = fake_server(Some(code)).await;
+        let (url, count) = fake_server(Some(code), false).await;
         let (tx, _rx) = mpsc::unbounded_channel();
         let e = tokio::time::timeout(Duration::from_secs(10), client::run(plain_client_cfg(&url, free_port()), tx))
             .await
@@ -1549,8 +1584,8 @@ async fn client_stops_on_4001_4003_and_1008_with_exit_4() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn client_reconnects_on_4002_other_codes_and_a_drop() {
-    for code in [Some(4002), Some(4004), Some(1011), Some(1000), None] {
-        let (url, count) = fake_server(code).await;
+    for code in [Some(4002), Some(4004), Some(1008), Some(1011), Some(1000), None] {
+        let (url, count) = fake_server(code, false).await;
         let (tx, _rx) = mpsc::unbounded_channel();
         let h = tokio::spawn(client::run(plain_client_cfg(&url, free_port()), tx));
         let mut n = 0;
@@ -1569,7 +1604,7 @@ async fn client_reconnects_on_4002_other_codes_and_a_drop() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn binary_prints_ended_to_stdout_and_exits_4() {
-    let (url, _count) = fake_server(Some(4003)).await;
+    let (url, _count) = fake_server(Some(4003), false).await;
     let key_file = write_keys(&[("k", "t")]).with_file_name("keyfile-ended");
     std::fs::write(&key_file, "k").unwrap();
     let port = free_port();
@@ -1594,4 +1629,234 @@ async fn binary_prints_ended_to_stdout_and_exits_4() {
     assert_eq!(out.status.code(), Some(4));
     let stdout = String::from_utf8_lossy(&out.stdout);
     assert!(stdout.lines().any(|l| l == "d1-relay: ended: staff ended this session"), "{stdout}");
+}
+
+/// Close politely and wait for the server to finish with the session.
+async fn close_and_wait(mut s: RawSink, mut r: RawStream) {
+    let _ = s.send(Message::Close(None)).await;
+    let _ = tokio::time::timeout(Duration::from_secs(10), async { while r.next().await.is_some() {} }).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+}
+
+/// Poll `f` until it holds, for up to `secs`.
+async fn wait_until(secs: u64, mut f: impl FnMut() -> bool) -> bool {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(secs);
+    while tokio::time::Instant::now() < deadline {
+        if f() {
+            return true;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    false
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn client_revoked_key_reconnects_then_is_refused_with_exit_3() {
+    // the old close code 1008, then "unknown key" in the next handshake
+    let (url, count) = fake_server(Some(1008), true).await;
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let e = tokio::time::timeout(Duration::from_secs(30), client::run(plain_client_cfg(&url, free_port()), tx))
+        .await
+        .unwrap();
+    assert_eq!(e.exit_code(), 3);
+    assert_eq!(e.to_string(), "d1-relay: refused: unknown key");
+    assert_eq!(count.load(std::sync::atomic::Ordering::SeqCst), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn acquire_never_ends_a_live_session_on_its_own_probe() {
+    let ready = Switch::new(true).await;
+    let host = Switch::new(false).await;
+    let m = managed_with(Duration::from_secs(2), ready.port, host.port, NEVER, "acqlive").await;
+    let (_s1, mut r1, a) = hello_ok(&m.url, "orbit").await;
+    assert_eq!(a["ok"], true);
+    ready.set(false).await;
+    // sessions are open, so this handshake does not probe: it joins the set, and nobody is ended
+    // (another install, so it does not supersede the first session)
+    let (mut s2, mut r2) = raw_connect(&m.url).await;
+    let b = raw_hello_full(&mut s2, &mut r2, "key-a", "orbit", "inst-2").await;
+    assert_eq!(b["ok"], true, "{b}");
+    assert_eq!(next_close(&mut r1, 2).await, None);
+    assert_eq!(hook_lines(&m.log), ["start-orbit-1"]);
+    let _ = std::fs::remove_file(&m.log);
+}
+
+struct FakeEnder {
+    ended: std::sync::atomic::AtomicBool,
+    gone: std::sync::atomic::AtomicBool,
+}
+
+impl d1_relay::sets::SessionEnder for FakeEnder {
+    fn end(&self, _tester: &str, _why: End) -> Vec<u64> {
+        self.ended.store(true, std::sync::atomic::Ordering::SeqCst);
+        vec![1]
+    }
+    fn live(&self, _tester: &str, _ids: &[u64]) -> usize {
+        usize::from(!self.gone.load(std::sync::atomic::Ordering::SeqCst))
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_arriving_while_a_set_is_dying_gets_a_fresh_set() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let ready = Switch::new(true).await;
+    let host = Switch::new(false).await;
+    let log = std::env::temp_dir().join(format!("d1relay-dying-{}.txt", std::process::id()));
+    let _ = std::fs::remove_file(&log);
+    let (launch, stop) = hook_cmds(&log);
+    let mgr = Manager::new(SetConfig {
+        max_sets: 2,
+        launch_cmd: Some(launch),
+        stop_cmd: Some(stop),
+        store_root: std::env::temp_dir().join("d1relay-store-dying"),
+        log_root: std::env::temp_dir().join("d1relay-log-dying"),
+        ready_timeout: Duration::from_secs(30),
+        idle_stop: Duration::from_secs(600),
+        lab_template: TARGET_LAB.into(),
+        loop_template: TARGET_LOOP.into(),
+        ready_port: ready.port,
+        target_port_offset: 0,
+        busy_wait: Duration::from_secs(60),
+        exposure: None,
+        host_port: host.port,
+        check_interval: Duration::from_millis(50),
+        check_gap: Duration::from_millis(20),
+        check_failures: 1,
+        check_fail_delay: Duration::ZERO,
+    })
+    .unwrap();
+    let ender = Arc::new(FakeEnder { ended: AtomicBool::new(false), gone: AtomicBool::new(false) });
+    mgr.set_ender(ender.clone());
+    let l1 = mgr.acquire("alice", "s1", "orbit").await.unwrap();
+    ready.set(false).await;
+    // the watcher judged the set dead and is waiting for the old session to go
+    assert!(wait_until(60, || ender.ended.load(Ordering::SeqCst)).await, "watcher never ended the sessions");
+    let m2 = mgr.clone();
+    let second = tokio::spawn(async move { m2.acquire("alice", "s2", "orbit").await.map(|l| l.slot) });
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(!second.is_finished(), "a new session was handed the dying set");
+    assert_eq!(hook_lines(&log), ["start-orbit-1"]);
+    // the old session goes: the dead set is stopped and the newcomer gets a fresh one
+    ready.set(true).await;
+    ender.gone.store(true, Ordering::SeqCst);
+    let slot = tokio::time::timeout(Duration::from_secs(60), second).await.unwrap().unwrap().unwrap();
+    assert_eq!(slot, 1);
+    assert_eq!(wait_for_lines(&log, 3).await, ["start-orbit-1", "stop-orbit", "start-orbit-1"]);
+    drop(l1);
+    let _ = std::fs::remove_file(&log);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_old_watchers_late_probe_touches_nothing() {
+    let ready = Switch::new(true).await;
+    let host = Switch::new(false).await;
+    // one failed probe is enough to judge a set dead, but the old watcher sits on its failed probe
+    // for 3 s before acting on it
+    let checks = (Duration::from_millis(50), Duration::from_millis(50), 1);
+    let m = managed_full(Duration::from_secs(30), ready.port, host.port, checks, Duration::from_secs(3), "latewatch").await;
+    let (s1, r1, a) = hello_ok(&m.url, "orbit").await;
+    assert_eq!(a["ok"], true);
+    close_and_wait(s1, r1).await;
+    ready.set(false).await;
+    tokio::time::sleep(Duration::from_millis(800)).await; // the old watcher's probe has failed
+    ready.set(true).await;
+    // a session switch restarts the set under a new start generation
+    let (_s2, mut r2, b) = hello_ok(&m.url, "tower").await;
+    assert_eq!(b["ok"], true, "{b}");
+    // the old watcher wakes up inside this window and must leave the new start alone
+    assert_eq!(next_close(&mut r2, 6).await, None);
+    assert_eq!(hook_lines(&m.log), ["start-orbit-1", "stop-orbit", "start-tower-1"]);
+    let _ = std::fs::remove_file(&m.log);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn admin_requires_the_bearer_token_before_reading_the_body() {
+    let ready = Switch::new(true).await;
+    let host = Switch::new(false).await;
+    let m = managed_with(Duration::from_secs(2), ready.port, host.port, NEVER, "adminauth").await;
+    let ok_body = r#"{"tester":"nobody"}"#;
+    let wrong = format!("Bearer {}x", ADMIN_TOKEN);
+    let cases: [(Option<&str>, &str); 6] = [
+        (None, ok_body),
+        (Some("Bearer wrong-token-wrong-token-wrong-token"), ok_body),
+        (Some(wrong.as_str()), ok_body),
+        (Some("Bearer "), ok_body),
+        (Some("Bearer"), ok_body),
+        (None, "this is not json"), // 401 first, the body is never parsed
+    ];
+    for (auth, body) in cases {
+        let (c, b) = http_auth(m.admin, "/admin/end", "application/json", body, auth).await;
+        assert_eq!((c, b.trim()), (401, r#"{"error":"unauthorized"}"#), "{auth:?}");
+    }
+    // the right token reaches the handler (404: this tester has nothing)
+    let (c, _) = http(m.admin, "/admin/end", "application/json", ok_body).await;
+    assert_eq!(c, 404);
+}
+
+#[derive(Clone)]
+struct LogBuf(Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::io::Write for LogBuf {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().unwrap().extend_from_slice(b);
+        Ok(b.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_admin_token_never_reaches_the_log() {
+    let buf = LogBuf(Arc::new(std::sync::Mutex::new(Vec::new())));
+    let b2 = buf.clone();
+    // the only test that installs a global subscriber; the others just log into it
+    let _ = tracing_subscriber::fmt()
+        .with_writer(move || b2.clone())
+        .with_ansi(false)
+        .with_max_level(tracing::Level::TRACE)
+        .try_init();
+    let ready = Switch::new(true).await;
+    let host = Switch::new(false).await;
+    let m = managed_with(Duration::from_secs(2), ready.port, host.port, NEVER, "adminlog").await;
+    let (_s1, _r1, a) = hello_ok(&m.url, "orbit").await;
+    assert_eq!(a["ok"], true);
+    let wrong = "Bearer wrong-token-wrong-token-wrong-token";
+    let (c, _) = http_auth(m.admin, "/admin/end", "application/json", r#"{"tester":"alice"}"#, Some(wrong)).await;
+    assert_eq!(c, 401);
+    let (c, _) = http(m.admin, "/admin/end", "application/json", r#"{"tester":"alice","reason":"log check"}"#).await;
+    assert_eq!(c, 200);
+    let text = String::from_utf8_lossy(&buf.0.lock().unwrap()).to_string();
+    assert!(text.contains("staff ended tester"), "log capture did not work: {text}");
+    assert!(!text.contains(ADMIN_TOKEN), "the admin token was logged");
+    assert!(!text.contains("wrong-token-wrong-token"), "a presented token was logged");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn admin_flags_must_come_as_a_pair_and_the_token_must_be_long_enough() {
+    let dir = write_keys(&[("k", "t")]);
+    let keys = dir.clone();
+    let good = dir.with_file_name("admin-token-good");
+    std::fs::write(&good, format!("{ADMIN_TOKEN}\n")).unwrap();
+    let short = dir.with_file_name("admin-token-short");
+    std::fs::write(&short, "short-secret-value\n").unwrap();
+    let run = |extra: Vec<std::ffi::OsString>| {
+        Command::new(env!("CARGO_BIN_EXE_d1-relay"))
+            .args(["server", "--listen", "127.0.0.1:0", "--keys"])
+            .arg(&keys)
+            .args(extra)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    };
+    let o = run(vec!["--admin-listen".into(), "127.0.0.1:0".into()]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("must be given together"));
+    let o = run(vec!["--admin-token-file".into(), good.clone().into()]);
+    assert_eq!(o.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&o.stderr).contains("must be given together"));
+    let o = run(vec!["--admin-listen".into(), "127.0.0.1:0".into(), "--admin-token-file".into(), short.into()]);
+    assert_eq!(o.status.code(), Some(1));
+    let err = String::from_utf8_lossy(&o.stderr).to_string();
+    assert!(err.contains("at least 32 characters") && !err.contains("short-secret-value"), "{err}");
 }

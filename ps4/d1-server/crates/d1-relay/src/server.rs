@@ -6,7 +6,7 @@
 use crate::keys::KeyStore;
 use crate::mux::{out_queue, End, Mux, Side};
 use crate::ports::Allowlist;
-use crate::sets::{end_and_wait, SessionEnder, Sets};
+use crate::sets::{SessionEnder, Sets};
 use crate::ws::{
     pump, Ack, BoxSink, BoxStream, Hello, WsIn, WsOut, MAX_HANDSHAKE, MAX_MESSAGE, PATH, SESSIONS, SUBPROTOCOL,
 };
@@ -96,7 +96,6 @@ impl Drop for ActiveGuard {
 struct Entry {
     id: u64,
     install: String,
-    session: String,
     kill: Option<oneshot::Sender<End>>,
     /// Resolves once the session is fully gone (set released, entry removed).
     done: Option<oneshot::Receiver<()>>,
@@ -139,7 +138,6 @@ impl Registry {
         self: &Arc<Self>,
         tester: &str,
         install: &str,
-        session: &str,
     ) -> Option<(SessionToken, oneshot::Receiver<End>)> {
         let mut g = self.live.lock().unwrap();
         let v = g.entry(tester.to_string()).or_default();
@@ -149,7 +147,7 @@ impl Registry {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
         let (ktx, krx) = oneshot::channel();
         let (dtx, drx) = oneshot::channel();
-        v.push(Entry { id, install: install.to_string(), session: session.to_string(), kill: Some(ktx), done: Some(drx) });
+        v.push(Entry { id, install: install.to_string(), kill: Some(ktx), done: Some(drx) });
         Some((SessionToken { reg: self.clone(), tester: tester.to_string(), id, _done: dtx }, krx))
     }
 
@@ -188,23 +186,23 @@ impl Registry {
 }
 
 impl SessionEnder for Registry {
-    fn end(&self, tester: &str, except: Option<&str>, why: End) -> usize {
+    fn end(&self, tester: &str, why: End) -> Vec<u64> {
         let mut g = self.live.lock().unwrap();
-        let mut n = 0;
+        let mut ids = Vec::new();
         if let Some(v) = g.get_mut(tester) {
-            for e in v.iter_mut().filter(|e| Some(e.session.as_str()) != except) {
-                n += 1;
+            for e in v.iter_mut() {
+                ids.push(e.id);
                 if let Some(k) = e.kill.take() {
                     let _ = k.send(why.clone());
                 }
             }
         }
-        n
+        ids
     }
 
-    fn live(&self, tester: &str, except: Option<&str>) -> usize {
+    fn live(&self, tester: &str, ids: &[u64]) -> usize {
         let g = self.live.lock().unwrap();
-        g.get(tester).map_or(0, |v| v.iter().filter(|e| Some(e.session.as_str()) != except).count())
+        g.get(tester).map_or(0, |v| v.iter().filter(|e| ids.contains(&e.id)).count())
     }
 }
 
@@ -236,14 +234,31 @@ pub fn router(state: Arc<ServerState>) -> Router {
 /// Largest accepted admin request body.
 const ADMIN_BODY_LIMIT: usize = 4096;
 const ADMIN_REASON_MAX: usize = 200;
+const ADMIN_TESTER_MAX: usize = 64;
+/// Shortest accepted admin token.
+pub const ADMIN_TOKEN_MIN: usize = 32;
 
-/// The admin listener must be loopback: the routes carry no authentication of their own.
+/// The admin listener must be loopback, and it is also protected by a bearer token.
 pub fn check_admin_addr(addr: std::net::SocketAddr) -> Result<(), String> {
     if addr.ip().is_loopback() {
         Ok(())
     } else {
         Err(format!("--admin-listen must be a loopback address (127.0.0.1 or ::1), not {}", addr.ip()))
     }
+}
+
+/// Read the admin token (one line, trimmed, at least `ADMIN_TOKEN_MIN` characters). The errors never
+/// contain the token.
+pub fn read_admin_token(path: &std::path::Path) -> Result<String, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read the admin token file: {}", e.kind()))?;
+    let t = text.trim().to_string();
+    if t.chars().count() < ADMIN_TOKEN_MIN {
+        return Err(format!("the admin token must be at least {ADMIN_TOKEN_MIN} characters"));
+    }
+    if t.contains(['\r', '\n']) {
+        return Err("the admin token file must hold one line".into());
+    }
+    Ok(t)
 }
 
 #[derive(serde::Deserialize)]
@@ -253,31 +268,88 @@ struct EndRequest {
     reason: Option<String>,
 }
 
-/// Routes for the separate admin listener (never merged into `router`).
-pub fn admin_router(state: Arc<ServerState>) -> Router {
+#[derive(Clone)]
+struct AdminState {
+    s: Arc<ServerState>,
+    /// sha256 of the token: both sides are hashed so the comparison below has a fixed length.
+    token_hash: [u8; 32],
+}
+
+fn sha256(b: &[u8]) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(b).into()
+}
+
+/// Compares without an early exit.
+fn ct_eq(a: &[u8; 32], b: &[u8; 32]) -> bool {
+    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+async fn admin_auth(
+    State(a): State<AdminState>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let given = req
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .unwrap_or("");
+    // an empty or missing token never matches, whatever the configured one is
+    if given.is_empty() || !ct_eq(&sha256(given.as_bytes()), &a.token_hash) {
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error": "unauthorized"}))).into_response();
+    }
+    next.run(req).await
+}
+
+/// Routes for the separate admin listener (never merged into `router`). Every request needs
+/// `Authorization: Bearer <token>`; that is checked before the body is read.
+pub fn admin_router(state: Arc<ServerState>, token: &str) -> Router {
+    let a = AdminState { s: state, token_hash: sha256(token.as_bytes()) };
     Router::new()
         .route("/admin/end", post(admin_end))
         .layer(DefaultBodyLimit::max(ADMIN_BODY_LIMIT))
-        .with_state(state)
+        .layer(axum::middleware::from_fn_with_state(a.clone(), admin_auth))
+        .with_state(a)
 }
 
 /// Serve the admin routes on `listener` (loopback only) until `shutdown` completes.
 pub async fn serve_admin(
     listener: tokio::net::TcpListener,
     state: Arc<ServerState>,
+    token: String,
     shutdown: impl Future<Output = ()> + Send + 'static,
 ) -> std::io::Result<()> {
     check_admin_addr(listener.local_addr()?).map_err(std::io::Error::other)?;
-    axum::serve(listener, admin_router(state)).with_graceful_shutdown(shutdown).await
+    axum::serve(listener, admin_router(state, &token)).with_graceful_shutdown(shutdown).await
 }
 
-async fn admin_end(State(s): State<Arc<ServerState>>, Json(req): Json<EndRequest>) -> Response {
+fn bad(msg: &str) -> Response {
+    (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error": msg}))).into_response()
+}
+
+async fn admin_end(
+    State(a): State<AdminState>,
+    body: Result<Json<EndRequest>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    let req = match body {
+        Ok(Json(r)) => r,
+        Err(rej) => {
+            // a missing field is the client's bad request, not "unprocessable"
+            let st = if rej.status() == StatusCode::UNPROCESSABLE_ENTITY { StatusCode::BAD_REQUEST } else { rej.status() };
+            return (st, Json(serde_json::json!({"error": "bad request body"}))).into_response();
+        }
+    };
+    let s = a.s;
+    if req.tester.is_empty() || req.tester.chars().count() > ADMIN_TESTER_MAX {
+        return bad("bad tester");
+    }
     let reason = req.reason.unwrap_or_default();
     if reason.chars().count() > ADMIN_REASON_MAX {
-        return (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error": "reason too long"}))).into_response();
+        return bad("reason too long");
     }
-    let sessions = end_and_wait(s.sessions.as_ref(), &req.tester, None, End::Staff).await;
-    let set_stopped = s.sets.stop_tester(&req.tester).await;
+    let (sessions, set_stopped) = s.sets.end_tester(&req.tester, s.sessions.as_ref(), End::Staff).await;
     if sessions == 0 && !set_stopped {
         return (StatusCode::NOT_FOUND, Json(serde_json::json!({"error": "no session or set"}))).into_response();
     }
@@ -445,11 +517,11 @@ async fn session(s: Arc<ServerState>, sock: WebSocket) {
     for w in s.sessions.supersede(&tester, &hello.install_id) {
         let _ = tokio::time::timeout(SUPERSEDE_WAIT, w).await;
     }
-    let session_id = new_session_id();
-    let Some((token, kill_rx)) = s.sessions.register(&tester, &hello.install_id, &session_id) else {
+    let Some((token, kill_rx)) = s.sessions.register(&tester, &hello.install_id) else {
         tracing::info!(%tester, %install, "handshake refused: too many sessions");
         return refuse(&mut sink, "too many sessions").await;
     };
+    let session_id = new_session_id();
     // Detached, so a shutdown cannot abandon a half-started set.
     let lease = match s.sets.acquire_detached(&tester, &session_id, &hello.session).await {
         Ok(Ok(l)) => l,

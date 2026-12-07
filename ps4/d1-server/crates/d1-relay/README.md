@@ -42,7 +42,7 @@ d1-relay server --keys keys.json [--listen 127.0.0.1:7000] [--ports allowlist.js
     [--sentinel-addr 127.77.255.254] --launch-cmd CMD [--stop-cmd CMD] \
     [--store-root DIR] [--log-root DIR] [--ready-timeout 120] [--idle-stop 600] \
     [--addr-template 127.77.{slot}.2] [--loop-template 127.77.{slot}.1] [--target-port-offset N] \
-    [--admin-listen 127.0.0.1:7001]
+    [--admin-listen 127.0.0.1:7001 --admin-token-file PATH]
 ```
 
 Run the server on a VPS behind a TLS-terminating reverse proxy; it listens on plain HTTP on `--listen`
@@ -150,7 +150,7 @@ The server closes a session with one of these WebSocket codes; the client acts o
 | 4001 | A newer session from the same install replaced this one | stops, exit 4: "a newer session from this PC replaced this one" |
 | 4002 | The tester's server set stopped answering and was stopped | reconnects (a fresh set starts) |
 | 4003 | Staff ended the session (`/admin/end`) | stops, exit 4: "staff ended this session" |
-| 1008 | The tester's key was removed | stops, exit 4: "this key is no longer valid" |
+| 1008 | The tester's key was removed (an older server also sends it for queue overload) | reconnects; a removed key is then refused in the handshake (`refused: unknown key`, exit 3) |
 | 4004 | Too much data queued (a queue cap was exceeded) | reconnects |
 
 Any other code, and a dropped connection, reconnect with backoff. An older server that sends none of
@@ -163,36 +163,47 @@ The launch hook may be a detached starter, so the relay cannot see the servers d
 process. While a set started by `--launch-cmd` is running, one watcher per start probes it by TCP
 connect (2 s timeout): `D1R_LAB_ADDR:443` always, and `D1R_LAB_ADDR:4110` (the activity host) only once
 it has answered at least once since this start. A check passes when every expected port answers; it
-runs every 15 s, and after a failure it is repeated 3 s later. Three failed checks in a row end all of
-that tester's sessions with 4002, run `--stop-cmd`, free the slot, and log one warning with the tester
-and the port. No checks run while a set is starting, switching or stopping, and a watcher only acts on
-the start it was created for. A new handshake for a running set also checks it once: if that fails
-and sessions are open it looks again after the gap, then ends them with 4002; with no open session the
-set is treated as dead at once. A dead set is stopped and started again within the same handshake.
+runs every 15 s, and after a failure it is repeated 3 s later. Three failed checks in a row mark the
+set as dying (no new session can use it; a handshake that meets it waits, then gets `session busy`
+after `--busy-wait`), end all of that tester's sessions with 4002 and wait for them to go (at most
+10 s), then run `--stop-cmd` and free the slot. One warning is logged with the tester and the port.
+The watcher only ever acts on the start it was created for: the start is re-checked after every
+probe and again before stopping. No checks run while a set is starting, switching or stopping. The
+watcher is the only judge of a set with open sessions. A handshake for a running set with no open
+session probes it once; if that fails the set is stopped and started again within the same handshake.
 Sets without `--launch-cmd` are never probed.
 
-### Staff end (`--admin-listen`)
+### Staff end (`--admin-listen`, `--admin-token-file`)
 
-`--admin-listen ADDR:PORT` (off by default) opens a separate HTTP listener for staff. The address must
-be loopback (127.0.0.1 or ::1); otherwise the server refuses to start. The public listener never
-serves `/admin`. There is no authentication: reach it only from the VPS itself.
+`--admin-listen ADDR:PORT` (off by default) opens a separate HTTP listener for staff, together with
+`--admin-token-file PATH`; giving only one of the two is a startup error. The address must be loopback
+(127.0.0.1 or ::1), otherwise the server refuses to start. The public listener never serves `/admin`.
+The token file holds one line (trimmed, at least 32 characters; a shorter one is a startup error that
+does not print it). It is read once at start, so changing it needs a restart. Every `/admin` request
+needs `Authorization: Bearer <token>`, compared in constant time and checked before the body is read;
+without it, or with a wrong or empty token, the answer is 401 `{"error":"unauthorized"}`. The token
+is never logged. A web page or another local user without the token can do nothing.
 
 ```
 POST /admin/end
+Authorization: Bearer <token>
 Content-Type: application/json
-{"tester": "<id>", "reason": "<optional, up to 200 characters>"}
+{"tester": "<id, 1 to 64 characters>", "reason": "<optional, up to 200 characters>"}
 ```
 
-It ends all of that tester's sessions with 4003, waits for them to go (at most 10 s), stops their set
-and frees the slot. It does not revoke the key, so the tester can press Play again.
+It marks the tester's set as dying, ends all of that tester's sessions with 4003, waits for them to go
+(at most 10 s), stops the set and frees the slot, so no new session can slip in between. It does not
+revoke the key, so the tester can press Play again; an old client does not know 4003 and reconnects,
+so the set may start again after an admin end. Revoke the key to keep someone out.
 
 | Status | Body |
 |---|---|
 | 200 | `{"sessions": <n ended>, "set_stopped": <bool>}` |
+| 401 | `{"error":"unauthorized"}` |
 | 404 | `{"error":"no session or set"}` (the tester has neither) |
-| 400 / 415 / 413 | bad JSON, a reason over 200 characters, wrong content type, or a body over 4 KiB |
+| 400 / 415 / 413 | bad JSON, a missing, empty or over-long `tester`, a reason over 200 characters, wrong content type, or a body over 4 KiB |
 
-Example: `curl -s -X POST http://127.0.0.1:7001/admin/end -H 'Content-Type: application/json' -d '{"tester":"alice","reason":"stuck"}'`.
+Example: `curl -s -X POST http://127.0.0.1:7001/admin/end -H "Authorization: Bearer $(cat TOKEN_FILE)" -H 'Content-Type: application/json' -d '{"tester":"alice","reason":"stuck"}'`.
 The reason is logged after sanitising (printable ASCII, 64 characters).
 
 ## Wire protocol (v1)
