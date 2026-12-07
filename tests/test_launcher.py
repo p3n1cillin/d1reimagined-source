@@ -73,6 +73,26 @@ class LauncherFiles(unittest.TestCase):
             rule = banned_in_wizard if p.relative_to(LAUNCHER).as_posix() == "src/setup_wizard.cpp" else banned
             self.assertIsNone(rule.search(p.read_text(encoding="utf-8")), p.name)
 
+    def test_the_bundled_powershell_is_looked_up_first_and_only_this_process_path_changes(self):
+        text = (LAUNCHER / "src" / "win_util.h").read_text(encoding="utf-8")
+        body = text[text.index("inline std::wstring findPwsh()"):]
+        body = body[:body.index("\n}\n")]
+        self.assertLess(body.index("useBundledPwsh()"), body.index("SearchPathW"), "the bundled copy comes before PATH")
+        self.assertLess(body.index("SearchPathW"), body.index("PowerShell\\\\7"), "today's order is kept after it")
+        bundled = text[text.index("inline std::wstring useBundledPwsh()"):text.index("inline std::wstring findPwsh()")]
+        self.assertIn("static const std::wstring bundled", bundled, "applied once")
+        self.assertIn("bundledPwshExe(", bundled)
+        self.assertRegex(bundled, r"if \(exe\.empty\(\) \|\| !exists\(exe\)\) return std::wstring\(\);", "outside a release nothing changes")
+        self.assertIn('SetEnvironmentVariableW(L"PATH"', bundled)
+        self.assertIn("pathWithFirst(", bundled)
+        # Nothing reaches the user's or the system's environment.
+        for p in (LAUNCHER / "src").glob("*"):
+            if p.suffix in {".cpp", ".h"}:
+                src = p.read_text(encoding="utf-8")
+                self.assertNotRegex(src, r"(?i)setx\b|HKEY_(CURRENT_USER|LOCAL_MACHINE)[^\n]*Environment|RegSetValue|WM_SETTINGCHANGE", p.name)
+        header = (LAUNCHER / "include" / "d1l" / "pwsh_path.h").read_text(encoding="utf-8")
+        self.assertIn(r"\\bin\\pwsh", header)
+
     def test_the_knobs_the_script_defaults_to_exist_in_the_profiles(self):
         # The orbit profile is lab-base.env plus optional PC-client knobs, each with a comment line above it.
         text = (LAUNCHER / "session-base.env").read_text(encoding="utf-8").splitlines()
