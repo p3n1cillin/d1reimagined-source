@@ -70,12 +70,12 @@ pub enum Sets {
 }
 
 impl Sets {
-    pub async fn acquire(&self, tester: &str, session: &str) -> Result<Lease, String> {
+    pub async fn acquire(&self, tester: &str, session: &str, set_session: &str) -> Result<Lease, String> {
         match self {
             Sets::Static { slot, targets } => {
                 Ok(Lease { slot: *slot, targets: targets.clone(), release: None })
             }
-            Sets::Managed(m) => m.acquire(tester, session).await,
+            Sets::Managed(m) => m.acquire(tester, session, set_session).await,
         }
     }
 
@@ -111,11 +111,14 @@ struct RunState {
     gen: u64,
     env: Vec<(String, String)>,
     child: Option<Child>,
+    /// The session name the running set was started for (D1R_SESSION).
+    set_session: String,
 }
 
 pub struct TesterSet {
     tester: String,
     slot: u32,
+    addrs: (IpAddr, IpAddr),
     state: tokio::sync::Mutex<RunState>,
 }
 
@@ -132,7 +135,7 @@ pub struct Manager {
 fn shell(cmd: &str) -> Command {
     if cfg!(windows) {
         let mut c = Command::new("cmd");
-        c.arg("/C").arg(cmd);
+        c.arg("/C").raw_arg(cmd); // raw: cmd.exe does its own quote parsing
         c
     } else {
         let mut c = Command::new("sh");
@@ -156,7 +159,12 @@ impl Manager {
         }
     }
 
-    pub async fn acquire(self: &Arc<Self>, tester: &str, session: &str) -> Result<Lease, String> {
+    pub async fn acquire(
+        self: &Arc<Self>,
+        tester: &str,
+        session: &str,
+        set_session: &str,
+    ) -> Result<Lease, String> {
         loop {
             let ts = {
                 let mut g = self.inner.lock().unwrap();
@@ -166,10 +174,13 @@ impl Manager {
                     let Some(i) = g.used.iter().position(|u| !u) else {
                         return Err("server full".into());
                     };
+                    // resolve the addresses first so a bad template cannot leak the slot
+                    let addrs = self.cfg.addrs(i as u32 + 1)?;
                     g.used[i] = true;
                     let ts = Arc::new(TesterSet {
                         tester: tester.to_string(),
                         slot: i as u32 + 1,
+                        addrs,
                         state: tokio::sync::Mutex::new(RunState {
                             running: false,
                             dead: false,
@@ -177,6 +188,7 @@ impl Manager {
                             gen: 0,
                             env: Vec::new(),
                             child: None,
+                            set_session: String::new(),
                         }),
                     });
                     g.by_tester.insert(tester.to_string(), ts.clone());
@@ -187,9 +199,28 @@ impl Manager {
             if st.dead {
                 continue; // stopped while we waited; the map entry is already gone
             }
-            let (lab, lp) = self.cfg.addrs(ts.slot)?;
+            // a supervisor process that exited after the set was ready means the set is gone
+            if st.running {
+                if let Some(ch) = st.child.as_mut() {
+                    if let Ok(Some(status)) = ch.try_wait() {
+                        tracing::warn!(tester = %ts.tester, "launch process exited ({status}); restarting set");
+                        self.stop_locked(&ts, &mut st).await;
+                        continue;
+                    }
+                }
+            }
+            let (lab, lp) = ts.addrs;
+            if st.running && st.set_session != set_session {
+                // the tester switched session: the old set goes, a new one starts in the same slot
+                if st.refs > 0 {
+                    return Err("session busy".into());
+                }
+                tracing::info!(tester = %ts.tester, slot = ts.slot, from = %st.set_session, to = %set_session, "session changed; restarting set");
+                self.stop_only(&mut st).await;
+            }
             if !st.running {
                 let env = vec![
+                    ("D1R_SESSION".to_string(), set_session.to_string()),
                     ("D1R_SLOT".to_string(), ts.slot.to_string()),
                     ("D1R_TESTER".to_string(), ts.tester.clone()),
                     ("D1R_LAB_ADDR".to_string(), lab.to_string()),
@@ -209,6 +240,7 @@ impl Manager {
                     ),
                 ];
                 st.env = env;
+                st.set_session = set_session.to_string();
                 tracing::info!(tester = %ts.tester, slot = ts.slot, "starting server set");
                 match self.start(&mut st, lab).await {
                     Ok(()) => st.running = true,
@@ -275,8 +307,15 @@ impl Manager {
     /// Run the stop hook, kill a lingering launch process, mark the set dead and free its slot.
     /// The caller holds the set's state lock.
     async fn stop_locked(&self, ts: &Arc<TesterSet>, st: &mut RunState) {
+        self.stop_only(st).await;
+        st.dead = true;
+        self.remove(ts);
+    }
+
+    /// Run the stop hook and kill a lingering launch process; the slot stays reserved.
+    async fn stop_only(&self, st: &mut RunState) {
         if let Some(cmd) = &self.cfg.stop_cmd {
-            tracing::info!(tester = %ts.tester, slot = ts.slot, "stopping server set");
+            tracing::info!("stopping server set");
             let mut c = shell(cmd);
             c.envs(st.env.iter().map(|(k, v)| (k, v)))
                 .stdin(std::process::Stdio::null())
@@ -292,8 +331,6 @@ impl Manager {
             let _ = ch.kill().await;
         }
         st.running = false;
-        st.dead = true;
-        self.remove(ts);
     }
 
     async fn release(self: Arc<Self>, ts: Arc<TesterSet>) {

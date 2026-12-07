@@ -142,10 +142,11 @@ impl Frame {
                 })
             }
             T_PING | T_PONG => {
-                if p.len() != 8 {
+                // 8 bytes, or none (read as 0)
+                if p.len() != 8 && !p.is_empty() {
                     return Err(FrameError::BadLength("PING/PONG"));
                 }
-                let n = u64::from_be_bytes(p.try_into().unwrap());
+                let n = if p.is_empty() { 0 } else { u64::from_be_bytes(p.try_into().unwrap()) };
                 Ok(if t == T_PING { Frame::Ping(n) } else { Frame::Pong(n) })
             }
             other => Err(FrameError::UnknownType(other)),
@@ -187,6 +188,8 @@ mod tests {
         assert_eq!(Frame::decode(&[1, 0, 0]), Err(FrameError::Short));
         assert_eq!(Frame::decode(&[0x77, 0, 0, 0, 1]), Err(FrameError::UnknownType(0x77)));
         assert!(Frame::decode(&[T_CLOSE, 0, 0, 0, 1, 9]).is_err());
+        assert!(Frame::decode(&[T_PING, 0, 0, 0, 0, 1, 2]).is_err());
+        assert_eq!(Frame::decode(&[T_PING, 0, 0, 0, 0]), Ok(Frame::Ping(0)));
         assert!(Frame::decode(&[T_OPEN_TCP, 0, 0, 0, 1, 0]).is_err());
         assert!(Frame::decode(&[T_UDP, 0, 0, 0, 1, 0, 0]).is_err());
         let mut big = vec![T_DATA, 0, 0, 0, 1];
