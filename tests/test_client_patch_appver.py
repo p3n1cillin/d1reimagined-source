@@ -6,7 +6,7 @@ for a split dump, 01.33). Everything here uses synthetic files in a temp dir; no
 """
 import json
 from pathlib import Path
-import shutil
+import re
 import sys
 import tempfile
 import unittest
@@ -71,6 +71,36 @@ class ClientPatchAppVer(unittest.TestCase):
         self.assertEqual(r['Changed'], 2)
         self.assertEqual(got.replace(b"AppVer=\"01.33\"", b"AppVer=\"01.00\"").replace(b"AppVer='01.33'", b"AppVer='01.00'"), PATCH)
         self.assertEqual(self.patch.read_bytes(), PATCH)
+
+    def test_a_patch_for_another_build_is_never_adjusted(self):
+        other = PATCH.replace(b'01.00', b'01.29')
+        self.patch.write_bytes(other)
+        for app_ver in ('01.00', '01.33'):
+            r = self.resolve(make_sfo(app_ver=app_ver))
+            self.assertTrue(r['Ok'])
+            self.assertFalse(r['Rewritten'])
+            self.assertEqual(Path(r['Path']), self.patch)
+            self.assertEqual(list(self.out.iterdir()), [])
+            self.assertEqual(self.patch.read_bytes(), other)
+
+    def test_mixed_patch_changes_only_this_builds_entries(self):
+        mixed = PATCH.replace(b"AppVer='01.00'", b"AppVer='01.29'")
+        self.patch.write_bytes(mixed)
+        r = self.resolve(make_sfo(app_ver='01.33', category='gp', version='01.00'))
+        self.assertTrue(r['Rewritten'])
+        self.assertEqual(r['Changed'], 1)
+        got = Path(r['Path']).read_bytes()
+        self.assertIn(b"AppVer='01.29'", got)
+        self.assertEqual(got.replace(b'AppVer="01.33"', b'AppVer="01.00"'), mixed)
+
+    def test_shipped_patches_for_this_build_carry_the_app_ver_the_helper_adjusts(self):
+        found = 0
+        for xml in sorted((REPO / 'ps4' / 'patches').glob('*56578*.xml')):
+            tags = re.findall(r'<Metadata\s[^>]*>', re.sub(r'(?s)<!--.*?-->', '', xml.read_text(encoding='utf-8')))
+            for tag in tags:
+                found += 1
+                self.assertIn('AppVer="01.00"', tag, xml.name)
+        self.assertGreater(found, 0)
 
     def test_unreadable_param_sfo_is_a_clear_failure(self):
         r = self.resolve(b'not an sfo')
