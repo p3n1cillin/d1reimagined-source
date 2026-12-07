@@ -344,9 +344,9 @@ void serversPage(ImDrawList* dl, ImVec2 min, ImVec2) {
     const float pad = S(28), x = min.x + pad;
     float y = min.y + S(12);
     chipRow("##servers", dl, x, y, "Servers", {"Our servers (recommended)", "This PC"}, s.servers);
-    y += S(kRowH) - S(6);
+    y += S(kRowH) + S(8);
     drawTextMid(dl, fonts.inter400, ds::caption, x + S(kLabelW), y, colour::muted, "\"This PC\" needs the one-time network setup and prepared game data.");
-    y += S(36);
+    y += S(44);
     // The key: its masked text, and the button that opens the key box.
     const float h = S(kRowH), cy = y + h * 0.5f;
     drawTextMid(dl, fonts.inter600, ds::body - 1, x, cy, colour::text, "Tester key");
