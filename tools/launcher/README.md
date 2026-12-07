@@ -229,7 +229,7 @@ No `shadnet-server`, `d1-responder`, `d1-activity-host`, script host or `d1-orac
 `RELAY_INSTALL_ID`, `RELAY_RELEASE`, `RELAY_SESSION`; the relay's address is not among them: it travels in the child environment only, as
 `D1_LAUNCHER_RELAY_URL`, which the boot reads and removes before anything starts), which starts `Start-D1ContainedBoot.ps1 -Hosted`. After the usual containment checks the
 boot starts `d1-relay.exe client --url <D1_RELAY_URL> --key-file <tester-key.txt> --install-id <uuid> --release <version from RELEASE.txt, or ""> --session <orbit|mission1|tower>`
-with its output in `relay.log` and `relay.err.log` of the run's `boot` folder, and waits up to 60 s for the line
+with its output in `relay.log` and `relay.err.log` of the run's `boot` folder, and waits up to 300 s for the line
 `d1-relay: ready session=<s> slot=<n>`. On that line it writes the session id to `relay-session.txt` (and the process id to
 `relay.pid`) and starts the emulator. A `d1-relay: refused: ...` line (exit 3), a bind failure (`d1-relay: cannot bind ...`, exit 2),
 an early exit or the timeout stops the relay by its exact process id, shows the reason line in the boot's refusal message
