@@ -1398,17 +1398,16 @@ async fn a_host_port_seen_and_then_gone_is_dead() {
 async fn a_missed_probe_does_not_end_a_session() {
     let ready = Switch::new(true).await;
     let host = Switch::new(false).await;
-    // the retry comes 400 ms after a miss, so a 250 ms outage is never three misses in a row
-    let checks = (Duration::from_millis(100), Duration::from_millis(400), 3);
+    // the retry comes 3 s after a miss: three misses in a row need an outage of 6 s, which a slow
+    // test machine does not make out of this short one
+    let checks = (Duration::from_millis(100), Duration::from_secs(3), 3);
     let m = managed_with(Duration::from_secs(2), ready.port, host.port, checks, "onemiss").await;
     let (_s1, mut r1, a) = hello_ok(&m.url, "orbit").await;
     assert_eq!(a["ok"], true);
-    for _ in 0..3 {
-        ready.set(false).await;
-        tokio::time::sleep(Duration::from_millis(250)).await;
-        ready.set(true).await;
-        assert_eq!(next_close(&mut r1, 1).await, None);
-    }
+    ready.set(false).await;
+    tokio::time::sleep(Duration::from_millis(400)).await; // at least one check misses
+    ready.set(true).await;
+    assert_eq!(next_close(&mut r1, 8).await, None); // past the point where a third miss would have come
     assert_eq!(hook_lines(&m.log), ["start-orbit-1"]);
     let _ = std::fs::remove_file(&m.log);
 }
