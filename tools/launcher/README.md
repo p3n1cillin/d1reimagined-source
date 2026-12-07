@@ -19,7 +19,11 @@ does this folder.
   shadPS4 fork, `D1_ROOT` (or `%APPDATA%\d1reimagined\paths.json`), and the contained lab network
   (`tools/ps4_setup/d1-lab-net.cmd`, run once by you; see [docs/full-game-test.md](../../docs/full-game-test.md)).
   Destiny.exe changes none of that: no firewall rule, no hosts entry. Destiny.exe never elevates itself; in a tester release the Setup window can start tools\ps4_setup\d1-lab-net.cmd as administrator through Windows' own UAC prompt, only when the tester presses "Set up network (administrator)".
-- PowerShell 7 (`pwsh.exe`) on `PATH`: the lab scripts start `pwsh` themselves.
+- PowerShell 7 (`pwsh.exe`): the lab scripts start `pwsh` themselves. A tester release carries the official portable
+  build in `bin\pwsh\` beside Destiny.exe; `findPwsh()` (`src/win_util.h`) uses `bin\pwsh\pwsh.exe` first and, when it
+  does, puts `bin\pwsh` first on Destiny.exe's own `PATH` once at start, so every process it starts finds `pwsh` by
+  name. Nothing is written to your user or system environment. Outside a release (no such file) it looks on `PATH`,
+  then under `%ProgramFiles%\PowerShell\7`, as before. The pure part is `include/d1l/pwsh_path.h`.
 - To build it: the Visual Studio (or Build Tools) C++ workload. Nothing else is installed.
 
 ## First run (tester release)
