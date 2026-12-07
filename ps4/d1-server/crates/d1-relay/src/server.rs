@@ -57,9 +57,59 @@ pub struct ServerState {
     sessions: Arc<Registry>,
     shutdown: watch::Sender<bool>,
     active: AtomicUsize,
+    /// Folder for the session map files (`--session-map`); nothing is written when unset.
+    session_map: Option<std::path::PathBuf>,
+}
+
+/// One session map file: which log session's folder a session's set writes to.
+#[derive(serde::Serialize)]
+struct SessionMapEntry<'a> {
+    tester: &'a str,
+    log_session: &'a str,
+    slot: u32,
+}
+
+/// How long a session map write may hold up the Ack.
+const SESSION_MAP_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Session ids are `[0-9a-f-]+`; nothing else becomes a file name.
+fn safe_session_name(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b) || b == b'-')
 }
 
 impl ServerState {
+    /// Record, for every session start, which log session's folder it belongs to, as one file per
+    /// session in `dir`. The folder is not created here (a missing one only costs a warning).
+    pub fn with_session_map(mut self, dir: std::path::PathBuf) -> Self {
+        self.session_map = Some(dir);
+        self
+    }
+
+    /// Write `<dir>/<session>`; a failure is logged and never fails the session.
+    async fn write_session_map(&self, tester: &str, session: &str, log_session: &str, slot: u32) {
+        let Some(dir) = &self.session_map else { return };
+        if !safe_session_name(session) || !safe_session_name(log_session) {
+            tracing::warn!(%tester, "session map not written: unsafe session id");
+            return;
+        }
+        let mut line = serde_json::to_string(&SessionMapEntry { tester, log_session, slot }).unwrap_or_default();
+        line.push('\n');
+        let tmp = dir.join(format!(".{session}.tmp"));
+        let dest = dir.join(session);
+        let write = async {
+            tokio::fs::write(&tmp, line.as_bytes()).await?;
+            tokio::fs::rename(&tmp, &dest).await
+        };
+        let r = match tokio::time::timeout(SESSION_MAP_TIMEOUT, write).await {
+            Ok(r) => r,
+            Err(_) => Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "timed out")),
+        };
+        if let Err(e) = r {
+            let _ = tokio::fs::remove_file(&tmp).await;
+            tracing::warn!(%tester, session, "session map not written: {}", e.kind());
+        }
+    }
+
     pub fn new(keys: KeyStore, ports: Arc<Allowlist>, sets: Sets, limits: ServerLimits) -> Self {
         let sessions = Arc::new(Registry::new(limits.max_sessions_per_tester));
         if let Sets::Managed(m) = &sets {
@@ -73,6 +123,7 @@ impl ServerState {
             sessions,
             shutdown: watch::channel(false).0,
             active: AtomicUsize::new(0),
+            session_map: None,
         }
     }
 }
@@ -538,10 +589,12 @@ async fn session(s: Arc<ServerState>, sock: WebSocket) {
         }
     };
     tracing::info!(
-        %tester, session = %session_id, name = %hello.session, slot = lease.slot, %install,
+        %tester, session = %session_id, log_session = %lease.log_session, name = %hello.session,
+        slot = lease.slot, %install,
         release = %clean(&hello.release), launcher = %clean(&hello.launcher_version),
         "session start"
     );
+    s.write_session_map(&tester, &session_id, &lease.log_session, lease.slot).await;
     reply(
         &mut sink,
         &Ack { ok: true, session: Some(session_id.clone()), slot: Some(lease.slot), error: None },
