@@ -60,7 +60,8 @@ bool chip(const char* id, ImVec2 pos, ImVec2 size, const char* label, bool selec
     return clicked && enabled;
 }
 
-bool textField(const char* id, ImVec2 pos, float width, char* buffer, size_t capacity, bool enabled, bool readOnly, const char* hint) {
+bool textField(const char* id, ImVec2 pos, float width, char* buffer, size_t capacity, bool enabled, bool readOnly, const char* hint,
+               ImGuiInputTextFlags flags, bool* committed) {
     const float h = S(ds::medium);
     ImGui::SetCursorScreenPos(pos);
     ImGui::PushFont(fonts.inter400, S(ds::body));
@@ -74,8 +75,10 @@ bool textField(const char* id, ImVec2 pos, float width, char* buffer, size_t cap
     ImGui::PushStyleColor(ImGuiCol_TextSelectedBg, rgba(219, 183, 104, 0.35f));
     ImGui::SetNextItemWidth(width);
     ImGui::BeginDisabled(!enabled);
-    const bool edited = ImGui::InputText(id, buffer, capacity, readOnly ? ImGuiInputTextFlags_ReadOnly : ImGuiInputTextFlags_None);
+    const bool edited = ImGui::InputText(id, buffer, capacity, flags | (readOnly ? ImGuiInputTextFlags_ReadOnly : ImGuiInputTextFlags_None));
     const bool active = ImGui::IsItemActive();
+    // Enter pressed in the box, or the box left after it was edited (a pasted text is taken when the tester moves on).
+    if (committed) *committed = !readOnly && (ImGui::IsItemDeactivatedAfterEdit() || (active && ImGui::IsKeyPressed(ImGuiKey_Enter, false)));
     ImGui::EndDisabled();
     const ImVec2 min = ImGui::GetItemRectMin(), max = ImGui::GetItemRectMax();
     ImGui::PopStyleColor(4);

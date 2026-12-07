@@ -76,6 +76,9 @@ struct CheckResult {
 bool parseCheckLine(std::string_view line, CheckResult& out);
 // Every check line of the script's stdout, in order; other lines are skipped.
 std::vector<CheckResult> parseCheckOutput(std::string_view text);
+// The first line of the script's output is {"servers":"hosted"} or {"servers":"local"} (rule E). Returns "hosted", "local" or "" (no such
+// line: an older script; the caller then uses the launcher's own rule A). Any other value is "".
+std::string serversFromCheckOutput(std::string_view text);
 // Exit code 0, at least one check, and every check ok.
 bool allChecksPassed(const std::vector<CheckResult>& checks, unsigned long exitCode);
 // True when the check with this id is present and failed.
@@ -141,8 +144,11 @@ std::vector<GameCandidate> supportedCandidates(const FindResult& r);
 
 // What the tester should do next, from the failed checks, in this order: PowerShell, the dump, the game data, the
 // network, anything else (the release's own files), then Play. `Unknown` when there are no results yet.
-enum class NextStep { Unknown, InstallPowerShell, FindGame, PrepareData, SetupNetwork, FixRelease, Play, None };
+enum class NextStep { Unknown, InstallPowerShell, FindGame, PrepareData, SetupNetwork, FixRelease, Play, None, EnterKey };
 NextStep nextStepFor(const std::vector<CheckResult>& checks, bool pwshFound);
+// The same on the hosted servers, where the tester key is a step of its own: with `keyMissing` the key comes right after PowerShell and
+// the game (whatever else is left waits behind it) and before Play. Which checks there are is the script's list: nothing is added here.
+NextStep nextStepFor(const std::vector<CheckResult>& checks, bool pwshFound, bool keyMissing);
 // The button text: "Find your game", "Prepare game data", "Set up the network (needs admin once)", "Play", ...
 std::string nextStepLabel(NextStep s);
 // One short sentence under it.
@@ -178,8 +184,34 @@ struct GuidedProgress {
     bool renameTried = false;  // the update folder rename ran (it is never run twice in one guided run)
     bool failed = false;  // the last step ended with a failure note (timeout, no results, declined, error): stop, do not retry
 };
-enum class GuidedDo { Find, Check, Prepare, Network, RenameUpdate, Done, NeedsPowerShell, NeedsGame, NeedsData, NeedsNetwork, NeedsRelease, StepFailed };
-GuidedDo guidedNext(const std::vector<CheckResult>& checks, bool pwshFound, bool dumpUsable, const GuidedProgress& tried);
+enum class GuidedDo { Find, Check, Prepare, Network, RenameUpdate, Done, NeedsPowerShell, NeedsGame, NeedsData, NeedsNetwork, NeedsRelease, StepFailed, NeedsKey };
+// `keyMissing` (hosted servers only): the run stops with NeedsKey where Play would otherwise be next.
+GuidedDo guidedNext(const std::vector<CheckResult>& checks, bool pwshFound, bool dumpUsable, const GuidedProgress& tried, bool keyMissing = false);
+
+// --- the hosted servers' Setup -------------------------------------------------------------------------------------------
+
+// The id and label of the tester key as a row of the checks list (the key is the launcher's own step, not a line of the script).
+constexpr const char* kKeyCheckId = "tester_key";
+// The three steps of the hosted Setup screen, in order ("Find your game", "Your tester key", "Check everything") with whether each is done.
+struct StepMark {
+    std::string name;
+    bool done = false;
+};
+std::vector<StepMark> hostedSteps(const std::vector<CheckResult>& checks, bool keyOk);
+// True when the script's list has a check with this id (present, passed or not).
+bool hasCheck(const std::vector<CheckResult>& checks, std::string_view id);
+// Which one-step buttons the Setup screen offers beyond "Find my game" and "Check again": only for a check that needs them being in the
+// list the script returned (rule E: no data preparation or network step on the hosted servers unless the list says so).
+struct ExtraButtons {
+    bool prepareData = false;  // manifest or eboot_elf is in the list
+    bool network = false;      // network is in the list
+};
+ExtraButtons extraButtonsFor(const std::vector<CheckResult>& checks);
+// The count shown for a set of results: `total` is the number of checks returned, plus one for the key on the hosted servers.
+struct CheckCount {
+    int passed = 0, total = 0;
+};
+CheckCount countChecks(const std::vector<CheckResult>& checks, bool hosted, bool keyOk);
 
 // --- before Prepare game data ---------------------------------------------------------------------------------
 

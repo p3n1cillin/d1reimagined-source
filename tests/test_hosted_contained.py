@@ -381,6 +381,38 @@ class ContainedBoot(BootBase):
         self.assertEqual(rc['hosted']['relayUrl'], '(hidden)')
         self.assertTrue((self.out / 'servers-stopped.txt').exists())
 
+    def test_no_prepared_game_data_is_needed(self):
+        # The manifest and the plain ELF are the servers' inputs; a tester on the hosted servers never makes them.
+        self.lay.manifest.unlink()
+        self.lay.elf.unlink()
+        r, out = self.boot(self.emu_capable)
+        self.assertEqual(r.returncode, 0, out)
+        self.assertEqual(self.status.read_text().strip(), 'ready')
+        self.assertNotIn('manifest', out.lower().replace('manifest.json', ''))
+
+    def test_the_whole_dry_run_is_ready_without_prepared_game_data_and_local_mode_still_asks_for_it(self):
+        self.lay.manifest.unlink()
+        self.lay.elf.unlink()
+        from test_tester_mode import knob_names
+        (self.lay.emu / 'shadPS4.exe').write_bytes(Path(self.emu_capable).read_bytes() + knob_names())
+        appdata = self.tmp / 'localappdata'
+        (appdata / 'd1reimagined').mkdir(parents=True)
+        (appdata / 'd1reimagined' / 'tester-key.txt').write_text(KEY + '\n')
+        settings = self.tmp / 'mode.env'
+        for mode in ('hosted', 'local'):
+            with self.subTest(mode=mode):
+                settings.write_text(f'D1_SERVERS={mode}\n')
+                env = self.lay.env(LOCALAPPDATA=str(appdata), D1_STAGING=str(self.tmp / 'staging'), D1_LAUNCHER_RELAY_URL=SENTINEL)
+                r = run_pwsh(['-File', str(SESSION), '-Session', 'orbit', '-Name', 't-ready', '-Settings', str(settings), '-DryRun'], env, timeout=300)
+                out = r.stdout + r.stderr
+                missing = [x for x in out.splitlines() if 'MISSING' in x or x.startswith('  - ')]
+                asks = any('manifest' in x or 'plain ELF' in x for x in missing)
+                self.assertEqual(asks, mode == 'local', out)
+                self.assertEqual('geared profile' in out, mode == 'local', out)
+                if mode == 'hosted':   # what the launcher reads as "not ready": nothing of it may be there
+                    self.assertEqual(missing, [], out)
+                    self.assertNotIn('NOT READY', out)
+
     def test_the_address_is_on_the_relay_command_line_and_nowhere_else(self):
         r, out = self.boot(self.emu_capable)
         self.assertEqual(r.returncode, 0, out)
