@@ -47,6 +47,9 @@ enum Mode {
         /// Added to every local listen port (tests).
         #[arg(long, default_value_t = 0)]
         port_offset: u16,
+        /// Bind only these TCP ports (and no UDP port) on the loopback address. Default: all of them.
+        #[arg(long, value_delimiter = ',')]
+        loop_ports: Option<Vec<u16>>,
     },
     /// Accept relay sessions and connect them to each tester's server set.
     Server {
@@ -137,8 +140,9 @@ fn main() {
 async fn real_main(cli: Cli) -> anyhow::Result<i32> {
     match cli.mode {
         Mode::Client {
-            url, key_file, install_id, release, session, launcher_version, lab_addr, loop_addr, ports, port_offset,
+            url, key_file, install_id, release, session, launcher_version, lab_addr, loop_addr, ports, port_offset, loop_ports,
         } => {
+            let allow = load_ports(&ports)?;
             let key = match (key_file, std::env::var("D1_RELAY_KEY")) {
                 (Some(p), _) => std::fs::read_to_string(p)?,
                 (None, Ok(k)) => k,
@@ -154,8 +158,9 @@ async fn real_main(cli: Cli) -> anyhow::Result<i32> {
                 busy_retry: Duration::from_secs(60),
                 lab_addr,
                 loop_addr,
-                ports: Arc::new(load_ports(&ports)?),
+                ports: Arc::new(allow),
                 port_offset,
+                loop_ports,
             };
             let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
             tokio::spawn(async move {
