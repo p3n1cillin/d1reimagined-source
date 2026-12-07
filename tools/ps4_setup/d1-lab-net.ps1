@@ -17,8 +17,13 @@
 # and the tests use them); nothing runs and no administrator is needed.
 param([ValidateSet('apply','remove')][string]$Mode = 'apply')
 $ErrorActionPreference = 'Stop'
+# A helper that cannot load is reported by the run below (step, reason, log) instead of closing the window; dot-sourced it throws as before.
+$script:startupError = $null
+try {
 . "$PSScriptRoot\D1Paths.ps1"
 . "$PSScriptRoot\D1Loopback.ps1"   # Install-D1LoopbackAdapter: adds the KM-TEST adapter when it is missing
+} catch { $script:startupError = $_ }
+if ($script:startupError -and $MyInvocation.InvocationName -eq '.') { throw $script:startupError }
 
 # -- the release's servers: inbound allow rules on the lab address (pure logic first) ---------------------
 $D1ServerGroup = 'D1 Reimagined servers'
@@ -224,13 +229,31 @@ function Set-Block([string[]]$remote) {
     $new = New-NetFirewallRule -DisplayName $rule -Direction Outbound -Program $exe -Action Block -Profile Any `
         -RemoteAddress $remote -Description 'Destiny 1 preservation: the emulator may only talk to local servers.'
     if (-not $new -or -not $new.Name) { throw "the block rule '$rule' was not created" }
-    foreach ($o in $old) { if ($o.Name -ne $new.Name) { Remove-NetFirewallRule -Name $o.Name } }
+    # Try every old rule (a group-policy rule cannot be removed here); report the ones left once, at the end.
+    $failed = @()
+    foreach ($o in $old) {
+        if ($o.Name -ne $new.Name) { try { Remove-NetFirewallRule -Name $o.Name } catch { $failed += "'$($o.Name)' ($($_.Exception.Message))" } }
+    }
+    if ($failed.Count) { throw "the new block rule is in place, but these older '$rule' rules could not be removed: $($failed -join '; ')" }
 }
 # Where the log of removed rules goes: the staging folder when it resolves, else the temp folder.
 function Get-RemovedRulesLog {
     $dir = try { Get-D1Path Staging } catch { $null }
     if (-not $dir -or -not (Test-Path -LiteralPath $dir -PathType Container)) { $dir = $env:TEMP }
     Join-Path $dir 'd1-lab-net-removed-rules.log'
+}
+# The elevated setup never writes through a link: a log file, or the folder it is in, that is a reparse point (junction, symbolic link) is refused.
+function Test-D1LogPathSafe([string]$Path) {
+    foreach ($p in @($Path, (Split-Path $Path))) {
+        $i = if ($p) { Get-Item -LiteralPath $p -Force -ErrorAction SilentlyContinue }
+        if ($i -and ($i.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return $false }
+    }
+    $true
+}
+# Every exit: try the "Enter to close" prompt (it throws without a usable console), then leave with the intended code.
+function Exit-D1LabNet([int]$Code) {
+    try { $null = Read-Host 'Enter to close' } catch { }
+    exit $Code
 }
 # The run's own log (overwritten per run), in the same folder. Everything the script prints, and the failing step, goes in.
 function Get-D1LabNetLog { Join-Path (Split-Path (Get-RemovedRulesLog)) 'd1-lab-net.log' }
@@ -242,6 +265,7 @@ function Write-Host {
     param([Parameter(Position = 0)][object]$Object = '', [ConsoleColor]$ForegroundColor, [switch]$NoNewline)
     Add-D1LabNetLog "$Object"
     $p = @{ Object = $Object }
+    if ($NoNewline) { $p.NoNewline = $true }
     if ($PSBoundParameters.ContainsKey('ForegroundColor')) { $p.ForegroundColor = $ForegroundColor }
     Microsoft.PowerShell.Utility\Write-Host @p
 }
@@ -253,14 +277,21 @@ function Test-D1Administrator { ([Security.Principal.WindowsPrincipal][Security.
 
 $script:labNetLog = $null
 $script:labNetStep = 'start'
-try { $script:labNetLog = Get-D1LabNetLog; Set-Content -LiteralPath $script:labNetLog -Value "$(Get-Date -Format s) d1-lab-net -Mode $Mode" -Encoding UTF8 } catch { $script:labNetLog = $null }
+try {
+$logRefused = $null
+try {
+    $candidate = Get-D1LabNetLog
+    if (Test-D1LogPathSafe $candidate) { Set-Content -LiteralPath $candidate -Value "$(Get-Date -Format s) d1-lab-net -Mode $Mode" -Encoding UTF8; $script:labNetLog = $candidate } else { $logRefused = $candidate }
+} catch { $script:labNetLog = $null }
+if ($logRefused) { Write-Host "No log is written: $logRefused or its folder is a link (junction or symbolic link)." -ForegroundColor Yellow }
+Set-D1LabNetStep 'load the helper scripts'
+if ($script:startupError) { throw $script:startupError }
 Set-D1LabNetStep 'check administrator'
 if (-not (Test-D1Administrator)) {
     Write-Host 'Right-click the .cmd and choose Run as administrator.' -ForegroundColor Red
     if ($script:labNetLog) { Write-Host "The same text is saved in $script:labNetLog" }
-    Read-Host 'Enter to close'; exit 1
+    Exit-D1LabNet 1
 }
-try {
 Set-D1LabNetStep 'read the settings'
 $labIp   = '10.77.0.2'
 $alias   = 'D1 Lab'
@@ -292,7 +323,7 @@ if ($Mode -eq 'apply') {
         if (-not $nic -and $installed) {
             # Windows installed the device but has not brought it up yet: adding another by hand would make a second one.
             Write-Host 'The adapter was added, but Windows has not finished setting it up. Restart the PC, then run the network setup again (do not add another adapter).' -ForegroundColor Yellow
-            Read-Host 'Enter to close'; exit 2
+            Exit-D1LabNet 2
         }
         if (-not $nic) {
             Write-Host "Could not add the adapter automatically: $installError" -ForegroundColor Red
@@ -303,7 +334,7 @@ if ($Mode -eq 'apply') {
             Write-Host '  4. Manufacturer: Microsoft. Model: Microsoft KM-TEST Loopback Adapter. Click Next, then Next again.'
             Write-Host '  5. Click Finish.'
             Write-Host '  6. Run the network setup again.'
-            Start-Process hdwwiz.exe; Read-Host 'Enter to close'; exit 2
+            Start-Process hdwwiz.exe; Exit-D1LabNet 2
         }
         Write-Host 'The virtual network adapter is installed.' -ForegroundColor Green
     }
@@ -345,19 +376,21 @@ if ($Mode -eq 'apply') {
             $prompt = @(Select-D1PromptBlocks @(Get-D1ServerFirewallRules $programs) $programs)
             if ($prompt.Count) {
                 $log = Get-RemovedRulesLog
+                $logOk = Test-D1LogPathSafe $log
+                if (-not $logOk) { Write-Host "Not writing the removed-rules log: $log or its folder is a link (junction or symbolic link). The rules are printed here." -ForegroundColor Yellow }
                 foreach ($r in $prompt) {
                     $line = "$(Get-Date -Format s) removing Block rule '$($r.DisplayName)' program=$($r.Program) profile=$($r.Profile) protocol=$($r.Protocol) local=$($r.LocalAddress -join ',') remote=$($r.RemoteAddress -join ',') localport=$($r.LocalPort -join ',')"
-                    Add-Content -LiteralPath $log -Value $line
+                    if ($logOk) { Add-Content -LiteralPath $log -Value $line }
                     Write-Host $line
                     # Only from the local store: a group-policy rule cannot be removed here and is reported instead.
                     try { Remove-NetFirewallRule -Name $r.Name -PolicyStore PersistentStore -ErrorAction Stop }
                     catch {
                         $script:serverProblems = $true
-                        Add-Content -LiteralPath $log -Value "$(Get-Date -Format s) FAILED to remove '$($r.DisplayName)': $($_.Exception.Message)"
+                        if ($logOk) { Add-Content -LiteralPath $log -Value "$(Get-Date -Format s) FAILED to remove '$($r.DisplayName)': $($_.Exception.Message)" }
                         Write-Host "Could not remove '$($r.DisplayName)' (a policy rule?): $($_.Exception.Message)" -ForegroundColor Red
                     }
                 }
-                Write-Host "The removed rules are logged in $log"
+                if ($logOk) { Write-Host "The removed rules are logged in $log" }
             }
         }
     } catch {
@@ -391,7 +424,6 @@ ipconfig /flushdns | Out-Null
     Write-Host "Reason: $why" -ForegroundColor Red
     if ($script:labNetLog) { Write-Host "The same text is saved in $script:labNetLog" -ForegroundColor Red }
     Write-Host 'The emulator''s outbound block is never removed before its new rule exists. Fix the reason above, then run this again.' -ForegroundColor Yellow
-    Read-Host 'Enter to close'; exit 3
+    Exit-D1LabNet 3
 }
-Read-Host 'Enter to close'
-if ($script:serverProblems) { exit 4 }
+Exit-D1LabNet $(if ($script:serverProblems) { 4 } else { 0 })
