@@ -23,7 +23,8 @@ pub const SESSIONS: [&str; 3] = ["orbit", "mission1", "tower"];
 pub enum WsIn {
     Text(String),
     Binary(Vec<u8>),
-    Close,
+    /// The peer closed; the close code when it sent one.
+    Close(Option<u16>),
     /// WebSocket-level ping/pong and anything else the library already handled.
     Other,
 }
@@ -42,8 +43,12 @@ fn close_code(end: &End) -> u16 {
         End::Protocol(_) => 1002,
         End::Timeout => 1001,
         End::Closed => 1000,
-        End::Overload(_) | End::Revoked => 1008,
+        End::Overload(_) => 4004,
+        End::Revoked => 1008,
         End::Superseded => 4001,
+        End::Dead => 4002,
+        End::Staff => 4003,
+        End::PeerClose(_) => 1000,
     }
 }
 
@@ -84,7 +89,8 @@ pub async fn pump(
     let end = loop {
         tokio::select! {
             m = stream.next() => match m {
-                None | Some(Err(_)) | Some(Ok(WsIn::Close)) => break End::Closed,
+                None | Some(Err(_)) | Some(Ok(WsIn::Close(None))) => break End::Closed,
+                Some(Ok(WsIn::Close(Some(code)))) => break End::PeerClose(code),
                 Some(Ok(WsIn::Binary(b))) => {
                     // bounded: while the core waits on a stream, the WebSocket is not read either
                     tokio::select! {
