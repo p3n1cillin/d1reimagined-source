@@ -172,6 +172,24 @@ function WaitForHost($seconds) {
     Say 'TIMEOUT waiting for this run''s activity host on port 4110' | Out-Host
     return $false
 }
+# The state the client says it is in now: the newest "Entering state" line of this start's log ($null when there is none yet).
+function Get-D1ClientState {
+    if (-not (Test-Path -LiteralPath $L)) { return $null }
+    $m = @(Select-String -Path $L -Pattern "Entering state '([^']+)'" -ErrorAction SilentlyContinue | Select-Object -Last 1)
+    if ($m.Count) { return $m[0].Matches[0].Groups[1].Value }
+    $null
+}
+# --- the waits of the start ---
+# Limits (seconds). A wait that times out ends the script (exit 2), so each is one a slow first start meets:
+#  - local bootflow:start: the boot waits up to 600 s for the activity host and starts the emulator only after that, so the host's limit plus 300 s
+#    for the emulator's own start (was 300; the launcher passes 1800 for the host, so 2100; the default 900 gives 1200);
+#  - the prologue: a cold start can need as long as the world does (was 300, which only skipped the prologue handling when it ran out);
+#  - activity:in_world: at least 1800 (was $WorldTimeoutSeconds, 900 by default, and a timeout was not acted on);
+#  - the teleport: 600 when this script presses the skips (was 150, and not acted on), 1800 when a person watches the cutscenes.
+$StartWaitSeconds = $HostTimeoutSeconds + 300
+$PrologueWaitSeconds = $WorldTimeoutSeconds
+$InWorldWaitSeconds = [Math]::Max($WorldTimeoutSeconds, 1800)
+$TeleportWaitSeconds = $(if ($NoAutoSkip) { 1800 } else { 600 })
 Start-Sleep 20
 Publish-BootFolder   # the boot's folder usually exists by now; the waits below ask again
 if ($Hosted) {
@@ -183,7 +201,7 @@ if ($Hosted) {
             ForEach-Object { New-Item -ItemType File -Path (Join-Path $_.FullName 'stop') -Force | Out-Null }
         Stop-HostedStart 'Hosted servers: the game did not start in time'
     }
-} elseif (-not (WaitFor "Entering state 'bootflow:start'" 300)) { exit 2 }
+} elseif (-not (WaitFor "Entering state 'bootflow:start'" $StartWaitSeconds)) { exit 2 }
 # A cold host can finish its codec setup after the client reaches the title screen.
 # Starting the activity first produces Currant and leaves an error dialog waiting for input.
 # Start-D1ContainedBoot.ps1 -ActivityHost now waits for the host too before it starts the emulator,
@@ -191,14 +209,19 @@ if ($Hosted) {
 # Hosted servers: there is no local host to wait for; the boot started the emulator only after the relay was ready.
 if (-not $Hosted -and -not (WaitForHost $HostTimeoutSeconds)) { exit 2 }
 Start-Sleep 6; & $pad -Keys NumPad2 | Out-Null
-if (WaitFor "Entering state 'character:prologue'" 300) {
+if (WaitFor "Entering state 'character:prologue'" $PrologueWaitSeconds) {
     # A skip can be lost (focus, or pressed before the cinematic accepts input): retry until the
-    # client leaves the prologue (run agr-breach12 sat in it for ten minutes).
+    # client leaves the prologue (run agr-breach12 sat in it for ten minutes). It retries only while the
+    # newest "Entering state" line is still character:prologue: once the client has moved on, the skip is
+    # done and no key is pressed again. At most 4 tries.
     if ($NoAutoSkip) {
         if (WaitFor "Leaving state 'character:prologue'" $WorldTimeoutSeconds) { Say 'prologue ended' }
     } else {
     for ($k = 0; $k -lt 4; $k++) {
-        Start-Sleep 8; Skip
+        Start-Sleep 8
+        $state = Get-D1ClientState
+        if ($state -and $state -ne 'character:prologue') { Say 'prologue skipped'; break }
+        Skip
         if (WaitFor "Leaving state 'character:prologue'" 20) { Say 'prologue skipped'; break }
     }
     }
@@ -209,10 +232,10 @@ if ($WatchExec) {
     foreach ($p in $Peek) { $a += @('--peek', $p) }
     $w = Start-Process python -ArgumentList $a -PassThru -WindowStyle Hidden
 }
-if (-not (WaitFor "Entering state 'activity:in_world'" $WorldTimeoutSeconds)) { exit 2 }
+if (-not (WaitFor "Entering state 'activity:in_world'" $InWorldWaitSeconds)) { exit 2 }
 if (-not $NoAutoSkip) { Start-Sleep 8; Skip; Start-Sleep 10; Skip; Say 'cutscenes skipped' }
 # A person may watch the cutscenes in full: wait up to 30 minutes for the teleport.
-if (-not (WaitFor "transitioning:teleportation' due to completed" $(if ($NoAutoSkip) { 1800 } else { 150 }))) { exit 2 }
+if (-not (WaitFor "transitioning:teleportation' due to completed" $TeleportWaitSeconds)) { exit 2 }
 Say 'in gameplay (112)'
 Start-Sleep 10
 & (Join-Path $PSScriptRoot 'd1-shot.ps1') -Out "$D\gameplay.png" | Out-Null

@@ -28,13 +28,13 @@ class NoAutoSkip(unittest.TestCase):
         loop = [i for i in calls if i not in after]
         self.assertEqual(len(loop), 1)
         head = "\n".join(lines[:loop[0]])
-        self.assertRegex(head, r"if \(\$NoAutoSkip\) \{[^\n]*\n[^\n]*\n\s*\} else \{\s*\n\s*for \(\$k = 0;[^\n]*$")
+        self.assertRegex(head, r"if \(\$NoAutoSkip\) \{[^\n]*\n[^\n]*\n\s*\} else \{\s*\n\s*for \(\$k = 0;")
 
     def test_the_title_press_stays_in_both_modes(self):
         self.assertRegex(AGR, r"Start-Sleep 6; & \$pad -Keys NumPad2 \| Out-Null\n")
 
     def test_the_teleport_wait_is_long_only_with_the_switch(self):
-        self.assertIn('$(if ($NoAutoSkip) { 1800 } else { 150 })', AGR)
+        self.assertIn('$(if ($NoAutoSkip) { 1800 } else { 600 })', AGR)
 
     def test_the_session_adds_the_switch_only_in_tester_mode(self):
         base = re.search(r"\$agr = @\(.*?\)\n", SESSION, re.S).group(0)
