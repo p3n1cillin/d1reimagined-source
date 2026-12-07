@@ -1549,7 +1549,7 @@ async fn client_stops_on_4001_4003_and_1008_with_exit_4() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn client_reconnects_on_4002_other_codes_and_a_drop() {
-    for code in [Some(4002), Some(1011), Some(1000), None] {
+    for code in [Some(4002), Some(4004), Some(1011), Some(1000), None] {
         let (url, count) = fake_server(code).await;
         let (tx, _rx) = mpsc::unbounded_channel();
         let h = tokio::spawn(client::run(plain_client_cfg(&url, free_port()), tx));

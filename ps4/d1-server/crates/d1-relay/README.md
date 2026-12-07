@@ -68,7 +68,7 @@ Windows device name (`con`, `nul`, `com1` ...). An unreadable or invalid file ke
   control; if the local socket still has not drained, that stream is reset (CLOSE) and the rest of the
   session carries on. The other direction keeps flowing during the wait, so it cannot deadlock. A
   session holding more than 64 MiB inbound, or more than 16 MiB queued outgoing, is closed (WebSocket
-  code 1008). PING is answered at most 4 times a second.
+  code 4004). PING is answered at most 4 times a second.
 - A tester removed from the keys file has their live sessions ended within about 20 s (the 10 s key
   poll, plus up to 10 s while a stalled stream holds the session).
 - Ctrl-C (and SIGTERM on unix) stops the server: new sets are refused (`server stopping`), live
@@ -150,7 +150,8 @@ The server closes a session with one of these WebSocket codes; the client acts o
 | 4001 | A newer session from the same install replaced this one | stops, exit 4: "a newer session from this PC replaced this one" |
 | 4002 | The tester's server set stopped answering and was stopped | reconnects (a fresh set starts) |
 | 4003 | Staff ended the session (`/admin/end`) | stops, exit 4: "staff ended this session" |
-| 1008 | The tester's key was removed (or a queue cap was exceeded) | stops, exit 4: "this key is no longer valid" |
+| 1008 | The tester's key was removed | stops, exit 4: "this key is no longer valid" |
+| 4004 | Too much data queued (a queue cap was exceeded) | reconnects |
 
 Any other code, and a dropped connection, reconnect with backoff. An older server that sends none of
 the new codes keeps working with the new client, and an older client simply reconnects after 4002 or

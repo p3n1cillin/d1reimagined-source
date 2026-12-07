@@ -69,7 +69,7 @@ pub enum End {
     Protocol(String),
     /// Nothing received for `DEAD_AFTER`.
     Timeout,
-    /// A queue cap was exceeded; closes with 1008.
+    /// A queue cap was exceeded; closes with 4004 (the client reconnects).
     Overload(String),
     /// The tester's key was removed; closes with 1008.
     Revoked,
