@@ -129,6 +129,7 @@ $StartGraceSeconds = $resolved.Value; if ($resolved.Note) { $envNotes += $resolv
 
 . "$PSScriptRoot\D1Paths.ps1"
 . "$PSScriptRoot\D1Sfo.ps1"
+. "$PSScriptRoot\D1ClientPatch.ps1"
 $Tester = (-not $Repo) -and (Test-D1TesterMode)
 if (-not $Repo -and -not $Tester) { $Repo = Get-D1Path Workspace }
 # Prebuilt servers (D1_SERVER_BIN) are used unless -ServerBin names a folder.
@@ -224,9 +225,22 @@ if ($Tester -and $dumpInfo.Kind -eq 'update-only') { Check 'base folder found fo
 if ($Tester -and $dumpInfo.Kind -eq 'split' -and -not $dumpInfo.Conventional) { Check 'update folder named for the emulator' $false "$($dumpInfo.Note). $($dumpInfo.Fix)" }
 $launchItem = Get-Item -LiteralPath $pinEboot
 $launchSha = (Get-FileHash -LiteralPath $pinEboot).Hash.ToLowerInvariant()
-Check "launch executable is build $Build" (($launchItem.Length -eq $entry.launch_bytes -and $launchSha -eq $entry.launch_sha256) -or ($Tester -and $entry.eboot_sha256 -and $launchItem.Length -eq $entry.eboot_bytes -and $launchSha -eq $entry.eboot_sha256)) "$($launchItem.Length) $launchSha"
+$pinOk = (($launchItem.Length -eq $entry.launch_bytes -and $launchSha -eq $entry.launch_sha256) -or ($Tester -and $entry.eboot_sha256 -and $launchItem.Length -eq $entry.eboot_bytes -and $launchSha -eq $entry.eboot_sha256))
+Check "launch executable is build $Build" $pinOk "$($launchItem.Length) $launchSha"
 $sfo = Join-Path $pinDir 'sce_sys\param.sfo'
 Check 'param.sfo beside the executable' (Test-Path -LiteralPath $sfo) $sfo
+# The emulator skips a patch's byte lines when its AppVer differs from the loaded param.sfo's APP_VER (the update's,
+# for a split dump). On the supported build only, pass a copy whose "01.00" entries carry the game's APP_VER (D1ClientPatch.ps1).
+$clientPatchAppVer = $null
+if ($ClientPatch -and $pinOk) {
+    $adj = Resolve-D1ClientPatch $ClientPatch $sfo $out
+    Check 'client patch prepared for the game APP_VER' $adj.Ok $adj.Error
+    if ($adj.Ok) {
+        Write-Host $adj.Message
+        $clientPatchAppVer = [ordered]@{ appVer = $adj.AppVer; rewritten = $adj.Rewritten; entriesChanged = $adj.Changed }
+        $ClientPatch = $adj.Path
+    }
+}
 $manifestItem = Get-Item -LiteralPath $Manifest -ErrorAction SilentlyContinue
 $manifestSha = if ($manifestItem) { (Get-FileHash -LiteralPath $Manifest).Hash.ToLowerInvariant() } else { $null }
 $manifestPinned = $entry.manifest_sha256 -and $manifestSha -eq $entry.manifest_sha256 -and $manifestItem.Length -eq $entry.manifest_bytes
@@ -239,6 +253,7 @@ $receipt = [ordered]@{
     launch = $launch; autoPatchesDisabled = (-not $ClientPatch); autoPatchFolderEmpty = ($autoPatches.Count -eq 0)
     clientPatch = if ($ClientPatch) { [ordered]@{ path = (Get-Item -LiteralPath $ClientPatch).FullName
         sha256 = (Get-FileHash -LiteralPath $ClientPatch).Hash.ToLowerInvariant(); synthetic = $true } } else { $null }
+    clientPatchAppVer = $clientPatchAppVer
     input = if ($OperatorInput) { 'operator' } else { "virtual key $TitleKey x$TitleTaps after ${TitleDelaySeconds}s; up to $WizardTaps wizard taps every ${WizardIntervalSeconds}s while in profile_setup; up to $CharacterTaps character taps every ${TapIntervalSeconds}s once character:signin has lasted ${CharacterGraceSeconds}s; up to $StartTaps start taps every ${TapIntervalSeconds}s once bootflow:start has lasted ${StartGraceSeconds}s" }
     checks = $checks
     mode = if ($NoEmulator) { 'servers only' } elseif ($NoServers) { 'emulator only' } else { 'servers and emulator' }
