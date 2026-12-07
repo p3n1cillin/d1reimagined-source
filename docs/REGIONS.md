@@ -21,6 +21,12 @@ holds the original files (category `gd`, VERSION 01.01, APP_VER 01.00 for Europe
 not supported) while the update's executable is byte-identical to the supported US build (build 56578), so for a split dump
 the update's `eboot.bin` is the one that counts. `d1-dump-id.ps1` prints a `pair:` line when it sees both folders.
 
+The client patch is address-specific and names the repack's `APP_VER` (01.00); the emulator skips its byte lines when
+that differs from the `APP_VER` of the `param.sfo` it loads, which for a split dump is the update's (01.33). On the supported
+executable the contained boot (`Start-D1ContainedBoot.ps1`, so local and hosted sessions alike) therefore passes a copy
+of the patch with every `AppVer` set to the game's `APP_VER`, written into the run's own folder and logged on one line
+(`client patch: AppVer set to ...`); when they already match, the original file is passed unchanged.
+
 The emulator checks the region too. The emulator fork applies its D1 fixes to the US title id (CUSA00219), and to the
 Europe and Japan ones (CUSA00568, CUSA01000) when the loaded executable passes its build 56578 check (fork PR 30;
 tester build 0.1.1 and later). Tester build 0.1.0's emulator knew only the US title id, so a copy from another region ran there
