@@ -4,24 +4,20 @@
 **What runs**
 - Only **Orbit** and **Mission 1** (A Guardian Rises). Mission 1 runs in part: expect missing pieces and stops.
 - The Tower tile is greyed out. You won't meet other players yet.
-- Patrol and most other picks in the Director open the same place on the Moon, whatever you choose.
-- Mission 1 can crash near its end, in the corridor with the big fans. Please send a report if it does.
+- One tester reports that patrol always opens the Moon, and a crash near the end of Mission 1, in the corridor with the big fans. We have no log of that crash yet, so please send a report if you get it.
 - **Progress is not saved** between sessions.
 
-**New in 0.1.6**
-- You play on **our servers**. No network setup, no administrator prompt, no waiting for game data.
-- You need a tester key once: type `/tester-key` in our Discord and paste the key into the launcher. Never post your key.
-- The launcher says why a session ended or why the game closed.
-- Bug reports hold much more, so we can find the cause. Nothing is sent until you press **Send**.
-
-**Our servers**
-- If they are full, the launcher waits and tries again by itself.
-- Error **weasel** means the connection to the servers was lost. Close the game, and the launcher says why if it knows.
-- Your own PC instead: **This PC** under Settings, Servers. Only that needs the network setup, once for every new folder.
+**Our servers (new in 0.1.6)**
+- No network setup and no game data to prepare. Orbit takes about 2 minutes to start, Mission 1 about 5.
+- You need a key once (Scout role): type `/tester-key` in our Discord and paste it into the launcher. Never post your key.
+- 5 players at a time. If they are full, the launcher waits and tries again by itself.
+- Error **weasel** means the connection was lost. Close the game; the launcher says why if it knows.
+- If Windows asks about the firewall, press **Cancel** and tell us.
+- Your own PC instead: **This PC** under Settings, Servers. That needs the network setup, once for every new folder.
 
 **Your dump**
 - The game closes right after it starts: if you copied the dump by FTP, copy `sku_config.txt` again with the transfer type set to **Binary**.
-- Europe and Japan copies are accepted when their 01.33 executable is the supported build. We have not seen one in game ourselves yet.
+- Europe and Japan copies: accepted if their 01.33 executable is the supported build. We have not seen one in game ourselves yet.
 
 **Reporting**
-Setup problems are worth reporting too. Press **Send report...** in the launcher and tell us the report id, or press **Save bug report** and send us the file.
+Press **Send report...** on the home screen and tell us the report id. Stuck in Setup or on "Starting"? Press **Save bug report** there and send us the file.
