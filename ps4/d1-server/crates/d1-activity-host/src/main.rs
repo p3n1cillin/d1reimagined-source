@@ -815,7 +815,6 @@ fn main() -> anyhow::Result<()> {
                             std::collections::HashMap::new();
                         let mut added = 0usize;
                         let player_bundle = d1_activity_host::generated::player_bundle_enabled();
-                        let mut no_bundle_logged: std::collections::HashSet<String> = std::collections::HashSet::new();
                         if player_bundle {
                             tracing::info!("⭐ D1_AH_WORLDS_PLAYER_BUNDLE: generated worlds serve the joining player's bundle");
                         }
@@ -845,31 +844,7 @@ fn main() -> anyhow::Result<()> {
                             // ⭐ D1_AH_WORLDS_PLAYER_BUNDLE=1: the joining client's player bundle is
                             // valued on the world's lowest kind-12 lifetime-group record; the frames
                             // are rebuilt per join (state.rs) with that client's key.
-                            let personal = if player_bundle {
-                                let probe = d1_activity_host::sensor_list::params_for_list(&params, p.group, 0, &p.list)?;
-                                if d1_activity_host::generated::player_bundle_index(&probe.clients, p.group).is_none() {
-                                    if no_bundle_logged.insert(p.world.name.clone()) {
-                                        tracing::info!("generated world {}: no player bundle record", p.world.name);
-                                    }
-                                    None
-                                } else {
-                                    let (base, group, list) = (params.clone(), p.group, p.list.clone());
-                                    Some(d1_activity_host::state::PersonalFrames(std::sync::Arc::new(move |identity: &[u8]| {
-                                        let Some(key) = d1_activity_host::row_encoders::player_key_of_identity(identity) else {
-                                            tracing::warn!("D1_AH_WORLDS_PLAYER_BUNDLE: the join carries no player key; serving the world without a bundle value");
-                                            return None;
-                                        };
-                                        let build = |team: i32| {
-                                            let mut q = d1_activity_host::sensor_list::params_for_list(&base, group, team, &list).ok()?;
-                                            d1_activity_host::generated::apply_player_bundle(&mut q, key, team);
-                                            d1_activity_host::codec::SchemaCodec::build_sensor(&q).ok()
-                                        };
-                                        Some((build(0)?, build(-1)?))
-                                    })))
-                                }
-                            } else {
-                                None
-                            };
+                            let personal = d1_activity_host::generated::personal_frames(player_bundle, &p.world.name, &params, p.group, &p.list);
                             world_table.insert(p.index, d1_activity_host::state::ServedWorld {
                                 name: p.world.name.clone(),
                                 checksum: p.world.checksum,

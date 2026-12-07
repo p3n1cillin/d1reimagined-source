@@ -593,6 +593,49 @@ pub fn apply_player_bundle(params: &mut d1_oracle::sensor::SensorPhaseUpdate, ke
     true
 }
 
+
+/// The `personal` builder of one generated world (`ServedWorld::personal`): `None` when `enabled`
+/// is false (the knob, `player_bundle_enabled()`: the frames are then exactly the startup ones) or
+/// when the world's list has no player bundle record (logged once at info). Otherwise a closure
+/// that, for a join's identity, builds the world's `(team0, team_minus1)` frames with that
+/// client's bundle valued. It returns `None` (the startup frames stand) after a warning when it
+/// cannot: no key in the identity (warned once per world), or a list or encode error.
+pub fn personal_frames(
+    enabled: bool,
+    world: &str,
+    base: &d1_oracle::sensor::SensorPhaseUpdate,
+    group: u32,
+    list: &str,
+) -> Option<crate::state::PersonalFrames> {
+    if !enabled {
+        return None;
+    }
+    let probe = crate::sensor_list::params_for_list(base, group, 0, list).ok()?;
+    if player_bundle_index(&probe.clients, group).is_none() {
+        tracing::info!("generated world {world}: no player bundle record");
+        return None;
+    }
+    let (base, list, world) = (base.clone(), list.to_string(), world.to_string());
+    let key_warned = std::sync::atomic::AtomicBool::new(false);
+    Some(crate::state::PersonalFrames(std::sync::Arc::new(move |identity: &[u8]| {
+        let Some(key) = crate::row_encoders::player_key_of_identity(identity) else {
+            if !key_warned.swap(true, std::sync::atomic::Ordering::Relaxed) {
+                tracing::warn!("D1_AH_WORLDS_PLAYER_BUNDLE: generated world {world}: the join carries no player key; serving it without a bundle value");
+            }
+            return None;
+        };
+        let build = |team: i32| {
+            let mut q = crate::sensor_list::params_for_list(&base, group, team, &list)
+                .map_err(|e| tracing::warn!("D1_AH_WORLDS_PLAYER_BUNDLE: generated world {world} team {team}: {e:#}"))
+                .ok()?;
+            apply_player_bundle(&mut q, key, team);
+            crate::codec::SchemaCodec::build_sensor(&q)
+                .map_err(|e| tracing::warn!("D1_AH_WORLDS_PLAYER_BUNDLE: generated world {world} team {team}: {e:#}"))
+                .ok()
+        };
+        Some((build(0)?, build(-1)?))
+    })))
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -847,6 +890,7 @@ mod tests {
     fn queen_params(team: i32) -> (d1_oracle::sensor::SensorPhaseUpdate, u32) {
         let plan = committed().plan(2, false).unwrap();
         assert_eq!(plan.world.name, "city_tower_queen");
+        // The Tower's lifetime group: activities.tsv row 2 (city_tower_queen), committed worlds tables.
         assert_eq!(plan.group, 0x40ae_bf90);
         (crate::sensor_list::params_for_list(&launch_base(), plan.group, team, &plan.list).unwrap(), plan.group)
     }
@@ -875,16 +919,50 @@ mod tests {
         assert_eq!(valued, 1);
     }
 
+    /// Knob off (`enabled = false`, what `player_bundle_enabled()` gives main.rs when the variable
+    /// is unset): no `personal` builder, so the join serves the startup frames, which main.rs builds
+    /// with `params_for_list` + `build_sensor` and no `apply_player_bundle`. Independent of the
+    /// process environment.
     #[test]
-    fn without_the_knob_the_bytes_are_unchanged() {
-        // The knob gates the call in main.rs; off, `personal` is None and the frames are the
-        // ones params_for_list builds. Here: unset (or not "1") reads as off, and the list builds
-        // identically with no value anywhere.
-        assert!(!player_bundle_enabled(), "D1_AH_WORLDS_PLAYER_BUNDLE must be unset when the tests run");
-        let (a, _) = queen_params(0);
-        let (b, _) = queen_params(0);
-        assert_eq!(a.clients, b.clients);
-        assert!(a.clients.iter().all(|c| c.a_value.is_none()), "generated lists carry no values");
+    fn with_the_knob_off_there_is_no_personal_builder_and_no_value() {
+        let plan = committed().plan(2, false).unwrap();
+        assert!(personal_frames(false, &plan.world.name, &launch_base(), plan.group, &plan.list).is_none());
+        let (startup, _) = queen_params(-1);
+        assert!(startup.clients.iter().all(|c| c.a_value.is_none()), "generated lists carry no values");
+    }
+
+    #[test]
+    fn the_personal_builder_serves_the_bundle_per_join_and_warns_not_panics_without_a_key() {
+        if !crate::eboot_or_skip("the_personal_builder_serves_the_bundle_per_join") {
+            return;
+        }
+        let plan = committed().plan(2, false).unwrap();
+        let base = launch_base();
+        let personal = personal_frames(true, &plan.world.name, &base, plan.group, &plan.list).expect("queen has a bundle record");
+        let startup = |team: i32| {
+            let q = crate::sensor_list::params_for_list(&base, plan.group, team, &plan.list).unwrap();
+            crate::codec::SchemaCodec::build_sensor(&q).unwrap()
+        };
+        let (t0, tm1) = (personal.0)(&lab_identity()).expect("frames");
+        assert_ne!(t0, startup(0));
+        assert_ne!(tm1, startup(-1));
+        assert_ne!(t0, tm1);
+        // The same join, twice: the same bytes. Another key: other bytes.
+        assert_eq!((personal.0)(&lab_identity()), Some((t0.clone(), tm1.clone())));
+        let mut other = lab_identity();
+        other[0x18] ^= 0xFF;
+        assert_ne!((personal.0)(&other).unwrap().1, tm1);
+        // No key in the identity: nothing built (the startup frames stand), every time.
+        assert!((personal.0)(&[0u8; 8]).is_none());
+        assert!((personal.0)(&[0u8; 8]).is_none());
+    }
+
+    #[test]
+    fn a_world_without_a_bundle_record_gets_no_personal_builder() {
+        let plan = committed().plan(2, false).unwrap();
+        let no12: String = plan.list.lines().filter(|l| l.split_whitespace().nth(1) != Some("0xc")).map(|l| format!("{l}\n")).collect();
+        assert_ne!(no12, plan.list);
+        assert!(personal_frames(true, &plan.world.name, &launch_base(), plan.group, &no12).is_none());
     }
 
     #[test]
