@@ -121,7 +121,7 @@ function Get-D1EmulatorExitMeaning([int]$Code) {
         'C000007B' { 'a damaged or wrong-architecture DLL' }
         'C0000142' { 'a DLL failed to start' }
         'C0000005' { 'crashed (access violation)' }
-        'C000001D' { 'the processor lacks an instruction the emulator needs' }
+        'C000001D' { 'the game ended itself after a fatal error, or the processor lacks an instruction the emulator needs' }
         'C0000409' { 'stopped itself after an internal error' }
         'C0000374' { 'crashed (heap corruption)' }
         '40010004' { 'ended by Windows or another program' }
