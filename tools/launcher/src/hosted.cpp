@@ -31,7 +31,7 @@ std::string windowLogLine(std::string_view line, bool hostedMode, const std::vec
 
 std::string windowFailureText(std::string_view refused, std::string_view bootErr, std::string_view logTail, std::string_view logPath,
                               bool tester, bool hostedMode, const std::vector<std::string>& secrets) {
-    if (hostedMode) return "Destiny could not start on our servers. Press Save bug report and send it to us.";
+    if (hostedMode) return "Destiny could not start on our servers. Please send us a crash report, so we can see why.";
     return hideSecretsIn(startFailureText(refused, bootErr, logTail, logPath, tester), secrets);
 }
 
@@ -47,6 +47,8 @@ std::string windowProblemLines(std::string_view lines, bool hostedMode, const st
         if (!namesTheServers(line)) out.append(line).push_back('\n');
         pos = end + 1;
     }
+    // Every line named the servers: say what to do instead of showing nothing.
+    if (out.empty() && !safe.empty()) out = "Open Setup and press Check again. If it still does not start, please send us a bug report.";
     return out;
 }
 

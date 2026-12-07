@@ -365,12 +365,14 @@ int main() {
         EXPECT(windowLogLine(line, true, secrets).empty());
         EXPECT(windowLogLine("building the servers", false, secrets) == "building the servers");
         const std::string failed = windowFailureText("", "", "relay hosted vps line", "log.txt", true, true, secrets);
-        EXPECT(failed == "Destiny could not start on our servers. Press Save bug report and send it to us.");
+        EXPECT(failed == "Destiny could not start on our servers. Please send us a crash report, so we can see why.");
         // This PC: the log lines stay, redacted.
         const std::string local = windowFailureText("", "", "disk full\n" + line, "log.txt", true, false, secrets);
         EXPECT(local.find("disk full") != std::string::npos && local.find("(hidden)") != std::string::npos);
         EXPECT(windowProblemLines("  - MISSING game\n  - relay not ready\n", true, secrets) == "  - MISSING game\n");
         EXPECT(windowProblemLines("  - relay not ready\n", false, secrets).find("relay") != std::string::npos);
+        EXPECT(windowProblemLines("  - relay not ready\n", true, secrets).find("Open Setup") == 0);
+        EXPECT(windowProblemLines("", true, secrets).empty());
     }
 
     if (failures) {
