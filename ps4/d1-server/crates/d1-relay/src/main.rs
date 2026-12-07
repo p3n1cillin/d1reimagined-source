@@ -100,6 +100,10 @@ enum Mode {
         /// `--admin-listen`, read once at start.
         #[arg(long)]
         admin_token_file: Option<PathBuf>,
+        /// Folder (made by the operator) that gets one small file per session start, named by the
+        /// session id, saying which log session's folder that session's set writes to.
+        #[arg(long)]
+        session_map: Option<PathBuf>,
     },
 }
 
@@ -181,6 +185,7 @@ async fn real_main(cli: Cli) -> anyhow::Result<i32> {
         Mode::Server {
             listen, keys, ports, max_sets, max_conns, max_sessions_per_tester, busy_wait, sentinel_addr, launch_cmd, stop_cmd, store_root, log_root, ready_timeout,
             idle_stop, addr_template, loop_template, target_port_offset, admin_listen, admin_token_file,
+            session_map,
         } => {
             let admin_cfg = match (admin_listen, admin_token_file) {
                 (None, None) => None,
@@ -220,12 +225,19 @@ async fn real_main(cli: Cli) -> anyhow::Result<i32> {
                 check_fail_delay: Duration::ZERO,
             })
             .map_err(anyhow::Error::msg)?;
-            let state = Arc::new(ServerState::new(
+            let mut state = ServerState::new(
                 KeyStore::open(keys)?,
                 ports,
                 Sets::Managed(sets),
                 ServerLimits { max_conns, max_sessions_per_tester, ..ServerLimits::default() },
-            ));
+            );
+            if let Some(dir) = session_map {
+                if !dir.is_dir() {
+                    tracing::warn!("--session-map folder does not exist; session maps will not be written until it does");
+                }
+                state = state.with_session_map(dir);
+            }
+            let state = Arc::new(state);
             let listener = tokio::net::TcpListener::bind(listen).await?;
             let admin = match admin_cfg {
                 Some((a, token)) => {

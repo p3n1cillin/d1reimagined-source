@@ -42,7 +42,7 @@ d1-relay server --keys keys.json [--listen 127.0.0.1:7000] [--ports allowlist.js
     [--sentinel-addr 127.77.255.254] --launch-cmd CMD [--stop-cmd CMD] \
     [--store-root DIR] [--log-root DIR] [--ready-timeout 120] [--idle-stop 600] \
     [--addr-template 127.77.{slot}.2] [--loop-template 127.77.{slot}.1] [--target-port-offset N] \
-    [--admin-listen 127.0.0.1:7001 --admin-token-file PATH]
+    [--admin-listen 127.0.0.1:7001 --admin-token-file PATH] [--session-map DIR]
 ```
 
 Run the server on a VPS behind a TLS-terminating reverse proxy; it listens on plain HTTP on `--listen`
@@ -76,9 +76,9 @@ Windows device name (`con`, `nul`, `com1` ...). An unreadable or invalid file ke
   running set.
 - Timers (ping every 15 s, 45 s silence, UDP idle 120 s) are checked on a 5 s tick, so they fire up to
   5 s late. That is intended.
-- Logs carry tester id, session id, session name, install id (sanitised, 64 characters at most),
-  release, launcher version and connect/disconnect events. The peer address is never logged. That
-  holds at the default `RUST_LOG=info`; debug or trace output from hyper, tungstenite and axum is not
+- Logs carry tester id, session id, log session (see the session map), session name, install id
+  (sanitised, 64 characters at most), release, launcher version and connect/disconnect events. The
+  peer address is never logged. That holds at the default `RUST_LOG=info`; debug or trace output from hyper, tungstenite and axum is not
   audited and must not be enabled in production.
 
 ### Server sets (the launch hook)
@@ -107,6 +107,29 @@ On a valid handshake the server reuses the tester's running set or starts one in
 | `D1R_LAB_ADDR` / `D1R_LOOP_ADDR` | from `--addr-template` / `--loop-template`, `{slot}` replaced |
 | `D1R_STORE_DIR` | `<store-root>/<tester>` (created) |
 | `D1R_LOG_DIR` | `<log-root>/<tester>/<session>` (created; the session that started the set) |
+
+### Session map (`--session-map DIR`)
+
+A set that is reused (the tester starts again within `--idle-stop`) keeps logging to the folder of the
+session that started it, so a later session id has no folder of its own. With `--session-map DIR` the
+server writes one file `DIR/<session id>` on every session start, before the Ack is sent:
+
+```
+{"tester":"<tester id>","log_session":"<session id>","slot":<n>}
+```
+
+`log_session` is the session whose `D1R_LOG_DIR` the set writes to: the session itself for a fresh set,
+the first session's id for a reused one (also after a chain of reuses), and the session that started
+the new set after a session switch, an idle stop, a dead-set restart or a staff end. The file holds
+no key, install id or address. It is one JSON line with a trailing newline, written under a temporary
+name (`.<session id>.tmp`) in the same folder and renamed, with the mode the umask gives.
+
+- Without the flag nothing is written.
+- The operator creates `DIR` and sets its permissions; the server never creates it. If it is missing
+  the server warns at start and once for every failed write. A failed write never refuses or delays a
+  session (a write is given 2 s at most).
+- Session ids are `[0-9a-f-]+`; nothing else is used as a file name.
+- The server never deletes these files; the operator's retention cleans `DIR` up.
 
 **Isolation: each set MUST bind only its own `D1R_LAB_ADDR` and `D1R_LOOP_ADDR`, never `0.0.0.0`**, or
 one tester's servers become reachable by another tester's relay session. The server refuses to start

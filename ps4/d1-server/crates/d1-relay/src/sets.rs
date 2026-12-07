@@ -131,9 +131,12 @@ pub enum Sets {
 impl Sets {
     pub async fn acquire(&self, tester: &str, session: &str, set_session: &str) -> Result<Lease, String> {
         match self {
-            Sets::Static { slot, targets } => {
-                Ok(Lease { slot: *slot, targets: targets.clone(), release: None })
-            }
+            Sets::Static { slot, targets } => Ok(Lease {
+                slot: *slot,
+                targets: targets.clone(),
+                log_session: session.to_string(),
+                release: None,
+            }),
             Sets::Managed(m) => m.acquire(tester, session, set_session).await,
         }
     }
@@ -149,7 +152,12 @@ impl Sets {
         let (tester, session, set_session) = (tester.to_string(), session.to_string(), set_session.to_string());
         match self {
             Sets::Static { slot, targets } => {
-                let l = Lease { slot: *slot, targets: targets.clone(), release: None };
+                let l = Lease {
+                    slot: *slot,
+                    targets: targets.clone(),
+                    log_session: session.clone(),
+                    release: None,
+                };
                 tokio::spawn(async move { Ok(l) })
             }
             Sets::Managed(m) => {
@@ -206,6 +214,9 @@ pub async fn check_exposure(ports: &Allowlist, sentinel: IpAddr) -> Result<(), S
 pub struct Lease {
     pub slot: u32,
     pub targets: Targets,
+    /// The session whose `D1R_LOG_DIR` this set writes to: the session that started the set. It is
+    /// the lease's own session for a fresh set and an earlier one for a reused set.
+    pub log_session: String,
     release: Option<(Arc<Manager>, Arc<TesterSet>)>,
 }
 
@@ -243,6 +254,8 @@ struct RunState {
     child: Option<Child>,
     /// The session name the running set was started for (D1R_SESSION).
     set_session: String,
+    /// The session id whose folder the running set logs to (the session that started it).
+    log_session: String,
 }
 
 pub struct TesterSet {
@@ -332,6 +345,7 @@ impl Manager {
                             env: Vec::new(),
                             child: None,
                             set_session: String::new(),
+                            log_session: String::new(),
                         }),
                     });
                     g.by_tester.insert(tester.to_string(), ts.clone());
@@ -416,6 +430,7 @@ impl Manager {
                 ];
                 st.env = env;
                 st.set_session = set_session.to_string();
+                st.log_session = session.to_string();
                 tracing::info!(tester = %ts.tester, slot = ts.slot, "starting server set");
                 match self.start(&mut st, lab).await {
                     Ok(()) => {
@@ -438,6 +453,7 @@ impl Manager {
             return Ok(Lease {
                 slot: ts.slot,
                 targets: Targets { lab, loopback: lp, port_offset: self.cfg.target_port_offset },
+                log_session: st.log_session.clone(),
                 release: Some((self.clone(), ts.clone())),
             });
         }
