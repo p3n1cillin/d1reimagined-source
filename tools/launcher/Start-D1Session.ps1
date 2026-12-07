@@ -350,6 +350,7 @@ if (-not $DryRun -and (($extra -join ',') -match '\s' -or $steps -match '\s')) {
 }
 $agr = @($pwsh, '-NoProfile', '-File', (Join-Path $SetupRun 'd1-agr-run.ps1'), '-Name', $Name, '-Minutes', "$Minutes",
     '-UnlockFlags', $unlock, '-Extra', ($extra -join ','), '-Steps', $steps, '-HostTimeoutSeconds', '1800')
+if (Test-D1TesterMode) { $agr += '-NoAutoSkip' }   # tester sessions: cutscenes play and the player skips (the lab keeps auto-skipping)
 $watch = @($pwsh, '-NoProfile', '-File', (Join-Path $SetupRun 'd1-agr-postgame-watch.ps1'), '-Name', $Name)
 
 # The emulator's knobs: the profile's, then the settings' (an empty value unsets).
