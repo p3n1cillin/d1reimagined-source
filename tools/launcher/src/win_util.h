@@ -68,6 +68,13 @@ inline std::wstring ownExeDir() {
     return slash == std::wstring::npos ? std::wstring() : p.substr(0, slash);
 }
 
+// True when the bundled copy exists but its folder could not be put on PATH (children then find no `pwsh` by name; the
+// launcher has no logger here, so callers that can report it check this).
+inline bool& bundledPwshPathFailed() {
+    static bool failed = false;
+    return failed;
+}
+
 // The release's own PowerShell (<Destiny.exe folder>\bin\pwsh\pwsh.exe), or "" outside a release. When there is one its
 // folder goes first on this process' PATH, once, so every child the launcher starts finds `pwsh` by name. Only this
 // process' environment changes: nothing is written to the user's or the system's.
@@ -81,10 +88,16 @@ inline std::wstring useBundledPwsh() {
         std::wstring path(need > 0 ? need : 0, L'\0');
         if (need > 0) {
             const DWORD got = GetEnvironmentVariableW(L"PATH", path.data(), need);
-            if (got == 0 || got >= need) return exe;  // changed under us: leave PATH alone
+            if (got == 0 || got >= need) {  // changed under us: leave PATH alone
+                bundledPwshPathFailed() = true;
+                return exe;
+            }
             path.resize(got);
         }
-        SetEnvironmentVariableW(L"PATH", d1l::pathWithFirst(path, d1l::bundledPwshDir(dir)).c_str());
+        if (!SetEnvironmentVariableW(L"PATH", d1l::pathWithFirst(path, d1l::bundledPwshDir(dir)).c_str())) {  // e.g. PATH would pass 32767 characters
+            bundledPwshPathFailed() = true;
+            OutputDebugStringW(L"Destiny: could not put bin\\pwsh first on PATH\n");
+        }
         return exe;
     }();
     return bundled;
