@@ -34,6 +34,57 @@ size_t matchAt(std::string_view text, size_t at, std::string_view pattern) {
 
 constexpr const char* kProfile = "%USERPROFILE%";
 
+bool isAlnum(char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0; }
+
+// The end of a tester-key-shaped text at `at` (d1t_ and at least 32 letters or digits, all of the run), or npos.
+size_t keyShapeEnd(std::string_view text, size_t at) {
+    size_t i = matchAt(text, at, "d1t_");
+    if (i == std::string_view::npos) return i;
+    const size_t start = i;
+    while (i < text.size() && isAlnum(text[i])) ++i;
+    return i - start >= 32 ? i : std::string_view::npos;
+}
+
+// The end of a wss:// address at `at` (to a blank, a quote, an angle bracket or a control character), or npos.
+size_t addressShapeEnd(std::string_view text, size_t at) {
+    size_t i = matchAt(text, at, "wss://");
+    if (i == std::string_view::npos) return i;
+    while (i < text.size()) {
+        const unsigned char c = static_cast<unsigned char>(text[i]);
+        if (c <= 0x20 || c == 0x7F || c == '"' || c == '\'' || c == '`' || c == '<' || c == '>') break;
+        ++i;
+    }
+    return i;
+}
+
+// The secrets of Redaction::secrets, then anything shaped like a key or a relay address.
+std::string hideSecrets(std::string_view text, const std::vector<std::string>& secrets) {
+    std::string out;
+    out.reserve(text.size());
+    size_t i = 0;
+    while (i < text.size()) {
+        size_t end = std::string_view::npos;
+        const char c = text[i];
+        const bool couldStart = c == 'd' || c == 'D' || c == 'w' || c == 'W' || !secrets.empty();
+        if (couldStart) {
+            for (const std::string& s : secrets) {
+                if (s.empty()) continue;
+                const size_t e = matchAt(text, i, s);
+                if (e != std::string_view::npos && (end == std::string_view::npos || e > end)) end = e;
+            }
+            if (end == std::string_view::npos) end = keyShapeEnd(text, i);
+            if (end == std::string_view::npos) end = addressShapeEnd(text, i);
+        }
+        if (end != std::string_view::npos) {
+            out += "(hidden)";
+            i = end;
+        } else {
+            out.push_back(text[i++]);
+        }
+    }
+    return out;
+}
+
 }  // namespace
 
 Redaction Redaction::forProfile(std::string_view userProfile) {
@@ -114,7 +165,7 @@ std::string redactUserPaths(std::string_view text, const Redaction& what) {
             out.push_back(text[i++]);
         }
     }
-    return out;
+    return hideSecrets(out, what.secrets);
 }
 
 bool pathInside(const std::filesystem::path& child, const std::filesystem::path& parent) {

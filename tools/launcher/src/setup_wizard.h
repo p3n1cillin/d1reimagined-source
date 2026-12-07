@@ -31,6 +31,7 @@ struct Summary {
     Problem problem = Problem::None;
     int passed = 0, total = 0;
     std::vector<std::string> failed;  // plain labels of the failed checks
+    bool hosted = false;              // the hosted servers: `total` counts the tester key as one more check
     std::string dumpTitleId;          // the dump's known title id (CUSA00219, CUSA00568) when the param_sfo check passed, else ""
     d1l::NextStep next = d1l::NextStep::Unknown;  // the one next step (Play when everything passed); Unknown without results
 };
@@ -64,8 +65,14 @@ bool takePlayRequest();
 // PowerShell 7 as the Setup screen knows it (it may have been installed while the screen was open); "" when missing.
 std::wstring pwshPath();
 
-// True once, when the last check found no usable game dump: the first start should then open Setup and search for it.
-bool takeFirstRunFind();
+// Once, when the last check shows the first start needs Setup: FindGame (no usable game dump: search for it) or EnterKey (the game is
+// fine but the hosted servers have no tester key yet). None when Setup is not needed (game and key fine) or this was already returned.
+d1l::NextStep takeFirstRunStep();
+// Reads launcher.env D1_SERVERS and the key file again (at start, after Settings closed, after a key was saved).
+void reloadServers();
+// What the last reloadServers found: this release plays on the hosted servers, and a tester key is saved.
+bool hostedServers();
+bool keySaved();
 // The last check's results (empty before any).
 std::vector<d1l::CheckResult> lastChecks();
 // The launcher label that goes into the bug report ("Tester release 0.1.0").
@@ -90,6 +97,9 @@ struct Preview {
     bool guided = false;
     bool celebrate = false;
     std::vector<std::string> openDetails;
+    bool hosted = false;         // the hosted servers' Setup: three steps and the tester key box
+    int keyState = 0;            // 0 no key (entry box), 1 saved (masked), 2 entry box after a refused key
+    std::string keyMasked;       // the masked key shown when saved (made-up data in snapshots)
 };
 void preview(const Preview& p);
 
