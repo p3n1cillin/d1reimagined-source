@@ -187,7 +187,10 @@ current log's run, and one found through the previous log is named in `report.tx
 `<emulator folder>\user\log\shad_log.txt` as `emulator/shad_log.txt`, only from the emulator folder the launcher resolved (a link
 is never followed; unknown folder: left out, with a note). A shadPS4.exe outside the session's job is taken as the session's only
 when its full path is the configured emulator's and it started after the session did; it is then ended with the session (path
-and start time re-checked) and one line goes to `destiny-launcher-events.log`. In tester mode the Starting screen has
+and start time re-checked) and one line goes to `destiny-launcher-events.log`. Programs of the session that Windows took out of the
+job (a Microsoft Store PowerShell's children) are found by parentage: every process started by the script, by a job member or by
+an already exited one of them, created after the session started, is held by handle and ended by that handle, never by name, when
+the session ends (servers first, the emulator last); an event-log line names them. In tester mode the Starting screen has
 **Save bug report** next to Cancel; it does not stop the session.
 
 ## Settings
@@ -290,6 +293,7 @@ keeps a line for it, for a settings value that was ignored, and for a restore th
 | `third_party/` | Dear ImGui (MIT) and the Inter and Space Grotesk fonts (SIL OFL 1.1), unmodified, with their licences |
 | `src/destiny_settings.cpp` | the Settings screen (opened from the gear) |
 | `src/session.cpp`, `src/bindings.cpp`, `src/json.cpp` | the portable core (`include/d1l/`), unit tested |
+| `src/session_track.cpp` | the session's processes by parentage (handles held, ended by handle); `tests/track_tests.cpp` runs it on a real child outside a job |
 | `Start-D1Session.ps1` | chooses and runs the lab scripts for a session (`-DryRun` prints, starts nothing) |
 | `src/file_guard.cpp` | the session's changes to the emulator's files, and their restore |
 | `session-base.env`, `session-tower.env` | the launch profiles of the orbit and Tower sessions |

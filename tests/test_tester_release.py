@@ -161,6 +161,22 @@ class TesterRelease(unittest.TestCase):
             self.assertIn(field, release)
         self.assertNotIn("third-party", release)
 
+    @unittest.skipUnless(os.name == "nt", "short (8.3) names are a Windows thing")
+    def test_an_output_folder_given_by_its_short_windows_name(self):
+        import ctypes
+        parent = self.tmp / "a long folder name"
+        parent.mkdir()
+        buf = ctypes.create_unicode_buffer(1024)
+        if not ctypes.windll.kernel32.GetShortPathNameW(str(parent), buf, 1024) or "~" not in Path(buf.value).name:
+            self.skipTest("this drive has no short names")
+        self.out = Path(buf.value) / "out"
+        r = self.run_script()
+        self.assertEqual(r.returncode, 0, said(r))
+        with zipfile.ZipFile(self.out / "D1Reimagined-tester-0.1.0-TESTPIN.zip") as z:
+            sums = [line.split("  ", 1)[1] for line in z.read("SHA256SUMS.txt").decode().splitlines()]
+            self.assertIn("bin/pwsh/pwsh.exe", sums)
+            self.assertLessEqual(set(sums), set(z.namelist()))
+
     def test_dry_run_names_the_bundled_powershell(self):
         r = self.run_script("-DryRun")
         self.assertIn("bin/pwsh/", r.stdout)
