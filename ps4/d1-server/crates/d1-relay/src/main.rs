@@ -96,6 +96,10 @@ enum Mode {
         /// Loopback address for the staff admin routes (POST /admin/end); off when unset.
         #[arg(long)]
         admin_listen: Option<std::net::SocketAddr>,
+        /// File with the admin bearer token (one line, at least 32 characters); required with
+        /// `--admin-listen`, read once at start.
+        #[arg(long)]
+        admin_token_file: Option<PathBuf>,
     },
 }
 
@@ -176,11 +180,16 @@ async fn real_main(cli: Cli) -> anyhow::Result<i32> {
         }
         Mode::Server {
             listen, keys, ports, max_sets, max_conns, max_sessions_per_tester, busy_wait, sentinel_addr, launch_cmd, stop_cmd, store_root, log_root, ready_timeout,
-            idle_stop, addr_template, loop_template, target_port_offset, admin_listen,
+            idle_stop, addr_template, loop_template, target_port_offset, admin_listen, admin_token_file,
         } => {
-            if let Some(a) = admin_listen {
-                server::check_admin_addr(a).map_err(anyhow::Error::msg)?;
-            }
+            let admin_cfg = match (admin_listen, admin_token_file) {
+                (None, None) => None,
+                (Some(a), Some(f)) => {
+                    server::check_admin_addr(a).map_err(anyhow::Error::msg)?;
+                    Some((a, server::read_admin_token(&f).map_err(anyhow::Error::msg)?))
+                }
+                _ => anyhow::bail!("--admin-listen and --admin-token-file must be given together"),
+            };
             for t in [&addr_template, &loop_template] {
                 if !t.contains("{slot}") {
                     anyhow::bail!("address template {t:?} must contain {{slot}} so sets cannot share an address");
@@ -208,6 +217,7 @@ async fn real_main(cli: Cli) -> anyhow::Result<i32> {
                 check_interval: Duration::from_secs(15),
                 check_gap: Duration::from_secs(3),
                 check_failures: 3,
+                check_fail_delay: Duration::ZERO,
             })
             .map_err(anyhow::Error::msg)?;
             let state = Arc::new(ServerState::new(
@@ -217,13 +227,13 @@ async fn real_main(cli: Cli) -> anyhow::Result<i32> {
                 ServerLimits { max_conns, max_sessions_per_tester, ..ServerLimits::default() },
             ));
             let listener = tokio::net::TcpListener::bind(listen).await?;
-            let admin = match admin_listen {
-                Some(a) => {
+            let admin = match admin_cfg {
+                Some((a, token)) => {
                     let l = tokio::net::TcpListener::bind(a).await?;
                     tracing::info!("d1-relay admin listening on {a}");
                     let st = state.clone();
                     Some(tokio::spawn(async move {
-                        if let Err(e) = server::serve_admin(l, st, std::future::pending()).await {
+                        if let Err(e) = server::serve_admin(l, st, token, std::future::pending()).await {
                             tracing::warn!("admin listener ended: {e}");
                         }
                     }))

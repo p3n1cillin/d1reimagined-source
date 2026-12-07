@@ -247,13 +247,13 @@ async fn handshake(cfg: &ClientConfig, sink: &mut BoxSink, stream: &mut BoxStrea
 }
 
 /// Close codes after which reconnecting would be wrong: 4001 (a newer session from this PC took
-/// over, so reconnecting would fight it), 4003 (staff ended it), 1008 (the key was revoked).
-/// 4002 (the set stopped), any other code and a dropped connection reconnect.
+/// over, so reconnecting would fight it) and 4003 (staff ended it). Everything else reconnects: 4002
+/// (the set stopped), 4004 (overload), any other code and a dropped connection. A revoked key (1008)
+/// reconnects too and is then refused in the handshake, which ends the client with exit 3.
 fn terminal(end: &End) -> Option<&'static str> {
     match end {
         End::PeerClose(4001) => Some("a newer session from this PC replaced this one"),
         End::PeerClose(4003) => Some("staff ended this session"),
-        End::PeerClose(1008) => Some("this key is no longer valid"),
         _ => None,
     }
 }
