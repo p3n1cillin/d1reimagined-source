@@ -82,6 +82,8 @@ param(
     [ValidateSet('', 'orbit', 'mission1', 'tower')][string]$RelaySession = '',
     # How long the emulator has to write its "D1 contained network: ..." line (hosted servers with a contained-network emulator). Tests shorten it.
     [ValidateRange(1, 600)][int]$ContainedLineSeconds = 30,
+    # An emulator that is alive but has opened no window after this long is not stopped: one line says so in launcher.log and on the console.
+    [ValidateRange(1, 86400)][int]$NoWindowSeconds = 120,
     # The hosts file the redirect check reads (default: Windows' own). Tests point it at a stand-in.
     [string]$SystemHosts = "$env:SystemRoot\System32\drivers\etc\hosts"
 )
@@ -107,6 +109,59 @@ function Write-D1Status([string]$Text) {
         Move-Item -LiteralPath $tmp -Destination $statusFile -ErrorAction Stop
     } catch { Remove-Item -LiteralPath "$statusFile.$PID.tmp" -Force -ErrorAction SilentlyContinue }
 }
+# What happened to the emulator, in the run's boot folder as emulator-exit.log: line 1 "started <UTC time> pid=<n>" right after the start,
+# line 2 "exited <UTC time> pid=<n> after=<s>s code=<decimal> hex=0x<8 hex digits> window=<yes|no> meaning=<text or ->" as soon as it ended
+# (also when this script stopped it: meaning=stopped by the session). The emulator's standard error is emulator.err.log beside it.
+# The text of an exit code is the Windows status the loader or the runtime reports; any code not in the table has no text ('-').
+function Get-D1ExitHex([int]$Code) { '{0:X8}' -f [BitConverter]::ToUInt32([BitConverter]::GetBytes($Code), 0) }
+function Get-D1EmulatorExitMeaning([int]$Code) {
+    switch (Get-D1ExitHex $Code) {
+        'C0000135' { 'a DLL is missing' }
+        'C000007B' { 'a damaged or wrong-architecture DLL' }
+        'C0000142' { 'a DLL failed to start' }
+        'C0000005' { 'crashed (access violation)' }
+        'C000001D' { 'the processor lacks an instruction the emulator needs' }
+        'C0000409' { 'stopped itself after an internal error' }
+        'C0000374' { 'crashed (heap corruption)' }
+        '40010004' { 'ended by Windows or another program' }
+        'C000013A' { 'closed from the console' }
+        '00000000' { 'closed normally' }
+        '00000001' { 'ended with an error' }
+        default { '-' }
+    }
+}
+function Format-D1EmulatorExitLine([int]$ProcessId, [DateTime]$StartedUtc, [DateTime]$EndedUtc, [int]$Code, [bool]$Window, [bool]$ByTheSession) {
+    $after = [int][Math]::Max(0, [Math]::Round(($EndedUtc - $StartedUtc).TotalSeconds))
+    $meaning = if ($ByTheSession) { 'stopped by the session' } else { Get-D1EmulatorExitMeaning $Code }
+    "exited $($EndedUtc.ToUniversalTime().ToString('o')) pid=$ProcessId after=${after}s code=$Code hex=0x$(Get-D1ExitHex $Code) window=$(if ($Window) { 'yes' } else { 'no' }) meaning=$meaning"
+}
+# The refusal's text for an emulator that ended before it opened a window (it is the first line of boot-refused.txt; d1-agr-run.ps1
+# recognises it by its first words, "The game's emulator ").
+function Get-D1EmulatorEndedText([int]$Seconds, [int]$Code) {
+    $m = Get-D1EmulatorExitMeaning $Code
+    "The game's emulator closed $Seconds s after it started (exit code 0x$(Get-D1ExitHex $Code)$(if ($m -ne '-') { ": $m" })). It did not open a window."
+}
+$script:EmuExitLog = $null; $script:EmuStartedUtc = $null; $script:EmuWindowSeen = $false
+$script:EmuExitWritten = $false; $script:EmuStoppedByUs = $false; $script:EmuExitInfo = $null
+# Notes whether the emulator has a window yet (a polled fact: a window that opens and closes between two polls is not seen).
+function Update-D1EmulatorWindow {
+    if ($script:EmuWindowSeen -or -not $emu) { return }
+    try { if (-not $emu.HasExited) { $emu.Refresh(); if ($emu.MainWindowHandle -ne [IntPtr]::Zero) { $script:EmuWindowSeen = $true } } } catch { }
+}
+# Writes line 2 once, when the emulator has ended; does nothing while it runs or before it started.
+function Write-D1EmulatorExit {
+    if ($script:EmuExitWritten -or -not $emu -or -not $script:EmuExitLog) { return }
+    try {
+        if (-not $emu.HasExited) { return }
+        $script:EmuExitWritten = $true
+        $ended = try { $emu.ExitTime.ToUniversalTime() } catch { [DateTime]::UtcNow }
+        $code = [int]$emu.ExitCode
+        [IO.File]::AppendAllText($script:EmuExitLog, (Format-D1EmulatorExitLine $emu.Id $script:EmuStartedUtc $ended $code $script:EmuWindowSeen $script:EmuStoppedByUs) + "`n")
+        $script:EmuExitInfo = [ordered]@{ seconds = [int][Math]::Max(0, [Math]::Round(($ended - $script:EmuStartedUtc).TotalSeconds)); code = $code
+            hex = "0x$(Get-D1ExitHex $code)"; windowSeen = $script:EmuWindowSeen; stoppedByTheSession = $script:EmuStoppedByUs
+            meaning = $(if ($script:EmuStoppedByUs) { 'stopped by the session' } else { Get-D1EmulatorExitMeaning $code }) }
+    } catch { }
+}
 # Every refusal (a "Refusing ..." throw, a missing input, a failed setup step) is also written, as plain text, to
 # boot-refused.txt beside the run's boot\ folder (the run folder d1-full-game.ps1 makes; the output folder itself
 # when -OutDir is not given). The launcher reads that file, because boot.err can stay empty when this process is
@@ -116,7 +171,8 @@ trap {
     # Microsoft Store PowerShell starts programs outside the launcher's job, so nobody else will): the emulator, then the relay or servers.
     # Only for hosted starts: local and lab runs keep the trap they always had.
     $stopped = @()
-    try { if ($Hosted -and $emu -and -not $emu.HasExited) { Stop-Process -Id $emu.Id -Force -ErrorAction SilentlyContinue; $emu.WaitForExit(15000) | Out-Null; $stopped += $emu.Id } } catch { }
+    try { if ($Hosted -and $emu -and -not $emu.HasExited) { $script:EmuStoppedByUs = $true; Stop-Process -Id $emu.Id -Force -ErrorAction SilentlyContinue; $emu.WaitForExit(15000) | Out-Null; $stopped += $emu.Id } } catch { }
+    Write-D1EmulatorExit   # an emulator that ended before this script did (stopped just above or on its own) is recorded on every failure path
     try {
         foreach ($sp in @($winServers)) { if ($Hosted -and $sp -and -not $sp.HasExited) { Stop-Process -Id $sp.Id -Force -ErrorAction SilentlyContinue; $sp.WaitForExit(10000) | Out-Null; $stopped += $sp.Id } }
         if ($stopped.Count -and $out -and (Test-Path -LiteralPath $out -PathType Container) -and -not (Test-Path -LiteralPath (Join-Path $out 'servers-stopped.txt'))) {
@@ -676,8 +732,27 @@ $shadLog = Join-Path $userDir 'log\shad_log.txt'
 # The contained network is confirmed from this start's log only: an old log (the lab scripts remove it too) must not confirm it.
 if ($Contained) { Remove-Item -LiteralPath $shadLog -Force -ErrorAction SilentlyContinue }
 $started = Get-Date
-$emu = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru `
-    -ArgumentList ($(if ($ClientPatch) { @('-p', "`"$((Get-Item -LiteralPath $ClientPatch).FullName)`"") } else { @('-i') }) + @('-g', "`"$launch`""))
+$emu = $null
+$emuStartError = $null
+try {
+    # The emulator's standard error goes to emulator.err.log (standard output is not redirected: shad_log.txt has its log). Keeping the handle
+    # makes ExitCode readable once it has ended.
+    $emu = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru -RedirectStandardError (Join-Path $out 'emulator.err.log') `
+        -ArgumentList ($(if ($ClientPatch) { @('-p', "`"$((Get-Item -LiteralPath $ClientPatch).FullName)`"") } else { @('-i') }) + @('-g', "`"$launch`""))
+    $null = $emu.Handle
+} catch { $emuStartError = $_.Exception.Message }
+if (-not $emu) {
+    # Windows would not start the program at all: the servers started above must not outlive this failed start.
+    $receipt.emulatorExitedByItself = $false
+    $receipt.refused = @('the emulator did not start')
+    $receipt.endedUtc = [DateTime]::UtcNow.ToString('o')
+    if ($LabIp) { Stop-WinServers } else { New-Item -ItemType File -Path (Join-Path $out 'stop') -Force | Out-Null; $server.WaitForExit(30000) | Out-Null }
+    $receipt | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $out 'receipt.json') -Encoding utf8
+    throw "The game's emulator did not start ($emuStartError)."
+}
+$script:EmuStartedUtc = [DateTime]::UtcNow
+$script:EmuExitLog = Join-Path $out 'emulator-exit.log'
+[IO.File]::WriteAllText($script:EmuExitLog, "started $($script:EmuStartedUtc.ToString('o')) pid=$($emu.Id)`n")
 $receipt.emulatorPid = $emu.Id
 # Hosted: the session script is told 'ready' only when the emulator runs on a network that is checked: after its confirmation line
 # in the contained network (below), at once when the lab network's gates were passed above.
@@ -690,6 +765,7 @@ if ($Contained) {
     $confirmed = $null
     $lineDeadline = $started.AddSeconds($ContainedLineSeconds)
     while (-not $confirmed -and (Get-Date) -lt $lineDeadline -and -not $emu.HasExited) {
+        Update-D1EmulatorWindow
         if (Test-Path -LiteralPath $shadLog -PathType Leaf) {
             try {
                 $fs = [IO.File]::Open($shadLog, 'Open', 'Read', 'ReadWrite, Delete')
@@ -702,13 +778,19 @@ if ($Contained) {
     }
     if (-not $confirmed) {
         $why = if ($emu.HasExited) { "the emulator exited (code $($emu.ExitCode)) before it said so" } else { "none in $ContainedLineSeconds s" }
-        if (-not $emu.HasExited) { Stop-Process -Id $emu.Id -Force -ErrorAction SilentlyContinue; $emu.WaitForExit(15000) | Out-Null }
-        $receipt.emulatorExitedByItself = $false
+        $endedByItself = $emu.HasExited
+        if (-not $emu.HasExited) { $script:EmuStoppedByUs = $true; Stop-Process -Id $emu.Id -Force -ErrorAction SilentlyContinue; $emu.WaitForExit(15000) | Out-Null }
+        Write-D1EmulatorExit
+        $receipt.emulatorExitedByItself = $endedByItself
         $receipt.containedNetworkConfirmed = $false
         $receipt.refused = @('emulator log line: D1 contained network: 10.77.0.2 -> 127.77.0.2')
+        $receipt.emulatorWindowSeen = $script:EmuWindowSeen
+        if ($script:EmuExitInfo) { $receipt.emulatorExit = $script:EmuExitInfo; $receipt.emulatorExitCode = $script:EmuExitInfo.code }
         $receipt.endedUtc = [DateTime]::UtcNow.ToString('o')
         Stop-WinServers
         $receipt | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $out 'receipt.json') -Encoding utf8
+        # It ended on its own before it opened a window: say that, with the code, instead of the missing line.
+        if ($endedByItself -and -not $script:EmuWindowSeen -and $script:EmuExitInfo) { throw (Get-D1EmulatorEndedText $script:EmuExitInfo.seconds $script:EmuExitInfo.code) }
         throw "Refusing: the emulator did not confirm the contained network ($why); it was stopped by its process id $($emu.Id)."
     }
     $receipt.containedNetworkConfirmed = $true
@@ -723,12 +805,23 @@ $atCharacter = $false; $characterSince = $null; $characterTapCount = 0; $nextCha
 $end = $started.AddMinutes($Minutes)
 # A stuck run can end early and cleanly: create OUT\stop (as with -ServersOnly); the evidence still runs.
 $stopFile = Join-Path $out 'stop'
+$noWindowSaid = $false; $noWindowLine = $null
 foreach ($note in $envNotes) { Add-Content -LiteralPath (Join-Path $out 'input.log') "$([DateTime]::UtcNow.ToString('o')) $note" }
 while (-not $emu.HasExited -and (Get-Date) -lt $end -and -not (Test-Path -LiteralPath $stopFile)) {
     Start-Sleep -Milliseconds 500
     $emu.Refresh()
     $h = $emu.MainWindowHandle
-    if ($h -eq [IntPtr]::Zero) { continue }
+    if ($h -eq [IntPtr]::Zero) {
+        # Alive but no window yet: leave it running (a cold start can compile shaders for minutes) and say so once.
+        if (-not $script:EmuWindowSeen -and -not $noWindowSaid -and -not $emu.HasExited -and (Get-Date) -ge $started.AddSeconds($NoWindowSeconds)) {
+            $noWindowSaid = $true
+            $noWindowLine = "no window after $NoWindowSeconds s, still running"
+            Write-Host $noWindowLine
+            try { Add-Content -LiteralPath (Join-Path $out 'launcher.log') $noWindowLine } catch { }
+        }
+        continue
+    }
+    $script:EmuWindowSeen = $true
     if ((Get-Date) -ge $nextSnap) {
         $shot++; Snap $h (Join-Path $out ('frame-{0:D3}.png' -f $shot)); $nextSnap = (Get-Date).AddSeconds(15)
     }
@@ -786,8 +879,11 @@ $receipt.wizardTaps = $wizardTapCount
 $receipt.characterTaps = $characterTapCount
 $receipt.startTaps = $startTapCount
 $receipt.emulatorExitedByItself = $emu.HasExited
-if (-not $emu.HasExited) { Stop-Process -Id $emu.Id; $emu.WaitForExit(15000) | Out-Null }
+if (-not $emu.HasExited) { $script:EmuStoppedByUs = $true; Stop-Process -Id $emu.Id; $emu.WaitForExit(15000) | Out-Null }
 $receipt.emulatorExitCode = if ($emu.HasExited) { $emu.ExitCode } else { $null }
+Write-D1EmulatorExit
+$receipt.emulatorWindowSeen = $script:EmuWindowSeen
+if ($script:EmuExitInfo) { $receipt.emulatorExit = $script:EmuExitInfo }
 $receipt.endedUtc = [DateTime]::UtcNow.ToString('o')
 
 # -- evidence -------------------------------------------------------------------------------------
@@ -801,6 +897,13 @@ $receipt.serversStopped = Test-Path -LiteralPath (Join-Path $out 'servers-stoppe
 # shad_log.txt is the emulator's full log; shadps4.log holds only the launcher lines.
 Copy-Item -LiteralPath (Join-Path $userDir 'log\shad_log.txt') -Destination (Join-Path $out 'emulator.log') -ErrorAction SilentlyContinue
 Copy-Item -LiteralPath (Join-Path $userDir 'log\shadps4.log') -Destination (Join-Path $out 'launcher.log') -ErrorAction SilentlyContinue
+# The copy above replaces the file the line was first written to while the emulator ran: put the line back when it is gone.
+if ($noWindowLine) {
+    try {
+        $launcherLog = Join-Path $out 'launcher.log'
+        if (-not ((Test-Path -LiteralPath $launcherLog) -and (Select-String -LiteralPath $launcherLog -SimpleMatch $noWindowLine -Quiet))) { Add-Content -LiteralPath $launcherLog $noWindowLine }
+    } catch { }
+}
 $receipt.emulatorFault = @(Select-String -LiteralPath (Join-Path $out 'emulator.log') -Pattern 'Unhandled Exception code' -ErrorAction SilentlyContinue | ForEach-Object { $_.Line })
 $guest = Join-Path $out 'guest-files'
 foreach ($sub in 'temp', 'data', 'home') {
@@ -816,3 +919,8 @@ $receipt.guestCrashReport = @(Get-ChildItem -LiteralPath $guest -Recurse -Filter
 $receipt.nativeBootAccepted = $false
 $receipt | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $out 'receipt.json') -Encoding utf8
 "Run evidence: $out"
+# The emulator ended on its own before it ever had a window (nothing here stopped it): that start failed. The servers are stopped and the
+# receipt and both emulator files are written; the trap above writes boot-refused.txt and the status, as for every refusal.
+if ($receipt.emulatorExitedByItself -and -not $script:EmuWindowSeen -and $script:EmuExitInfo) {
+    throw (Get-D1EmulatorEndedText $script:EmuExitInfo.seconds $script:EmuExitInfo.code)
+}

@@ -124,14 +124,19 @@ function Stop-HostedStart($why) {
 }
 function Stop-IfHostedFailed {
     Publish-BootFolder
-    if (-not $Hosted) { return }
     $why = $null
     $dirs = @(Get-ChildItem -LiteralPath (Get-D1Path Staging 'contained-boot') -Directory -Filter "*-$Name" -ErrorAction SilentlyContinue |
         Where-Object { $_.CreationTime -ge $runStartedAt.AddSeconds(-5) })
     foreach ($d in $dirs) {
         $f = Join-Path $d.FullName 'boot-refused.txt'
-        if (Test-Path -LiteralPath $f -PathType Leaf) { $why = (@(Get-Content -LiteralPath $f -TotalCount 1)[0]); break }
+        if (Test-Path -LiteralPath $f -PathType Leaf) {
+            $first = (@(Get-Content -LiteralPath $f -TotalCount 1)[0])
+            # Local servers: only an emulator that ended or never started ("The game's emulator closed 2 s after it started ...", written by
+            # Start-D1ContainedBoot.ps1) ends this script at once; every other local refusal waits out its timeout as before.
+            if ($Hosted -or ($first -like "The game's emulator *")) { $why = $first; break }
+        }
     }
+    if (-not $Hosted) { if ($why) { Stop-HostedStart $why }; return }
     if (-not $why -and $servedProc.HasExited) { $why = "Hosted servers: the session script ended (exit $($servedProc.ExitCode)) before the game started; see $(Get-D1Path Staging)\$Name.console" }
     if ($why) { Stop-HostedStart $why }
 }
