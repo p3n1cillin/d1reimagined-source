@@ -144,7 +144,7 @@ function WaitFor($pattern, $seconds) {
             (Select-String -Path $L -Pattern $pattern -Quiet)) { return $true }
         Start-Sleep 3; $t += 3
     }
-    Say "TIMEOUT waiting for $pattern"; return $false
+    Say "TIMEOUT waiting for $pattern" | Out-Host; return $false
 }
 function Skip {
     & $pad -Keys 'Hold:A:80,Hold:D:80' | Out-Null
@@ -158,13 +158,13 @@ function WaitForHost($seconds) {
             $server = Get-Process -Id $listener.OwningProcess -ErrorAction SilentlyContinue
             if ($server -and $server.StartTime -ge $runStartedAt -and
                 $server.Path -eq $hostExe) {
-                Say "activity host ready (pid $($server.Id), port 4110)"
+                Say "activity host ready (pid $($server.Id), port 4110)" | Out-Host
                 return $true
             }
         }
         Start-Sleep 3
     }
-    Say 'TIMEOUT waiting for this run''s activity host on port 4110'
+    Say 'TIMEOUT waiting for this run''s activity host on port 4110' | Out-Host
     return $false
 }
 Start-Sleep 20
