@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "tools" / "release" / "New-TesterRelease.ps1"
 PWSH = shutil.which("pwsh")
-SERVERS = ["d1-responder", "d1-activity-host", "shadnet-server", "d1-oracle", "d1-pkg"]
+SERVERS = ["d1-responder", "d1-activity-host", "shadnet-server", "d1-oracle", "d1-pkg", "d1-relay"]
 GIT_ENV = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid",
            "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
 

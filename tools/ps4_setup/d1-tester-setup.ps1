@@ -355,7 +355,8 @@ function Get-NetworkProblems {
     }
     # The release's servers: an enabled inbound Allow rule covering the lab address for each, and no Block rule.
     if ($serverBin -and (Test-Path -LiteralPath $serverBin -PathType Container)) {
-        $programs = @($D1ServerExes | ForEach-Object { Join-Path (Get-Item -LiteralPath $serverBin).FullName $_ } | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
+        # d1-relay.exe is checked only when the folder has it (the lab's folder and releases before the hosted mode do not).
+        $programs = @(Get-D1ServerExesIn $serverBin | ForEach-Object { Join-Path (Get-Item -LiteralPath $serverBin).FullName $_ } | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
         foreach ($m in @(Get-D1ServerFirewallProblems @(Get-D1ServerFirewallRules $programs) $programs $LabIp)) { $p.Add($m) }
     }
     $hostsFile = Join-Path $PSScriptRoot 'd1-hosts.txt'

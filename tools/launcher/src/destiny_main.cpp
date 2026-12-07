@@ -327,7 +327,7 @@ std::wstring preflight(d1l::Session s, std::wstring root, std::wstring pwsh) {
         return needsSetup(L"PowerShell 7 (pwsh.exe) was not found.\n\nInstall it (https://aka.ms/powershell) and start Destiny again.");
     }
     const auto all = allProcesses();
-    if (anyNamed(all, {L"shadPS4.exe", L"d1-responder.exe", L"shadnet-server.exe", L"d1-activity-host.exe"})) {
+    if (anyNamed(all, {L"shadPS4.exe", L"d1-responder.exe", L"shadnet-server.exe", L"d1-activity-host.exe", L"d1-relay.exe"})) {
         return L"Destiny or its local servers are already running.\n\nClose the game window, wait a few seconds and try again.";
     }
     std::string out;

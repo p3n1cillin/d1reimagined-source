@@ -79,6 +79,9 @@ function Show-Command([string]$Why, [string[]]$Words) {
 # -- the settings -----------------------------------------------------------------------------------
 $knobs = [ordered]@{}
 $own = [ordered]@{}
+# Where the servers run (D1_SERVERS: local, the default, or hosted) and the relay's address (D1_RELAY_URL): the
+# session's own choice, never an emulator knob.
+$hosting = [ordered]@{}
 # Why a numeric knob's value cannot be used ('' = fine); the same ranges as the launcher's own check (session.cpp).
 function Get-KnobProblem([string]$Key, [string]$Value) {
     function Test-Whole([long]$Lo, [long]$Hi, [bool]$AllowEmpty, [long[]]$Also = @()) {
@@ -118,6 +121,7 @@ if ($Settings -and (Test-Path -LiteralPath $Settings -PathType Leaf)) {
         $key = $Matches[1]; $value = $Matches[2]
         # An empty D1_FPS is "Default" (older Settings saves wrote it): the profile's own value stays, it is not unset.
         if ($key -eq 'D1_FPS' -and $value -eq '') { continue }
+        if ($key -in 'D1_SERVERS', 'D1_RELAY_URL') { $hosting[$key] = $value; continue }
         $problem = Get-KnobProblem $key $value
         if ($problem) { Write-Warning "launcher.env line ${n}: $key $problem; ignored"; continue }
         if ($key.StartsWith('D1_LAUNCHER_')) { $own[$key] = $value } else { $knobs[$key] = $value }
@@ -169,8 +173,53 @@ $profilePath = Resolve-Profile $Profile
 
 $pwsh = (Get-Process -Id $PID).Path
 
+# -- hosted servers: the relay stands in for the local servers (D1_SERVERS=hosted) ---------------------------
+# Hosted mode starts d1-relay client (Start-D1ContainedBoot.ps1 -Hosted) instead of the servers; the lab network,
+# the emulator and its config are the same. Local mode (D1_SERVERS missing, empty or local) takes none of this.
+$serversMode = if ($hosting.Contains('D1_SERVERS')) { $hosting['D1_SERVERS'].ToLowerInvariant() } else { '' }
+if ($serversMode -notin '', 'local', 'hosted') { throw "D1_SERVERS must be local or hosted (launcher.env says '$($hosting['D1_SERVERS'])')." }
+$Hosted = $serversMode -eq 'hosted'
+# The mode is decided by launcher.env alone: an ambient D1_SERVERS or D1_RELAY_* in this environment is neither read nor passed on
+# to the emulator or the servers.
+foreach ($ambient in @(Get-ChildItem env: | Where-Object { $_.Name -eq 'D1_SERVERS' -or $_.Name -like 'D1_RELAY_*' })) { Remove-Item -Path "env:$($ambient.Name)" }
+# The install id: one lowercase UUIDv4 line, made once and kept. -NoWrite (a dry run) makes none.
+function Get-D1InstallId([string]$Path, [switch]$NoWrite) {
+    if (Test-Path -LiteralPath $Path -PathType Leaf) {
+        $first = @(Get-Content -LiteralPath $Path -TotalCount 1 -ErrorAction SilentlyContinue)[0]
+        $id = if ($first) { $first.Trim().TrimStart([char]0xFEFF) } else { '' }
+        if ($id -cmatch '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$') { return $id }
+    }
+    $id = [guid]::NewGuid().ToString()
+    if (-not $NoWrite) {
+        New-Item -ItemType Directory -Force (Split-Path $Path) | Out-Null
+        [IO.File]::WriteAllText($Path, $id + "`n", (New-Object Text.UTF8Encoding($false)))
+    }
+    $id
+}
+# The release version for the relay ('' when this is a developer checkout): RELEASE.txt's first line.
+function Get-D1ReleaseVersion([string]$ReleaseFile) {
+    if (-not (Test-Path -LiteralPath $ReleaseFile -PathType Leaf)) { return '' }
+    $first = @(Get-Content -LiteralPath $ReleaseFile -TotalCount 1)[0]
+    if ($first -match 'tester release (\S+)') { $Matches[1] } else { '' }
+}
+$relay = $null
+if ($Hosted) {
+    if (-not $hosting['D1_RELAY_URL']) { throw 'Hosted servers: no relay address set.' }
+    $appData = Join-Path $env:LOCALAPPDATA 'd1reimagined'
+    $keyFile = Join-Path $appData 'tester-key.txt'
+    # The key is only checked for being there; it is never printed, logged or copied, and the relay gets the file's path.
+    $keyLine = if (Test-Path -LiteralPath $keyFile -PathType Leaf) { @(Get-Content -LiteralPath $keyFile -TotalCount 1)[0] } else { '' }
+    if (-not $keyLine -or -not $keyLine.Trim()) { throw 'Hosted servers: no tester key. Get one with /tester-key in the Discord.' }
+    $relay = [ordered]@{
+        Url = $hosting['D1_RELAY_URL']; KeyFile = $keyFile; Session = $Session
+        InstallId = (Get-D1InstallId (Join-Path $appData 'install-id.txt') -NoWrite:$DryRun)
+        Release = (Get-D1ReleaseVersion (Join-Path $Repo 'RELEASE.txt'))
+    }
+}
+
 if (-not $DryRun) {
     $running = @(Get-Process shadPS4, d1-activity-host, d1-responder, shadnet-server -ErrorAction SilentlyContinue)
+    if ($Hosted) { $running += @(Get-Process d1-relay -ErrorAction SilentlyContinue) }
     if ($running.Count) { throw "A lab run is active (process ids $($running.Id -join ', ')). Close the game window and wait a few seconds." }
 }
 
@@ -178,6 +227,10 @@ if (-not $DryRun) {
 if ($Session -in 'orbit', 'tower') {
     $stage = Join-Path (Get-Loc Staging) 'launcher'
     $set = @()
+    if ($Hosted) {
+        $set += @('launch:HOSTED=1', "launch:RELAY_URL=$($relay.Url)", "launch:RELAY_KEY_FILE=$($relay.KeyFile)",
+            "launch:RELAY_INSTALL_ID=$($relay.InstallId)", "launch:RELAY_RELEASE=$($relay.Release)", "launch:RELAY_SESSION=$($relay.Session)")
+    }
     $planned = @()   # what a dry run says it would write
 
     if ($Session -eq 'orbit') {
@@ -280,6 +333,7 @@ if ($Session -in 'orbit', 'tower') {
         $fullArgs += @('-Set', ($set -join ','))
         if ($DryRun) {
             $planned
+            if ($Hosted) { "hosted servers: d1-relay.exe client --url $($relay.Url) --key-file $($relay.KeyFile) --install-id $($relay.InstallId) --release `"$($relay.Release)`" --session $($relay.Session) (no local server starts; the tester key is not printed)" }
             "would write: $gen, a profile of the settings' knobs (all optional) with '@include $includeName' (a relative name, so a repository path with blanks works)"
             Show-Command $Session (@($pwsh) + $fullArgs + '-DryRun')
             ''
@@ -350,6 +404,11 @@ if (-not $DryRun -and (($extra -join ',') -match '\s' -or $steps -match '\s')) {
 }
 $agr = @($pwsh, '-NoProfile', '-File', (Join-Path $SetupRun 'd1-agr-run.ps1'), '-Name', $Name, '-Minutes', "$Minutes",
     '-UnlockFlags', $unlock, '-Extra', ($extra -join ','), '-Steps', $steps, '-HostTimeoutSeconds', '1800')
+if ($Hosted) {
+    # d1-agr-run.ps1 passes these on to d1-lab-served.ps1 unquoted, so the key file is given by its 8.3 name when its path has a blank.
+    $agr += @('-Hosted', '-RelayUrl', $relay.Url, '-RelayKeyFile', (Get-ShortPath $relay.KeyFile), '-RelayInstallId', $relay.InstallId, '-RelaySession', $relay.Session)
+    if ($relay.Release) { $agr += @('-RelayRelease', $relay.Release) }
+}
 if (Test-D1TesterMode) { $agr += '-NoAutoSkip' }   # tester sessions: cutscenes play and the player skips (the lab keeps auto-skipping)
 $watch = @($pwsh, '-NoProfile', '-File', (Join-Path $SetupRun 'd1-agr-postgame-watch.ps1'), '-Name', $Name)
 
@@ -364,8 +423,9 @@ if ($DryRun) {
     'session mission1 (A Guardian Rises, hand-played)'
     'emulator environment (profile ' + (Split-Path $profilePath -Leaf) + ', then the settings; empty = unset):'
     $env_.GetEnumerator() | ForEach-Object { '  {0,-26} {1}' -f $_.Key, $(if ($_.Value -eq '') { '(unset)' } else { $_.Value }) }
+    if ($Hosted) { "hosted servers: d1-relay.exe client --url $($relay.Url) --key-file $($relay.KeyFile) --install-id $($relay.InstallId) --release `"$($relay.Release)`" --session $($relay.Session) (started by d1-lab-served.ps1 instead of the servers; the tester key is not printed)" }
     "would remove before the start: $S\profile-push.bin, .item, .soid, $S\ah-control.txt, $S\account-push.bin"
-    Show-Command 'background, hidden: the post-game screens' $watch
+    if ($Hosted) { 'post-game screens: not started (the hosted servers run their own copy)' } else { Show-Command 'background, hidden: the post-game screens' $watch }
     Show-Command 'waits for "in gameplay (112)"' $agr
     'inputs:'
     $inputs = @(@('schedule', $steps), @('world table', (Join-Path $mission 'world-table-tower.txt')), @('d1-agr-run.ps1', $agr[3]), @('post-game watch', $watch[3]))
@@ -384,7 +444,10 @@ foreach ($f in 'profile-push.bin', 'profile-push.item', 'profile-push.soid', 'ah
 foreach ($e in $env_.GetEnumerator()) {
     if ($e.Value -eq '') { Remove-Item -Path "env:$($e.Key)" -ErrorAction SilentlyContinue } else { Set-Item -Path "env:$($e.Key)" -Value $e.Value }
 }
-# Beside the session, hidden: the post-game pushes. It waits for this run's host log by name.
-Start-Process -FilePath $watch[0] -WindowStyle Hidden -ArgumentList ($watch[1..($watch.Count - 1)] | ForEach-Object { if ($_ -match '\s') { "`"$_`"" } else { $_ } }) | Out-Null
+# Beside the session, hidden: the post-game pushes. It waits for this run's host log by name. Hosted servers run their own
+# copy beside the servers, so none starts here.
+if (-not $Hosted) {
+    Start-Process -FilePath $watch[0] -WindowStyle Hidden -ArgumentList ($watch[1..($watch.Count - 1)] | ForEach-Object { if ($_ -match '\s') { "`"$_`"" } else { $_ } }) | Out-Null
+}
 & $agr[0] $agr[1..($agr.Count - 1)]
 exit $LASTEXITCODE
