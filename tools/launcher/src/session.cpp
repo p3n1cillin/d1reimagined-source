@@ -131,6 +131,25 @@ const std::vector<std::string>& relaySessionFiles() {
     return files;
 }
 
+std::vector<TrackedProc> growSessionProcesses(std::vector<TrackedProc>& known, const std::vector<SnapshotProc>& snapshot,
+                                              unsigned long launcherId, unsigned long long sessionStart) {
+    std::vector<TrackedProc> added;
+    for (bool changed = true; changed;) {
+        changed = false;
+        for (const SnapshotProc& s : snapshot) {
+            if (s.id == 0 || s.id == 4 || s.id == launcherId || s.id == s.parentId || s.created < sessionStart) continue;
+            const auto sameProcess = [&](const TrackedProc& k) { return k.id == s.id && k.created == s.created; };
+            if (std::any_of(known.begin(), known.end(), sameProcess)) continue;
+            const auto parentOf = [&](const TrackedProc& k) { return k.id == s.parentId && s.created >= k.created; };
+            if (!std::any_of(known.begin(), known.end(), parentOf)) continue;
+            known.push_back({s.id, s.created});
+            added.push_back({s.id, s.created});
+            changed = true;
+        }
+    }
+    return added;
+}
+
 bool isSessionEmulator(bool inJob, std::wstring_view imagePath, std::wstring_view emulatorExe, unsigned long long createdAt,
                        unsigned long long sessionStart) {
     if (inJob) return true;
