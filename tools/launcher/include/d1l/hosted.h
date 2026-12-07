@@ -1,0 +1,119 @@
+// SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// D1 Reimagined launcher - playing on the project's hosted servers (the VPS): which servers a start uses, the tester key (its shape,
+// its masking, its file), the answer of GET https://d1reimagined.com/api/tester/relay, the retry rules of the session script's exit
+// codes 75 and 76, and the child environment block that carries the relay address. Portable (std only, no Windows calls), unit tested.
+// The WinHTTP call, the key file and the dialogs are src/hosted_win.cpp and the screens.
+//
+// Secrets: the tester key and the relay address are never logged, shown in full after saving, put in a report, on a command line or in
+// this process' environment. Nothing in this header formats either into a message.
+#pragma once
+
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace d1l {
+
+// --- which servers a start uses (shared contract, rule A) --------------------------------------------------------------------
+// launcher.env D1_SERVERS ("local" or "hosted") decides when it is set and not empty; otherwise a tester release is hosted and a
+// developer checkout is local. An environment variable of the same name is never read. A value that is neither word (after trimming
+// blanks, ignoring case) is the same as no value: the script side rejects it, the launcher keeps to the default for the window.
+enum class Servers { Local, Hosted };
+constexpr const char* kKnobServers = "D1_SERVERS";
+Servers serversFor(std::string_view knobValue, bool testerMode);
+const char* serversKnobValue(Servers s);  // "local" / "hosted"
+
+// --- the tester key ---------------------------------------------------------------------------------------------------------
+// d1t_ and 32 Crockford base32 characters (0-9 and A-Z without I, L, O, U): 36 characters.
+constexpr const char* kKeyPrefix = "d1t_";
+constexpr std::size_t kKeyLength = 36;
+enum class KeyProblem { None, Empty, WrongStart, TooShort, TooLong, BadCharacter };
+struct KeyParse {
+    bool ok = false;
+    KeyProblem problem = KeyProblem::None;
+    std::string key;  // the key as it is stored: prefix d1t_, the rest in capitals; "" unless ok
+};
+// A pasted text: blanks, quotes (straight, curly and the backtick Discord uses for code) and a byte order mark around it are
+// removed, lower case is accepted and raised (the prefix stays d1t_). Nothing is looked up: a key that has the right shape is "ok".
+KeyParse parseTesterKey(std::string_view pasted);
+// What to tell the tester about a problem; never quotes the pasted text.
+std::string keyProblemText(KeyProblem p);
+// The key for the screen: every character but the last four hidden (U+2022), the same length as the key. "" for text that is not a key.
+std::string maskKey(std::string_view key);
+// tester-key.txt: the key and one line end, UTF-8 without a byte order mark. Reading it back: the first line, the same rules as a paste.
+std::string keyFileText(std::string_view key);
+KeyParse parseKeyFile(std::string_view bytes);
+
+// --- the relay address request ----------------------------------------------------------------------------------------------
+constexpr const char* kRelayEndpoint = "https://d1reimagined.com/api/tester/relay";
+constexpr std::size_t kRelayBodyMax = 16 * 1024;  // the answer is read up to this many bytes
+constexpr std::size_t kRelayUrlMax = 512;
+constexpr std::size_t kServerMessageMax = 200;  // characters shown from the server's "message"
+// wss:// then at least one character; at most 512 bytes; printable ASCII only, no blanks, no quotes (" ' `), no control characters.
+bool relayUrlOk(std::string_view url);
+// The server's text made safe to show: invalid UTF-8, control characters (also line ends and tabs), the Unicode line and paragraph
+// separators and the bidirectional overrides are removed, runs of blanks become one, the ends are trimmed, and it is cut at
+// kServerMessageMax characters (with "..." when it was longer).
+std::string cleanServerMessage(std::string_view raw);
+
+enum class RelayResult { Ok, KeyRefused, TooMany, Paused, Unreachable, Unknown };
+struct RelayAnswer {
+    RelayResult result = RelayResult::Unreachable;
+    int status = 0;            // the HTTP status, 0 when there was no answer
+    std::string url;           // the address: only for Ok. Never printed or stored anywhere but the child environment
+    std::string message;       // the server's "message", cleaned ("" when none)
+    int retryAfterMinutes = 0; // 429: Retry-After in whole minutes, rounded up, at least 1; 0 when the answer gave none
+};
+// `status` 0 = no connection. 200 needs {"relay_url": <valid address>} (else Unknown); 401 and 403 KeyRefused; 429 TooMany; 503 Paused;
+// anything else Unknown. `body` is read up to kRelayBodyMax bytes (a longer answer is Unknown on a 200 and has no message otherwise).
+// `retryAfter` is the Retry-After header (seconds; a date is ignored).
+RelayAnswer parseRelayAnswer(int status, std::string_view body, std::string_view retryAfter);
+// The dialog for a refusal: `openKeyBox` says the main button opens the key box (a refused key). Ok has no dialog (empty text).
+struct RelayDialog {
+    std::string title, text;
+    bool openKeyBox = false;
+};
+RelayDialog relayDialog(const RelayAnswer& a);
+
+// --- exit codes 75 and 76 of the session script ------------------------------------------------------------------------------
+constexpr unsigned long kExitServersFull = 75;  // the relay said "refused: server full"
+constexpr unsigned long kExitKeyNew = 76;       // the relay said "refused: unknown key": the VPS has not learned a new key yet
+constexpr int kFullWaitSeconds = 30;
+constexpr int kKeyNewWaitSeconds = 15;
+constexpr int kKeyNewMaxSeconds = 180;  // all the waiting for a new key, then the key dialog
+enum class RetryKind { None, Full, KeyNew };
+RetryKind retryKindForExit(unsigned long exitCode);
+struct RetryStep {
+    bool retry = false;     // wait and start again (false: give up; for KeyNew that is the key dialog)
+    int waitSeconds = 0;
+};
+// `retriesDone`: how many times this kind has already started the script again in this Play. Full never gives up (until Cancel).
+RetryStep nextRetry(RetryKind kind, int retriesDone);
+// Whole seconds left of a wait of `waitSeconds` after `elapsedMs` (rounded up, never below 0).
+int secondsLeft(int waitSeconds, long long elapsedMs);
+// The two lines of the waiting screen: the title, and the sentence with the countdown.
+std::string retryTitle(RetryKind kind);
+std::string retryText(RetryKind kind, int secondsLeft);
+// Shown when a new key is still not known after kKeyNewMaxSeconds.
+std::string keyNewGaveUpText();
+
+// --- the child's environment -----------------------------------------------------------------------------------------------
+constexpr const wchar_t* kRelayUrlEnv = L"D1_LAUNCHER_RELAY_URL";
+// An environment block (NAME=value entries, each ending in a NUL, one more NUL at the end) made of `current` (entries as
+// GetEnvironmentStringsW lists them, without the final NUL) plus NAME=value; an entry of the same NAME (any case) is dropped first.
+// Entries are sorted by name (case-insensitively), as CreateProcess documents. Only for CreateProcess's lpEnvironment: this process'
+// own environment is never changed.
+std::wstring childEnvironmentBlock(const std::vector<std::wstring>& current, std::wstring_view name, std::wstring_view value);
+
+// --- text from the script's output that a window shows ------------------------------------------------------------------------
+// The start screen's last log line: nothing in hosted mode (the caller shows its own words), the line with the secrets hidden otherwise.
+std::string windowLogLine(std::string_view line, bool hostedMode, const std::vector<std::string>& secrets);
+// The start-failure dialog: in hosted mode one plain sentence and no log text; otherwise startFailureText with the secrets hidden.
+std::string windowFailureText(std::string_view refused, std::string_view bootErr, std::string_view logTail, std::string_view logPath,
+                              bool tester, bool hostedMode, const std::vector<std::string>& secrets);
+// The dry-run problem lines of the preflight dialog: secrets hidden; in hosted mode also without a line that names the servers.
+std::string windowProblemLines(std::string_view lines, bool hostedMode, const std::vector<std::string>& secrets);
+
+}  // namespace d1l

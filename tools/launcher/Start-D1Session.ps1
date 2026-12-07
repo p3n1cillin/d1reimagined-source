@@ -279,7 +279,8 @@ if ($Session -in 'orbit', 'tower') {
     }
     $planned = @()   # what a dry run says it would write
 
-    if ($Session -eq 'orbit') {
+    if ($Session -eq 'orbit' -and $Hosted) { }   # the served Guardian is the hosted servers' own: nothing to build here
+    elseif ($Session -eq 'orbit') {
         $gearedDir = Get-Loc Staging 'profile'
         $geared = Join-Path $gearedDir 'profile-geared-unlocked.bin'
         $flags = Join-Path $Setup 'd1-geared-profile-flags.ps1'

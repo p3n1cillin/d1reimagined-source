@@ -13,6 +13,7 @@
 
 #include "d1l/report.h"
 #include "d1l/session.h"
+#include "hosted_win.h"
 #include "win_util.h"
 
 namespace d1_report {
@@ -170,6 +171,7 @@ d1l::Redaction thisPcRedaction() {
     }
     addName(r, d1lw::envVar(L"USERNAME"), "%USERNAME%");
     addName(r, d1lw::envVar(L"COMPUTERNAME"), "%COMPUTERNAME%");
+    r.secrets = d1_hosted::secretsForRedaction();  // the tester key and the relay address, as this process knows them
     return r;
 }
 

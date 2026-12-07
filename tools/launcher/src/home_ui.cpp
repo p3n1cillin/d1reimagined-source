@@ -160,7 +160,7 @@ HomeAct drawHome(HomeState& st, const HomeModel& m, ImVec2 size, float dt, bool&
         Icon icon = Icon::Bang;
         PillLook look = pill::neutral();
         if (s.state == d1l_wizard::Summary::State::Complete) {
-            label = "Setup complete";
+            label = s.hosted ? "Ready: our servers" : "Setup complete";
             icon = Icon::Check;
             look = pill::success();
         } else if (s.state == d1l_wizard::Summary::State::Needed) {
@@ -308,6 +308,11 @@ HomeAct drawHome(HomeState& st, const HomeModel& m, ImVec2 size, float dt, bool&
                               (detectedRegion ? m.setup.dumpTitleId : std::string("CUSA00219")) + " \xC2\xB7 update 01.33";
     drawTextMid(dl, fonts.inter400, ds::caption, fx, footCy, colour::muted2, build.c_str());
     fx += textWidth(fonts.inter400, ds::caption, build.c_str()) + S(24);
+    if (m.tester) {  // where the servers are, in plain words
+        const char* where = m.setup.hosted ? "Playing on our servers" : "Servers on this PC";
+        drawTextMid(dl, fonts.inter400, ds::caption, fx, footCy, colour::muted2, where);
+        fx += textWidth(fonts.inter400, ds::caption, where) + S(24);
+    }
     dl->AddCircleFilled(ImVec2(fx + S(3), footCy), S(3), m.discordOn ? colour::successText : colour::muted2);
     drawTextMid(dl, fonts.inter400, ds::caption, fx + S(14), footCy, colour::muted2, m.discordOn ? "Discord status on" : "Discord status off");
     // Right side: the keys, laid out from the right edge so nothing depends on guessing their widths.

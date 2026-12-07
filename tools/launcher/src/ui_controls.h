@@ -17,7 +17,10 @@ bool toggle(const char* id, ImVec2 pos, float width, const char* label, const ch
 // One choice of a group: a pill, filled when selected. True when pressed.
 bool chip(const char* id, ImVec2 pos, ImVec2 size, const char* label, bool selected, bool enabled = true);
 // A single-line text field `width` wide and ds::medium high at `pos`, with `hint` shown while it is empty. True when edited.
-bool textField(const char* id, ImVec2 pos, float width, char* buffer, size_t capacity, bool enabled = true, bool readOnly = false, const char* hint = nullptr);
+// `flags` are extra ImGuiInputTextFlags (ImGuiInputTextFlags_Password hides every typed character); `committed` (when given) is set when Enter
+// was pressed in the box or the box was left after an edit.
+bool textField(const char* id, ImVec2 pos, float width, char* buffer, size_t capacity, bool enabled = true, bool readOnly = false, const char* hint = nullptr,
+               ImGuiInputTextFlags flags = 0, bool* committed = nullptr);
 
 // A multi-line text box (word-wrapped) `width` by `height` screen px at `pos`, with `hint` shown while it is empty. True when edited.
 bool textArea(const char* id, ImVec2 pos, float width, float height, char* buffer, size_t capacity, bool enabled = true, const char* hint = nullptr);

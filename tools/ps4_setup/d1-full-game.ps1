@@ -410,11 +410,14 @@ if ($registry) {
         $regionNote = if ($Tester -and (Test-Path -LiteralPath $sfo -PathType Leaf)) { Get-D1RegionNote $sfo $entry } else { $null }
         Need 'eboot' $eboot ($ok -and $pin) $(if (-not $ok) { "build $buildId" } elseif (-not $pin) { "not build $buildId's pinned image$(if ($dumpMismatch) { "; $($dumpMismatch.Hint)" } elseif ($regionNote) { "; $regionNote" })" } else { "build $buildId ($($entry.build_label)), pin ok" })
         Need 'content (param.sfo beside the eboot)' $sfo (Test-Path -LiteralPath $sfo -PathType Leaf)
-        $man = if ($Tester) { Get-D1ManifestPath } else { Join-Path $loc.WORKSPACE $entry.manifest }
-        $mok = Test-Path -LiteralPath $man -PathType Leaf
-        $mpin = $mok -and (-not $entry.manifest_sha256 -or (Get-FileHash -LiteralPath $man).Hash.ToLowerInvariant() -eq $entry.manifest_sha256)
-        Need 'served manifest' $man ($mok -and $mpin) $(if ($mok -and -not $mpin) { 'not the pinned manifest' } else { '' })
-        if ($Tester) {
+        # The manifest and the plain ELF are the servers' own inputs: hosted servers have theirs, so this PC needs neither.
+        if (-not $Hosted) {
+            $man = if ($Tester) { Get-D1ManifestPath } else { Join-Path $loc.WORKSPACE $entry.manifest }
+            $mok = Test-Path -LiteralPath $man -PathType Leaf
+            $mpin = $mok -and (-not $entry.manifest_sha256 -or (Get-FileHash -LiteralPath $man).Hash.ToLowerInvariant() -eq $entry.manifest_sha256)
+            Need 'served manifest' $man ($mok -and $mpin) $(if ($mok -and -not $mpin) { 'not the pinned manifest' } else { '' })
+        }
+        if ($Tester -and -not $Hosted) {
             # The plain ELF the servers read (D1_EBOOT; d1-tester-setup.ps1 -MakeManifest writes it from the dump).
             $elf = Get-D1Path Elf
             $eok = Test-Path -LiteralPath $elf -PathType Leaf
