@@ -996,6 +996,34 @@ mod tests {
         assert_eq!(global, [9, 10, 11, 93, 94, 95, 96, 97, 424]);
     }
 
+    /// The lifetime record a frame names must be one the world has, or the client drops the frame.
+    /// The patrols' groups have two lifetime records and no sub 3: the lower one carries the phase.
+    #[test]
+    fn every_generated_world_names_a_lifetime_record_it_has() {
+        let (plans, _) = committed().plans(None, false);
+        let mut several = Vec::new();
+        for plan in &plans {
+            let p = crate::sensor_list::params_for_list(&launch_base(), plan.group, -1, &plan.list).unwrap();
+            let mut subs: Vec<i16> = plan
+                .list
+                .lines()
+                .filter_map(d1_oracle::sensor::SensorClientRef::parse_line)
+                .filter(|c| c.name_hash == plan.group && c.name_i8 == p.name_i8)
+                .map(|c| c.name_sub)
+                .collect();
+            subs.sort_unstable();
+            assert_eq!(Some(&p.name_sub), subs.first(), "activity {}", plan.index);
+            if subs.len() > 1 {
+                several.push((plan.index, p.name_sub));
+            }
+        }
+        several.sort_unstable();
+        assert_eq!(
+            several,
+            [(9, 181), (10, 203), (11, 176), (93, 180), (94, 147), (95, 176), (96, 181), (97, 203), (424, 84)]
+        );
+    }
+
     #[test]
     fn an_existing_value_is_not_overwritten() {
         let key = [1u8; 8];
