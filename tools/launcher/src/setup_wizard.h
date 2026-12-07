@@ -81,6 +81,9 @@ void setReleaseLabel(const std::string& label);
 void bugReport(HWND parent, const std::wstring& root);
 // "Send report": opens the dialog that sends the same report (see report_upload.h). `kind` is "bug" or "crash". Nothing is sent before Send.
 void sendReport(HWND parent, const std::wstring& root, const char* kind);
+// The same report as "Save bug report", written to `file` (no window, no Explorer, nothing started or sent): `Destiny.exe --report <file>`.
+// Returns "" on success, else what went wrong.
+std::wstring bugReportTo(const std::wstring& root, const std::wstring& file);
 
 // Snapshot mode only (snapshot.cpp): fills the Setup screen with sample data. Nothing is read from disk, no worker starts and
 // no paths are written; it is how every state of the screen is drawn for review.

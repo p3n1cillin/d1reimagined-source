@@ -8,6 +8,7 @@
 #include <cctype>
 #include <cwctype>
 
+#include "d1l/diag.h"
 #include "d1l/json.h"
 #include "d1l/report.h"
 #include "d1l/session.h"
@@ -29,9 +30,26 @@ std::string windowLogLine(std::string_view line, bool hostedMode, const std::vec
     return hideSecretsIn(line, secrets);
 }
 
+std::string emulatorRefusalLine(std::string_view refused, const std::vector<std::string>& secrets) {
+    constexpr std::string_view kStart = "The game's emulator ";
+    const std::string_view first = refused.substr(0, refused.find_first_of("\r\n"));
+    if (first.substr(0, kStart.size()) != kStart) return {};
+    // The boot script's wording is a sentence, a number of seconds and an exit code. Anything shaped like a path, an address or a key
+    // is not that wording: refuse the line rather than show it.
+    if (first.find_first_of("\\/@") != std::string_view::npos || first.find("d1t_") != std::string_view::npos || first.find("://") != std::string_view::npos) return {};
+    std::string line(first.substr(0, 300));
+    line = redactUserPaths(hideSecretsIn(line, secrets), Redaction());
+    return line == first.substr(0, 300) ? line : std::string();  // the redaction changed something: not the fixed wording
+}
+
 std::string windowFailureText(std::string_view refused, std::string_view bootErr, std::string_view logTail, std::string_view logPath,
-                              bool tester, bool hostedMode, const std::vector<std::string>& secrets) {
-    if (hostedMode) return "Destiny could not start on our servers. Please send us a crash report, so we can see why.";
+                              bool tester, bool hostedMode, const std::vector<std::string>& secrets, std::string_view emulatorLog) {
+    // The emulator log's known fatal line: only the table's own words, never the log line.
+    if (const std::string why = fatalExplanation(emulatorLog); !why.empty()) return why;
+    if (hostedMode) {
+        if (const std::string line = emulatorRefusalLine(refused, secrets); !line.empty()) return line + "\nPlease send us a bug report, so we can see why.";
+        return "Destiny could not start on our servers. Please send us a crash report, so we can see why.";
+    }
     return hideSecretsIn(startFailureText(refused, bootErr, logTail, logPath, tester), secrets);
 }
 

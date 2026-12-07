@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "bug_report.h"
+#include "event_log.h"
 #include "hosted_win.h"
 #include "report_upload.h"
 #include "ui_controls.h"
@@ -753,11 +754,17 @@ void bugReport(HWND, const std::wstring& root) {
         d1ui::modalShow("Destiny bug report", narrow(problem), {{"OK", 1, true}}, d1ui::ModalKind::Problem, true);
         return;
     }
+    d1_events::write(L"dialog shown: your bug report is on the Desktop");
     d1ui::modalShow("Your bug report is on the Desktop",
-                    narrow(zip + L"\n\nIt holds the setup check results and the logs of the last run (errors first), with your home folder replaced by "
-                                 L"%USERPROFILE%. It never holds game files, screenshots, the manifest or ELF, config.json or paths.json. "
-                                 L"Look through it, then attach it to your report."),
+                    narrow(zip + L"\n\nIt holds a summary, the setup check results, facts about your PC (Windows, processor, memory, graphics card and driver, "
+                                 L"monitors, the folders the game uses), Windows' own crash records of our programs, and the logs of the last three runs "
+                                 L"(errors first), with your home folder replaced by %USERPROFILE%. It never holds game files, screenshots, the manifest "
+                                 L"or ELF, config.json, paths.json or your key. Look through it, then attach it to your report."),
                     {{"OK", 1, true}});
+}
+
+std::wstring bugReportTo(const std::wstring& root, const std::wstring& file) {
+    return d1_report::writeTo(root, releaseLabelText, lastChecks(), d1_report::launcherLogFolder() + L"\\destiny-launcher.log", runFolderRoots(), file);
 }
 
 void sendReport(HWND, const std::wstring& root, const char* kind) {
