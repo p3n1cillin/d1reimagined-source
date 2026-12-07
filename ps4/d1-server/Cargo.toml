@@ -13,6 +13,7 @@ members = [
     "crates/d1-mp",
     "crates/d1-oracle",
     "crates/d1-pkg",
+    "crates/d1-relay",
     "crates/d1-replay",
     "crates/d1-responder",
     "crates/d1-rsat",

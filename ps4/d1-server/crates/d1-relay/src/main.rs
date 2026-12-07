@@ -1,0 +1,190 @@
+// SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+// SPDX-License-Identifier: GPL-2.0-or-later
+use clap::{Parser, Subcommand};
+use d1_relay::client::{self, ClientConfig, ClientEvent};
+use d1_relay::keys::KeyStore;
+use d1_relay::ports::Allowlist;
+use d1_relay::server::{self, ServerState};
+use d1_relay::sets::{Manager, SetConfig, Sets};
+use std::net::IpAddr;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Duration;
+
+#[derive(Parser)]
+#[command(name = "d1-relay", about = "Relay the game's local ports to a hosted per-tester server set")]
+struct Cli {
+    #[command(subcommand)]
+    mode: Mode,
+}
+
+#[derive(Subcommand)]
+enum Mode {
+    /// Listen on the game's local ports and relay them to a relay server.
+    Client {
+        /// ws:// or wss:// URL of the relay, e.g. wss://host/relay/v1
+        #[arg(long)]
+        url: String,
+        /// File holding the tester key (or set D1_RELAY_KEY).
+        #[arg(long)]
+        key_file: Option<PathBuf>,
+        #[arg(long)]
+        install_id: String,
+        #[arg(long)]
+        release: String,
+        #[arg(long, default_value = env!("CARGO_PKG_VERSION"))]
+        launcher_version: String,
+        #[arg(long, default_value = "10.77.0.2")]
+        lab_addr: IpAddr,
+        #[arg(long, default_value = "127.0.0.1")]
+        loop_addr: IpAddr,
+        /// JSON allowlist override (tests).
+        #[arg(long)]
+        ports: Option<PathBuf>,
+        /// Added to every local listen port (tests).
+        #[arg(long, default_value_t = 0)]
+        port_offset: u16,
+    },
+    /// Accept relay sessions and connect them to each tester's server set.
+    Server {
+        #[arg(long, default_value = "127.0.0.1:7000")]
+        listen: std::net::SocketAddr,
+        #[arg(long)]
+        keys: PathBuf,
+        #[arg(long)]
+        ports: Option<PathBuf>,
+        #[arg(long, default_value_t = 4)]
+        max_sets: usize,
+        /// Shell command that starts a tester's server set (env D1R_*).
+        #[arg(long)]
+        launch_cmd: Option<String>,
+        #[arg(long)]
+        stop_cmd: Option<String>,
+        #[arg(long, default_value = "store")]
+        store_root: PathBuf,
+        #[arg(long, default_value = "logs")]
+        log_root: PathBuf,
+        /// Seconds to wait for D1R_LAB_ADDR:443 after launch.
+        #[arg(long, default_value_t = 120)]
+        ready_timeout: u64,
+        /// Seconds after a tester's last session before their set is stopped.
+        #[arg(long, default_value_t = 600)]
+        idle_stop: u64,
+        /// Lab address per slot; {slot} is replaced by 1..=max-sets.
+        #[arg(long, default_value = "127.77.{slot}.2")]
+        addr_template: String,
+        /// Loopback address per slot.
+        #[arg(long, default_value = "127.77.{slot}.1")]
+        loop_template: String,
+        /// Added to the port when connecting to a set (tests).
+        #[arg(long, default_value_t = 0)]
+        target_port_offset: u16,
+    },
+}
+
+fn load_ports(p: &Option<PathBuf>) -> anyhow::Result<Allowlist> {
+    match p {
+        Some(p) => Allowlist::from_file(p),
+        None => Ok(Allowlist::standard()),
+    }
+}
+
+fn main() {
+    tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_env_filter(
+            tracing_subscriber::EnvFilter::try_from_default_env()
+                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("info")),
+        )
+        .init();
+    let cli = Cli::parse();
+    let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().unwrap();
+    let code = match rt.block_on(real_main(cli)) {
+        Ok(c) => c,
+        Err(e) => {
+            eprintln!("d1-relay: {e:#}");
+            1
+        }
+    };
+    std::process::exit(code);
+}
+
+async fn real_main(cli: Cli) -> anyhow::Result<i32> {
+    match cli.mode {
+        Mode::Client {
+            url, key_file, install_id, release, launcher_version, lab_addr, loop_addr, ports, port_offset,
+        } => {
+            let key = match (key_file, std::env::var("D1_RELAY_KEY")) {
+                (Some(p), _) => std::fs::read_to_string(p)?,
+                (None, Ok(k)) => k,
+                (None, Err(_)) => anyhow::bail!("need --key-file or D1_RELAY_KEY"),
+            };
+            let cfg = ClientConfig {
+                url,
+                key: key.trim().to_string(),
+                install_id,
+                release,
+                launcher_version,
+                lab_addr,
+                loop_addr,
+                ports: Arc::new(load_ports(&ports)?),
+                port_offset,
+            };
+            let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+            tokio::spawn(async move {
+                while let Some(ev) = rx.recv().await {
+                    match ev {
+                        ClientEvent::Ready { session, slot } => {
+                            println!("d1-relay: ready session={session} slot={slot}")
+                        }
+                        ClientEvent::Reconnecting => println!("d1-relay: reconnecting"),
+                    }
+                }
+            });
+            tokio::select! {
+                e = client::run(cfg, tx) => {
+                    // let the event task print anything queued before the exit line
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                    if e.exit_code() == 3 {
+                        println!("{e}");
+                    } else {
+                        eprintln!("{e}");
+                    }
+                    Ok(e.exit_code())
+                }
+                _ = tokio::signal::ctrl_c() => Ok(0),
+            }
+        }
+        Mode::Server {
+            listen, keys, ports, max_sets, launch_cmd, stop_cmd, store_root, log_root, ready_timeout,
+            idle_stop, addr_template, loop_template, target_port_offset,
+        } => {
+            let sets = Manager::new(SetConfig {
+                max_sets,
+                launch_cmd,
+                stop_cmd,
+                store_root,
+                log_root,
+                ready_timeout: Duration::from_secs(ready_timeout),
+                idle_stop: Duration::from_secs(idle_stop),
+                lab_template: addr_template,
+                loop_template,
+                ready_port: 443,
+                target_port_offset,
+            })
+            .map_err(anyhow::Error::msg)?;
+            let state = Arc::new(ServerState {
+                keys: KeyStore::open(keys)?,
+                ports: Arc::new(load_ports(&ports)?),
+                sets: Sets::Managed(sets),
+            });
+            let listener = tokio::net::TcpListener::bind(listen).await?;
+            tracing::info!("d1-relay server listening on {listen}");
+            server::serve(listener, state, async {
+                let _ = tokio::signal::ctrl_c().await;
+            })
+            .await?;
+            Ok(0)
+        }
+    }
+}
