@@ -1457,6 +1457,31 @@ async fn admin_end_closes_with_4003_stops_the_set_and_frees_the_slot() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_dropped_admin_request_still_ends_the_tester() {
+    let ready = Switch::new(true).await;
+    let host = Switch::new(false).await;
+    let m = managed_with(Duration::from_secs(20), ready.port, host.port, NEVER, "admindrop").await;
+    let (_s1, mut r1, a) = hello_ok(&m.url, "orbit").await;
+    assert_eq!(a["ok"], true);
+    // the caller gives up right after sending: nobody reads the answer
+    let mut s = TcpStream::connect(m.admin).await.unwrap();
+    let body = r#"{"tester":"alice"}"#;
+    let req = format!(
+        "POST /admin/end HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer {ADMIN_TOKEN}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    s.write_all(req.as_bytes()).await.unwrap();
+    // 4003 shows the end has begun; the stop hook still has to run when the connection goes
+    assert_eq!(next_close(&mut r1, 10).await, Some(4003));
+    drop(s);
+    assert_eq!(wait_for_lines(&m.log, 2).await, ["start-orbit-1", "stop-orbit"]);
+    // not stuck: Play again gets a fresh set
+    let (_s2, _r2, b) = hello_ok(&m.url, "orbit").await;
+    assert_eq!(b["ok"], true, "{b}");
+    let _ = std::fs::remove_file(&m.log);
+}
+
+#[tokio::test(flavor = "multi_thread")]
 async fn admin_end_error_answers_and_the_public_listener_has_no_admin() {
     let ready = Switch::new(true).await;
     let host = Switch::new(false).await;
