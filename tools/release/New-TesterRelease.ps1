@@ -144,9 +144,10 @@ try {
         Copy-Item -LiteralPath $x.Source -Destination $dest
     }
     # Last look at the staged tree before the executables go in.
-    $stageRoot = (Resolve-Path -LiteralPath $stage).Path
-    $staged = Get-ChildItem -LiteralPath $stage -Recurse -File | ForEach-Object {
-        [pscustomobject]@{ Path = ($_.FullName.Substring($stageRoot.Length).TrimStart('\', '/') -replace '\\', '/'); Size = $_.Length } }
+    # -Name gives paths relative to the folder. Cutting them from FullName goes wrong when the folder is given by its short
+    # Windows name (RUNNER~1): FullName is the long one.
+    $staged = Get-ChildItem -LiteralPath $stage -Recurse -File -Name | ForEach-Object {
+        [pscustomobject]@{ Path = ($_ -replace '\\', '/'); Size = (Get-Item -LiteralPath (Join-Path $stage $_) -Force).Length } }
     $bad = @(Get-Forbidden $staged)
     if ($bad) { Fail "refusing: forbidden content in the staging tree:`n  $($bad -join "`n  ")" }
 
@@ -160,9 +161,7 @@ try {
     $pwshDir = Join-Path $stage 'bin/pwsh'
     [IO.Compression.ZipFile]::ExtractToDirectory($pwshWork, $pwshDir)
     foreach ($need in $PwshRequired) { if (-not (Test-Path -LiteralPath (Join-Path $pwshDir $need) -PathType Leaf)) { Fail "bin/pwsh/$need is missing after extraction" } }
-    $pwshRoot = (Resolve-Path -LiteralPath $pwshDir).Path
-    $pwshFiles = @(Get-ChildItem -LiteralPath $pwshDir -Recurse -File | ForEach-Object {
-        'bin/pwsh/' + ($_.FullName.Substring($pwshRoot.Length).TrimStart('\', '/') -replace '\\', '/') })
+    $pwshFiles = @(Get-ChildItem -LiteralPath $pwshDir -Recurse -File -Name | ForEach-Object { 'bin/pwsh/' + ($_ -replace '\\', '/') })
 
     $exeLines = foreach ($k in $binaries.Keys) { '{0}  {1}' -f (Get-FileHash -LiteralPath (Join-Path $stage $k) -Algorithm SHA256).Hash.ToLowerInvariant(), $k }
     $release = @(
