@@ -468,7 +468,12 @@ void open(const Inputs& in, const char* kind) {
     s.meta.installId = installId();
     // relay_session: the hosted-server session writes relay-session.txt (one line) in its run folder; else what was set; else null.
     std::string relay;
-    if (const std::wstring run = d1_report::lastRunFolder(in.launcherLog); !run.empty()) relay = firstLine(run + L"\\relay-session.txt");
+    // (beside the logs, or in boot\: see d1l::relaySessionFiles)
+    // Only the current start log's run counts: a previous run's id goes into report.txt's notes instead (bug_report.cpp).
+    bool fromPrevious = false;
+    if (const std::wstring run = d1_report::lastRunFolder(in.launcherLog, &fromPrevious); !run.empty()) {
+        relay = d1l::chooseRelaySession(fromPrevious, d1_report::relaySessionOf(run)).meta;
+    }
     if (relay.empty()) relay = relaySession;
     if (!relay.empty()) s.meta.relaySession = d1l::truncateChars(relay, 200);
     if (s.meta.installId.empty() && s.problem.empty()) s.problem = "Destiny could not make or keep its install id, so a report cannot be sent.";

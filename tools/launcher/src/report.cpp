@@ -150,6 +150,17 @@ bool reportFileAllowed(std::string_view relativePath) {
     return ends(".log") || ends(".err");
 }
 
+bool needsLiveEmulatorLog(const std::vector<std::string>& entryNames) {
+    for (const std::string& n : entryNames) {
+        std::string p;
+        for (const char c : n) p.push_back(isSlash(c) ? '/' : lower(c));
+        const std::size_t slash = p.rfind('/');
+        const std::string base = slash == std::string::npos ? p : p.substr(slash + 1);
+        if (p.rfind("run/", 0) == 0 && base == "emulator.log") return false;
+    }
+    return true;
+}
+
 std::string tailBytes(std::string_view bytes, std::size_t maxBytes) {
     if (bytes.size() <= maxBytes) return std::string(bytes);
     std::string_view cut = bytes.substr(bytes.size() - maxBytes);
