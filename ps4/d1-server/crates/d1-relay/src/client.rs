@@ -39,6 +39,18 @@ pub struct ClientConfig {
     pub ports: Arc<Allowlist>,
     /// Added to every local listen port (tests only; the wire carries the canonical port).
     pub port_offset: u16,
+    /// None: every role 1 port is bound on `loop_addr` (TCP and UDP). Some: only these TCP ports, no UDP.
+    pub loop_ports: Option<Vec<u16>>,
+}
+
+/// Every port of `--loop-ports` must be a role 1 TCP port of the allowlist.
+fn check_loop_ports(ports: &[u16], allow: &Allowlist) -> Result<(), String> {
+    for &p in ports {
+        if !allow.tcp_allowed(1, p) {
+            return Err(format!("--loop-ports: {p} is not a loopback TCP port the relay carries"));
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug)]
@@ -51,6 +63,8 @@ pub enum ClientEvent {
 pub enum ClientError {
     Bind { addr: IpAddr, port: u16, err: std::io::Error },
     Refused(String),
+    /// A bad option, found before anything was bound.
+    Config(String),
     /// The server ended this session on purpose; the client does not reconnect.
     Ended(String),
 }
@@ -63,6 +77,7 @@ impl fmt::Display for ClientError {
             }
             ClientError::Refused(e) => write!(f, "d1-relay: refused: {e}"),
             ClientError::Ended(e) => write!(f, "d1-relay: ended: {e}"),
+            ClientError::Config(e) => write!(f, "d1-relay: {e}"),
         }
     }
 }
@@ -72,7 +87,7 @@ impl std::error::Error for ClientError {}
 impl ClientError {
     pub fn exit_code(&self) -> i32 {
         match self {
-            ClientError::Bind { .. } => 2,
+            ClientError::Bind { .. } | ClientError::Config(_) => 2,
             ClientError::Refused(_) => 3,
             ClientError::Ended(_) => 4,
         }
@@ -92,12 +107,16 @@ impl Drop for Guard {
 type Current = watch::Receiver<Option<Arc<Mux>>>;
 
 fn bind_all(cfg: &ClientConfig, cur: &Current) -> Result<Guard, ClientError> {
-    let mut handles = Vec::new();
+    let mut guard = Guard(Vec::new());
+    if let Some(lp) = &cfg.loop_ports {
+        check_loop_ports(lp, &cfg.ports).map_err(ClientError::Config)?;
+    }
     for (role, addr, rp) in [
         (0u8, cfg.lab_addr, &cfg.ports.role0),
         (1u8, cfg.loop_addr, &cfg.ports.role1),
     ] {
-        for &port in &rp.tcp {
+        let only = if role == 1 { cfg.loop_ports.as_ref() } else { None };
+        for &port in rp.tcp.iter().filter(|p| only.is_none_or(|o| o.contains(p))) {
             let lport = port.saturating_add(cfg.port_offset);
             let std_l = std::net::TcpListener::bind(SocketAddr::new(addr, lport))
                 .and_then(|l| l.set_nonblocking(true).map(|_| l))
@@ -105,7 +124,7 @@ fn bind_all(cfg: &ClientConfig, cur: &Current) -> Result<Guard, ClientError> {
             let l = TcpListener::from_std(std_l)
                 .map_err(|err| ClientError::Bind { addr, port: lport, err })?;
             let cur = cur.clone();
-            handles.push(
+            guard.0.push(
                 tokio::spawn(async move {
                     loop {
                         match l.accept().await {
@@ -122,7 +141,7 @@ fn bind_all(cfg: &ClientConfig, cur: &Current) -> Result<Guard, ClientError> {
                 .abort_handle(),
             );
         }
-        for &port in &rp.udp {
+        for &port in rp.udp.iter().filter(|_| only.is_none()) {
             let lport = port.saturating_add(cfg.port_offset);
             let std_s = std::net::UdpSocket::bind(SocketAddr::new(addr, lport))
                 .and_then(|s| s.set_nonblocking(true).map(|_| s))
@@ -131,7 +150,7 @@ fn bind_all(cfg: &ClientConfig, cur: &Current) -> Result<Guard, ClientError> {
                 UdpSocket::from_std(std_s).map_err(|err| ClientError::Bind { addr, port: lport, err })?,
             );
             let cur = cur.clone();
-            handles.push(
+            guard.0.push(
                 tokio::spawn(async move {
                     let mut buf = vec![0u8; 65536];
                     loop {
@@ -151,7 +170,7 @@ fn bind_all(cfg: &ClientConfig, cur: &Current) -> Result<Guard, ClientError> {
             );
         }
     }
-    Ok(Guard(handles))
+    Ok(guard)
 }
 
 fn tls_config() -> Arc<rustls::ClientConfig> {

@@ -6,7 +6,7 @@ SPDX-License-Identifier: GPL-2.0-or-later
 
 Carries the game's local TCP streams and UDP flows over ONE WebSocket to a hosted, per-tester server
 set, so testers play without running the servers. TLS inside the game's own streams stays end to end;
-the relay only moves bytes. Nothing here is wired into the launcher yet.
+the relay only moves bytes. The launcher starts this client for hosted sessions.
 
 ## Client
 
@@ -14,11 +14,16 @@ the relay only moves bytes. Nothing here is wired into the launcher yet.
 d1-relay client --url wss://HOST/relay/v1 (--key-file PATH | env D1_RELAY_KEY) \
     --install-id UUID --release STR --session orbit|mission1|tower \
     [--lab-addr 10.77.0.2] [--loop-addr 127.0.0.1] [--launcher-version V] \
-    [--ports allowlist.json] [--port-offset N]
+    [--ports allowlist.json] [--port-offset N] [--loop-ports 31313,31315]
 ```
 
-It binds every allowlisted listener first (failure: stderr `d1-relay: cannot bind <addr>:<port>: <err>`,
-exit 2), then connects. stdout lines:
+It binds its listeners before connecting. By default it binds every allowlisted listener.
+`--loop-ports` selects a subset of allowlisted TCP ports on the loopback address and disables
+UDP on that address. The lab address still carries the full set of game ports. The launcher
+uses this option with the contained emulator, which uses host loopback for shadnet and WebAPI.
+Bind failures print `d1-relay: cannot bind <addr>:<port>: <err>` to stderr and exit with code 2.
+
+Client stdout lines:
 
 - `d1-relay: ready session=<s> slot=<n>` once, after the first successful handshake
 - `d1-relay: refused: <error>` then exit 3

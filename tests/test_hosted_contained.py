@@ -108,6 +108,7 @@ function Get-NetAdapter { [CmdletBinding()] param($InterfaceIndex, [switch]$Incl
 function Get-NetRoute { [CmdletBinding()] param($InterfaceIndex, $DestinationPrefix) Log 'Get-NetRoute'; @() }
 function Get-NetTCPConnection { [CmdletBinding()] param($State, $LocalPort)
     Log 'Get-NetTCPConnection'
+    if ($env:FAKE_OTHER_8080) { [pscustomobject]@{ LocalAddress = '127.0.0.1'; LocalPort = 8080; OwningProcess = 987654 } }
     $relay = @(Microsoft.PowerShell.Management\Get-Process -Name 'd1-relay' -ErrorAction SilentlyContinue)
     # Local servers (stand-in d1-responder / shadnet-server): the listeners a started set would have (lab address 443, loopback 31313).
     $srv = @(Microsoft.PowerShell.Management\Get-Process -Name 'd1-responder', 'shadnet-server' -ErrorAction SilentlyContinue)
@@ -377,7 +378,7 @@ class BootBase(Base):
 
 class ContainedBoot(BootBase):
     def test_a_contained_capable_emulator_skips_the_network_gates_and_gets_the_contained_environment(self):
-        r, out = self.boot(self.emu_capable)
+        r, out = self.boot(self.emu_capable, extra_env={'FAKE_OTHER_8080': '1'})
         self.assertEqual(r.returncode, 0, out)
         self.assertNotIn('BOOT-ERROR', out)
         calls = self.called()
@@ -386,7 +387,7 @@ class ContainedBoot(BootBase):
             self.assertNotIn(gate, calls, gate)
         self.assertIn('Test-NetConnection 127.77.0.2', calls)
         args = self.args_file.read_text()
-        self.assertTrue(args.strip().endswith('--session orbit --lab-addr 127.77.0.2'), args)
+        self.assertTrue(args.strip().endswith('--session orbit --lab-addr 127.77.0.2 --loop-ports 31313,31315'), args)
         seen = self.seen.read_text()
         self.assertIn('D1_NET_CONTAINED=127.77.0.2', seen)
         self.assertIn('D1_GUEST_IP=10.77.0.2', seen)
@@ -448,6 +449,7 @@ class ContainedBoot(BootBase):
             self.assertIn(gate, calls, gate)
         self.assertIn('Test-NetConnection 10.77.0.2', calls)
         self.assertNotIn('--lab-addr', self.args_file.read_text())
+        self.assertNotIn('--loop-ports', self.args_file.read_text())
         seen = self.seen.read_text()
         self.assertIn('D1_NET_CONTAINED=<unset>', seen)
         self.assertIn('D1_NET_HOSTS=<unset>', seen)
