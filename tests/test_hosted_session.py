@@ -553,7 +553,7 @@ Stop-IfHostedFailed
 'CONTINUED'
 if (-not $servedProc.HasExited) { Stop-Process -Id $servedProc.Id -Force }
 ''', encoding='utf-8')
-        env = {'D1_TEST_SRC': str(REPO / 'tools' / 'ps4_setup' / 'd1-agr-run.ps1'), 'D1_TEST_FUNCS': 'Publish-BootFolder,Stop-IfHostedFailed',
+        env = {'D1_TEST_SRC': str(REPO / 'tools' / 'ps4_setup' / 'd1-agr-run.ps1'), 'D1_TEST_FUNCS': 'Publish-BootFolder,Stop-HostedStart,Stop-IfHostedFailed',
                'T_STAGING': str(self.tmp), 'T_RUNDIR': str(self.run_dir), 'T_HOSTED': '1' if hosted else '',
                'T_EXIT': str(exit_code) if exit_code is not None else '', 'T_STALE': '1' if stale else ''}
         return run_pwsh(['-File', str(drv)], env)
