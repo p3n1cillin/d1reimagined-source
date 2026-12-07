@@ -64,9 +64,10 @@ struct RelayAnswer {
     int status = 0;            // the HTTP status, 0 when there was no answer
     std::string url;           // the address: only for Ok. Never printed or stored anywhere but the child environment
     std::string message;       // the server's "message", cleaned ("" when none)
+    std::string tester;        // Ok: the tester id from "tester" when it is valid (d1l/tester_id.h), else ""; never fails the start
     int retryAfterMinutes = 0; // 429: Retry-After in whole minutes, rounded up, at least 1; 0 when the answer gave none
 };
-// `status` 0 = no connection. 200 needs {"relay_url": <valid address>} (else Unknown); 401 and 403 KeyRefused; 429 TooMany; 503 Paused;
+// `status` 0 = no connection. 200 needs {"relay_url": <valid address>} (else Unknown) and also reads "tester" (kept only when a valid tester id); 401 and 403 KeyRefused; 429 TooMany; 503 Paused;
 // anything else Unknown. `body` is read up to kRelayBodyMax bytes (a longer answer is Unknown on a 200 and has no message otherwise).
 // `retryAfter` is the Retry-After header (seconds; a date is ignored).
 RelayAnswer parseRelayAnswer(int status, std::string_view body, std::string_view retryAfter);

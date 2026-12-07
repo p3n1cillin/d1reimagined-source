@@ -12,6 +12,7 @@
 #include "d1l/json.h"
 #include "d1l/report.h"
 #include "d1l/session.h"
+#include "d1l/tester_id.h"
 
 namespace d1l {
 
@@ -336,6 +337,7 @@ RelayAnswer parseRelayAnswer(int status, std::string_view body, std::string_view
         if (u && u->isString() && relayUrlOk(u->asString())) {
             a.result = RelayResult::Ok;
             a.url = u->asString();
+            if (const Json* t = json.find("tester"); t && t->isString() && testerIdOk(t->asString())) a.tester = t->asString();
         }
         return a;
     }
