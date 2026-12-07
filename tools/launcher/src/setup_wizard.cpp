@@ -186,6 +186,8 @@ std::wstring toBackslashes(std::wstring s) {
 }
 
 void setStatus(const std::wstring& s) { w.status = narrow(s); }
+// Everything else is ready but the sku_config warning row must be read: Setup stays open, Go to Play is the player's choice.
+const wchar_t* const kWarnStatus = L"You can play, but sku_config.txt looks damaged. Read the note next to it, or press Go to Play.";
 
 // --- the hosted servers' tester key ------------------------------------------------------------------------------
 
@@ -227,9 +229,13 @@ bool takeKeyText(const std::string& text) {
     g_keyOk = true;
     setStatus(L"Your key is saved.");
     if (d1l::allChecksPassed(w.checks, 0)) {
-        w.celebrate = true;
-        w.celebrateAt = ImGui::GetTime();
-        setStatus(L"Everything is ready. Taking you to Play\x2026");
+        if (d1l::hasWarning(w.checks)) {
+            setStatus(kWarnStatus);
+        } else {
+            w.celebrate = true;
+            w.celebrateAt = ImGui::GetTime();
+            setStatus(L"Everything is ready. Taking you to Play\x2026");
+        }
     }
     return true;
 }
@@ -635,6 +641,10 @@ void advanceGuided() {
     case d1l::GuidedDo::Done:
         w.guided = false;
         w.needStep = -1;
+        if (d1l::hasWarning(w.checks)) {  // ready, but a note must be read first: stay here, Go to Play is the player's choice
+            setStatus(kWarnStatus);
+            break;
+        }
         w.celebrate = true;
         w.celebrateAt = ImGui::GetTime();
         setStatus(L"Everything is ready. Taking you to Play\x2026");
@@ -979,7 +989,7 @@ void onWorkerDone() {
     if (d1l::allChecksPassed(j.checks, j.exitCode) && j.note.empty() && w.hosted && !w.keySaved) {
         setStatus(L"Your game is ready. Now paste your tester key in the box.");
     } else if (d1l::allChecksPassed(j.checks, j.exitCode) && j.note.empty()) {
-        setStatus(L"Everything is ready.");
+        setStatus(d1l::hasWarning(j.checks) ? kWarnStatus : L"Everything is ready.");
     } else if (j.note.empty()) {
         setStatus(L"Some checks failed. Follow the fix under each, then press Check again.");
     } else {
@@ -1519,7 +1529,7 @@ bool draw(ImVec2 size) {
         if (w.busy) {
             drawSpinner(dl, ImVec2(x0 + S(9), y + S(10)), S(8), colour::gold, S(2.2f));
             tx += S(28);
-        } else if (w.celebrate || allPassed) {
+        } else if ((w.celebrate || allPassed) && !d1l::hasWarning(w.checks)) {
             drawBadge(dl, ImVec2(x0 + S(9), y + S(10)), S(9), Badge::Ok);
             tx += S(28);
         }

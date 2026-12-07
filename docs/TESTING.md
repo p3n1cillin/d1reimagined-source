@@ -274,6 +274,11 @@ fixed or removable drive (network and CD drives are never touched). It skips Win
 A base folder and its update folder are listed as one dump (the base). Each dump found is listed with its title id, update and region, and whether it is the supported build. Dumps whose executable is not the supported build,
 or of another update, are listed with the reason ([docs/REGIONS.md](REGIONS.md) says how to find out if yours could work).
 
+**Copying your dump from the console.** If you copy it by FTP, set the transfer type to **Binary**. Many FTP programs send `.txt`
+files in text mode, which adds a byte to each line break. `sku_config.txt` is a small signed binary file despite its name, and
+with one extra byte the game ends itself right after it starts. Other text-like files can be changed the same way. Setup
+shows a `sku_config` warning (it never stops **Play**) when that file looks changed; copy it again in Binary mode.
+
 ## Reporting a problem
 
 **Save bug report** (on the home screen and in the Setup window) writes `D1Reimagined-report-<time>.zip` to your Desktop and
