@@ -72,20 +72,49 @@ param(
     # With -LabIp: hosted servers. Start d1-relay client (from -ServerBin) instead of the servers; it carries the game's
     # traffic to the hosted servers at -RelayUrl. The tester key is read by the relay from -RelayKeyFile (never
     # passed, printed or logged here). Set by d1-full-game.ps1 from the launcher's D1_SERVERS=hosted.
+    # The relay's address is not a parameter: it is read from the environment variable D1_LAUNCHER_RELAY_URL (and removed from it at
+    # once), so it is on no command line but d1-relay's own, and in no log or receipt.
     [switch]$Hosted,
-    [string]$RelayUrl = '',
     [string]$RelayKeyFile = '',
     [string]$RelayInstallId = '',
     [string]$RelayRelease = '',
     # The session (orbit, mission1 or tower): the relay's --session, the same value as Start-D1Session.ps1's -Session.
-    [ValidateSet('', 'orbit', 'mission1', 'tower')][string]$RelaySession = ''
+    [ValidateSet('', 'orbit', 'mission1', 'tower')][string]$RelaySession = '',
+    # How long the emulator has to write its "D1 contained network: ..." line (hosted servers with a contained-network emulator). Tests shorten it.
+    [ValidateRange(1, 600)][int]$ContainedLineSeconds = 30,
+    # The hosts file the redirect check reads (default: Windows' own). Tests point it at a stand-in.
+    [string]$SystemHosts = "$env:SystemRoot\System32\drivers\etc\hosts"
 )
 $ErrorActionPreference = 'Stop'
+# Hosted servers: the relay's address comes in the environment (D1_LAUNCHER_RELAY_URL, set by tools/launcher/Start-D1Session.ps1) and is
+# taken out of it here, before anything is started, so neither the relay (it gets --url), the servers nor the emulator inherit it.
+# D1_LAUNCHER_STATUS_FILE is the session script's wait for the outcome of this start: ready, a refusal's status word below, or failed (first write wins).
+$RelayUrl = ''
+if ($Hosted) { $RelayUrl = [string]$env:D1_LAUNCHER_RELAY_URL }
+Remove-Item -Path env:D1_LAUNCHER_RELAY_URL -ErrorAction SilentlyContinue
+$statusFile = [string]$env:D1_LAUNCHER_STATUS_FILE
+Remove-Item -Path env:D1_LAUNCHER_STATUS_FILE -ErrorAction SilentlyContinue
+# Exact message -> status word (case-sensitive match through the table's own comparer).
+$D1RefusalStatus = New-Object 'Collections.Generic.Dictionary[string,string]' ([StringComparer]::Ordinal)
+$D1RefusalStatus['Hosted servers: d1-relay: refused: server full'] = 'server-full'
+$D1RefusalStatus['Hosted servers: d1-relay: refused: unknown key'] = 'unknown-key'
+function Write-D1Status([string]$Text) {
+    if (-not $statusFile) { return }
+    try {
+        if (Test-Path -LiteralPath $statusFile) { return }
+        $tmp = "$statusFile.$PID.tmp"
+        [IO.File]::WriteAllText($tmp, $Text + "`n")
+        Move-Item -LiteralPath $tmp -Destination $statusFile -ErrorAction Stop
+    } catch { Remove-Item -LiteralPath "$statusFile.$PID.tmp" -Force -ErrorAction SilentlyContinue }
+}
 # Every refusal (a "Refusing ..." throw, a missing input, a failed setup step) is also written, as plain text, to
 # boot-refused.txt beside the run's boot\ folder (the run folder d1-full-game.ps1 makes; the output folder itself
 # when -OutDir is not given). The launcher reads that file, because boot.err can stay empty when this process is
 # stopped early. `break` keeps the error and the exit code exactly as they were.
 trap {
+    # The relay's exact refusals that have an exit code of their own (the table below; Start-D1Session.ps1 maps each status word to its
+    # code: server-full 75, unknown-key 76). Any other failure is 'failed' and keeps its code and text.
+    try { $st = $D1RefusalStatus[$_.Exception.Message]; Write-D1Status $(if ($st) { $st } else { 'failed' }) } catch { }
     try {
         $refusedDir = if ($OutDir) { Split-Path $OutDir -Parent } elseif ($out -and (Test-Path -LiteralPath $out -PathType Container)) { $out } else { $null }
         if ($refusedDir -and (Test-Path -LiteralPath $refusedDir -PathType Container)) {
@@ -96,7 +125,8 @@ trap {
 }
 if ($NoEmulator -and $NoServers) { throw '-NoEmulator and -NoServers exclude each other' }
 if ($Hosted -and -not $LabIp) { throw '-Hosted needs -LabIp (the relay listens on the lab address)' }
-if ($Hosted -and ($NoServers -or -not $RelayUrl -or -not $RelayKeyFile -or -not $RelayInstallId -or -not $RelaySession)) { throw '-Hosted needs -RelayUrl, -RelayKeyFile, -RelayInstallId and -RelaySession, and excludes -NoServers' }
+if ($Hosted -and -not $RelayUrl) { throw 'Hosted servers: no relay address set.' }
+if ($Hosted -and ($NoServers -or -not $RelayKeyFile -or -not $RelayInstallId -or -not $RelaySession)) { throw '-Hosted needs -RelayKeyFile, -RelayInstallId and -RelaySession, and excludes -NoServers' }
 if (($NoEmulator -or $NoServers -or $ServerBin) -and -not $LabIp) { throw '-NoEmulator, -NoServers and -ServerBin need -LabIp (the Windows servers)' }
 if ($ServerEnvFile) {
     $fromFile = @(Get-Content -LiteralPath $ServerEnvFile | Where-Object { $_.Trim() -and -not $_.TrimStart().StartsWith('#') })
@@ -188,13 +218,24 @@ $checks = [ordered]@{}
 function Check([string]$label, [bool]$ok, $detail) { $checks[$label] = [ordered]@{ pass = $ok; detail = $detail } }
 
 # -- containment ----------------------------------------------------------------------------------
+$exe = (Get-Item -LiteralPath $Emulator).FullName
+# Hosted servers and an emulator that carries its own contained network (the ASCII string D1_NET_CONTAINED is in the exe): the
+# emulator's network is the contained one (guest 10.77.0.2, host side 127.77.0.2, only the names of the hosts list resolve, everything
+# else is refused inside the emulator), so there is no lab adapter, firewall block or hosts redirect to check. The emulator must then
+# confirm that network in its log within $ContainedLineSeconds seconds, or it is stopped by its pid below. An older emulator, and every
+# local run, take the gates and addresses below as they always did.
+$Contained = [bool]($Hosted -and (Test-D1ContainedCapable $exe))
+$ContainedHost = '127.77.0.2'
+# Where Windows reaches the servers: the contained host address, the lab address, or loopback.
+$target = if ($Contained) { $ContainedHost } elseif ($LabIp) { $LabIp } else { '127.0.0.1' }
+if ($Contained) {
+    Check 'contained network: the emulator carries it (D1_NET_CONTAINED); no lab adapter, firewall block or hosts redirect is used' $true "guest $LabIp, host $ContainedHost"
+} else {
 $profiles = Get-NetFirewallProfile
 Check 'all firewall profiles enabled' (@($profiles | Where-Object { -not $_.Enabled }).Count -eq 0) (@($profiles | ForEach-Object { "$($_.Name)=$($_.Enabled)" }) -join ' ')
-$exe = (Get-Item -LiteralPath $Emulator).FullName
 $blocks = @(Get-NetFirewallRule -PolicyStore ActiveStore -Direction Outbound -Action Block -Enabled True -ErrorAction SilentlyContinue |
     Where-Object { $_.Profile -eq 'Any' -and (($_ | Get-NetFirewallApplicationFilter).Program -eq $exe) })
 Check 'enabled outbound block for the exact emulator, all profiles' ($blocks.Count -ge 1) (@($blocks.DisplayName) -join '; ')
-$target = if ($LabIp) { $LabIp } else { '127.0.0.1' }
 if ($LabIp) {
     $labAddr = Get-NetIPAddress -IPAddress $LabIp -AddressFamily IPv4 -ErrorAction SilentlyContinue
     $nic = if ($labAddr) { Get-NetAdapter -InterfaceIndex $labAddr.InterfaceIndex -IncludeHidden } else { $null }
@@ -205,13 +246,14 @@ if ($LabIp) {
     $expectedRanges = @('0.0.0.0-10.76.255.255', '10.78.0.0-255.255.255.255', '::-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff') | Sort-Object
     Check 'emulator block covers everything except 10.77.0.0/24' ((@($blockRanges) -join ',') -eq ($expectedRanges -join ',')) $blockRanges
 }
-$hostsText = Get-Content -LiteralPath "$env:SystemRoot\System32\drivers\etc\hosts"
+$hostsText = Get-Content -LiteralPath $SystemHosts
 $wanted = @(Get-Content -LiteralPath $HostsList | Where-Object { $_ -match '^\s*127\.0\.0\.1\s+(\S+)' } | ForEach-Object { ($_ -split '\s+')[1] })
 $missing = @($wanted | Where-Object { $n = $_; -not ($hostsText | Where-Object { $_ -match "^\s*$([regex]::Escape($target))\s+$([regex]::Escape($n))\s*$" }) })
 Check 'hosts redirects applied' ($missing.Count -eq 0 -or $AllowUnredirected) ([ordered]@{ wanted = $wanted.Count; missing = $missing; allowedBecauseFirewallBlocks = [bool]$AllowUnredirected })
 foreach ($hostName in $wanted | Where-Object { $missing -notcontains $_ }) {
     $resolved = @(try { [Net.Dns]::GetHostAddresses($hostName) | ForEach-Object { $_.ToString() } } catch { 'UNRESOLVED' })
     if (@($resolved | Where-Object { $_ -ne $target -and $_ -ne '::1' }).Count) { Check "resolves to ${target}: $hostName" $false $resolved }
+}
 }
 # shadPS4 0.19's -i also drops an explicit -p patch, so with -ClientPatch the emulator's automatic
 # patch folder must be empty instead.
@@ -258,6 +300,8 @@ $receipt = [ordered]@{
     checks = $checks
     mode = if ($NoEmulator) { 'servers only' } elseif ($NoServers) { 'emulator only' } else { 'servers and emulator' }
 }
+# Hosted servers: which network the emulator runs on (the contained one when its exe carries it, else the lab adapter's).
+if ($Hosted) { $receipt.network = if ($Contained) { [ordered]@{ kind = 'contained'; guest = $LabIp; host = $ContainedHost } } else { [ordered]@{ kind = 'lab adapter'; guest = $LabIp } } }
 $failed = @($checks.Keys | Where-Object { -not $checks[$_].pass })
 if ($failed.Count) {
     $receipt.refused = $failed
@@ -293,9 +337,12 @@ function Get-D1ListenerScope([int[]]$ProcessIds, [string]$LabAddress, $Listen = 
         Outside = @($Listen + $udp | Where-Object { $_.LocalAddress -notin @('127.0.0.1', $LabAddress) })
     }
 }
-function Start-D1Relay([string]$Exe, [string]$Url, [string]$KeyFile, [string]$InstallId, [string]$Release, [string]$Session, [string]$RunDir, [int]$TimeoutSeconds = 60) {
+function Start-D1Relay([string]$Exe, [string]$Url, [string]$KeyFile, [string]$InstallId, [string]$Release, [string]$Session, [string]$RunDir, [int]$TimeoutSeconds = 60, [string]$LabAddr = '') {
     function Format-RelayArg([string]$v) { if ($v -eq '') { '""' } elseif ($v -match '[\s"]') { '"' + $v.Replace('"', '\"') + '"' } else { $v } }
-    $relayArgs = @('client', '--url', $Url, '--key-file', $KeyFile, '--install-id', $InstallId, '--release', $Release, '--session', $Session) | ForEach-Object { Format-RelayArg $_ }
+    # The address $Url is on this command line and nowhere else. $LabAddr (the contained network's host side) is given only when the emulator has one.
+    $relayWords = @('client', '--url', $Url, '--key-file', $KeyFile, '--install-id', $InstallId, '--release', $Release, '--session', $Session)
+    if ($LabAddr) { $relayWords += @('--lab-addr', $LabAddr) }
+    $relayArgs = $relayWords | ForEach-Object { Format-RelayArg $_ }
     $outLog = Join-Path $RunDir 'relay.log'; $errLog = Join-Path $RunDir 'relay.err.log'
     $p = Start-Process -FilePath $Exe -ArgumentList ($relayArgs -join ' ') -PassThru -WindowStyle Hidden `
         -RedirectStandardOutput $outLog -RedirectStandardError $errLog
@@ -343,21 +390,27 @@ if ($NoServers) {
     if (-not (Test-Path -LiteralPath $relayExe -PathType Leaf)) { throw 'Hosted servers: this release has no d1-relay.exe' }
     # The relay's inbound allow rule for this exact program (made by d1-lab-net.ps1, checked as d1-tester-setup.ps1 checks the
     # servers'): a setup from before the relay existed has none, and the first connection would wait on a Windows prompt.
-    . (Join-Path $PSScriptRoot 'd1-lab-net.ps1')
-    if (@(Get-D1ServerFirewallProblems @(Get-D1ServerFirewallRules @((Get-Item -LiteralPath $relayExe).FullName)) @((Get-Item -LiteralPath $relayExe).FullName) $LabIp).Count) {
-        throw 'Hosted servers: re-run setup (the relay has no firewall rule yet).'
+    # The contained network listens on 127.77.0.2, which needs no inbound rule: the check is for the lab adapter's address only.
+    if (-not $Contained) {
+        . (Join-Path $PSScriptRoot 'd1-lab-net.ps1')
+        if (@(Get-D1ServerFirewallProblems @(Get-D1ServerFirewallRules @((Get-Item -LiteralPath $relayExe).FullName)) @((Get-Item -LiteralPath $relayExe).FullName) $LabIp).Count) {
+            throw 'Hosted servers: re-run setup (the relay has no firewall rule yet).'
+        }
     }
     Assert-D1ServerPortsFree
     $receipt.serverBin = $bin
-    $receipt.hosted = [ordered]@{ relayUrl = $RelayUrl; release = $RelayRelease; session = $RelaySession }
-    $relayRun = Start-D1Relay $relayExe $RelayUrl $RelayKeyFile $RelayInstallId $RelayRelease $RelaySession $out
+    # The relay's address is never written down (it is on d1-relay's own command line only).
+    $receipt.hosted = [ordered]@{ relayUrl = '(hidden)'; release = $RelayRelease; session = $RelaySession }
+    $relayRun = Start-D1Relay $relayExe $RelayUrl $RelayKeyFile $RelayInstallId $RelayRelease $RelaySession $out 60 $(if ($Contained) { $ContainedHost } else { '' })
     $winServers += $relayRun.Process
     $receipt.hosted.relaySession = $relayRun.Session
-    # Only loopback and the lab address may be listened on, as for the local servers; a relay outside that is stopped by its pid.
-    $scope = Get-D1ListenerScope @($relayRun.Process.Id) $LabIp
+    # Only loopback and the lab address (the contained network's host address) may be listened on, as for the local servers; a relay
+    # outside that is stopped by its pid.
+    $scope = Get-D1ListenerScope @($relayRun.Process.Id) $(if ($Contained) { $ContainedHost } else { $LabIp })
     $scope.Lines | Set-Content -LiteralPath (Join-Path $out 'listeners.txt')
     if ($scope.Outside.Count) { Stop-WinServers; throw "Refusing: a server listener is outside loopback/lab: $(@($scope.Outside | ForEach-Object { "$($_.LocalAddress):$($_.LocalPort)" }) -join ' ')" }
     Set-Content -LiteralPath (Join-Path $out 'servers.ready') -Value 'ready'
+    Write-D1Status 'ready'
 } elseif ($LabIp) {
     if (-not $ServerBin -and -not $Repo) { throw 'Refusing: tester mode has no servers to start. Set D1_SERVER_BIN (or "server_bin" in paths.json) to the folder of the prebuilt servers, or pass -ServerBin.' }
     $bin = if ($ServerBin) { (Get-Item -LiteralPath $ServerBin).FullName } else { Join-Path $Repo 'd1-server\target\release' }
@@ -586,6 +639,9 @@ $userDir = Join-Path (Split-Path $exe) 'user'
 # a stock build ignores it and falls back to its blocked 1.1.1.1 probe.
 if ($LabIp) { $env:D1_GUEST_IP = $LabIp } else { Remove-Item env:D1_GUEST_IP -ErrorAction SilentlyContinue }
 $receipt.guestIpOverride = $env:D1_GUEST_IP
+# The contained network (hosted servers, an emulator that carries it): the host side address and the names that resolve to the guest
+# address. The emulator fails closed on a bad value, and is stopped below when it does not say it has the network.
+if ($Contained) { $env:D1_NET_CONTAINED = $ContainedHost; $env:D1_NET_HOSTS = (Get-Item -LiteralPath $HostsList).FullName }
 # Tester mode only: a fresh shadPS4 has the network and the local shadNet off, so it could not reach these servers.
 # Only the settings in shadps4-config.d1.json are set; every other key stays. Lab mode never touches config.json.
 # (The launcher saves config.json before this and restores it after the session, so these keys are set again each start.)
@@ -596,12 +652,46 @@ if ($Tester -and -not $NoEmulator) {
     # A fresh emulator otherwise stops at a modal "Save Migration" question before the game starts (D1Paths.ps1).
     $receipt.emulatorHome = Initialize-D1EmulatorHome $userDir
 }
+$shadLog = Join-Path $userDir 'log\shad_log.txt'
+# The contained network is confirmed from this start's log only: an old log (the lab scripts remove it too) must not confirm it.
+if ($Contained) { Remove-Item -LiteralPath $shadLog -Force -ErrorAction SilentlyContinue }
 $started = Get-Date
 $emu = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru `
     -ArgumentList ($(if ($ClientPatch) { @('-p', "`"$((Get-Item -LiteralPath $ClientPatch).FullName)`"") } else { @('-i') }) + @('-g', "`"$launch`""))
 $receipt.emulatorPid = $emu.Id
+if ($Contained) {
+    # The emulator must run with the firewall block OR this line, never neither: the block was not checked, so the line is the gate.
+    # Within $ContainedLineSeconds seconds its log must say it has the contained network; otherwise it is stopped by its pid, the
+    # servers are stopped and the start fails.
+    $wantLine = '^.*D1 contained network: 10\.77\.0\.2 -> 127\.77\.0\.2(?!\d).*$'
+    $confirmed = $null
+    $lineDeadline = $started.AddSeconds($ContainedLineSeconds)
+    while (-not $confirmed -and (Get-Date) -lt $lineDeadline -and -not $emu.HasExited) {
+        if (Test-Path -LiteralPath $shadLog -PathType Leaf) {
+            try {
+                $fs = [IO.File]::Open($shadLog, 'Open', 'Read', 'ReadWrite, Delete')
+                try { $logText = (New-Object IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Dispose() }
+                $m = [regex]::Match($logText, $wantLine, 'Multiline')
+                if ($m.Success) { $confirmed = $m.Value.Trim() }
+            } catch { }
+        }
+        if (-not $confirmed) { Start-Sleep -Milliseconds 250 }
+    }
+    if (-not $confirmed) {
+        $why = if ($emu.HasExited) { "the emulator exited (code $($emu.ExitCode)) before it said so" } else { "none in $ContainedLineSeconds s" }
+        if (-not $emu.HasExited) { Stop-Process -Id $emu.Id -Force -ErrorAction SilentlyContinue; $emu.WaitForExit(15000) | Out-Null }
+        $receipt.emulatorExitedByItself = $false
+        $receipt.containedNetworkConfirmed = $false
+        $receipt.refused = @('emulator log line: D1 contained network: 10.77.0.2 -> 127.77.0.2')
+        $receipt.endedUtc = [DateTime]::UtcNow.ToString('o')
+        Stop-WinServers
+        $receipt | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $out 'receipt.json') -Encoding utf8
+        throw "Refusing: the emulator did not confirm the contained network ($why); it was stopped by its process id $($emu.Id)."
+    }
+    $receipt.containedNetworkConfirmed = $true
+    $receipt.containedNetworkLine = $confirmed
+}
 $taps = 0; $nextSnap = $started.AddSeconds(15); $shot = 0
-$shadLog = Join-Path $userDir 'log\shad_log.txt'
 $logPos = 0L; $inWizard = $false; $wizardTapCount = 0; $nextWizardTap = Get-Date; $nextLogRead = Get-Date
 $atTitle = $false; $titleStateTaps = 0; $nextTitleStateTap = Get-Date
 $atStart = $false; $startSince = $null; $startTapCount = 0; $nextStartTap = Get-Date
