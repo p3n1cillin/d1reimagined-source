@@ -992,11 +992,11 @@ function renderXp(g) {
       ${!x.guardian && !x.subclass ? `<div class="note">No progress data for this Guardian.</div>` : ""}
     </div>
     <div class="gcard">
-      <h3>Display name</h3>
+      <h3>Clan</h3>
       <div class="grow">
-        <span class="glabel"><b>Name &amp; clan tag</b><small>shows from the next launch</small></span>
+        <span class="glabel"><b>Clan name &amp; tag</b><small>shows from the next launch; the player name is the sign-in name</small></span>
         <span class="gctl">
-          <input id="dispName" maxlength="26" placeholder="D1Guardian" value="${esc(nm.name || "")}" style="width:118px">
+          <input id="dispName" maxlength="26" placeholder="clan name" value="${esc(nm.name || "")}" style="width:118px">
           <input id="dispClan" maxlength="4" placeholder="tag" value="${esc(nm.clan || "")}" style="width:54px">
           <button id="dispSave">Save</button>
         </span>

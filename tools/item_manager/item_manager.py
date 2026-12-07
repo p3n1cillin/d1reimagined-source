@@ -597,13 +597,14 @@ def get_name():
 
 
 def set_name(name, clan):
-    """The display name and clan tag (roster card), applied by the launch setup."""
+    """The clan name and clan tag (roster card), applied by the launch setup. The game shows the
+    card's 27-unit name field as the clan name; the player's own name is the sign-in name
+    (users.json shadnet_npid), which this does not change. The file keeps the keys "name"
+    (clan name) and "clan" (clan tag) so files saved before stay valid."""
     name, clan = (name or "").strip()[:26], (clan or "").strip()[:4]
-    if not name:
-        raise Refused("enter a name (up to 26 characters)")
     with open(NAME_FILE, "w", encoding="utf-8") as f:
         json.dump({"name": name, "clan": clan}, f)
-    return {"ok": True, "message": f"Display name saved as {name}" + (f" [{clan}]" if clan else "") + ": it shows from the next launch."}
+    return {"ok": True, "message": f"Clan saved as {name or '(no name)'}" + (f" [{clan}]" if clan else "") + ": it shows from the next launch."}
 
 
 def set_xp(kind, value):

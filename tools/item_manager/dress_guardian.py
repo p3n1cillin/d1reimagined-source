@@ -460,10 +460,11 @@ def subclass_abilities(peer, c, worn):
     return changes + [f"ability rows and perks from grid {grid}"]
 
 
-# The display name the game shows (nameplate, roster): the family-2/0 roster card 0x808018B7 (80 B,
-# "f2t0-"): +0x10 struct 0x80805AF2 = 27 UTF-16 units (26 characters + NUL), +0x46 struct 0x80804712
-# = the clan tag, 5 UTF-16 units. The sign-in name (users.json shadnet_npid, the responder's --npid)
-# is not touched. The item manager writes player-store/guardian-name.json {"name", "clan"}.
+# The clan the game shows: the family-2/0 roster card 0x808018B7 (80 B, "f2t0-"): +0x10 struct
+# 0x80805AF2 = 27 UTF-16 units (26 characters + NUL), +0x46 struct 0x80804712 = 5 UTF-16 units.
+# In game (56578, 7 Dec) the +0x10 text shows as the clan name, not the player's name; the player's
+# name is the sign-in name (users.json shadnet_npid, the responder's --npid), not touched here.
+# The item manager writes player-store/guardian-name.json {"name": clan name, "clan": clan tag}.
 NAME_FILE = m.NAME_FILE
 NAME_AT, NAME_UNITS, CLAN_AT, CLAN_UNITS = 0x10, 27, 0x46, 5
 
@@ -486,7 +487,7 @@ def display_name(c):
         raw = text[:units - 1].encode("utf-16-le").ljust(units * 2, b"\0")
         if bytes(card[at:at + units * 2]) != raw:
             card[at:at + units * 2] = raw
-            changes.append(f"display {'name' if at == NAME_AT else 'clan tag'}: {text[:units - 1]!r}")
+            changes.append(f"clan {'name' if at == NAME_AT else 'tag'}: {text[:units - 1]!r}")
     if not changes:
         return [], None
     return changes, (i, m.encode("0x808018B7", bytes(card), "dress-name"))

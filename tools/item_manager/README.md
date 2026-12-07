@@ -38,8 +38,10 @@ them those three buttons get "unknown command" from the responder; everything el
 - **Currency.** Sets Glimmer, Marks and the other account currencies to an amount (`account-stack`).
 - **Progress.** Shows the Guardian's XP and level and the equipped subclass's XP, with their caps;
   "Set" changes either (`set-xp`, `subclass-xp`). "Max" fills it to the cap.
-- **Display name.** Saves a name (up to 26 characters) and clan tag (up to 4) to
-  `guardian-name.json` in the store folder. `dress_guardian.py` writes it into the roster card.
+- **Clan.** Saves a clan name (up to 26 characters) and clan tag (up to 4) to
+  `guardian-name.json` in the store folder. `dress_guardian.py` writes them into the roster card.
+  The player's own name is the sign-in name (`shadnet_npid` in the emulator's `users.json`), which
+  this does not change.
 - **Keep for next launch.** Copies the store files into `saved-guardian` under the data folder;
   the previous copy goes to `saved-guardian-backups` first.
 - **Saved Guardians.** Lists Guardians saved in the store's `guardians` folder (class, level,
@@ -49,7 +51,7 @@ them those three buttons get "unknown command" from the responder; everything el
 
 | File | What it does |
 |---|---|
-| `dress_guardian.py` | Makes the Guardian *in the world* wear and hold what the profile equips: it rewrites the equipment lists in the peer card and character record from the game's own art data, applies a saved display name and a chosen saved Guardian, and backs the store up first. It edits the store file, so run it while the servers are stopped (`--dry-run` shows what it would change). The launcher does not call it yet. |
+| `dress_guardian.py` | Makes the Guardian *in the world* wear and hold what the profile equips: it rewrites the equipment lists in the peer card and character record from the game's own art data, applies a saved clan name and tag and a chosen saved Guardian, and backs the store up first. It edits the store file, so run it while the servers are stopped (`--dry-run` shows what it would change). The launcher does not call it yet. |
 | `grids.py` | Builds an item's talent grid (sights, perks, traits) with `d1-oracle` and `tools/ps4_setup/d1-talent-grid.py`. |
 | `talent_node.py` | Applies a talent node choice to a subclass or item element and rebuilds the peer view's abilities and perks from the active nodes. Run by hand; it needs the `--active` / `--sets` options from the talent-grid pull request. |
 | `audit_weapons.py`, `audit_items.py` | Check every weapon and equippable item the page offers against the game's data (slot, object, model, dyes) and write the list the page uses to mark what works. |
