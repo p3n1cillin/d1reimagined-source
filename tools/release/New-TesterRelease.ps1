@@ -15,8 +15,6 @@
   file is refused. The pinned zip is exempt from the name, folder and size rules; everything else is not.
   It builds nothing, never touches the network and never uploads. It refuses a dirty tracked tree, a missing
   binary, and anything game-shaped (packages, eboot, captures, config.json, keys, files over -MaxFileMB).
-  -PwshZip must be the official PowerShell-<version>-win-x64.zip; its SHA-256 is pinned in this script and any other file is refused.
-  The pinned zip is exempt from the forbidden-name, folder and size rules (they still apply to everything else).
   -DryRun lists what would go in and writes nothing.
 .EXAMPLE
   pwsh tools/release/New-TesterRelease.ps1 -Version 0.1.0 -LauncherExe <Destiny.exe> -EmulatorDir <fork build folder> `
@@ -34,19 +32,28 @@ param(
     [string]$Out = (Join-Path (Get-Location) 'dist'),
     [string]$Repo = (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)),
     [int]$MaxFileMB = 50,
-    # Tests only: swap the pin so a small synthetic zip can stand in. Both together, or neither.
+    # Tests only: swap the pin so a small synthetic zip can stand in. Both together, or neither, and only with
+    # D1_RELEASE_TESTPIN=1 in the environment; the result is marked as not a release (zip name, RELEASE.txt, warning).
     [string]$TestPinVersion,
     [string]$TestPinSha256,
     [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'
 
+# The working copy of the PowerShell zip (made below) is removed on every way out.
+$pwshWork = $null
+function Remove-PwshWork { if ($script:pwshWork -and (Test-Path -LiteralPath $script:pwshWork)) { Remove-Item -LiteralPath $script:pwshWork -Force -ErrorAction SilentlyContinue } }
+trap { Remove-PwshWork; break }
+
 # The one pinned PowerShell: the official portable zip from https://github.com/PowerShell/PowerShell/releases
 # (the hash is from that release's hashes.sha256). Bumping it means changing these two values together.
 $Pwsh = @{ Version = '7.7.0'; Sha256 = '7c74e03b20a75b59715847439d046a6214b1863ee79b187872980f139bb4a05f' }
 if ($TestPinVersion -or $TestPinSha256) {
     if (-not ($TestPinVersion -and $TestPinSha256)) { throw 'New-TesterRelease: -TestPinVersion and -TestPinSha256 go together' }
+    if ($env:D1_RELEASE_TESTPIN -ne '1') { throw 'New-TesterRelease: -TestPinVersion/-TestPinSha256 are for the tests only (they need D1_RELEASE_TESTPIN=1); a release uses the pinned PowerShell' }
     $Pwsh = @{ Version = $TestPinVersion; Sha256 = $TestPinSha256.ToLowerInvariant() }
+    $IsTestPin = $true
+    Write-Host 'WARNING: TEST PIN, NOT A RELEASE: the bundled PowerShell is not checked against the official hash.'
 }
 $PwshRequired = 'pwsh.exe', 'LICENSE.txt', 'ThirdPartyNotices.txt'
 $ServerExes = 'd1-responder.exe', 'd1-activity-host.exe', 'shadnet-server.exe', 'd1-oracle.exe', 'd1-pkg.exe', 'd1-relay.exe'
@@ -83,11 +90,13 @@ foreach ($k in $binaries.Keys) { if (-not (Test-Path -LiteralPath $binaries[$k] 
 
 # The bundled PowerShell: only the pinned zip is accepted, and it must carry the binary and the licence files.
 if (-not (Test-Path -LiteralPath $PwshZip -PathType Leaf)) { Fail "missing PowerShell zip: $PwshZip" }
-$PwshZip = (Resolve-Path -LiteralPath $PwshZip).Path
-$pwshHash = (Get-FileHash -LiteralPath $PwshZip -Algorithm SHA256).Hash.ToLowerInvariant()
+# The zip is copied once; that copy is hashed, listed and extracted, so what is checked is what ships.
+$pwshWork = Join-Path ([IO.Path]::GetTempPath()) "d1-pwsh-$([guid]::NewGuid().ToString('N')).zip"
+Copy-Item -LiteralPath $PwshZip -Destination $pwshWork
+$pwshHash = (Get-FileHash -LiteralPath $pwshWork -Algorithm SHA256).Hash.ToLowerInvariant()
 if ($pwshHash -ne $Pwsh.Sha256) { Fail "refusing -PwshZip: its SHA-256 $pwshHash is not the pinned PowerShell $($Pwsh.Version) ($($Pwsh.Sha256))" }
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-$pz = [IO.Compression.ZipFile]::OpenRead($PwshZip)
+$pz = [IO.Compression.ZipFile]::OpenRead($pwshWork)
 try { $pwshEntries = @($pz.Entries | ForEach-Object { $_.FullName }) } finally { $pz.Dispose() }
 foreach ($need in $PwshRequired) { if ($pwshEntries -notcontains $need) { Fail "the PowerShell zip has no $need at its top level" } }
 
@@ -108,8 +117,9 @@ $repoEntries = foreach ($rec in ($tree -split "`0" | Where-Object { $_ })) {
 $bad = @(Get-Forbidden (@($repoEntries) + @($emuExtra)))
 if ($bad) { Fail "refusing: forbidden content would be published:`n  $($bad -join "`n  ")" }
 
-$zipName = "D1Reimagined-tester-$Version.zip"
+$zipName = "D1Reimagined-tester-$Version$(if ($IsTestPin) { '-TESTPIN' }).zip"
 if ($DryRun) {
+    Remove-PwshWork
     Write-Host "Dry run: $zipName from $($sha.Substring(0, 12)) (nothing written)"
     Write-Host "  repository snapshot: $(@($repoEntries).Count) files"
     foreach ($k in $binaries.Keys) { Write-Host "  $k  <-  $(Split-Path -Leaf $binaries[$k])" }
@@ -148,7 +158,7 @@ try {
 
     # PowerShell goes in last and unchecked by the name rules above: it is exempt only because it is the pinned zip.
     $pwshDir = Join-Path $stage 'bin/pwsh'
-    [IO.Compression.ZipFile]::ExtractToDirectory($PwshZip, $pwshDir)
+    [IO.Compression.ZipFile]::ExtractToDirectory($pwshWork, $pwshDir)
     foreach ($need in $PwshRequired) { if (-not (Test-Path -LiteralPath (Join-Path $pwshDir $need) -PathType Leaf)) { Fail "bin/pwsh/$need is missing after extraction" } }
     $pwshRoot = (Resolve-Path -LiteralPath $pwshDir).Path
     $pwshFiles = @(Get-ChildItem -LiteralPath $pwshDir -Recurse -File | ForEach-Object {
@@ -157,6 +167,7 @@ try {
     $exeLines = foreach ($k in $binaries.Keys) { '{0}  {1}' -f (Get-FileHash -LiteralPath (Join-Path $stage $k) -Algorithm SHA256).Hash.ToLowerInvariant(), $k }
     $release = @(
         "D1 Reimagined tester release $Version"
+        if ($IsTestPin) { 'TEST PIN, NOT A RELEASE: the bundled PowerShell was not checked against the official hash.' }
         ''
         "Source commit (d1reimagined-source): $sha"
         "Emulator commit (d1reimagined-shadps4, branch d1): $ForkCommit"
@@ -188,6 +199,7 @@ try {
     Write-Host "sha256 $zipSha"
 }
 finally {
+    Remove-PwshWork
     if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
     if (Test-Path -LiteralPath $tmpZip) { Remove-Item -LiteralPath $tmpZip -Force }
 }
