@@ -264,8 +264,8 @@ int main() {
         const std::string shaped = redactUserPaths("x wss://a.example.test/q y d1t_0123456789ABCDEFGHJKMNPQRSTVWXYZ z", Redaction());
         EXPECT(shaped == "x (hidden) y (hidden) z");
         // Ordinary text and the existing user-folder redaction are untouched.
-        Redaction p = Redaction::forProfile("C:\\Users\\Someone");
-        EXPECT(redactUserPaths("see C:\\Users\\Someone\\file and wss-like text, d1t_short", p) == "see %USERPROFILE%\\file and wss-like text, d1t_short");
+        Redaction p = Redaction::forProfile("D:\\Homes\\Someone");
+        EXPECT(redactUserPaths("see D:\\Homes\\Someone\\file and wss-like text, d1t_short", p) == "see %USERPROFILE%\\file and wss-like text, d1t_short");
         EXPECT(redactUserPaths("", r).empty());
         // The report text itself passes through the same hiding.
         const std::string rep = buildReportText("Tester release 0", "RELEASE", {}, {}, r, {"note " + kKey});
