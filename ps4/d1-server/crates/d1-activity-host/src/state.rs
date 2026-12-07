@@ -373,6 +373,19 @@ pub struct ServedWorld {
     pub public_regions: Vec<u32>,
     pub team0: Vec<u8>,
     pub team_minus1: Vec<u8>,
+    /// `D1_AH_WORLDS_PLAYER_BUNDLE`: rebuilds `(team0, team_minus1)` for the joining client's
+    /// identity (40 bytes), with its player bundle valued. `None` = serve the frames above as built.
+    pub personal: Option<PersonalFrames>,
+}
+
+/// Builds a generated world's two frames for one joining identity (`None`: it could not).
+#[derive(Clone)]
+pub struct PersonalFrames(pub std::sync::Arc<dyn Fn(&[u8]) -> Option<(Vec<u8>, Vec<u8>)> + Send + Sync>);
+
+impl std::fmt::Debug for PersonalFrames {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PersonalFrames")
+    }
 }
 
 /// Encodes a sensor-client list file into a frame for the given spawn team (`clients GROUP PATH`
@@ -1634,10 +1647,18 @@ impl ActivityInstance {
                     if let Some((_, peer, token)) = self.pah_region {
                         self.pah_region = Some((region, peer, token));
                     }
-                    self.sensor_payload = Some(w.team_minus1.clone());
+                    let (w_team0, w_team_minus1) = match &w.personal {
+                        Some(p) => {
+                            let end = (crate::public_host::JOIN_IDENTITY + crate::public_host::JOIN_IDENTITY_SIZE).min(struct_image.len());
+                            let identity = struct_image.get(crate::public_host::JOIN_IDENTITY..end).unwrap_or_default();
+                            (p.0)(identity).unwrap_or((w.team0, w.team_minus1))
+                        }
+                        None => (w.team0, w.team_minus1),
+                    };
+                    self.sensor_payload = Some(w_team_minus1.clone());
                     self.frames_installed += 1;
                     if let Some((_, _, set)) = self.sensor_team_frames.take() {
-                        self.sensor_team_frames = Some((w.team0, w.team_minus1, set));
+                        self.sensor_team_frames = Some((w_team0, w_team_minus1, set));
                     }
                 }
                 if let Some((t0, tm1, set)) = &self.sensor_team_frames {

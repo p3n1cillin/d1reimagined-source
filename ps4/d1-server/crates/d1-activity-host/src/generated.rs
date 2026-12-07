@@ -554,6 +554,45 @@ impl GeneratedWorlds {
     }
 }
 
+/// `D1_AH_WORLDS_PLAYER_BUNDLE`: whether the knob is on (`1`; unset or anything else is off).
+pub fn player_bundle_enabled() -> bool {
+    std::env::var("D1_AH_WORLDS_PLAYER_BUNDLE").is_ok_and(|v| v == "1")
+}
+
+/// The index of the record a generated world's player bundle goes on: `group`'s kind-12 record with
+/// the lowest sub (the Tower's hand list and A Guardian Rises' both value the lowest). `None` when
+/// the group has no kind-12 record.
+pub fn player_bundle_index(clients: &[d1_oracle::sensor::SensorClientRef], group: u32) -> Option<usize> {
+    clients
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.name_hash == group && c.name_i8 == crate::row_encoders::KIND_PLAYER_BUNDLE)
+        .min_by_key(|(_, c)| c.name_sub)
+        .map(|(i, _)| i)
+}
+
+/// Serve the joining player's bundle (`D1_AH_WORLDS_PLAYER_BUNDLE`): value the record
+/// [`player_bundle_index`] names in `params` (whose `name_hash` is the world's lifetime group) with
+/// the mission-form bundle for `key` and spawn `team` (A `+0x38`, as `params_for_list` patches it).
+/// An existing value (a hand row, the script bridge's) is never overwritten. True when valued.
+pub fn apply_player_bundle(params: &mut d1_oracle::sensor::SensorPhaseUpdate, key: [u8; 8], team: i32) -> bool {
+    use crate::row_encoders as re;
+    let Some(i) = player_bundle_index(&params.clients, params.name_hash) else {
+        return false;
+    };
+    let c = &mut params.clients[i];
+    if c.a_value.is_some() {
+        return false;
+    }
+    let mut image = re::player_bundle_image(key, true);
+    if image.len() >= 0x3C {
+        image[0x38..0x3C].copy_from_slice(&team.to_le_bytes());
+    }
+    c.has_a = true;
+    c.a_value = Some((re::TAG_PLAYER_BUNDLE, image));
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -781,5 +820,106 @@ mod tests {
         assert_eq!(k.len(), unique.len());
         eprintln!("mission host relist into 104: {} unique rows", k.len());
         assert_eq!(k.len(), 100, "generated(104) + the shared -1 rows of the private slice sets");
+    }
+
+    // ── D1_AH_WORLDS_PLAYER_BUNDLE (offline, the committed tables) ──────────────────────────────
+
+    fn launch_base() -> d1_oracle::sensor::SensorPhaseUpdate {
+        d1_oracle::sensor::SensorPhaseUpdate {
+            gen: 0,
+            name_hash: 0,
+            name_i8: LIFETIME_TYPE,
+            name_sub: 3,
+            phase: 3,
+            tail: None,
+            clients: Vec::new(),
+            authority: None,
+        }
+    }
+
+    fn lab_identity() -> Vec<u8> {
+        let mut identity = vec![0u8; 40];
+        identity[0..8].copy_from_slice(&[9, 8, 7, 6, 5, 4, 3, 2]);
+        identity[0x18..0x20].copy_from_slice(&0xD100_0000_0000_0201u64.to_le_bytes());
+        identity
+    }
+
+    fn queen_params(team: i32) -> (d1_oracle::sensor::SensorPhaseUpdate, u32) {
+        let plan = committed().plan(2, false).unwrap();
+        assert_eq!(plan.world.name, "city_tower_queen");
+        assert_eq!(plan.group, 0x40ae_bf90);
+        (crate::sensor_list::params_for_list(&launch_base(), plan.group, team, &plan.list).unwrap(), plan.group)
+    }
+
+    #[test]
+    fn the_player_bundle_goes_on_the_lowest_kind_12_record_only() {
+        use crate::row_encoders as re;
+        let key = re::player_key_of_identity(&lab_identity()).unwrap();
+        assert_eq!(u64::from_be_bytes(key), 0xD100_0000_0000_0201);
+        let (plain, group) = queen_params(-1);
+        let min_sub = plain.clients.iter().filter(|c| c.name_hash == group && c.name_i8 == 12).map(|c| c.name_sub).min().unwrap();
+        let mut served = plain.clone();
+        assert!(apply_player_bundle(&mut served, key, -1));
+        assert_eq!(served.clients.len(), plain.clients.len());
+        let mut valued = 0;
+        for (a, b) in served.clients.iter().zip(&plain.clients) {
+            if a.a_value.is_some() {
+                valued += 1;
+                assert_eq!((a.name_hash, a.name_i8, a.name_sub), (group, 12, min_sub));
+                assert!(a.has_a);
+                assert_eq!(a.a_value, Some((re::TAG_PLAYER_BUNDLE, re::player_bundle_image(key, true))));
+            } else {
+                assert_eq!(a, b, "every other record is unchanged");
+            }
+        }
+        assert_eq!(valued, 1);
+    }
+
+    #[test]
+    fn without_the_knob_the_bytes_are_unchanged() {
+        // The knob gates the call in main.rs; off, `personal` is None and the frames are the
+        // ones params_for_list builds. Here: unset (or not "1") reads as off, and the list builds
+        // identically with no value anywhere.
+        assert!(!player_bundle_enabled(), "D1_AH_WORLDS_PLAYER_BUNDLE must be unset when the tests run");
+        let (a, _) = queen_params(0);
+        let (b, _) = queen_params(0);
+        assert_eq!(a.clients, b.clients);
+        assert!(a.clients.iter().all(|c| c.a_value.is_none()), "generated lists carry no values");
+    }
+
+    #[test]
+    fn an_existing_value_is_not_overwritten() {
+        let key = [1u8; 8];
+        let (mut p, group) = queen_params(-1);
+        let i = player_bundle_index(&p.clients, group).unwrap();
+        p.clients[i].has_a = true;
+        p.clients[i].a_value = Some((0x8080_22A5, vec![0xEE; 0x78]));
+        let before = p.clone();
+        assert!(!apply_player_bundle(&mut p, key, 0));
+        assert_eq!(p.clients, before.clients);
+    }
+
+    #[test]
+    fn a_group_without_a_bundle_record_changes_nothing() {
+        let (mut p, _) = queen_params(0);
+        p.clients.retain(|c| c.name_i8 != 12);
+        let before = p.clone();
+        assert!(!apply_player_bundle(&mut p, [1; 8], 0));
+        assert_eq!(p.clients, before.clients);
+    }
+
+    #[test]
+    fn the_two_team_frames_differ_only_at_the_team_field() {
+        let key = [0xD1, 0, 0, 0, 0, 0, 2, 1];
+        let image = |team: i32| {
+            let (mut p, _) = queen_params(team);
+            assert!(apply_player_bundle(&mut p, key, team));
+            p.clients.iter().find_map(|c| c.a_value.clone()).unwrap().1
+        };
+        let (t0, tm1) = (image(0), image(-1));
+        assert_eq!(&t0[0x38..0x3C], &0i32.to_le_bytes());
+        assert_eq!(&tm1[0x38..0x3C], &(-1i32).to_le_bytes());
+        assert_eq!(&t0[..0x38], &tm1[..0x38]);
+        assert_eq!(&t0[0x3C..], &tm1[0x3C..]);
     }
 }
