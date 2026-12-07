@@ -76,6 +76,14 @@ impl Destination {
     pub fn from_world_name(world: &str) -> Option<Self> {
         let w = world.to_ascii_lowercase();
         let has = |token: &str| w.split(['_', '.', '/', '\\']).any(|t| t == token);
+        // Four patrol worlds are named after an area, not the destination (`worlds.tsv` has both).
+        match w.as_str() {
+            "patrol_deltas_com01" => return Some(Self::Earth),
+            "patrol_accel_com01" => return Some(Self::Moon),
+            "patrol_shat_com01" => return Some(Self::Venus),
+            "patrol_plains_com01" => return Some(Self::Mars),
+            _ => {}
+        }
         if has("cosmo") {
             Some(Self::Earth)
         } else if has("moon") {
@@ -457,6 +465,24 @@ mod tests {
         assert_eq!(Destination::from_world_name("act_cosmo_m0_highway"), Some(Destination::Earth));
         assert_eq!(Destination::from_world_name("act_mars_m01_valley"), Some(Destination::Mars));
         assert_eq!(Destination::from_world_name("city_tower_default1"), None);
+        // The patrols: every patrol world of the committed tables is on its content destination.
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../fixtures/56578/worlds/worlds.tsv");
+        let table = std::fs::read_to_string(path).unwrap();
+        let mut patrols = 0;
+        for f in table.lines().map(|l| l.split('\t').collect::<Vec<_>>()).filter(|f| f[0].contains("patrol")) {
+            let want = match f[8] {
+                "cosmo" => Destination::Earth,
+                "moon" => Destination::Moon,
+                "venus" => Destination::Venus,
+                "mars" => Destination::Mars,
+                "hiveship" => Destination::Dreadnaught,
+                "cosmo_plaguelands" => Destination::Plaguelands,
+                other => panic!("{}: destination {other}", f[0]),
+            };
+            assert_eq!(Destination::from_world_name(f[0]), Some(want), "{}", f[0]);
+            patrols += 1;
+        }
+        assert!(patrols >= 6, "{patrols} patrol worlds");
         assert_eq!(SocialSpace::from_world_name("city_tower_default1"), Some(SocialSpace::Tower));
         assert_eq!(SocialSpace::from_world_name("pvp_moonbase"), None);
         assert_eq!(Destination::parse("venus"), Some(Destination::Venus));
