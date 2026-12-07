@@ -138,6 +138,7 @@ class SessionScript(unittest.TestCase):
         self.assertIn("D1_MOUSE_LOOK_SENS         0.7", text)
         self.assertNotIn("D1_LAUNCHER", text)  # launcher-only keys are not emulator knobs
         self.assertIn("-Name t-mission1", text)
+        self.assertRegex(text, r"D1_AH_SENSOR_CACHE=[^,]+,D1_RSAT_NATIVE=1,")   # else the first start encodes for minutes
 
     @unittest.skipUnless(os.name == "nt", "the lab scripts' dry runs are Windows paths")
     def test_every_session_turns_the_discord_presence_on_with_its_state(self):
