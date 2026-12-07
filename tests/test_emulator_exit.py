@@ -306,7 +306,7 @@ class WaitEndsWhenTheEmulatorEnds(unittest.TestCase):
     """The real WaitFor and WaitForHost, waiting with a 600 s limit, while a stand-in boot writes the exit line (window=yes) into the run
     folder: they end within a few seconds of it with the text and exit code 2."""
 
-    def run_wait(self, call):
+    def run_wait(self, call, shape="if (-not (CALL)) { 'went on' }", torn=False):
         import time
         text = AGR.read_text(encoding='utf-8')
         funcs = '\n'.join(function(text, n) for n in ('Publish-BootFolder', 'Stop-HostedStart', 'Get-D1EmulatorExitText', 'Stop-IfHostedFailed',
@@ -323,13 +323,19 @@ class WaitEndsWhenTheEmulatorEnds(unittest.TestCase):
                       "$servedProc = [pscustomobject]@{ Done = $false; ExitCode = 0; Id = 0 }\n"
                       "Add-Member -InputObject $servedProc -MemberType ScriptProperty -Name HasExited -Value { $this.Done }\n"
                       "Add-Member -InputObject $servedProc -MemberType ScriptMethod -Name WaitForExit -Value { param($ms) $this.Done = $true; $true }\n"
-                      "$script:BootFolderSaid = $false\n" + funcs + f"\nif (-not ({call})) {{ 'went on' }}\n'returned'\n")
+                      "$script:BootFolderSaid = $false\n" + funcs + '\n' + shape.replace('CALL', call) + "\n'returned'\n")
             p = subprocess.Popen([PWSH, '-NoProfile', '-NonInteractive', '-Command', script], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                  stdin=subprocess.DEVNULL, text=True, env=dict(os.environ, H_STAGING=tmp))
             started = time.time()
             time.sleep(6)   # the wait is running by now: its first looks found only the started line
             with exit_log.open('a') as f:
-                f.write(AgrRunStopsAtOnce.EXITED + '\n')
+                if torn:   # half a line first: it must not be read as a whole one
+                    f.write(AgrRunStopsAtOnce.EXITED[:-6])
+                    f.flush()
+                    time.sleep(8)
+                    f.write(AgrRunStopsAtOnce.EXITED[-6:] + '\n')
+                else:
+                    f.write(AgrRunStopsAtOnce.EXITED + '\n')
             out, err = p.communicate(timeout=120)
             return p.returncode, out, err, time.time() - started
 
@@ -342,6 +348,20 @@ class WaitEndsWhenTheEmulatorEnds(unittest.TestCase):
                 self.assertNotIn('went on', out)
                 self.assertNotIn('returned', out)
                 self.assertLess(secs, 60, 'it waited out its limit')
+
+    def test_the_text_is_shown_however_the_script_asks(self):
+        # `if (WaitFor ...)` and `@(WaitFor ...)[-1]` collect what the wait writes: the reason must reach the window all the same.
+        call = "WaitFor \"Entering state 'character:prologue'\" 600"
+        for shape in ("if (CALL) { 'went on' }", "if (@(CALL)[-1] -ne $true) { 'went on' }"):
+            with self.subTest(shape=shape):
+                code, out, err, secs = self.run_wait(call, shape)
+                self.assertEqual(code, 2, out + err)
+                self.assertIn('REFUSED: ' + AgrRunStopsAtOnce.EXITED_TEXT, out)
+
+    def test_a_half_written_line_waits_for_its_end(self):
+        code, out, err, secs = self.run_wait("WaitFor \"Entering state 'bootflow:start'\" 600", torn=True)
+        self.assertEqual(code, 2, out + err)
+        self.assertIn('REFUSED: ' + AgrRunStopsAtOnce.EXITED_TEXT, out)
 
 
 class BootExit(thc.BootBase):
