@@ -231,6 +231,7 @@ std::wstring collect(const std::wstring& root, const std::string& releaseLabel, 
         bool inside = false;
         for (const std::wstring& r : runRoots) inside = inside || d1l::pathInside(fs::path(run), fs::path(r));
         notes.push_back(d1l::runFolderNote(fromPrevious));
+        if (const std::string n = d1l::chooseRelaySession(fromPrevious, relaySessionOf(run)).note; !n.empty()) notes.push_back(n);
         if (inside) collectRunLogs(fs::path(run), sources);
         else notes.push_back("the last run folder named in the start log is not inside the data folder, so its logs were left out");
     }

@@ -35,6 +35,13 @@ struct RunPick {
 RunPick chooseRunFolder(std::string_view currentLog, std::string_view previousLog, const std::function<bool(const std::string&)>& exists);
 // The line in report.txt that says which log the run folder came from.
 std::string runFolderNote(bool fromPrevious);
+// What a report does with the relay session id found in the run folder. From the current start log's folder it is the report's
+// relay_session (`meta`). From the previous log's folder it belongs to an earlier run: it is not sent as the current one, and
+// `note` (a line for report.txt) names it as the previous run's. Empty id: both empty.
+struct RelayChoice {
+    std::string meta, note;
+};
+RelayChoice chooseRelaySession(bool fromPrevious, std::string_view sessionOfRun);
 // True when a start log is worth keeping as the previous one: it names a run folder. A start that failed before it got that far
 // must not push out the log of the run before it.
 bool keepAsPreviousLog(std::string_view log);

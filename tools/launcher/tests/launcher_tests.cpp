@@ -78,6 +78,20 @@ int main() {
         // Where a hosted run's session id is: beside the logs (mission1's boot folder) or in boot\ (orbit and tower).
         const std::vector<std::string>& rs = relaySessionFiles();
         EXPECT(rs.size() == 2 && rs[0] == "relay-session.txt" && rs[1] == "boot/relay-session.txt");
+        // The relay session of the current run is the report's; one found through the previous log is only a note.
+        EXPECT(chooseRelaySession(false, "s-1").meta == "s-1" && chooseRelaySession(false, "s-1").note.empty());
+        EXPECT(chooseRelaySession(true, "s-1").meta.empty());
+        EXPECT(chooseRelaySession(true, "s-1").note.find("previous run") != std::string::npos &&
+               chooseRelaySession(true, "s-1").note.find("s-1") != std::string::npos);
+        EXPECT(chooseRelaySession(true, "").meta.empty() && chooseRelaySession(true, "").note.empty());
+        EXPECT(chooseRelaySession(false, "").meta.empty() && chooseRelaySession(false, "").note.empty());
+        // Good run A, a start B that fails at once, then start C: the log of A is still the previous one.
+        std::string prevLog, log = "launch\nrun folder: C:\\r\\a (manifest.json)\n";  // start A
+        for (const char* next : {"launch\nREFUSED: x\n", "launch\n"}) {                // B, then C begins
+            if (keepAsPreviousLog(log)) prevLog = log;
+            log = next;
+        }
+        EXPECT(runFolderFromLog(prevLog) == "C:\\r\\a");
     }
     // Which shadPS4 is the session's: in the job; or outside it with this emulator's own path and a later start. Never by name alone.
     {
