@@ -23,7 +23,9 @@
 #include "d1l/json.h"
 #include "d1l/report.h"
 #include "d1l/session.h"
+#include "d1l/diag.h"
 #include "d1l/upload.h"
+#include "event_log.h"
 #include "ui_controls.h"
 #include "ui_draw.h"
 #include "win_util.h"
@@ -361,6 +363,7 @@ std::string currentMetaJson() {
 }
 
 void beginSend() {
+    d1_events::write(L"Send pressed in the report dialog");
     s.metaJson = currentMetaJson();
     s.phase = Phase::Sending;
     s.async = std::make_shared<Async>();
@@ -373,7 +376,21 @@ void beginSend() {
 }
 
 // What a finished send leads to.
+const wchar_t* outcomeWord(d1l::SendOutcome o) {
+    switch (o) {
+    case d1l::SendOutcome::Created: return L"sent";
+    case d1l::SendOutcome::BadRequest: return L"refused by the server (400)";
+    case d1l::SendOutcome::TooLarge: return L"too large for the server (413)";
+    case d1l::SendOutcome::RateLimited: return L"rate limited (429)";
+    case d1l::SendOutcome::Unavailable: return L"server unavailable (5xx)";
+    case d1l::SendOutcome::NetworkError: return L"no answer (network error)";
+    case d1l::SendOutcome::Other: break;
+    }
+    return L"an answer that is not known";
+}
+
 void finishSend(const Result& r) {
+    d1_events::write(std::wstring(L"report send finished: ") + outcomeWord(r.outcome));
     s.retryable = d1l::outcomeRetryable(r.outcome);
     s.savedForLater = false;
     s.copied = false;
@@ -407,6 +424,10 @@ void showZip() {
     const std::wstring args = L"/select,\"" + file + L"\"";
     ShellExecuteW(nullptr, L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
 }
+
+const char* const kIncluded =
+    "The report holds facts about your PC (Windows version, processor, memory, graphics card and driver, monitors, the folders the game uses), "
+    "Windows' own crash records of our programs from the last 14 days, and the logs of the last three runs.";
 
 const char* const kPrivacy =
     "Logs can contain details about your PC. User folders and the PC name are replaced before sending. Reports are kept for 90 days; "
@@ -446,7 +467,7 @@ void open(const Inputs& in, const char* kind) {
     std::vector<d1l::ReportFile> files;
     s.problem = narrow(d1_report::collect(in.root, in.releaseLabel, in.checks, in.launcherLog, in.runRoots, files));
     if (s.problem.empty()) {
-        d1l::TrimResult t = d1l::trimReportFiles(std::move(files), d1l::kReportMaxBytes - d1l::kMetaReserve);
+        d1l::StagedTrim t = d1l::trimReportFilesStaged(std::move(files), d1l::kReportMaxBytes - d1l::kMetaReserve);  // (collect already did: a safety)
         if (!t.fits) s.problem = "The report is too large to send.";
         for (const d1l::ReportFile& f : t.files) s.files.push_back({f.name, f.bytes.size()});
         s.zipBytes = d1l::makeZip(t.files);
@@ -477,6 +498,8 @@ void open(const Inputs& in, const char* kind) {
     if (relay.empty()) relay = relaySession;
     if (!relay.empty()) s.meta.relaySession = d1l::truncateChars(relay, 200);
     if (s.meta.installId.empty() && s.problem.empty()) s.problem = "Destiny could not make or keep its install id, so a report cannot be sent.";
+    d1_events::write(L"dialog shown: send a report (" + widen(s.kind) + L"), " + std::to_wstring(s.files.size()) + L" files, " +
+                     (s.problem.empty() ? L"ready; nothing is sent until Send is pressed" : L"cannot be sent: the files could not be gathered"));
 }
 
 bool isOpen() { return s.open; }
@@ -551,6 +574,7 @@ bool draw(ImVec2 size) {
         const float ow = std::max(S(150), buttonWidth("Open the zip", S(ds::compact)));
         if (button("##openzip", ImVec2(rx, ry), ImVec2(ow, S(ds::compact)), "Open the zip", ButtonKind::Outline, s.problem.empty()).pressed) showZip();
         ry += S(ds::compact) + S(16);
+        ry += drawParagraph(dl, fonts.inter400, ds::caption, ImVec2(rx, ry), colour::muted, kIncluded, rw, Align::Left, 1.45f) + S(8);
         ry += drawParagraph(dl, fonts.inter400, ds::caption, ImVec2(rx, ry), colour::muted, kPrivacy, rw, Align::Left, 1.45f);
         if (!s.problem.empty()) {
             drawParagraph(dl, fonts.inter500, ds::bodySm, ImVec2(rx, ry + S(10)), colour::warnText, s.problem.c_str(), rw, Align::Left, 1.45f);

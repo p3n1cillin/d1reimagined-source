@@ -7,13 +7,16 @@
 #include <string>
 #include <vector>
 
+#include "d1l/diag.h"
 #include "d1l/report.h"
 #include "d1l/setup.h"
 
 namespace d1_report {
 
-// Writes %DESKTOP%\D1Reimagined-report-<time>.zip holding report.txt (launcher version, RELEASE.txt, `checks`) and the server and
-// launcher logs of the last run, .err files first, with user paths redacted. Never game files, frames, the manifest, the ELF,
+// Writes %DESKTOP%\D1Reimagined-report-<time>.zip holding report.txt (a summary, launcher version, RELEASE.txt, `checks`), system.txt
+// (the PC's facts), windows-events.txt (Windows' records of our programs), the logs and small files of the last run and its sibling,
+// the previous two runs' logs, and the launcher's own logs and timeline, .err files first, with user paths redacted and the tester
+// key and server address hidden. Never game files, frames, the manifest, the ELF,
 // config.json, paths.json or keys. Opens the Desktop folder with the file selected. Returns "" and sets `zipPath` on success,
 // else what went wrong. `root` is the release folder, `launcherLog` the start log (it names the last run folder). Only a run folder
 // inside one of `runRoots` (the data folder, the folder of paths.json) is read; any other is skipped, with a note in report.txt.
@@ -24,6 +27,15 @@ std::wstring write(const std::wstring& root, const std::string& releaseLabel, co
 // shows and sends. Same inputs as `write`. Returns "" and fills `files` on success, else what went wrong.
 std::wstring collect(const std::wstring& root, const std::string& releaseLabel, const std::vector<d1l::CheckResult>& checks,
                      const std::wstring& launcherLog, const std::vector<std::wstring>& runRoots, std::vector<d1l::ReportFile>& files);
+
+// The same files as `write`, written to `file` (any path) without opening Explorer: for a check of what a report holds, with no
+// session started. Returns "" on success, else what went wrong.
+std::wstring writeTo(const std::wstring& root, const std::string& releaseLabel, const std::vector<d1l::CheckResult>& checks,
+                     const std::wstring& launcherLog, const std::vector<std::wstring>& runRoots, const std::wstring& file);
+
+// What the launcher knows of the last session: its mode, session, start time, last outcome and what it saw of the emulator. Destiny.exe
+// fills it as a session goes; the report's summary and system.txt read it. UI thread only.
+d1l::SessionFacts& sessionFacts();
 
 // What the report hides on this PC: the user's folders (%USERPROFILE%, %LOCALAPPDATA%, %APPDATA%, %HOMESHARE%, OneDrive, and
 // Desktop, Documents and Downloads when they are elsewhere), the user name and the computer name, each also in the ANSI code page.
@@ -39,6 +51,11 @@ std::string relaySessionOf(const std::wstring& runFolder);
 // Where the emulator lives (the folder with shadPS4.exe, as the launcher resolved it). The report adds the tail of the emulator's live
 // log (<folder>\user\log\shad_log.txt) when the run has no emulator.log yet. Empty (the default): the log is left out, with a note.
 void setEmulatorFolder(const std::wstring& folder);
+
+// The emulator log of a run, for the failure dialogs' known-fatal-line check: the first 1 MB and the last 256 KB of the run folder's
+// emulator.log (or boot\emulator.log); with none there, the emulator's live log if it was written within `maxLiveAgeSeconds` (the caller passes the session's age, so an earlier start's error is never read). "" when none.
+// One read per call: the caller reads it once per failure, on the thread that already does the failure work.
+std::string emulatorLogForFailure(const std::wstring& runFolder, const std::wstring& root, unsigned long long maxLiveAgeSeconds);
 
 // The previous start log's path for a start log's path: destiny-launcher.log -> destiny-launcher.prev.log.
 std::wstring previousLogPath(const std::wstring& launcherLog);

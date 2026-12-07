@@ -49,8 +49,11 @@ std::string hideSecretsIn(std::string_view text, const std::vector<std::string>&
 bool pathInside(const std::filesystem::path& child, const std::filesystem::path& parent);
 
 // Whether a file of the last run folder (a path relative to it, '/' or '\') may be put in a report. Only log files
-// (.log, .err) are, and never one whose name or folder says it is a frame, a screenshot, game data, a configuration or a
-// secret: the manifest, the ELF, eboot, config.json, paths.json, keys and tokens. The exclusion list wins over the .log/.err rule.
+// (.log, .err, .console) and a fixed list of the small files a run leaves (plan.txt, receipt.json, listeners.txt, servers-stopped.txt,
+// boot-refused.txt, emulator.env, server.env, server-environment.txt, relay-session.txt, crash_info.txt, settings-<name>.env) are, and
+// never one whose name or folder says it is a frame, a screenshot, game data, a configuration or a secret: the manifest, the ELF,
+// eboot, config.json, paths.json, keys and tokens. The exclusion list wins over the allow-list. (Their texts still go through the
+// redaction: the tester key and the server address are hidden wherever they stand.)
 bool reportFileAllowed(std::string_view relativePath);
 
 // The emulator's live log, for a run whose own folder has no emulator.log yet (the boot copies it there only when it ends). Its
@@ -72,9 +75,11 @@ std::string zipEntryName(std::string_view name);
 
 // The first file of the zip, report.txt: the launcher label, RELEASE.txt (with its commit), the check results, the logs
 // that follow and what is never included. User paths are redacted.
-// `notes` are lines that explain what was left out (a run folder outside the data folder, say).
+// `notes` are lines that explain what was left out (a run folder outside the data folder, say). `summary` (d1l::buildSummaryText) goes
+// right after the title.
 std::string buildReportText(std::string_view releaseLabel, std::string_view releaseTxt, const std::vector<CheckResult>& checks,
-                            const std::vector<std::string>& logNames, const Redaction& what, const std::vector<std::string>& notes = {});
+                            const std::vector<std::string>& logNames, const Redaction& what, const std::vector<std::string>& notes = {},
+                            std::string_view summary = {});
 
 // A zip (stored, no compression; UTF-8 names) of the files, in order. Entries are limited to 4 GB by the format; the caller keeps
 // reports small.

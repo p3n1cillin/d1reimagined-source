@@ -200,7 +200,14 @@ bool reportFileAllowed(std::string_view relativePath) {
         if (p.find(bad) != std::string::npos) return false;
     }
     const auto ends = [&](std::string_view suffix) { return base.size() > suffix.size() && base.compare(base.size() - suffix.size(), suffix.size(), suffix) == 0; };
-    return ends(".log") || ends(".err");
+    // An allow-list: the log kinds, and exact names of the small files a run leaves (an unknown name is never taken).
+    if (ends(".log") || ends(".err") || ends(".console")) return true;
+    static const char* const kExact[] = {"plan.txt",        "receipt.json",          "listeners.txt", "servers-stopped.txt", "boot-refused.txt", "emulator.env",
+                                         "server.env",      "server-environment.txt", "relay-session.txt", "crash_info.txt"};
+    for (const char* name : kExact) {
+        if (base == name) return true;
+    }
+    return base.rfind("settings-", 0) == 0 && ends(".env");  // the settings a start was given (Start-D1Session.ps1 writes settings-<run name>.env)
 }
 
 bool needsLiveEmulatorLog(const std::vector<std::string>& entryNames) {
@@ -250,8 +257,10 @@ std::string zipEntryName(std::string_view name) {
 }
 
 std::string buildReportText(std::string_view releaseLabel, std::string_view releaseTxt, const std::vector<CheckResult>& checks,
-                            const std::vector<std::string>& logNames, const Redaction& what, const std::vector<std::string>& notes) {
+                            const std::vector<std::string>& logNames, const Redaction& what, const std::vector<std::string>& notes,
+                            std::string_view summary) {
     std::string t = "D1 Reimagined bug report\n\n";
+    t += summary;
     t += "launcher: " + std::string(releaseLabel) + "\n";
     t += "release file (RELEASE.txt):\n";
     if (releaseTxt.empty()) t += "  (not found: a developer checkout)\n";
@@ -277,7 +286,7 @@ std::string buildReportText(std::string_view releaseLabel, std::string_view rele
         t += "\n";
         if (!c.ok && !c.fix.empty()) t += "       fix: " + c.fix + "\n";
     }
-    t += "\nlogs in this report (errors first):\n";
+    t += "\nfiles in this report (errors first; system.txt is the PC's facts, windows-events.txt Windows' records of our programs):\n";
     if (logNames.empty()) t += "  (none found)\n";
     for (const std::string& n : logNames) t += "  " + n + "\n";
     if (!notes.empty()) {

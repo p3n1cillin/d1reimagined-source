@@ -104,10 +104,28 @@ of the game is in the zip.
    started is selected next time; it is kept in `%APPDATA%\d1reimagined\launcher-state.txt`). In tester mode
    **The Tower** is greyed out ("Coming later").
 7. **Save bug report** (home screen, and Setup's panel) writes `D1Reimagined-report-<time>.zip` to the Desktop and opens the
-   folder: `report.txt` (launcher label, `RELEASE.txt`, the check results) and the last run folder's `.err` then `.log` files plus
-   the launcher's own logs (`src/bug_report.cpp`, core `d1l/report.h`). Only `.log` and `.err` files are taken, never anything
-   whose name or folder says manifest, eboot, ELF, frames, screenshots, `config.json`, `paths.json` or a key; `%USERPROFILE%`
-   replaces the user's home folder, and likewise %LOCALAPPDATA%, %APPDATA%, %HOMESHARE%, OneDrive, a Desktop, Documents or Downloads moved elsewhere, and the bare user name and computer name (%USERNAME%, %COMPUTERNAME%; in UTF-8 and in the ANSI code page). Only a run folder inside the data folder (or beside paths.json) is read, junctions and links are not followed; otherwise report.txt says the run's logs were left out. **Logs folder** and **Data folder** open those folders. Saving a report sends nothing anywhere.
+   folder. It is meant to be enough to see why a start failed. It holds:
+   - `report.txt`: a summary first (release, mode, session, last outcome, the emulator's exit code, seconds until it ended, whether a game
+     window was seen), then the launcher label, `RELEASE.txt`, the check results, the list of files and what was left out and why;
+   - `system.txt` (`src/diag_win.cpp`, format `d1l/diag.h`): Windows edition, version and build; processor name, cores and threads, AVX, AVX2,
+     BMI1/2, F16C, FMA, SSE4.2; memory total, free and commit limit; every graphics adapter (name, vendor and device id, dedicated memory,
+     driver version and date, which is the main one); the Vulkan loader and the Visual C++ runtime DLLs with their versions; monitors (size,
+     refresh rate, HDR); the release, emulator, data and game folders (drive type, file system, free space, path length, non-ASCII characters,
+     inside OneDrive, online-only program files); whether the launcher is elevated; the known `launcher.env` settings; the mode and session.
+     Never the computer name, user name, e-mail, serial numbers, network addresses, the list of installed programs or window titles. A fact that
+     cannot be read says so and why. It is read on its own thread with a 10 second limit;
+   - `windows-events.txt`: from the Windows Application log of the last 14 days (at most 40 newest) the Application Error (1000), Windows Error
+     Reporting (1001), Application Hang (1002) and .NET Runtime (1026) records that name our programs (`shadPS4.exe`, `Destiny.exe`, `d1-*.exe`,
+     `shadnet-server.exe`, and `pwsh.exe` only from the release folder), with time (UTC), faulting module, exception code and offset; and from the
+     System log the display-driver resets (4101, `nvlddmkm`, `amdwddmg`, `amdkmdag`, `igfx`). Other programs' crashes are never included;
+   - the run folder's logs and small files (`.log`, `.err`, `.console`, and exactly `plan.txt`, `receipt.json`, `listeners.txt`,
+     `servers-stopped.txt`, `boot-refused.txt`, `emulator.env`, `server.env`, `server-environment.txt`, `relay-session.txt`, `crash_info.txt`,
+     `settings-<name>.env`), the mission1 sibling folder's `launcher.log` and `<name>.console`, and the two runs before it under `previous-1/` and
+     `previous-2/` (only their small files and the last 256 KB of `emulator.log`); the emulator log is whole whenever the report fits;
+   - the launcher's own logs: the start log, the previous start log, and the timeline `destiny-launcher-events.log` (and `.prev.log`).
+   Anything outside that list is never taken: the name list is an allow-list (`d1l::reportFileAllowed`), and the manifest, ELF, eboot, frames,
+   screenshots, `config.json`, `paths.json`, keys, the tester key, the server address, the player store and `launcher-state` are on the exclusion list.
+   `%USERPROFILE%` replaces the user's home folder, and likewise %LOCALAPPDATA%, %APPDATA%, %HOMESHARE%, OneDrive, a Desktop, Documents or Downloads moved elsewhere, and the bare user name and computer name (%USERNAME%, %COMPUTERNAME%; in UTF-8 and in the ANSI code page); the tester key and the server address are hidden as `(hidden)` in every file. Only a run folder inside the data folder (or beside paths.json) is read, junctions and links are not followed; otherwise report.txt says the run's logs were left out. The zip is at most 25 MB: when it is larger the previous runs go first, then the beginnings of the server logs, then the middle of the emulator log (its start and end stay, the gap is marked), then the largest file whole; report.txt names each cut. **Logs folder** and **Data folder** open those folders. Saving a report sends nothing anywhere. `Destiny.exe --report <file.zip>` writes the same report to a file of your choice without opening a window or starting anything.
 8. **Send report…** (home screen, next to Save bug report) sends that same report to the project, only after you press **Send**. The dialog has a box for what happened, an optional contact, the list of files that go (one zip, at most 25 MB; if it is larger, the largest logs are left out first and report.txt says so), **Open the zip** to look at exactly what is sent, and this sentence: "Logs can contain details about your PC. User folders and the PC name are replaced before sending. Reports are kept for 90 days; quote the report id to have one deleted." With it goes a small JSON `meta` part: launcher version, release and emulator commit (from `RELEASE.txt`), Windows version, CPU, graphics adapter and RAM (through the same redaction as the logs), the last session started, the time, your description and contact, and an install id: a random UUID made once and kept in `%LOCALAPPDATA%/d1reimagined/install-id.txt` (not from any hardware or account); `relay_session` is read from the last run folder's `relay-session.txt` when a hosted-server session wrote one, else null. The request is `POST https://d1reimagined.com/api/reports` over TLS with the normal certificate checks (WinHTTP, `src/report_upload.cpp`; the pure parts are `include/d1l/upload.h`, tested by `tests/upload_tests.cpp`). On success it shows the report id with a Copy button. After a start that failed the dialog that explains it also offers **Send a crash report…**, which opens the same dialog. When the network or the server is not available, **Send later** keeps the zip and meta in `%LOCALAPPDATA%/d1reimagined/pending-reports/`; the next start tries once, at most 3 attempts per report in all (the first Send counts), then deletes it and says so once. A rejected report (400, 413) is not retried; a rate limit (429) is kept for the next start. Nothing is sent that you did not send with Send.
 
 The portable logic (dump-folder pick, `paths.json` merge, check-line parsing, plain check labels, tester-mode detection) is in
@@ -325,6 +343,7 @@ keeps a line for it, for a settings value that was ignored, and for a restore th
 | `src/home_ui.cpp`, `src/setup_wizard.cpp` | the home and progress screens, the Setup screen and its worker threads (find the dump, prepare, network, install PowerShell, the guided run) |
 | `src/snapshot.cpp` | `--snapshot`: every screen from sample data into PNG files (WIC), no window shown |
 | `src/bug_report.cpp`, `src/report.cpp` | the bug report: the Windows side (files, Desktop) and the portable core (redaction, exclusion list, zip) |
+| `src/diag.cpp`, `src/diag_win.cpp`, `src/event_log.cpp` | the detail of a report: the summary, the PC facts (`system.txt`), the Windows records (`windows-events.txt`), the known fatal lines, the staged trimming (portable core in `diag.cpp`, unit tested) and the launcher timeline (`destiny-launcher-events.log`) |
 | `src/ui_draw.cpp`, `src/ui_controls.cpp`, `src/ui_gfx.cpp`, `src/destiny.rc` | the design system and drawing helpers (gradient, mark, icons, text, buttons, pills), the form controls and message dialog, the Direct3D 11 surface, the embedded fonts |
 | `third_party/` | Dear ImGui (MIT) and the Inter and Space Grotesk fonts (SIL OFL 1.1), unmodified, with their licences |
 | `src/destiny_settings.cpp` | the Settings screen (opened from the gear) |
@@ -333,5 +352,5 @@ keeps a line for it, for a settings value that was ignored, and for a restore th
 | `Start-D1Session.ps1` | chooses and runs the lab scripts for a session (`-DryRun` prints, starts nothing) |
 | `src/file_guard.cpp` | the session's changes to the emulator's files, and their restore |
 | `session-base.env`, `session-tower.env` | the launch profiles of the orbit and Tower sessions |
-| `build.ps1`, `CMakeLists.txt`, `tests/` | the build and its tests (`launcher_tests`, `guard_tests`, `setup_tests`, `report_tests`, `upload_tests`, `hosted_tests`) |
+| `build.ps1`, `CMakeLists.txt`, `tests/` | the build and its tests (`launcher_tests`, `guard_tests`, `setup_tests`, `report_tests`, `diag_tests`, `upload_tests`, `hosted_tests`) |
 | `include/d1l/hosted.h`, `src/hosted.cpp`, `src/hosted_win.cpp` | the hosted servers: the mode rule, the tester key, the address request and its answer parser, the 75 and 76 retries, the child environment block (portable core, tested by `hosted_tests`) and the Windows side (key file, WinHTTP) |
