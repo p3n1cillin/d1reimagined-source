@@ -8,6 +8,7 @@
 
 #include "d1l/bindings.h"
 #include "d1l/json.h"
+#include "d1l/pwsh_path.h"
 #include "d1l/session.h"
 
 namespace {
@@ -265,6 +266,23 @@ int main() {
         // the same id with another creation time is another process: it is judged on its own parent
         known = {{100, 1000}, {300, 1200}};
         EXPECT(growSessionProcesses(known, {{300, 777, 1900}}, 9, 900).empty());
+    }
+
+    // The release's own PowerShell: <exe folder>\bin\pwsh\pwsh.exe, and its folder goes first on PATH exactly once.
+    {
+        EXPECT(bundledPwshExe(L"C:\\Games\\D1") == L"C:\\Games\\D1\\bin\\pwsh\\pwsh.exe");
+        EXPECT(bundledPwshExe(L"C:\\Games\\D1\\") == L"C:\\Games\\D1\\bin\\pwsh\\pwsh.exe");
+        EXPECT(bundledPwshDir(L"C:\\Games\\D1") == L"C:\\Games\\D1\\bin\\pwsh");
+        EXPECT(bundledPwshExe(L"").empty());
+        const std::wstring dir = L"C:\\Games\\D1\\bin\\pwsh";
+        EXPECT(pathWithFirst(L"C:\\Windows;C:\\Tools", dir) == dir + L";C:\\Windows;C:\\Tools");
+        EXPECT(pathWithFirst(L"", dir) == dir);
+        EXPECT(pathWithFirst(dir, dir) == dir);
+        const std::wstring once = pathWithFirst(L"C:\\Windows", dir);
+        EXPECT(pathWithFirst(once, dir) == once);                                            // idempotent
+        EXPECT(pathWithFirst(L"C:\\Windows;" + dir, dir) == dir + L";C:\\Windows;" + dir);   // elsewhere in PATH: still goes first
+        EXPECT(pathWithFirst(dir + L"2;C:\\x", dir) == dir + L";" + dir + L"2;C:\\x");       // a longer folder name is not a match
+        EXPECT(pathWithFirst(L"C:\\Windows", L"") == L"C:\\Windows");
     }
 
     if (failures) {
