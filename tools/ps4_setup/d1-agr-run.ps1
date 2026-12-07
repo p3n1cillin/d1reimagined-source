@@ -122,22 +122,54 @@ function Stop-HostedStart($why) {
     }
     exit 2
 }
+# The one line this script says when the emulator ended while a start wait was running, from the "exited" line of the boot's
+# emulator-exit.log (seconds, exit code and meaning as the boot wrote them), or $null when the line is not that shape.
+function Get-D1EmulatorExitText([string]$Line) {
+    if ($Line -notmatch '^exited \S+ pid=\d+ after=(\d+)s code=(-?\d+|\?) hex=(0x[0-9A-Fa-f]{8}|\?) window=(yes|no) meaning=(.*)$') { return $null }
+    $seconds = $Matches[1]; $hex = $Matches[3]; $window = $Matches[4]; $meaning = $Matches[5].Trim()
+    $seen = if ($window -eq 'yes') { 'It had opened a window.' } else { 'It did not open a window.' }
+    if ($meaning -eq 'stopped by the session') { return "The game's emulator was stopped $seconds s after it started (by the session). $seen" }
+    $what = if ($hex -eq '?') { 'its exit code could not be read' } elseif ($meaning -and $meaning -ne '-') { "exit code ${hex}: $meaning" } else { "exit code $hex" }
+    "The game's emulator closed $seconds s after it started ($what). $seen"
+}
+# Ends this script at once (exit 2, through Stop-HostedStart) when the start cannot go on: the boot refused it (hosted: any refusal; local:
+# the emulator's own text), the emulator has ended (the "exited" line of emulator-exit.log, window or not), or the boot process has ended.
+# Called by every wait, so it costs the wait one look at the run folder every few seconds. It writes boot-refused.txt only when there is none.
 function Stop-IfHostedFailed {
     Publish-BootFolder
     $why = $null
     $dirs = @(Get-ChildItem -LiteralPath (Get-D1Path Staging 'contained-boot') -Directory -Filter "*-$Name" -ErrorAction SilentlyContinue |
         Where-Object { $_.CreationTime -ge $runStartedAt.AddSeconds(-5) })
+    $firstRefusal = $null
     foreach ($d in $dirs) {
         $f = Join-Path $d.FullName 'boot-refused.txt'
         if (Test-Path -LiteralPath $f -PathType Leaf) {
             $first = (@(Get-Content -LiteralPath $f -TotalCount 1)[0])
+            if (-not $firstRefusal) { $firstRefusal = $first }
             # Local servers: only an emulator that ended or never started ("The game's emulator closed 2 s after it started ...", written by
-            # Start-D1ContainedBoot.ps1) ends this script at once; every other local refusal waits out its timeout as before.
+            # Start-D1ContainedBoot.ps1) ends the wait on its refusal; another local refusal ends it through the boot process below.
             if ($Hosted -or ($first -like "The game's emulator *")) { $why = $first; break }
         }
     }
-    if (-not $Hosted) { if ($why) { Stop-HostedStart $why }; return }
-    if (-not $why -and $servedProc.HasExited) { $why = "Hosted servers: the session script ended (exit $($servedProc.ExitCode)) before the game started; see $(Get-D1Path Staging)\$Name.console" }
+    if (-not $why) {
+        foreach ($d in $dirs) {
+            $x = Join-Path $d.FullName 'emulator-exit.log'
+            if (-not (Test-Path -LiteralPath $x -PathType Leaf)) { continue }
+            $exited = @(Get-Content -LiteralPath $x -ErrorAction SilentlyContinue | Where-Object { $_ -like 'exited *' } | Select-Object -First 1)
+            $text = if ($exited.Count) { Get-D1EmulatorExitText $exited[0] } else { $null }
+            if ($text) {
+                $why = $text
+                $f = Join-Path $d.FullName 'boot-refused.txt'
+                if (-not (Test-Path -LiteralPath $f)) { try { [IO.File]::AppendAllText($f, "$text`r`n") } catch { } }   # never a second refusal over an existing one
+                break
+            }
+        }
+    }
+    if (-not $why -and $servedProc.HasExited) {
+        $why = if ($Hosted) { "Hosted servers: the session script ended (exit $($servedProc.ExitCode)) before the game started; see $(Get-D1Path Staging)\$Name.console" }
+               elseif ($firstRefusal) { $firstRefusal }
+               else { "The game's emulator did not run: the start script ended (exit $($servedProc.ExitCode)) before the game started; see $(Get-D1Path Staging)\$Name.console" }
+    }
     if ($why) { Stop-HostedStart $why }
 }
 function WaitFor($pattern, $seconds) {
@@ -220,7 +252,8 @@ if (WaitFor "Entering state 'character:prologue'" $PrologueWaitSeconds) {
     for ($k = 0; $k -lt 4; $k++) {
         Start-Sleep 8
         $state = Get-D1ClientState
-        if ($state -and $state -ne 'character:prologue') { Say 'prologue skipped'; break }
+        # Nothing is pressed once the state is anything but the prologue, an unknown one included.
+        if ($state -ne 'character:prologue') { Say $(if ($state) { 'prologue skipped' } else { 'prologue: the client state is not known; no key pressed' }); break }
         Skip
         if (WaitFor "Leaving state 'character:prologue'" 20) { Say 'prologue skipped'; break }
     }
