@@ -205,19 +205,30 @@ class AgrRunStopsAtOnce(unittest.TestCase):
         text = AGR.read_text(encoding='utf-8')
         cls.funcs = '\n'.join(function(text, n) for n in ('Publish-BootFolder', 'Stop-HostedStart', 'Stop-IfHostedFailed'))
 
-    def run_with(self, refused, hosted):
+    FUNCS = ('Publish-BootFolder', 'Stop-HostedStart', 'Get-D1EmulatorExitText', 'Stop-IfHostedFailed')
+
+    def run_with(self, refused, hosted, served_exited=False, exit_line=None):
+        funcs = '\n'.join(function(AGR.read_text(encoding='utf-8'), n) for n in self.FUNCS)
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / 'contained-boot' / '20261207-100000-t-agr'
             folder.mkdir(parents=True)
-            (folder / 'boot-refused.txt').write_text(refused + '\r\n')
+            if refused is not None:
+                (folder / 'boot-refused.txt').write_bytes((refused + '\r\n').encode())   # bytes: write_text would turn \n of \r\n into \r\r\n
+            if exit_line is not None:
+                (folder / 'emulator-exit.log').write_text('started 2026-12-07T10:00:00.0000000Z pid=5\n' + exit_line + '\n')
             script = (f"$Name = 't-agr'; $Hosted = {'$true' if hosted else '$false'}; $runStartedAt = (Get-Date).AddSeconds(-30)\n"
                       "function Get-D1Path($a, $b) { if ($b) { Join-Path $env:H_STAGING $b } else { $env:H_STAGING } }\n"
                       "function Say($m) { $m }\n"
-                      "$servedProc = [pscustomobject]@{ HasExited = $true; ExitCode = 0; Id = 0 }\n"
-                      "$script:BootFolderSaid = $false\n" + self.funcs + "\nStop-IfHostedFailed\n'continued'\n")
-            env = dict(os.environ, H_STAGING=tmp)
-            return subprocess.run([PWSH, '-NoProfile', '-NonInteractive', '-Command', script], capture_output=True, text=True,
-                                  stdin=subprocess.DEVNULL, env=env, timeout=120)
+                      # a stand-in boot process: HasExited is what the test says, until WaitForExit is called on it (then it has exited)
+                      f"$servedProc = [pscustomobject]@{{ Done = ${'true' if served_exited else 'false'}; ExitCode = 3; Id = 0 }}\n"
+                      "Add-Member -InputObject $servedProc -MemberType ScriptProperty -Name HasExited -Value { $this.Done }\n"
+                      "Add-Member -InputObject $servedProc -MemberType ScriptMethod -Name WaitForExit -Value { param($ms) $this.Done = $true; $true }\n"
+                      "$script:BootFolderSaid = $false\n" + funcs + "\nStop-IfHostedFailed\n'continued'\n")
+            r = subprocess.run([PWSH, '-NoProfile', '-NonInteractive', '-Command', script], capture_output=True, text=True,
+                               stdin=subprocess.DEVNULL, env=dict(os.environ, H_STAGING=tmp), timeout=120)
+            f = folder / 'boot-refused.txt'
+            r.refused_file = f.read_bytes().decode() if f.exists() else None
+            return r
 
     def test_local_and_hosted_end_at_once_on_the_emulators_text(self):
         why = "The game's emulator closed 2 s after it started (exit code 0xC0000135: a DLL is missing). It did not open a window."
@@ -234,7 +245,7 @@ class AgrRunStopsAtOnce(unittest.TestCase):
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
         self.assertIn('REFUSED: ' + why, r.stdout)
 
-    def test_another_refusal_changes_nothing_for_local_runs_and_still_ends_hosted_ones(self):
+    def test_another_refusal_changes_nothing_while_the_boot_runs_and_still_ends_hosted_ones(self):
         why = 'Refusing launch: all firewall profiles enabled'
         r = self.run_with(why, False)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -243,6 +254,94 @@ class AgrRunStopsAtOnce(unittest.TestCase):
         r = self.run_with(why, True)
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
         self.assertIn('REFUSED: ' + why, r.stdout)
+
+    EXITED = 'exited 2026-12-07T10:00:09.0000000Z pid=5 after=9s code=-1073741819 hex=0xC0000005 window=yes meaning=crashed (access violation)'
+    EXITED_TEXT = "The game's emulator closed 9 s after it started (exit code 0xC0000005: crashed (access violation)). It had opened a window."
+
+    def test_an_emulator_that_ended_after_its_window_ends_the_wait_too_local_and_hosted(self):
+        for hosted in (False, True):
+            with self.subTest(hosted=hosted):
+                r = self.run_with(None, hosted, exit_line=self.EXITED)
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertIn('REFUSED: ' + self.EXITED_TEXT, r.stdout)
+                self.assertNotIn('continued', r.stdout)
+                self.assertEqual(r.refused_file, self.EXITED_TEXT + '\r\n')   # written for the launcher, as there was none
+
+    def test_an_existing_refusal_is_never_overwritten_or_added_to(self):
+        why = 'Refusing launch: all firewall profiles enabled'
+        r = self.run_with(why, False, exit_line=self.EXITED)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn('REFUSED: ' + self.EXITED_TEXT, r.stdout)
+        self.assertEqual(r.refused_file, why + '\r\n')
+
+    def test_other_exit_lines(self):
+        cases = [('exited 2026-12-07T10:00:03.0000000Z pid=5 after=3s code=? hex=? window=yes meaning=the exit code could not be read',
+                  "The game's emulator closed 3 s after it started (its exit code could not be read). It had opened a window."),
+                 ('exited 2026-12-07T10:00:03.0000000Z pid=5 after=3s code=2 hex=0x00000002 window=no meaning=-',
+                  "The game's emulator closed 3 s after it started (exit code 0x00000002). It did not open a window."),
+                 ('exited 2026-12-07T10:00:03.0000000Z pid=5 after=3s code=1 hex=0x00000001 window=yes meaning=stopped by the session',
+                  "The game's emulator was stopped 3 s after it started (by the session). It had opened a window.")]
+        for line, text in cases:
+            with self.subTest(line=line):
+                r = self.run_with(None, False, exit_line=line)
+                self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+                self.assertIn('REFUSED: ' + text, r.stdout)
+
+    def test_only_the_started_line_changes_nothing(self):
+        r = self.run_with(None, False)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('continued', r.stdout)
+
+    def test_a_boot_process_that_has_ended_ends_the_wait(self):
+        r = self.run_with(None, False, served_exited=True)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertRegex(r.stdout, r"REFUSED: The game's emulator did not run: the start script ended \(exit 3\) before the game started")
+        r = self.run_with('Refusing launch: all firewall profiles enabled', False, served_exited=True)
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertIn('REFUSED: Refusing launch: all firewall profiles enabled', r.stdout)
+
+
+@unittest.skipUnless(PWSH, 'pwsh is not on PATH')
+class WaitEndsWhenTheEmulatorEnds(unittest.TestCase):
+    """The real WaitFor and WaitForHost, waiting with a 600 s limit, while a stand-in boot writes the exit line (window=yes) into the run
+    folder: they end within a few seconds of it with the text and exit code 2."""
+
+    def run_wait(self, call):
+        import time
+        text = AGR.read_text(encoding='utf-8')
+        funcs = '\n'.join(function(text, n) for n in ('Publish-BootFolder', 'Stop-HostedStart', 'Get-D1EmulatorExitText', 'Stop-IfHostedFailed',
+                                                      'WaitFor', 'WaitForHost'))
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp) / 'contained-boot' / '20261207-100000-t-agr'
+            folder.mkdir(parents=True)
+            exit_log = folder / 'emulator-exit.log'
+            exit_log.write_text('started 2026-12-07T10:00:00.0000000Z pid=5\n')
+            script = ("$Name = 't-agr'; $Hosted = $false; $runStartedAt = (Get-Date).AddSeconds(-30)\n"
+                      f"$L = '{Path(tmp) / 'no-log.txt'}'; $hostExe = '{Path(tmp) / 'no-host.exe'}'\n"
+                      "function Get-D1Path($a, $b) { if ($b) { Join-Path $env:H_STAGING $b } else { $env:H_STAGING } }\n"
+                      "function Say($m) { $m }\n"
+                      "$servedProc = [pscustomobject]@{ Done = $false; ExitCode = 0; Id = 0 }\n"
+                      "Add-Member -InputObject $servedProc -MemberType ScriptProperty -Name HasExited -Value { $this.Done }\n"
+                      "Add-Member -InputObject $servedProc -MemberType ScriptMethod -Name WaitForExit -Value { param($ms) $this.Done = $true; $true }\n"
+                      "$script:BootFolderSaid = $false\n" + funcs + f"\nif (-not ({call})) {{ 'went on' }}\n'returned'\n")
+            p = subprocess.Popen([PWSH, '-NoProfile', '-NonInteractive', '-Command', script], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                 stdin=subprocess.DEVNULL, text=True, env=dict(os.environ, H_STAGING=tmp))
+            started = time.time()
+            time.sleep(6)   # the wait is running by now: its first looks found only the started line
+            with exit_log.open('a') as f:
+                f.write(AgrRunStopsAtOnce.EXITED + '\n')
+            out, err = p.communicate(timeout=120)
+            return p.returncode, out, err, time.time() - started
+
+    def test_waits_end_with_the_text_and_exit_2(self):
+        for call in ("WaitFor \"Entering state 'bootflow:start'\" 600", "WaitFor \"Entering state 'activity:in_world'\" 600", 'WaitForHost 600'):
+            with self.subTest(call=call):
+                code, out, err, secs = self.run_wait(call)
+                self.assertEqual(code, 2, out + err)
+                self.assertIn('REFUSED: ' + AgrRunStopsAtOnce.EXITED_TEXT, out)
+                self.assertNotIn('went on', out)
+                self.assertNotIn('returned', out)
+                self.assertLess(secs, 60, 'it waited out its limit')
 
 
 class BootExit(thc.BootBase):

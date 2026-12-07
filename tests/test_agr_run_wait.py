@@ -152,6 +152,11 @@ class StartFlowLimits(unittest.TestCase):
         self.assertIn('SKIPS 2', r.stdout, r.stdout + r.stderr)
         self.assertIn('prologue skipped', r.stdout)
 
+    def test_an_unknown_state_presses_nothing(self):
+        r = self.run_flow(log_tail='the client says nothing about its state')   # no "Entering state" line: the state is $null
+        self.assertIn('SKIPS 0', r.stdout, r.stdout + r.stderr)
+        self.assertIn('the client state is not known; no key pressed', r.stdout)
+
     def test_a_person_watching_the_prologue_gets_no_presses_at_all(self):
         r = self.run_flow(no_auto_skip=True)
         self.assertIn('SKIPS 0', r.stdout, r.stdout + r.stderr)
