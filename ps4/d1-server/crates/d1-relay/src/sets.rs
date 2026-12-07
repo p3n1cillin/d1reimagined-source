@@ -196,16 +196,20 @@ pub struct Manager {
     inner: Mutex<Inner>,
 }
 
+// `raw_arg` exists only on Windows, so each platform gets its own function (a runtime `cfg!` branch
+// would still have to compile both arms everywhere).
+#[cfg(windows)]
 fn shell(cmd: &str) -> Command {
-    if cfg!(windows) {
-        let mut c = Command::new("cmd");
-        c.arg("/C").raw_arg(cmd); // raw: cmd.exe does its own quote parsing
-        c
-    } else {
-        let mut c = Command::new("sh");
-        c.arg("-c").arg(cmd);
-        c
-    }
+    let mut c = Command::new("cmd");
+    c.arg("/C").raw_arg(cmd); // raw: cmd.exe does its own quote parsing
+    c
+}
+
+#[cfg(not(windows))]
+fn shell(cmd: &str) -> Command {
+    let mut c = Command::new("sh");
+    c.arg("-c").arg(cmd);
+    c
 }
 
 impl Manager {
