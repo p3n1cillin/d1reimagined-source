@@ -2688,6 +2688,13 @@ pub enum Command {
     Activity(u16),
     /// XP from the server (character_level, then prestige).
     Xp(u32),
+    /// `set-xp N`: character_level progress set to N (not added), e.g. from an item manager.
+    SetXp(u32),
+    /// `subclass-xp N`: the equipped subclass item's own progression (element +0x38) set to N.
+    SubclassXp(u32),
+    /// `account-stack SLOT CONTENT N`: an account inventory slot (Glimmer 308, Silver 309,
+    /// Legendary Marks 310, ...) holds N of CONTENT (0 empties it); the account is pushed.
+    AccountStack(u16, u16, u32),
     /// The activity completes: field [6], the rewards table's subs and XP.
     Complete(u16),
     /// The activity completes aside: its subs and XP, with field [6] left on the current activity
@@ -2728,6 +2735,14 @@ pub fn parse_command(line: &str) -> anyhow::Result<Command> {
     };
     Ok(match f.first().copied() {
         Some("activity") => Command::Activity(num(1)? as u16),
+        Some("set-xp") => Command::SetXp(num(1)?),
+        Some("subclass-xp") => Command::SubclassXp(num(1)?),
+        Some("account-stack") => {
+            anyhow::ensure!(f.len() == 4, "{line:?}: account-stack takes SLOT CONTENT N");
+            let (slot, content) = (num(1)?, num(2)?);
+            anyhow::ensure!(slot <= u32::from(u16::MAX) && content <= u32::from(u16::MAX), "{line:?}: SLOT and CONTENT are 16-bit");
+            Command::AccountStack(slot as u16, content as u16, num(3)?)
+        }
         Some("xp") => Command::Xp(num(1)?),
         Some("complete") => Command::Complete(num(1)? as u16),
         Some("checkpoint") if f.get(2..) == Some(&["-"][..]) => Command::ClearCheckpoint(num(1)? as u16),
@@ -2777,7 +2792,7 @@ pub fn parse_command(line: &str) -> anyhow::Result<Command> {
             }
             Command::Unlock { add, clear }
         }
-        _ => anyhow::bail!("{line:?}: not a store command (activity, xp, complete, checkpoint, clear-checkpoint, lockout, grant, handoff, completed, started, ended, reputation, unlock, give)"),
+        _ => anyhow::bail!("{line:?}: not a store command (activity, xp, complete, checkpoint, clear-checkpoint, lockout, grant, handoff, completed, started, ended, reputation, unlock, give, set-xp, subclass-xp, account-stack)"),
     })
 }
 
@@ -2785,6 +2800,14 @@ pub fn parse_command(line: &str) -> anyhow::Result<Command> {
 pub fn edit_profile(obj: &mut [u8], cmd: &Command, store: &Store) -> anyhow::Result<String> {
     match cmd {
         Command::Activity(a) => progression::start_activity(obj, *a),
+        Command::SetXp(n) => {
+            progression::ensure_progressions(obj, &progression::COMPLETION_PROGRESSIONS)?;
+            let curve = store.curves.by_name(progression::CHARACTER_LEVEL)
+                .ok_or_else(|| anyhow::anyhow!("no {} curve", progression::CHARACTER_LEVEL))?;
+            let index = curve.runtime_index.ok_or_else(|| anyhow::anyhow!("{} has no runtime index", progression::CHARACTER_LEVEL))?;
+            progression::set_progress(obj, index, *n)?;
+            Ok(format!("XP set to {n}: level {}", curve.level(u64::from(*n))))
+        }
         Command::Xp(n) => {
             let g = progression::add_xp(obj, &store.curves, *n)?;
             Ok(format!("+{n} XP: level {} -> {}, prestige {} -> {}", g.level_before, g.level_after, g.prestige_before, g.prestige_after))
@@ -2879,6 +2902,19 @@ fn run_command(cmd: Command) -> anyhow::Result<String> {
             tracing::warn!("      ⭐ give {hash:#010x} x{quantity}: {what}");
             return Ok(what);
         }
+        Command::SubclassXp(n) => return set_subclass_xp(*n),
+        Command::AccountStack(slot, content, n) => {
+            {
+                let mut s = m.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
+                if *n == 0 {
+                    s.record.account.slots.remove(slot);
+                } else {
+                    s.record.account.slots.insert(*slot, (*content, *n));
+                }
+            }
+            push_account(&format!("account slot {slot}: {n} of {content}"))?;
+            return Ok(format!("account slot {slot} = {n} x {content}, pushed"));
+        }
         Command::Unlock { add, clear } => {
             let mut s = m.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
             let w = s.change_unlock_flags(add, clear)?;
@@ -2914,6 +2950,46 @@ fn run_command(cmd: Command) -> anyhow::Result<String> {
     }
     write_push(&encoded)?;
     Ok(what)
+}
+
+/// `subclass-xp N`: the equipped subclass item's progression (element +0x38, struct 0x8080176B
+/// {u32 progress, u32 daily, u32 weekly, u16 index @+0x44}) set to N, and the item pushed with the
+/// profile. The item's progression index must already be set (0xFFFF is refused).
+fn set_subclass_xp(n: u32) -> anyhow::Result<String> {
+    let m = current_store().ok_or_else(|| anyhow::anyhow!("the store is off"))?;
+    let oracle = crate::vendor::oracle_path();
+    let (object, payload) = {
+        let s = m.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
+        (s.chr().profile_object.clone(), s.chr().profile.clone())
+    };
+    let payload = payload.ok_or_else(|| anyhow::anyhow!("no served profile"))?;
+    let obj = match object {
+        Some(o) => o,
+        None => crate::vendor::decode_object(&oracle, "0x80801743", &payload, "subclass-xp")?,
+    };
+    // equipped[0], the subclass, in the profile's equipped array (+0x2B80, 8-byte entries)
+    let at = 0x2B80;
+    anyhow::ensure!(obj.len() >= at + 8, "short profile");
+    let instance = u64::from_le_bytes(obj[at..at + 8].try_into().unwrap());
+    anyhow::ensure!(instance != 0, "no subclass equipped");
+    let element = {
+        let s = m.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
+        s.chr().items.iter().find(|i| i.soid == instance).map(|i| i.element.clone())
+    }
+    .ok_or_else(|| anyhow::anyhow!("subclass {instance:#x} has no stored element"))?;
+    let mut el = crate::vendor::decode_object(&oracle, "0x80801732", &element, "subclass-xp-el")?;
+    anyhow::ensure!(el.len() >= 0x46, "short element");
+    let index = u16::from_le_bytes(el[0x44..0x46].try_into().unwrap());
+    anyhow::ensure!(index != 0xFFFF, "the subclass item has no progression index");
+    el[0x38..0x3C].copy_from_slice(&n.to_le_bytes());
+    let (new_element, _) = crate::vendor::encode(&oracle, "0x80801732", &el, &crate::vendor::unique_name("subclass-xp"))?;
+    {
+        let mut s = m.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
+        s.put_item(instance, &new_element);
+        s.save(&format!("subclass {instance:#x} XP {n}"))?;
+    }
+    write_push_with_item(&payload, Some((instance, &new_element)))?;
+    Ok(format!("subclass {instance:#x} (progression {index}) XP set to {n}"))
 }
 
 /// A `grant` from the activity host (`rewards::remote`): stream M's grant on the live store, then
@@ -4009,6 +4085,11 @@ mod tests {
         assert_eq!(parse_command("give 0x1cba8a98").unwrap(), Command::Give(0x1cba_8a98, 1));
         assert_eq!(parse_command("give 482 3").unwrap(), Command::Give(482, 3));
         assert!(parse_command("give").is_err());
+        assert_eq!(parse_command("set-xp 120000").unwrap(), Command::SetXp(120_000));
+        assert_eq!(parse_command("subclass-xp 5000").unwrap(), Command::SubclassXp(5000));
+        assert_eq!(parse_command("account-stack 308 1 25000").unwrap(), Command::AccountStack(308, 1, 25_000));
+        assert!(parse_command("account-stack 308 1").is_err());
+        assert!(parse_command("account-stack 70000 1 5").is_err());
         assert!(parse_command("give 0xzz").is_err());
         assert!(parse_command("give 1 2 3").is_err());
         assert!(parse_command("give 1 many").is_err());
