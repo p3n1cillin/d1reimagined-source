@@ -68,9 +68,8 @@ use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::OpenOptionsExt;
 #[cfg(unix)]
 use std::os::unix::io::RawFd;
-use std::path::Path;
 #[cfg(unix)]
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 #[cfg(unix)]
 use std::sync::atomic::{AtomicBool, Ordering};
 #[cfg(unix)]
@@ -1693,6 +1692,7 @@ fn device_controls(c: &mut Vec<Control>) {
 
 // ---- side-by-side with the Python original (retirement protocol step 7) ---------------------
 
+#[cfg(unix)]
 fn python3_available() -> bool {
     std::process::Command::new("python3")
         .arg("--version")
@@ -1703,6 +1703,7 @@ fn python3_available() -> bool {
         .unwrap_or(false)
 }
 
+#[cfg(unix)]
 fn side_by_side_ignore(c: &mut Vec<Control>) {
     let script = python_pad_path();
     if !Path::new(&script).exists() || !python3_available() {
@@ -1728,6 +1729,14 @@ fn side_by_side_ignore(c: &mut Vec<Control>) {
             ));
         }
     }
+}
+
+#[cfg(not(unix))]
+fn side_by_side_ignore(c: &mut Vec<Control>) {
+    c.push(skipped(
+        "pad: print-ignore matches virtual-pad.py --print-ignore byte for byte",
+        "Linux-only (virtual-pad.py requires fcntl and /proc/bus/input/devices)",
+    ));
 }
 
 #[cfg(unix)]
