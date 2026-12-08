@@ -78,7 +78,8 @@ bool doMove(const d1l::Move& m, const std::wstring& root, const std::wstring& un
     return false;
 }
 
-constexpr wchar_t kMarker[] = L"ROLLBACK-FAILED.txt";  // beside the backup: the only copy of some files is in there, so nothing deletes it
+constexpr wchar_t kMarker[] = L"ROLLBACK-FAILED.txt";       // beside the backup: the only copy of some files is in there, so nothing deletes it
+constexpr wchar_t kSwapJournal[] = L"SWAP-IN-PROGRESS.txt";  // written before applySwap; deleted after the restarted exe or rollback finishes
 
 void writeMarker(const std::wstring& root, const std::string& why) {
     ensureDir(updateFolder(root));
@@ -87,6 +88,29 @@ void writeMarker(const std::wstring& root, const std::string& why) {
 }
 
 bool hasMarker(const std::wstring& root) { return d1lw::exists(lp(updateFolder(root) + L"\\" + kMarker)); }
+std::wstring swapJournalPath(const std::wstring& root) { return updateFolder(root) + L"\\" + kSwapJournal; }
+bool hasSwapJournal(const std::wstring& root) { return d1lw::exists(lp(swapJournalPath(root))); }
+
+bool writeFileDurable(const std::wstring& path, std::string_view bytes) {
+    HANDLE f = CreateFileW(lp(path).c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return false;
+    DWORD put = 0;
+    const BOOL ok = WriteFile(f, bytes.data(), static_cast<DWORD>(bytes.size()), &put, nullptr) && put == bytes.size();
+    if (ok) FlushFileBuffers(f);
+    CloseHandle(f);
+    return ok;
+}
+
+std::wstring normWin(std::wstring p) {
+    std::replace(p.begin(), p.end(), L'/', L'\\');
+    while (p.size() > 3 && p.back() == L'\\') p.pop_back();
+    return p;
+}
+
+bool isReparseAt(const std::wstring& p) {
+    const DWORD a = GetFileAttributesW(lp(p).c_str());
+    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+}
 
 // --- HTTP -------------------------------------------------------------------------------------------------------------------
 struct Handle {
@@ -393,6 +417,13 @@ bool doUpdate(const d1l::ReleaseInfo& info, std::string& why) {
         why = "An earlier update could not be put back completely (.update\\ROLLBACK-FAILED.txt). Download the latest release zip fresh.";
         return false;
     }
+    if (hasSwapJournal(r.root)) {
+        why = "An earlier update did not finish cleanly (.update\\SWAP-IN-PROGRESS.txt). Restart Destiny to recover.";
+        return false;
+    }
+    if (hasReparsePointInTree(r.root, r.dir, why)) {
+        return false;
+    }
 
     setStep(Step::Download);
     if (!freeSpaceOk(r.root, info.zipSize, why)) return false;
@@ -409,6 +440,10 @@ bool doUpdate(const d1l::ReleaseInfo& info, std::string& why) {
     std::string expected;
     if (!d1l::findSha256(sums, info.zipName, expected)) {
         why = std::string(d1l::kSumsName) + " has no usable line for " + info.zipName + ".";
+        return false;
+    }
+    if (!info.zipDigest.empty() && info.zipDigest != expected) {
+        why = "The release metadata's SHA-256 for " + info.zipName + " does not match " + std::string(d1l::kSumsName) + ".";
         return false;
     }
     if (!download(info.zipUrl, r.zipPath, info.zipSize, error)) {
@@ -432,13 +467,14 @@ bool doUpdate(const d1l::ReleaseInfo& info, std::string& why) {
     log("update: SHA-256 matches");
 
     setStep(Step::Unpack);
-    std::string out;
-    if (!runTar(L"-tf " + quoteArg(r.zipPath), r.dir, 180000, out, error)) {
+    std::string out, vout;
+    if (!runTar(L"-tf " + quoteArg(r.zipPath), r.dir, 180000, out, error) ||
+        !runTar(L"-tvf " + quoteArg(r.zipPath), r.dir, 180000, vout, error)) {
         why = "The update could not be unpacked: " + error;
         return false;
     }
     std::string refused;
-    if (!d1l::checkArchiveListing(out, refused)) {
+    if (!d1l::checkArchiveListing(out, refused) || !d1l::checkArchiveVerboseModes(vout, refused)) {
         why = "The update was refused because it holds " + refused;
         return false;
     }
@@ -479,10 +515,17 @@ bool doUpdate(const d1l::ReleaseInfo& info, std::string& why) {
 
     setStep(Step::Install);
     if (!hasMarker(r.root)) deleteTree(r.backup);
+    if (!ensureDir(updateFolder(r.root)) ||
+        !writeFileDurable(swapJournalPath(r.root),
+                          d1l::formatSwapJournal({d1l::versionText(cfg.installed), r.target, plan.moves}))) {
+        why = "The update swap journal could not be written.";
+        return false;
+    }
     bool rolledBack = true;
     if (!applySwap(r.root, r.unpacked, r.backup, plan, error, rolledBack)) {
+        if (rolledBack) DeleteFileW(lp(swapJournalPath(r.root)).c_str());
+        else writeMarker(r.root, error);
         why = "The update could not be installed: " + error + (rolledBack ? " Nothing was changed." : "");
-        if (!rolledBack) writeMarker(r.root, error);
         return false;
     }
     log("update: installed (" + std::to_string(plan.moves.size()) + " moves, the old files are in the backup folder)");
@@ -498,10 +541,12 @@ bool doUpdate(const d1l::ReleaseInfo& info, std::string& why) {
         const DWORD e = GetLastError();
         std::string undoWhy;
         const bool back = undoSwap(r.root, r.unpacked, r.backup, plan, undoWhy);
-        if (!back) writeMarker(r.root, undoWhy);
+        if (back) DeleteFileW(lp(swapJournalPath(r.root)).c_str());
+        else writeMarker(r.root, undoWhy);
         why = "The new Destiny could not be started (" + errorText(e) + ")." + (back ? " The old version was put back." : " " + undoWhy);
         return false;
     }
+    DeleteFileW(lp(swapJournalPath(r.root)).c_str());
     CloseHandle(pi.hThread);
     CloseHandle(pi.hProcess);
     log("update: restarted into " + r.target);
@@ -537,7 +582,6 @@ void runCheckWorker() {
         std::lock_guard<std::mutex> g(shared().lock);
         cfg = shared().config;
     }
-    removeStaleFolders(cfg.root, cfg.installed, cfg.log);
     const auto finish = [&](const std::string& line) {
         log(line);
         {
@@ -546,6 +590,10 @@ void runCheckWorker() {
         }
         setPhase(Phase::Done);
     };
+    if (!recoverInterruptedSwap(cfg.root, cfg.log)) {
+        return finish("update: previous swap could not be recovered; continuing without an update");
+    }
+    removeStaleFolders(cfg.root, cfg.installed, cfg.log);
     std::string url = d1l::kLatestReleaseUrl;
     if (const std::wstring over = d1lw::envVar(widen(d1l::kApiOverrideEnv).c_str()); !over.empty()) url = narrow(over);
     if (!d1l::urlAllowed(url)) return finish("update check: the release address is not allowed (https only); continuing without an update");
@@ -650,6 +698,18 @@ bool applySwap(const std::wstring& root, const std::wstring& unpacked, const std
         why = plan.problem;
         return false;
     }
+    if (hasReparsePointInTree(root, root, why) || hasReparsePointInTree(root, unpacked, why) ||
+        hasReparsePointInTree(root, backup, why) || hasReparsePointInTree(unpacked, unpacked, why) ||
+        hasReparsePointInTree(backup, backup, why)) {
+        return false;
+    }
+    for (const d1l::Move& m : plan.moves) {
+        if (hasReparsePointInTree(root, join(root, m.rel), why) ||
+            hasReparsePointInTree(backup, join(backup, m.rel), why) ||
+            hasReparsePointInTree(unpacked, join(unpacked, m.rel), why)) {
+            return false;
+        }
+    }
     for (size_t i = 0; i < plan.moves.size(); ++i) {
         if (doMove(plan.moves[i], root, unpacked, backup, why)) continue;
         for (const d1l::Move& undo : d1l::rollbackMoves(plan, i)) {
@@ -698,9 +758,99 @@ bool deleteTree(const std::wstring& dir) {
 
 std::wstring updateFolder(const std::wstring& root) { return root + L"\\.update"; }
 
+bool hasReparsePointInTree(const std::wstring& root, const std::wstring& path, std::string& why) {
+    const std::wstring r = normWin(root), p = normWin(path);
+    if (isReparseAt(r)) {
+        why = "a link or junction is in the install path";
+        return true;
+    }
+    const std::wstring prefix = (!r.empty() && r.back() == L'\\') ? r : (r + L"\\");
+    const std::wstring lowR = widen(d1l::lowerAscii(narrow(r)));
+    const std::wstring lowPrefix = widen(d1l::lowerAscii(narrow(prefix)));
+    const std::wstring lowP = widen(d1l::lowerAscii(narrow(p)));
+    if (lowP == lowR) return false;
+    if (lowP.compare(0, lowPrefix.size(), lowPrefix) == 0) {
+        for (size_t i = prefix.size(); i <= p.size(); ++i) {
+            if (i == p.size() || p[i] == L'\\') {
+                const std::wstring sub = p.substr(0, i);
+                if (isReparseAt(sub)) {
+                    why = "a link or junction is at " + narrow(sub.substr(prefix.size()));
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+    if (isReparseAt(p)) {
+        why = "a link or junction is in the update path";
+        return true;
+    }
+    return false;
+}
+
+bool recoverInterruptedSwap(const std::wstring& root, const LogFn& logFn) {
+    if (!hasSwapJournal(root)) return true;
+    if (hasMarker(root)) return false;
+    const std::string text = d1lw::readFile(lp(swapJournalPath(root)));
+    d1l::SwapJournal j;
+    if (!d1l::parseSwapJournal(text, j)) {
+        writeMarker(root, "The interrupted swap journal is unreadable or damaged.");
+        if (logFn) logFn(L"update: interrupted swap journal could not be read");
+        return false;
+    }
+    const std::wstring unpacked = updateFolder(root) + L"\\" + widen(j.toVersion) + L"\\unpacked";
+    const std::wstring backup = updateFolder(root) + L"\\backup-" + widen(j.fromVersion);
+    std::string why;
+    if (hasReparsePointInTree(root, updateFolder(root), why) ||
+        hasReparsePointInTree(root, unpacked, why) ||
+        hasReparsePointInTree(root, backup, why)) {
+        writeMarker(root, why);
+        if (logFn) logFn(L"update: interrupted swap refused because of a link: " + widen(why));
+        return false;
+    }
+    bool ok = true;
+    for (size_t i = j.moves.size(); i-- > 0;) {
+        const d1l::Move& m = j.moves[i];
+        const std::wstring rootFile = join(root, m.rel);
+        const std::wstring unpackedFile = join(unpacked, m.rel);
+        const std::wstring backupFile = join(backup, m.rel);
+        if (hasReparsePointInTree(root, rootFile, why) ||
+            hasReparsePointInTree(root, unpackedFile, why) ||
+            hasReparsePointInTree(root, backupFile, why)) {
+            ok = false;
+            break;
+        }
+        if (m.kind == d1l::MoveKind::UnpackedToRoot) {
+            if (existsIn(root, m.rel) == d1l::ExistsIn::File && existsIn(unpacked, m.rel) == d1l::ExistsIn::No) {
+                std::string one;
+                if (!moveOne(rootFile, unpackedFile, one, m.rel)) {
+                    ok = false;
+                    why += (why.empty() ? "" : "; ") + one;
+                }
+            }
+        } else if (m.kind == d1l::MoveKind::RootToBackup) {
+            if (existsIn(backup, m.rel) == d1l::ExistsIn::File && existsIn(root, m.rel) == d1l::ExistsIn::No) {
+                std::string one;
+                if (!moveOne(backupFile, rootFile, one, m.rel)) {
+                    ok = false;
+                    why += (why.empty() ? "" : "; ") + one;
+                }
+            }
+        }
+    }
+    if (!ok) {
+        writeMarker(root, why);
+        if (logFn) logFn(L"update: could not finish rolling back an interrupted swap: " + widen(why));
+        return false;
+    }
+    DeleteFileW(lp(swapJournalPath(root)).c_str());
+    if (logFn) logFn(L"update: rolled back an interrupted update swap (" + widen(j.fromVersion) + L" -> " + widen(j.toVersion) + L")");
+    return true;
+}
+
 void removeStaleFolders(const std::wstring& root, const d1l::Version& installed, const LogFn& logFn) {
     const std::wstring base = updateFolder(root);
-    if (!isFolder(base) || hasMarker(root)) return;
+    if (!isFolder(base) || hasMarker(root) || hasSwapJournal(root)) return;
     WIN32_FIND_DATAW fd;
     HANDLE h = FindFirstFileW(lp(base + L"\\*").c_str(), &fd);
     if (h == INVALID_HANDLE_VALUE) return;
@@ -720,8 +870,8 @@ void removeStaleFolders(const std::wstring& root, const d1l::Version& installed,
 }
 
 void removeAfterUpdate(const std::wstring& root, const LogFn& logFn) {
-    if (hasMarker(root)) {
-        if (logFn) logFn(L"update: the .update folder is kept (an earlier update could not be put back completely)");
+    if (hasMarker(root) || hasSwapJournal(root)) {
+        if (logFn) logFn(L"update: the .update folder is kept (an earlier update needs attention)");
         return;
     }
     bool gone = false;
