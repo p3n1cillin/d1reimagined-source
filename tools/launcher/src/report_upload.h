@@ -44,4 +44,11 @@ void startQuietRetry(HWND notify);
 // The one-time message about dropped reports ("" when none).
 std::string takeNotice();
 
+// Sends a redacted report automatically in tester mode (`kind` is "crash" or "log").
+// When `blocking` is true (normal exit or cancel closing the window), waits up to a bounded timeout for the upload to finish and
+// saves to pending-reports on retryable failure (up to d1l::kAutoPendingCap).
+void submitAuto(const Inputs& in, const char* kind, const std::string& description, bool blocking = false);
+// Waits briefly on launcher shutdown for any in-flight async auto-report to finish.
+void waitForAutoSubmit(int maxWaitMs = 5000);
+
 }  // namespace d1_upload
