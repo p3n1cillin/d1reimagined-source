@@ -94,6 +94,29 @@ void testUrlsAndReleaseJson() {
     EXPECT(info.zipUrl == "https://github.com/a/D1Reimagined-tester-0.1.8.zip");
     EXPECT(info.sumsUrl == "https://github.com/a/SHA256SUMS.txt");
 
+    const std::string goodWithDigest =
+        "{"
+        "\"tag_name\":\"v0.1.8\","
+        "\"draft\":false,"
+        "\"prerelease\":false,"
+        "\"assets\":["
+        "{\"name\":\"D1Reimagined-tester-0.1.8.zip\",\"size\":12345,\"digest\":\"sha256:0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF\",\"browser_download_url\":\"https://github.com/a/D1Reimagined-tester-0.1.8.zip\"},"
+        "{\"name\":\"SHA256SUMS.txt\",\"size\":128,\"browser_download_url\":\"https://github.com/a/SHA256SUMS.txt\"}"
+        "]"
+        "}";
+    EXPECT(parseLatestRelease(goodWithDigest, info, why) &&
+           info.zipDigest == "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef");
+
+    const std::string badDigest =
+        "{"
+        "\"tag_name\":\"v0.1.8\","
+        "\"assets\":["
+        "{\"name\":\"D1Reimagined-tester-0.1.8.zip\",\"size\":12345,\"digest\":\"sha256:nothex\",\"browser_download_url\":\"https://github.com/a/D1Reimagined-tester-0.1.8.zip\"},"
+        "{\"name\":\"SHA256SUMS.txt\",\"size\":128,\"browser_download_url\":\"https://github.com/a/SHA256SUMS.txt\"}"
+        "]"
+        "}";
+    EXPECT(!parseLatestRelease(badDigest, info, why));
+
     EXPECT(!parseLatestRelease("not json", info, why) && !why.empty());
     EXPECT(!parseLatestRelease("{\"draft\":true,\"tag_name\":\"v0.1.8\"}", info, why) && has(why, "draft"));
     EXPECT(!parseLatestRelease("{\"prerelease\":true,\"tag_name\":\"v0.1.8\"}", info, why) && has(why, "pre-release"));
@@ -141,29 +164,46 @@ void testArchivePathsAndPlan() {
     for (const char* bad : {
              "", "/Destiny.exe", "\\Destiny.exe", "../x", "a/../b", "./Destiny.exe", "a//b",
              "C:Destiny.exe", "Destiny.exe:stream", "bad<name", "bad|name", "bad ", "bad.",
+             "CON", "con.txt", "sub/NUL.exe", "COM1", "LPT9.dat", "aux",
              ".update/foo", ".UPDATE/foo", "bin/shadPS4/user/file.txt", "bin/shadPS4/USER/save",
              "config.json", "sub/CONFIG.JSON", "paths.json", "launcher.env", "sub/Tester-Key.txt",
          }) {
         EXPECT(!checkRelPath(bad, norm, why));
     }
+    for (const char* okName : {"console.txt", "nullify.bin", "com10.txt", "bin/com0.dll"}) {
+        EXPECT(checkRelPath(okName, norm, why));
+    }
 
     EXPECT(checkArchiveListing("./\n./Destiny.exe\r\n./bin/\r\n./bin/pwsh/pwsh.exe\r\n", why));
     EXPECT(!checkArchiveListing("Destiny.exe\nbin/shadPS4/user/config.json\n", why));
     EXPECT(!checkArchiveListing("Destiny.exe\n../escape.exe\n", why));
+    EXPECT(checkArchiveVerboseModes("-rw-rw-rw-  0 0 0 10 Jan 01 00:00 Destiny.exe\r\ndrwxr-xr-x  0 0 0 0 Jan 01 00:00 bin/\r\n", why));
+    EXPECT(!checkArchiveVerboseModes("-rw-rw-rw-  0 0 0 10 Jan 01 00:00 ok.txt\nlrwxrwxrwx  0 0 0 0 Jan 01 00:00 bad\n", why));
+    EXPECT(!checkArchiveVerboseModes("hrw-r--r--  0 0 0 0 Jan 01 00:00 link\n", why));
 
     const auto rootHasFiles = [](const std::string& rel) {
         return rel == "Destiny.exe" ? ExistsIn::File : ExistsIn::No;
     };
-    const SwapPlan plan = planSwap({"Destiny.exe", "new.dll"}, rootHasFiles);
-    EXPECT(plan.ok && plan.moves.size() == 3);
-    EXPECT(plan.moves[0].kind == MoveKind::RootToBackup && plan.moves[0].rel == "Destiny.exe");
-    EXPECT(plan.moves[1].kind == MoveKind::UnpackedToRoot && plan.moves[1].rel == "Destiny.exe");
-    EXPECT(plan.moves[2].kind == MoveKind::UnpackedToRoot && plan.moves[2].rel == "new.dll");
+    const SwapPlan plan = planSwap({"Destiny.exe", "RELEASE.txt", "new.dll"}, rootHasFiles);
+    EXPECT(plan.ok && plan.moves.size() == 4);
+    EXPECT(plan.moves[0].kind == MoveKind::UnpackedToRoot && plan.moves[0].rel == "new.dll");
+    EXPECT(plan.moves[1].kind == MoveKind::UnpackedToRoot && plan.moves[1].rel == "RELEASE.txt");
+    EXPECT(plan.moves[2].kind == MoveKind::RootToBackup && plan.moves[2].rel == "Destiny.exe");
+    EXPECT(plan.moves[3].kind == MoveKind::UnpackedToRoot && plan.moves[3].rel == "Destiny.exe");
 
-    const auto undo2 = rollbackMoves(plan, 2);
-    EXPECT(undo2.size() == 2);
-    EXPECT(undo2[0].kind == MoveKind::RootToUnpacked && undo2[0].rel == "Destiny.exe");
-    EXPECT(undo2[1].kind == MoveKind::BackupToRoot && undo2[1].rel == "Destiny.exe");
+    const auto undo3 = rollbackMoves(plan, 3);
+    EXPECT(undo3.size() == 3);
+    EXPECT(undo3[0].kind == MoveKind::BackupToRoot && undo3[0].rel == "Destiny.exe");
+    EXPECT(undo3[1].kind == MoveKind::RootToUnpacked && undo3[1].rel == "RELEASE.txt");
+    EXPECT(undo3[2].kind == MoveKind::RootToUnpacked && undo3[2].rel == "new.dll");
+
+    const SwapJournal j{"0.1.7", "0.1.8", plan.moves};
+    SwapJournal parsedJ;
+    EXPECT(parseSwapJournal(formatSwapJournal(j), parsedJ) && parsedJ.fromVersion == "0.1.7" && parsedJ.toVersion == "0.1.8" &&
+           parsedJ.moves.size() == 4 && parsedJ.moves[2].kind == MoveKind::RootToBackup && parsedJ.moves[3].rel == "Destiny.exe");
+    EXPECT(!parseSwapJournal("from=0.1.7\nto=0.1.8\n", parsedJ));
+    EXPECT(!parseSwapJournal("from=bad\nto=0.1.8\nU Destiny.exe\n", parsedJ));
+    EXPECT(!parseSwapJournal("from=0.1.7\nto=0.1.8\nU ../evil.exe\n", parsedJ));
 
     EXPECT(!planSwap({}, rootHasFiles).ok);
     EXPECT(!planSwap({"Destiny.exe", "destiny.exe"}, rootHasFiles).ok);
@@ -254,6 +294,63 @@ void testFilesystemSwapAndCleanup(const fs::path& base) {
     fs::remove(cleanRoot / ".update" / "ROLLBACK-FAILED.txt");
     removeAfterUpdate(cleanRoot.wstring(), nullptr);
     EXPECT(!fs::exists(cleanRoot / ".update"));
+
+    // 4. Simulated mid-swap hard termination recovered via SWAP-IN-PROGRESS.txt (in a path with spaces).
+    const fs::path crashRoot = base / "install with spaces";
+    const fs::path crashUnpacked = crashRoot / ".update" / "0.1.8" / "unpacked";
+    const fs::path crashBackup = crashRoot / ".update" / "backup-0.1.7";
+    put(crashRoot / "a.txt", "old-a");
+    put(crashRoot / "Destiny.exe", "old-exe");
+    put(crashUnpacked / "a.txt", "new-a");
+    put(crashUnpacked / "Destiny.exe", "new-exe");
+    const SwapPlan crashPlan = planSwap({"Destiny.exe", "a.txt"}, [&](const std::string& rel) { return existsIn(crashRoot.wstring(), rel); });
+    EXPECT(crashPlan.ok && crashPlan.moves.size() == 4);
+    put(crashRoot / ".update" / "SWAP-IN-PROGRESS.txt", formatSwapJournal({"0.1.7", "0.1.8", crashPlan.moves}));
+    // Apply only part of the swap: a.txt moved to backup and replaced, Destiny.exe only backed up before termination.
+    fs::create_directories(crashBackup);
+    fs::rename(crashRoot / "a.txt", crashBackup / "a.txt");
+    fs::rename(crashUnpacked / "a.txt", crashRoot / "a.txt");
+    fs::rename(crashRoot / "Destiny.exe", crashBackup / "Destiny.exe");
+    removeStaleFolders(crashRoot.wstring(), {0, 1, 7}, nullptr);
+    removeAfterUpdate(crashRoot.wstring(), nullptr);
+    EXPECT(fs::exists(crashRoot / ".update" / "SWAP-IN-PROGRESS.txt"));
+    EXPECT(recoverInterruptedSwap(crashRoot.wstring(), nullptr));
+    EXPECT(!fs::exists(crashRoot / ".update" / "SWAP-IN-PROGRESS.txt"));
+    EXPECT(slurp(crashRoot / "a.txt") == "old-a");
+    EXPECT(slurp(crashRoot / "Destiny.exe") == "old-exe");
+    EXPECT(slurp(crashUnpacked / "a.txt") == "new-a");
+    EXPECT(slurp(crashUnpacked / "Destiny.exe") == "new-exe");
+
+    // 5. Reparse point / junction in a target ancestor is refused before moving files.
+    const fs::path jRoot = base / "junction-test" / "root";
+    const fs::path jTarget = base / "junction-test" / "outside";
+    const fs::path jUnpacked = jRoot / ".update" / "0.1.8" / "unpacked";
+    const fs::path jBackup = jRoot / ".update" / "backup-0.1.7";
+    fs::create_directories(jRoot);
+    put(jTarget / "x.txt", "outside-keep");
+    put(jUnpacked / "bin" / "x.txt", "new-x");
+    const std::wstring mklinkCmd =
+        L"cmd.exe /c mklink /J \"" + (jRoot / "bin").wstring() + L"\" \"" + jTarget.wstring() + L"\" >nul 2>&1";
+    STARTUPINFOW si{};
+    si.cb = sizeof si;
+    PROCESS_INFORMATION pi{};
+    std::wstring cmdMut = mklinkCmd;
+    if (CreateProcessW(nullptr, cmdMut.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &si, &pi)) {
+        WaitForSingleObject(pi.hProcess, 10000);
+        DWORD exitCode = 1;
+        GetExitCodeProcess(pi.hProcess, &exitCode);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+        EXPECT(exitCode == 0);
+        EXPECT(hasReparsePointInTree(jRoot.wstring(), (jRoot / "bin" / "x.txt").wstring(), why));
+        const SwapPlan jPlan = planSwap({"bin/x.txt"}, [&](const std::string& rel) { return existsIn(jRoot.wstring(), rel); });
+        EXPECT(jPlan.ok);
+        rolledBack = false;
+        EXPECT(!applySwap(jRoot.wstring(), jUnpacked.wstring(), jBackup.wstring(), jPlan, why, rolledBack));
+        EXPECT(slurp(jTarget / "x.txt") == "outside-keep");
+        EXPECT(slurp(jUnpacked / "bin" / "x.txt") == "new-x");
+        RemoveDirectoryW((jRoot / "bin").wstring().c_str());
+    }
 }
 
 void testRestartArgs() {
