@@ -95,11 +95,12 @@ $served = @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'd1-lab-served.ps1')
     '-Extra', $x)
 if ($ClientPatch) { $served += '-ClientPatch', $ClientPatch }
 if ($Hosted) {
-    # The key file's path has no blanks here (Start-D1Session.ps1 gives its 8.3 name): Start-Process joins these with blanks.
     $served += @('-Hosted', '-RelayKeyFile', $RelayKeyFile, '-RelayInstallId', $RelayInstallId, '-RelaySession', $RelaySession)
     if ($RelayRelease) { $served += @('-RelayRelease', $RelayRelease) }
 }
-$servedProc = Start-Process pwsh -WindowStyle Hidden -ArgumentList $served -PassThru
+# Start-Process joins an argument list with blanks and adds no quotes: each argument (the script, the profile, the key file, the
+# -Extra string with its paths) goes through ConvertTo-D1ProcessArg, so a path with a blank stays one argument.
+$servedProc = Start-Process pwsh -WindowStyle Hidden -ArgumentList @($served | ForEach-Object { ConvertTo-D1ProcessArg $_ }) -PassThru
 # Hosted servers: when the boot refuses (the relay's refusal, a missing firewall rule, a bind failure) it writes boot-refused.txt
 # into its run folder, and the session script ends. Say why at once instead of waiting out the emulator's start-up timeout.
 $script:BootFolderSaid = $false
@@ -266,7 +267,7 @@ $w = $null
 if ($WatchExec) {
     $a = @('-I', (Join-Path $PSScriptRoot 'd1-watchwrite.py'), '--seconds', "$WatchSeconds", '--max-hits', '60', '--exec', $WatchExec, '--out', "$D\watch.jsonl")
     foreach ($p in $Peek) { $a += @('--peek', $p) }
-    $w = Start-Process python -ArgumentList $a -PassThru -WindowStyle Hidden
+    $w = Start-Process python -ArgumentList @($a | ForEach-Object { ConvertTo-D1ProcessArg $_ }) -PassThru -WindowStyle Hidden
 }
 if (-not (WaitFor "Entering state 'activity:in_world'" $InWorldWaitSeconds)) { exit 2 }
 if (-not $NoAutoSkip) { Start-Sleep 8; Skip; Start-Sleep 10; Skip; Say 'cutscenes skipped' }
