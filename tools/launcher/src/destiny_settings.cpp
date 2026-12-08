@@ -297,9 +297,10 @@ void displayPage(ImDrawList* dl, ImVec2 min, ImVec2 max) {
         }
         ty += cardH + S(16);
         drawParagraph(dl, fonts.inter400, ds::caption, ImVec2(cx, ty), colour::muted,
-                      "The game was made for 30 fps. A higher target uses the emulator's engine clock: \"Keep game speed\" keeps game time at real time "
-                      "when the PC can't reach the target. A render size other than 1920 \xC3\x97 1080 switches on the emulator's D1 Video controls. "
-                      "Everything applies at the next start.",
+                      "The game was made for 30 fps. A higher target uses the emulator's engine clock: \"Quick guard\" is recommended if the "
+                      "game runs in slow motion below your target, and \"Keep game speed\" keeps game time at real time. 1920 \xC3\x97 1080 is "
+                      "recommended; higher render sizes can misalign the Director UI and switch on the emulator's D1 Video controls. Everything "
+                      "applies at the next start.",
                       cw, Align::Left, 1.45f);
     }
 }

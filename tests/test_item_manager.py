@@ -109,3 +109,49 @@ class ItemManagerTests(unittest.TestCase):
         self.assertTrue(FakeHandler(f"127.0.0.1:{self.im.PORT}")._local())
         self.assertTrue(FakeHandler(f"localhost:{self.im.PORT}")._local())
         self.assertFalse(FakeHandler("evil.example:8777")._local())
+
+    def test_discover_run_files_and_missing_store_guidance(self):
+        im = self.im
+        with tempfile.TemporaryDirectory() as tmp:
+            staging = Path(tmp) / "staging"
+            older = staging / "play-20261208-010000"
+            newer = staging / "play-20261208-020000"
+            older.mkdir(parents=True)
+            newer.mkdir(parents=True)
+            (older / "server.env").write_text("D1_STORE_CONTROL=old_ctrl\nD1_PROFILE_PUSH_FILE=old_push\n", encoding="utf-8")
+            (newer / "server-environment.txt").write_text(
+                f"D1_STORE_DIR={tmp}/ps\nD1_STORE_CONTROL={newer}/store-control.txt\nD1_PROFILE_PUSH_FILE={newer}/profile-push.bin\n",
+                encoding="utf-8",
+            )
+            import os, time
+            now = time.time()
+            os.utime(older / "server.env", (now - 10, now - 10))
+            os.utime(newer / "server-environment.txt", (now, now))
+
+            old_staging, old_store, old_init_store = im.STAGING, im.STORE_DIR, im._INITIAL_STORE_DIR
+            old_ctrl, old_push = im.CONTROL, im.PUSH
+            try:
+                im.STAGING = str(staging)
+                im.STORE_DIR = str(Path(tmp) / "missing-store")
+                im._INITIAL_STORE_DIR = im.STORE_DIR
+                im.CONTROL = im._INITIAL_CONTROL
+                im.PUSH = im._INITIAL_PUSH
+
+                discovered = im._discover_run_files()
+                self.assertEqual(discovered["D1_STORE_CONTROL"], f"{newer}/store-control.txt")
+                self.assertEqual(discovered["D1_PROFILE_PUSH_FILE"], f"{newer}/profile-push.bin")
+                self.assertEqual(im._control_path(), f"{newer}/store-control.txt")
+                self.assertEqual(im._push_path(), f"{newer}/profile-push.bin")
+                self.assertEqual(im._store_dir(), f"{tmp}/ps")
+
+                with self.assertRaises(im.Refused) as ctx:
+                    im.store_file()
+                self.assertIn("This PC", str(ctx.exception))
+                self.assertIn("Orbit", str(ctx.exception))
+                self.assertIn("Our servers", str(ctx.exception))
+            finally:
+                im.STAGING = old_staging
+                im.STORE_DIR = old_store
+                im._INITIAL_STORE_DIR = old_init_store
+                im.CONTROL = old_ctrl
+                im.PUSH = old_push
