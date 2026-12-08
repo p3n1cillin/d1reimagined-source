@@ -2952,6 +2952,19 @@ fn run_command(cmd: Command) -> anyhow::Result<String> {
     Ok(what)
 }
 
+// Mirror d1_oracle::inventory element offsets (d1-responder deliberately avoids depending on d1-oracle).
+const OFF_PROGRESS_POINTS: usize = 0x38;
+const OFF_PROGRESSION_ORDINAL: usize = 0x44;
+const EMPTY_INDEX: u16 = 0xFFFF;
+
+fn set_element_subclass_xp(el: &mut [u8], n: u32) -> anyhow::Result<u16> {
+    anyhow::ensure!(el.len() >= OFF_PROGRESSION_ORDINAL + 2, "short element");
+    let index = u16::from_le_bytes(el[OFF_PROGRESSION_ORDINAL..OFF_PROGRESSION_ORDINAL + 2].try_into().unwrap());
+    anyhow::ensure!(index != EMPTY_INDEX, "the subclass item has no progression index");
+    el[OFF_PROGRESS_POINTS..OFF_PROGRESS_POINTS + 4].copy_from_slice(&n.to_le_bytes());
+    Ok(index)
+}
+
 /// `subclass-xp N`: the equipped subclass item's progression (element +0x38, struct 0x8080176B
 /// {u32 progress, u32 daily, u32 weekly, u16 index @+0x44}) set to N, and the item pushed with the
 /// profile. The item's progression index must already be set (0xFFFF is refused).
@@ -2967,8 +2980,8 @@ fn set_subclass_xp(n: u32) -> anyhow::Result<String> {
         Some(o) => o,
         None => crate::vendor::decode_object(&oracle, "0x80801743", &payload, "subclass-xp")?,
     };
-    // equipped[0], the subclass, in the profile's equipped array (+0x2B80, 8-byte entries)
-    let at = 0x2B80;
+    // equipped[0], the subclass, in the profile's equipped array
+    let at = crate::progression::layout::EQUIPPED;
     anyhow::ensure!(obj.len() >= at + 8, "short profile");
     let instance = u64::from_le_bytes(obj[at..at + 8].try_into().unwrap());
     anyhow::ensure!(instance != 0, "no subclass equipped");
@@ -2978,10 +2991,7 @@ fn set_subclass_xp(n: u32) -> anyhow::Result<String> {
     }
     .ok_or_else(|| anyhow::anyhow!("subclass {instance:#x} has no stored element"))?;
     let mut el = crate::vendor::decode_object(&oracle, "0x80801732", &element, "subclass-xp-el")?;
-    anyhow::ensure!(el.len() >= 0x46, "short element");
-    let index = u16::from_le_bytes(el[0x44..0x46].try_into().unwrap());
-    anyhow::ensure!(index != 0xFFFF, "the subclass item has no progression index");
-    el[0x38..0x3C].copy_from_slice(&n.to_le_bytes());
+    let index = set_element_subclass_xp(&mut el, n)?;
     let (new_element, _) = crate::vendor::encode(&oracle, "0x80801732", &el, &crate::vendor::unique_name("subclass-xp"))?;
     {
         let mut s = m.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
@@ -4097,6 +4107,27 @@ mod tests {
         assert!(parse_command("give 0x1cba8a98 0").is_err());
         assert_eq!(parse_command("give 5 9999").unwrap(), Command::Give(5, 9999));
         assert!(parse_command("give 5 10000").is_err());
+    }
+
+    #[test]
+    fn set_element_subclass_xp_edits_points_when_ordinal_is_set() {
+        let mut el = vec![0xAAu8; 0x50];
+        el[OFF_PROGRESSION_ORDINAL..OFF_PROGRESSION_ORDINAL + 2].copy_from_slice(&0x0042u16.to_le_bytes());
+        let before = el.clone();
+        let index = set_element_subclass_xp(&mut el, 5000).unwrap();
+        assert_eq!(index, 0x0042);
+        assert_eq!(&el[OFF_PROGRESS_POINTS..OFF_PROGRESS_POINTS + 4], &5000u32.to_le_bytes());
+        assert_eq!(&el[..OFF_PROGRESS_POINTS], &before[..OFF_PROGRESS_POINTS]);
+        assert_eq!(&el[OFF_PROGRESS_POINTS + 4..], &before[OFF_PROGRESS_POINTS + 4..]);
+
+        let mut none = vec![0xBBu8; 0x50];
+        none[OFF_PROGRESSION_ORDINAL..OFF_PROGRESSION_ORDINAL + 2].copy_from_slice(&EMPTY_INDEX.to_le_bytes());
+        let none_before = none.clone();
+        assert!(set_element_subclass_xp(&mut none, 100).is_err());
+        assert_eq!(none, none_before);
+
+        let mut short = vec![0u8; 0x45];
+        assert!(set_element_subclass_xp(&mut short, 1).is_err());
     }
 
     /// Stream O: `ps4/profiles/full-game.env`'s `[server]` knobs (#320) through the responder's
