@@ -293,6 +293,16 @@ class AgrRunStopsAtOnce(unittest.TestCase):
                 self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
                 self.assertIn('REFUSED: ' + text, r.stdout)
 
+    def test_normal_close_after_window_stops_wait_cleanly_without_refusal(self):
+        line = 'exited 2026-12-08T16:37:49.0000000Z pid=5 after=349s code=0 hex=0x00000000 window=yes meaning=closed normally'
+        for hosted in (False, True):
+            with self.subTest(hosted=hosted):
+                r = self.run_with(None, hosted, exit_line=line)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+                self.assertNotIn('REFUSED:', r.stdout)
+                self.assertNotIn('continued', r.stdout)
+                self.assertIsNone(r.refused_file)
+
     def test_only_the_started_line_changes_nothing(self):
         r = self.run_with(None, False)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
