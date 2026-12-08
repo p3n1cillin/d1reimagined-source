@@ -13,6 +13,7 @@ REPO = Path(__file__).resolve().parents[1]
 PATHS = REPO / 'tools' / 'ps4_setup' / 'D1Paths.ps1'
 AGR = REPO / 'tools' / 'ps4_setup' / 'd1-agr-run.ps1'
 SESSION = REPO / 'tools' / 'launcher' / 'Start-D1Session.ps1'
+BOOT = REPO / 'tools' / 'ps4_setup' / 'Start-D1ContainedBoot.ps1'
 PWSH = shutil.which('pwsh')
 
 
@@ -92,6 +93,12 @@ class ChildArgumentsAreQuoted(unittest.TestCase):
         text = SESSION.read_text(encoding='utf-8')
         self.assertIn('ConvertTo-D1ProcessArg $_', text)
         self.assertNotIn('no 8.3 short name', text)
+
+    def test_contained_boot(self):
+        # The responder's certificate paths are under the run folder, which can have a blank; the relay's words share the helper.
+        text = BOOT.read_text(encoding='utf-8')
+        self.assertRegex(text, r"\$cert = @\('--cert', \(ConvertTo-D1ProcessArg \(Join-Path \$out 'tls\.crt'\)\), '--key', \(ConvertTo-D1ProcessArg \(Join-Path \$out 'tls\.key'\)\)\)")
+        self.assertIn('function Format-RelayArg([string]$v) { ConvertTo-D1ProcessArg $v }', text)
 
 
 if __name__ == '__main__':
