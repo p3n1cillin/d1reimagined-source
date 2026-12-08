@@ -1,10 +1,11 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 # D1Paths.ps1 - the PowerShell twin of d1paths.py: where the local D1 lab files live.
-# Resolution (first match wins): environment variable (D1_ROOT, D1_TOOLS, ...), then the same name
-# lowercase without D1_ ("root", "tools", ...) in %APPDATA%\d1reimagined\paths.json (Windows) or
-# ${XDG_CONFIG_HOME:-~/.config}/d1reimagined/paths.json (D1_PATHS_CONFIG overrides), then the
-# default below. Nothing is resolved until asked, so a script whose parameters are all given never
-# needs D1_ROOT.
+# Resolution (first match wins): environment variable (D1_ROOT, D1_TOOLS, ...), then for a
+# packaged tester release (RELEASE.txt beside Destiny.exe) the release's own bundled bin\shadPS4
+# and bin\servers, then the same name lowercase without D1_ ("root", "tools", ...) in
+# %APPDATA%\d1reimagined\paths.json (Windows) or ${XDG_CONFIG_HOME:-~/.config}/d1reimagined/paths.json
+# (D1_PATHS_CONFIG overrides), then the default below. Nothing is resolved until asked, so a script
+# whose parameters are all given never needs D1_ROOT.
 #
 #   Root         D1_ROOT         required unless every location used is set directly
 #   Tools        D1_TOOLS        Root\tools
@@ -74,6 +75,23 @@ function Resolve-D1Path {
     $envName = 'D1_' + $entry.Key.ToUpperInvariant()
     $value = [Environment]::GetEnvironmentVariable($envName)
     if ($value) { return [pscustomobject]@{ Name = $Name; Variable = $envName; Source = 'env'; Path = (ConvertTo-D1CleanPath $value) } }
+    # A packaged tester release (RELEASE.txt beside Destiny.exe) carries its own bundled emulator and servers;
+    # prefer them over stale paths recorded in paths.json by an earlier release.
+    if (Test-D1Release) {
+        if ($Name -eq 'ShadPS4') {
+            $cand = Join-Path $script:D1RepoRoot 'bin\shadPS4'
+            $exe = if (($PSVersionTable.PSEdition -eq 'Desktop') -or $IsWindows) { 'shadPS4.exe' } else { 'shadPS4' }
+            if (Test-Path -LiteralPath (Join-Path $cand $exe) -PathType Leaf) {
+                return [pscustomobject]@{ Name = $Name; Variable = $envName; Source = 'release'; Path = $cand }
+            }
+        }
+        if ($Name -eq 'ServerBin') {
+            $cand = Join-Path $script:D1RepoRoot 'bin\servers'
+            if (Test-Path -LiteralPath $cand -PathType Container) {
+                return [pscustomobject]@{ Name = $Name; Variable = $envName; Source = 'release'; Path = $cand }
+            }
+        }
+    }
     $file = Get-D1PathConfigFile
     if (Test-Path -LiteralPath $file -PathType Leaf) {
         try { $config = Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -ErrorAction Stop }
