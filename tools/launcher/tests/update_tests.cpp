@@ -1,0 +1,290 @@
+// SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+//
+// Unit tests for the launcher's auto-updater: version parsing and comparison, allowed URLs, GitHub latest-release JSON,
+// SHA256SUMS.txt parsing and real file hashing, archive path rules, swap planning, filesystem swap and rollback, stale
+// .update cleanup, and restart argument handling.
+#include <windows.h>
+
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
+#include <string>
+#include <vector>
+
+#include "update.h"
+#include "update_win.h"
+
+namespace fs = std::filesystem;
+namespace {
+
+int failures = 0;
+void expect(bool ok, const char* what, int line) {
+    if (!ok) {
+        std::fprintf(stderr, "FAIL line %d: %s\n", line, what);
+        ++failures;
+    }
+}
+#define EXPECT(cond) expect((cond), #cond, __LINE__)
+
+void put(const fs::path& p, const std::string& bytes) {
+    fs::create_directories(p.parent_path());
+    std::ofstream out(p, std::ios::binary | std::ios::trunc);
+    out.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+}
+std::string slurp(const fs::path& p) {
+    std::ifstream in(p, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in), {});
+}
+bool has(const std::string& text, const std::string& needle) { return text.find(needle) != std::string::npos; }
+
+void testVersions() {
+    using namespace d1l;
+    Version v{};
+    EXPECT(parseVersion("0.1.7", v) && v.major == 0 && v.minor == 1 && v.patch == 7);
+    EXPECT(parseVersion("12.345.6789", v) && versionText(v) == "12.345.6789");
+    EXPECT(!parseVersion("", v) && !parseVersion("0.1", v) && !parseVersion("0.1.7.1", v));
+    EXPECT(!parseVersion("0.1.7-beta", v) && !parseVersion("v0.1.7", v) && !parseVersion("1000000000.0.0", v));
+
+    EXPECT(parseReleaseTag("v0.1.8", v) && versionText(v) == "0.1.8");
+    EXPECT(!parseReleaseTag("0.1.8", v) && !parseReleaseTag("v0.1.8-TESTPIN", v) && !parseReleaseTag("v", v));
+
+    EXPECT(compareVersions({0, 1, 7}, {0, 1, 8}) < 0);
+    EXPECT(compareVersions({0, 1, 8}, {0, 1, 8}) == 0);
+    EXPECT(compareVersions({0, 2, 0}, {0, 1, 9}) > 0);
+    EXPECT(compareVersions({1, 0, 0}, {0, 99, 99}) > 0);
+    EXPECT(isNewer({0, 1, 8}, {0, 1, 7}) && !isNewer({0, 1, 7}, {0, 1, 7}) && !isNewer({0, 1, 6}, {0, 1, 7}));
+
+    EXPECT(releaseVersionText("D1 Reimagined tester release 0.1.7  \r\nSource commit: abc\r\n") == "0.1.7");
+    EXPECT(releaseVersionText("nothing here").empty());
+    EXPECT(installedVersion("D1 Reimagined tester release 0.1.7\nSource commit: abc\n", v) && versionText(v) == "0.1.7");
+    EXPECT(!installedVersion("D1 Reimagined tester release 0.1.7-TESTPIN\n", v));
+    EXPECT(!installedVersion("developer checkout", v));
+}
+
+void testUrlsAndReleaseJson() {
+    using namespace d1l;
+    EXPECT(urlAllowed("https://api.github.com/repos/p3n1cillin/d1reimagined-source/releases/latest"));
+    EXPECT(urlAllowed("HTTPS://objects.githubusercontent.com/file.zip"));
+    EXPECT(urlAllowed("http://127.0.0.1:8080/latest.json"));
+    EXPECT(urlAllowed("http://localhost/release.zip"));
+    EXPECT(!urlAllowed("http://example.com/release.zip"));
+    EXPECT(!urlAllowed("https://user@github.com/release.zip"));
+    EXPECT(!urlAllowed("https://github.com\\evil/release.zip"));
+    EXPECT(!urlAllowed("http://127.0.0.1:badport/a"));
+    EXPECT(!urlAllowed("https://git hub.com/a"));
+    EXPECT(!urlAllowed("ftp://github.com/a"));
+
+    const std::string good =
+        "{"
+        "\"tag_name\":\"v0.1.8\","
+        "\"draft\":false,"
+        "\"prerelease\":false,"
+        "\"assets\":["
+        "{\"name\":\"D1Reimagined-tester-0.1.8.zip\",\"size\":12345,\"browser_download_url\":\"https://github.com/a/D1Reimagined-tester-0.1.8.zip\"},"
+        "{\"name\":\"SHA256SUMS.txt\",\"size\":128,\"browser_download_url\":\"https://github.com/a/SHA256SUMS.txt\"}"
+        "]"
+        "}";
+    ReleaseInfo info;
+    std::string why;
+    EXPECT(parseLatestRelease(good, info, why) && why.empty());
+    EXPECT(info.tag == "v0.1.8" && versionText(info.version) == "0.1.8");
+    EXPECT(info.zipName == "D1Reimagined-tester-0.1.8.zip" && info.zipSize == 12345);
+    EXPECT(info.zipUrl == "https://github.com/a/D1Reimagined-tester-0.1.8.zip");
+    EXPECT(info.sumsUrl == "https://github.com/a/SHA256SUMS.txt");
+
+    EXPECT(!parseLatestRelease("not json", info, why) && !why.empty());
+    EXPECT(!parseLatestRelease("{\"draft\":true,\"tag_name\":\"v0.1.8\"}", info, why) && has(why, "draft"));
+    EXPECT(!parseLatestRelease("{\"prerelease\":true,\"tag_name\":\"v0.1.8\"}", info, why) && has(why, "pre-release"));
+    EXPECT(!parseLatestRelease("{\"tag_name\":\"v0.1.8-rc1\"}", info, why));
+    EXPECT(!parseLatestRelease("{\"tag_name\":\"v0.1.8\",\"assets\":[{\"name\":\"SHA256SUMS.txt\",\"browser_download_url\":\"https://x/s\"}]}", info, why));
+    EXPECT(!parseLatestRelease("{\"tag_name\":\"v0.1.8\",\"assets\":[{\"name\":\"D1Reimagined-tester-0.1.7.zip\",\"browser_download_url\":\"https://x/z\"},{\"name\":\"SHA256SUMS.txt\",\"browser_download_url\":\"https://x/s\"}]}", info, why));
+    EXPECT(!parseLatestRelease("{\"tag_name\":\"v0.1.8\",\"assets\":[{\"name\":\"D1Reimagined-tester-0.1.8.zip\",\"browser_download_url\":\"https://x/z1\"},{\"name\":\"D1Reimagined-tester-0.1.8.zip\",\"browser_download_url\":\"https://x/z2\"},{\"name\":\"SHA256SUMS.txt\",\"browser_download_url\":\"https://x/s\"}]}", info, why));
+    EXPECT(!parseLatestRelease("{\"tag_name\":\"v0.1.8\",\"assets\":[{\"name\":\"D1Reimagined-tester-0.1.8.zip\",\"browser_download_url\":\"https://x/z\"}]}", info, why));
+    EXPECT(!parseLatestRelease("{\"tag_name\":\"v0.1.8\",\"assets\":[{\"name\":\"D1Reimagined-tester-0.1.8.zip\",\"browser_download_url\":\"https://x/z\"},{\"name\":\"SHA256SUMS.txt\",\"browser_download_url\":\"https://x/s1\"},{\"name\":\"SHA256SUMS.txt\",\"browser_download_url\":\"https://x/s2\"}]}", info, why));
+    EXPECT(!parseLatestRelease("{\"tag_name\":\"v0.1.8\",\"assets\":[{\"name\":\"D1Reimagined-tester-0.1.8.zip\",\"browser_download_url\":\"http://evil.invalid/z\"},{\"name\":\"SHA256SUMS.txt\",\"browser_download_url\":\"https://x/s\"}]}", info, why));
+    EXPECT(!parseLatestRelease("{\"tag_name\":\"v0.1.8\",\"assets\":[{\"name\":\"D1Reimagined-tester-0.1.8.zip\",\"size\":999999999999,\"browser_download_url\":\"https://x/z\"},{\"name\":\"SHA256SUMS.txt\",\"browser_download_url\":\"https://x/s\"}]}", info, why));
+}
+
+void testChecksums(const fs::path& dir) {
+    using namespace d1l;
+    const std::string hA = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    const std::string hB = "FEDCBA9876543210FEDCBA9876543210FEDCBA9876543210FEDCBA9876543210";
+    std::string hex;
+    EXPECT(findSha256(hA + "  other.txt\r\n" + hB + " *D1Reimagined-tester-0.1.8.zip\r\n", "D1Reimagined-tester-0.1.8.zip", hex));
+    EXPECT(hex == lowerAscii(hB));
+    EXPECT(findSha256(hA + "  a.zip\n" + hA + " *a.zip\n", "a.zip", hex) && hex == hA);
+    EXPECT(!findSha256(hA + "  a.zip\n" + hB + "  a.zip\n", "a.zip", hex));
+    EXPECT(!findSha256(hA + "  other.zip\n", "a.zip", hex));
+    EXPECT(!findSha256("short  a.zip\n", "a.zip", hex));
+
+    const fs::path emptyFile = dir / "empty.bin";
+    const fs::path abcFile = dir / "abc.bin";
+    put(emptyFile, "");
+    put(abcFile, "abc");
+    std::string actual;
+    EXPECT(d1_update::sha256File(emptyFile.wstring(), actual));
+    EXPECT(actual == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    EXPECT(d1_update::sha256File(abcFile.wstring(), actual));
+    EXPECT(actual == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    EXPECT(!d1_update::sha256File((dir / "missing.bin").wstring(), actual));
+}
+
+void testArchivePathsAndPlan() {
+    using namespace d1l;
+    std::string norm, why;
+    EXPECT(checkRelPath("Destiny.exe", norm, why) && norm == "Destiny.exe");
+    EXPECT(checkRelPath("bin\\servers\\d1-relay.exe", norm, why) && norm == "bin/servers/d1-relay.exe");
+    EXPECT(checkRelPath("bin/shadPS4/shadPS4.exe", norm, why) && norm == "bin/shadPS4/shadPS4.exe");
+
+    for (const char* bad : {
+             "", "/Destiny.exe", "\\Destiny.exe", "../x", "a/../b", "./Destiny.exe", "a//b",
+             "C:Destiny.exe", "Destiny.exe:stream", "bad<name", "bad|name", "bad ", "bad.",
+             ".update/foo", ".UPDATE/foo", "bin/shadPS4/user/file.txt", "bin/shadPS4/USER/save",
+             "config.json", "sub/CONFIG.JSON", "paths.json", "launcher.env", "sub/Tester-Key.txt",
+         }) {
+        EXPECT(!checkRelPath(bad, norm, why));
+    }
+
+    EXPECT(checkArchiveListing("./\n./Destiny.exe\r\n./bin/\r\n./bin/pwsh/pwsh.exe\r\n", why));
+    EXPECT(!checkArchiveListing("Destiny.exe\nbin/shadPS4/user/config.json\n", why));
+    EXPECT(!checkArchiveListing("Destiny.exe\n../escape.exe\n", why));
+
+    const auto rootHasFiles = [](const std::string& rel) {
+        return rel == "Destiny.exe" ? ExistsIn::File : ExistsIn::No;
+    };
+    const SwapPlan plan = planSwap({"Destiny.exe", "new.dll"}, rootHasFiles);
+    EXPECT(plan.ok && plan.moves.size() == 3);
+    EXPECT(plan.moves[0].kind == MoveKind::RootToBackup && plan.moves[0].rel == "Destiny.exe");
+    EXPECT(plan.moves[1].kind == MoveKind::UnpackedToRoot && plan.moves[1].rel == "Destiny.exe");
+    EXPECT(plan.moves[2].kind == MoveKind::UnpackedToRoot && plan.moves[2].rel == "new.dll");
+
+    const auto undo2 = rollbackMoves(plan, 2);
+    EXPECT(undo2.size() == 2);
+    EXPECT(undo2[0].kind == MoveKind::RootToUnpacked && undo2[0].rel == "Destiny.exe");
+    EXPECT(undo2[1].kind == MoveKind::BackupToRoot && undo2[1].rel == "Destiny.exe");
+
+    EXPECT(!planSwap({}, rootHasFiles).ok);
+    EXPECT(!planSwap({"Destiny.exe", "destiny.exe"}, rootHasFiles).ok);
+    EXPECT(!planSwap({"bin/servers"}, [](const std::string& rel) {
+        return rel == "bin/servers" ? ExistsIn::Folder : ExistsIn::No;
+    }).ok);
+    EXPECT(!planSwap({"bin/shadPS4/user/x.txt"}, rootHasFiles).ok);
+}
+
+void testFilesystemSwapAndCleanup(const fs::path& base) {
+    using namespace d1l;
+    using namespace d1_update;
+
+    // 1. Clean swap, backup, undoSwap, listFiles.
+    const fs::path install = base / "swap-ok";
+    const fs::path unpacked = install / ".update" / "0.1.8" / "unpacked";
+    const fs::path backup = install / ".update" / "backup-0.1.7";
+    put(install / "Destiny.exe", "old-exe");
+    put(install / "bin" / "keep.txt", "keep-me");
+    put(install / "user-config.txt", "user-kept");
+    put(unpacked / "Destiny.exe", "new-exe");
+    put(unpacked / "RELEASE.txt", "D1 Reimagined tester release 0.1.8\n");
+
+    std::vector<std::string> rels;
+    std::string why;
+    EXPECT(listFiles(unpacked.wstring(), rels, why));
+    EXPECT(rels.size() == 2 && rels[0] == "Destiny.exe" && rels[1] == "RELEASE.txt");
+    EXPECT(existsIn(install.wstring(), "Destiny.exe") == ExistsIn::File);
+    EXPECT(existsIn(install.wstring(), "bin") == ExistsIn::Folder);
+    EXPECT(existsIn(install.wstring(), "missing") == ExistsIn::No);
+
+    const SwapPlan plan = planSwap(rels, [&](const std::string& rel) { return existsIn(install.wstring(), rel); });
+    EXPECT(plan.ok);
+    bool rolledBack = false;
+    EXPECT(applySwap(install.wstring(), unpacked.wstring(), backup.wstring(), plan, why, rolledBack) && rolledBack);
+    EXPECT(slurp(install / "Destiny.exe") == "new-exe");
+    EXPECT(slurp(install / "RELEASE.txt") == "D1 Reimagined tester release 0.1.8\n");
+    EXPECT(slurp(install / "bin" / "keep.txt") == "keep-me");
+    EXPECT(slurp(backup / "Destiny.exe") == "old-exe");
+    EXPECT(undoSwap(install.wstring(), unpacked.wstring(), backup.wstring(), plan, why));
+    EXPECT(slurp(install / "Destiny.exe") == "old-exe");
+    EXPECT(!fs::exists(install / "RELEASE.txt"));
+    EXPECT(slurp(unpacked / "Destiny.exe") == "new-exe");
+
+    // 2. Rollback when a target file is locked (exclusive handle held).
+    const fs::path lockedRoot = base / "swap-locked";
+    const fs::path lockedUnpacked = lockedRoot / ".update" / "0.1.8" / "unpacked";
+    const fs::path lockedBackup = lockedRoot / ".update" / "backup-0.1.7";
+    put(lockedRoot / "a.txt", "old-a");
+    put(lockedRoot / "b.txt", "old-b");
+    put(lockedUnpacked / "a.txt", "new-a");
+    put(lockedUnpacked / "b.txt", "new-b");
+    HANDLE lockH = CreateFileW((lockedRoot / "b.txt").wstring().c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, 0, nullptr);
+    EXPECT(lockH != INVALID_HANDLE_VALUE);
+    const SwapPlan lockPlan = planSwap({"a.txt", "b.txt"}, [&](const std::string& rel) { return existsIn(lockedRoot.wstring(), rel); });
+    EXPECT(lockPlan.ok);
+    rolledBack = false;
+    EXPECT(!applySwap(lockedRoot.wstring(), lockedUnpacked.wstring(), lockedBackup.wstring(), lockPlan, why, rolledBack));
+    EXPECT(rolledBack);
+    CloseHandle(lockH);
+    EXPECT(slurp(lockedRoot / "a.txt") == "old-a");
+    EXPECT(slurp(lockedRoot / "b.txt") == "old-b");
+    EXPECT(slurp(lockedUnpacked / "a.txt") == "new-a");
+    EXPECT(slurp(lockedUnpacked / "b.txt") == "new-b");
+
+    // 3. Stale folder detection and cleanup + ROLLBACK-FAILED.txt protection.
+    EXPECT(isStaleUpdateFolder("0.1.6", {0, 1, 7}));
+    EXPECT(isStaleUpdateFolder("0.1.7", {0, 1, 7}));
+    EXPECT(isStaleUpdateFolder("backup-0.1.7", {0, 1, 7}));
+    EXPECT(!isStaleUpdateFolder("0.1.8", {0, 1, 7}));
+    EXPECT(!isStaleUpdateFolder("backup-0.1.8", {0, 1, 7}));
+    EXPECT(!isStaleUpdateFolder("notes", {0, 1, 7}));
+
+    const fs::path cleanRoot = base / "cleanup";
+    put(cleanRoot / ".update" / "0.1.7" / "x.txt", "old");
+    put(cleanRoot / ".update" / "backup-0.1.6" / "y.txt", "old");
+    put(cleanRoot / ".update" / "0.1.8" / "z.txt", "future");
+    removeStaleFolders(cleanRoot.wstring(), {0, 1, 7}, nullptr);
+    EXPECT(!fs::exists(cleanRoot / ".update" / "0.1.7"));
+    EXPECT(!fs::exists(cleanRoot / ".update" / "backup-0.1.6"));
+    EXPECT(fs::exists(cleanRoot / ".update" / "0.1.8" / "z.txt"));
+
+    put(cleanRoot / ".update" / "ROLLBACK-FAILED.txt", "keep");
+    removeStaleFolders(cleanRoot.wstring(), {0, 1, 9}, nullptr);
+    EXPECT(fs::exists(cleanRoot / ".update" / "0.1.8" / "z.txt"));
+    removeAfterUpdate(cleanRoot.wstring(), nullptr);
+    EXPECT(fs::exists(cleanRoot / ".update" / "ROLLBACK-FAILED.txt"));
+    fs::remove(cleanRoot / ".update" / "ROLLBACK-FAILED.txt");
+    removeAfterUpdate(cleanRoot.wstring(), nullptr);
+    EXPECT(!fs::exists(cleanRoot / ".update"));
+}
+
+void testRestartArgs() {
+    using namespace d1l;
+    const std::vector<std::string> next = restartArgs({"--orbit", "--updated-from", "0.1.6", "--other"}, {0, 1, 7});
+    EXPECT(next == std::vector<std::string>({"--orbit", "--other", "--updated-from", "0.1.7"}));
+    Version old{};
+    EXPECT(updatedFromArg(next, old) && versionText(old) == "0.1.7");
+    EXPECT(!updatedFromArg({"--orbit"}, old));
+    EXPECT(!updatedFromArg({"--updated-from", "bad"}, old));
+}
+
+}  // namespace
+
+int main() {
+    const fs::path temp = fs::temp_directory_path() / "d1launcher-test-update";
+    fs::remove_all(temp);
+    fs::create_directories(temp);
+
+    testVersions();
+    testUrlsAndReleaseJson();
+    testChecksums(temp);
+    testArchivePathsAndPlan();
+    testFilesystemSwapAndCleanup(temp);
+    testRestartArgs();
+
+    fs::remove_all(temp);
+    if (failures) {
+        std::fprintf(stderr, "%d failure(s)\n", failures);
+        return 1;
+    }
+    std::printf("ok\n");
+    return 0;
+}

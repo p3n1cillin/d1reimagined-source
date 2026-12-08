@@ -125,7 +125,7 @@ std::string safeLaunchArgs(const std::vector<std::string>& args) {
         } else if (a == "--snapshot" || a == "--report") {
             add(a + " <path>");
             if (i + 1 < args.size()) ++i;
-        } else if (a == "--size" || a == "--scale") {
+        } else if (a == "--size" || a == "--scale" || a == "--updated-from") {
             std::string v = i + 1 < args.size() ? args[i + 1] : std::string();
             const bool plain = !v.empty() && v.size() <= 32 && std::all_of(v.begin(), v.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)) || c == 'x' || c == ',' || c == '.'; });
             add(a + " " + (plain ? v : std::string("(other)")));
