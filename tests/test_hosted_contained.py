@@ -337,9 +337,11 @@ class BootBase(Base):
         self.status = self.tmp / 'status.txt'
         self.relay_env = self.tmp / 'relay-env.txt'
 
-    def boot(self, emu, relay_mode='ready', hosted=True, line='1', life=3000, listen='', line_seconds=4, extra_env=None, session='orbit', extra_args=()):
+    def boot(self, emu, relay_mode='ready', hosted=True, line='1', life=3000, listen='', line_seconds=4, extra_env=None, session='orbit', extra_args=(), mark_of_the_web=False):
         shutil.copy(emu, self.lay.emu / 'shadPS4.exe')
         exe = self.lay.emu / 'shadPS4.exe'
+        if mark_of_the_web and WINDOWS:
+            Path(f'{exe}:Zone.Identifier').write_text('[ZoneTransfer]\r\nZoneId=3\r\n', encoding='ascii')
         env = self.lay.env()
         env.update(BOOT_SCRIPT=str(BOOT), FAKE_CALLS=str(self.calls), FAKE_ARGS=str(self.args_file), FAKE_MODE=relay_mode,
                    FAKE_EMU_SEEN=str(self.seen), FAKE_EMU_LINE=line, FAKE_EMU_LIFE_MS=str(life), FAKE_LISTEN=listen,
@@ -412,6 +414,20 @@ class ContainedBoot(BootBase):
         self.assertEqual(r.returncode, 0, out)
         self.assertEqual(self.status.read_text().strip(), 'ready')
         self.assertNotIn('manifest', out.lower().replace('manifest.json', ''))
+
+    def test_emulator_with_mark_of_the_web_starts_without_shell_execute(self):
+        # Downloaded zips can carry Zone.Identifier; launching directly clears it and avoids SmartScreen hangs.
+        try:
+            probe = self.tmp / 'ads-probe.txt'
+            probe.write_text('ok', encoding='ascii')
+            Path(f'{probe}:Zone.Identifier').write_text('[ZoneTransfer]\r\nZoneId=3\r\n', encoding='ascii')
+        except OSError:
+            self.skipTest('NTFS alternate data streams unavailable on temp drive')
+        r, out = self.boot(self.emu_capable, mark_of_the_web=True)
+        self.assertEqual(r.returncode, 0, out)
+        self.assertTrue(self.seen.exists(), 'the emulator never started')
+        self.assertIn('emulator started', (self.out / 'boot-progress.log').read_text())
+        self.assertFalse(Path(f"{self.lay.emu / 'shadPS4.exe'}:Zone.Identifier").exists())
 
     def test_the_whole_dry_run_is_ready_without_prepared_game_data_and_local_mode_still_asks_for_it(self):
         self.lay.manifest.unlink()
@@ -539,9 +555,10 @@ class BootProgressStatic(unittest.TestCase):
         at = text.index('function Write-D1BootProgress')
         helper = text[at:at + 300]
         self.assertIn('catch', helper)
-        launch = text.index('$emu = Start-Process')
+        launch = text.index('$emu = [Diagnostics.Process]::Start($emuPsi)')
         for step in ('reachability probe start', 'reachability probe done', 'add-type win done', 'add-type forms done',
-                     'emulator config start', 'emulator users done', 'emulator home done', "'emulator start'"):
+                     'emulator config start', 'emulator users done', 'emulator home done', "'emulator start'",
+                     '$emuPsi.UseShellExecute = $false', 'Unblock-File -LiteralPath $exe'):
             self.assertIn(step, text[:launch], step)
         self.assertIn("'emulator start failed'", text)
         self.assertIn('ConnectAsync($target, 443).Wait(5000)', text)
@@ -680,11 +697,11 @@ class Structure(unittest.TestCase):
     def test_the_boot_takes_the_address_out_of_the_environment_first(self):
         text = BOOT.read_text(encoding='utf-8')
         self.assertLess(text.index('Remove-Item -Path env:D1_LAUNCHER_RELAY_URL'), text.index('$relayRun = Start-D1Relay'))
-        self.assertLess(text.index('Remove-Item -Path env:D1_LAUNCHER_RELAY_URL'), text.index('$emu = Start-Process'))
+        self.assertLess(text.index('Remove-Item -Path env:D1_LAUNCHER_RELAY_URL'), text.index('$emu = [Diagnostics.Process]::Start($emuPsi)'))
 
     def test_the_emulator_is_never_started_without_the_block_or_the_line(self):
         text = BOOT.read_text(encoding='utf-8').replace('\r\n', '\n')
-        start = text.index('$emu = Start-Process')
+        start = text.index('$emu = [Diagnostics.Process]::Start($emuPsi)')
         gate = text.index('if ($Contained) {', start)
         self.assertLess(start, gate)
         self.assertLess(gate, text.index('$taps = 0;'))   # the line is confirmed before the emulator is left to its loop
@@ -815,7 +832,7 @@ class FailurePaths(unittest.TestCase):
         self.assertEqual(text.count("Write-D1Status 'ready'"), 2)
         confirmed = text.index('$receipt.containedNetworkConfirmed = $true')
         self.assertGreater(text.index("Write-D1Status 'ready'", confirmed), confirmed)
-        self.assertGreater(text.index("Write-D1Status 'ready'"), text.index('$emu = Start-Process'))
+        self.assertGreater(text.index("Write-D1Status 'ready'"), text.index('$emu = [Diagnostics.Process]::Start($emuPsi)'))
         session = SESSION.read_text(encoding='utf-8')
         self.assertIn('Exit-Session 0 420', session)   # the relay's up to 300 s, the emulator's 30 s and the start around them
 
