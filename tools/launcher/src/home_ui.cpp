@@ -24,7 +24,7 @@ struct Tile {
     Icon icon;
     d1l::Session session;
     bool isSetup;
-    bool disabled;  // The Tower in the tester release
+    bool disabled;  // The Tower in the tester release, with This PC servers
     const char* kicker;
     const char* title;
     std::string body;
@@ -38,8 +38,11 @@ std::vector<Tile> tilesFor(const HomeModel& m) {
                  "Your Guardian above Earth, with the Director open. Choose a destination, look at your gear and the Tower vendors' stock."});
     t.push_back({"Mission 1", "Ready", Icon::Flag, d1l::Session::Mission1, false, false, "STORY", "A Guardian Rises",
                  "The first mission, played by hand: the Cosmodrome, the Wall and the hangar. Parts still stop; that is what your reports are for."});
-    t.push_back({"The Tower", m.tester ? "Coming later" : "Developer", Icon::Tower, d1l::Session::Tower, false, m.tester, "SOCIAL SPACE", "The Tower",
-                 "Needs Blam Network's mission scripts and a content export, which a tester release cannot ship yet."});
+    // A tester release plays the Tower only on our servers (the hosted set); with This PC's servers it needs inputs a release cannot ship.
+    const bool towerOff = m.tester && !m.hosted;
+    t.push_back({"The Tower", towerOff ? "Coming later" : m.tester ? "Ready" : "Developer", Icon::Tower, d1l::Session::Tower, false, towerOff, "SOCIAL SPACE", "The Tower",
+                 m.tester && m.hosted ? "On our servers: a short run of Mission 1 that finishes by itself after a few minutes, then hold CONTINUE on the rewards screen to go to the Tower."
+                                      : "Needs Blam Network's mission scripts and a content export, which a tester release cannot ship yet."});
     if (m.tester) {
         std::string tag = "Not checked";
         std::string body = "Not checked yet. Open Setup to point the launcher at your game dump.";

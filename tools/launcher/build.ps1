@@ -10,12 +10,18 @@
   of the way of a lab run. Output: tools\launcher\build\<Config>\bin\Destiny.exe.
 .EXAMPLE
   pwsh tools/launcher/build.ps1 -Test
+.EXAMPLE
+  pwsh tools/launcher/build.ps1 -Version 0.1.8
+  Stamps 0.1.8 into Destiny.exe (its user-agent "D1ReimaginedLauncher/0.1.8", bug reports and log). Without -Version the
+  exe reports CMake's project version, a placeholder. tools/release/New-TesterRelease.ps1 refuses an exe stamped otherwise.
 #>
 param(
     [ValidateSet('Debug', 'RelWithDebInfo', 'Release')]
     [string]$Config = 'Release',
     # Also build and run the unit tests (ctest).
-    [switch]$Test
+    [switch]$Test,
+    # The release version to stamp into Destiny.exe (for example 0.1.8). Empty keeps CMake's project version.
+    [ValidatePattern('^([0-9]+(\.[0-9]+){1,3}([-+][0-9A-Za-z.-]+)?)?$')][string]$Version = ''
 )
 $ErrorActionPreference = 'Stop'
 (Get-Process -Id $PID).PriorityClass = 'BelowNormal'   # children inherit it
@@ -41,7 +47,7 @@ foreach ($tool in 'cmake', 'ninja') {
 }
 
 $build = Join-Path $root "build\$Config"
-& cmake -S $root -B $build -G Ninja "-DCMAKE_BUILD_TYPE=$Config" "-DD1L_BUILD_TESTS=$(if ($Test) { 'ON' } else { 'OFF' })"
+& cmake -S $root -B $build -G Ninja "-DCMAKE_BUILD_TYPE=$Config" "-DD1L_BUILD_TESTS=$(if ($Test) { 'ON' } else { 'OFF' })" "-DD1L_RELEASE_VERSION=$Version"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & cmake --build $build
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

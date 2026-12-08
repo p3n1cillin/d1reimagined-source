@@ -360,6 +360,25 @@ class SessionDryRun(unittest.TestCase):
         # a dry run makes no install id
         self.assertFalse((self.appdata / 'd1reimagined' / 'install-id.txt').exists())
 
+    def test_the_tower_on_hosted_servers_takes_missions_path_with_relay_session_tower(self):
+        self.key()
+        out_h = self.dry('tower', 'D1_SERVERS=hosted\nD1_RELAY_URL=wss://relay.example/ws\n')
+        out = out_h.stdout + out_h.stderr
+        self.assertEqual(out_h.returncode, 0, out)
+        self.assertIn('session mission1', out)
+        self.assertIn('d1-agr-run.ps1', out)
+        self.assertIn('-Hosted', out)
+        self.assertIn('-RelaySession tower', out)
+        self.assertIn('--session tower', out)
+        self.assertNotIn('d1-full-game.ps1', out)
+        self.assertNotIn('relay.example', out)
+        self.assertNotIn(SECRET, out)
+        # This PC servers: the Tower keeps the full-game path
+        local = self.dry('tower', 'D1_SERVERS=local\n')
+        self.assertIn('d1-full-game.ps1', local.stdout + local.stderr)
+        self.assertNotIn('session mission1', local.stdout + local.stderr)
+        self.assertNotIn('-RelaySession', local.stdout + local.stderr)
+
     def test_the_hand_played_session_starts_the_relay_through_its_own_scripts(self):
         self.key()
         r = self.dry('mission1', 'D1_SERVERS=hosted\nD1_RELAY_URL=wss://relay.example/ws\n')

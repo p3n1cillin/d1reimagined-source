@@ -17,6 +17,8 @@
   file is refused. The pinned zip is exempt from the name, folder and size rules; everything else is not.
   It builds nothing, never touches the network and never uploads. It refuses a dirty tracked tree, a missing
   binary, and anything game-shaped (packages, eboot, captures, config.json, keys, files over -MaxFileMB).
+  -LauncherExe must carry the release version: the exe holds the text "D1L-VERSION=<version>" (stamped by
+  tools/launcher/build.ps1 -Version <version>); an exe built without it or with another version is refused.
   -DryRun lists what would go in and writes nothing.
 .EXAMPLE
   pwsh tools/release/New-TesterRelease.ps1 -Version 0.1.0 -LauncherExe <Destiny.exe> -EmulatorDir <fork build folder> `
@@ -89,6 +91,13 @@ if ($dirty) { Fail "the tracked tree has uncommitted changes; commit or stash th
 $binaries = [ordered]@{ 'Destiny.exe' = $LauncherExe; 'bin/shadPS4/shadPS4.exe' = (Join-Path $EmulatorDir 'shadPS4.exe') }
 foreach ($n in $ServerExes) { $binaries["bin/servers/$n"] = Join-Path $ServerDir $n }
 foreach ($k in $binaries.Keys) { if (-not (Test-Path -LiteralPath $binaries[$k] -PathType Leaf)) { Fail "missing binary for ${k}: $($binaries[$k])" } }
+
+# The launcher must report this release's version (build.ps1 -Version): its exe holds "D1L-VERSION=<version>" as a plain string.
+$launcherText = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($LauncherExe))
+$stamped = @([regex]::Matches($launcherText, 'D1L-VERSION=([!-~]*)') | ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique)
+if ($stamped -notcontains $Version) {
+    Fail "refusing -LauncherExe: it reports version $(if ($stamped) { $stamped -join ', ' } else { '(none)' }), not $Version. Build it with: pwsh tools/launcher/build.ps1 -Version $Version"
+}
 
 # The bundled PowerShell: only the pinned zip is accepted, and it must carry the binary and the licence files.
 if (-not (Test-Path -LiteralPath $PwshZip -PathType Leaf)) { Fail "missing PowerShell zip: $PwshZip" }
