@@ -1,5 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
 // SPDX-License-Identifier: GPL-2.0-or-later
+#![cfg(unix)]
+
 //! The in-stop reader, measured against a throwaway child this test spawns itself.
 //!
 //! ⛔ **These never touch the emulator.** The subject is `d1-replay __stopped-child`, a process that

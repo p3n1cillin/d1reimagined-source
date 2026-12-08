@@ -76,6 +76,36 @@ integration suites require the opt-in `private-fixtures` feature and locally
 regenerated files under `d1-eboot/tests/fixtures/`. They are excluded from default
 public checks; never call that a native verification pass.
 
+### Windows native build and tests
+
+On Windows (`x86_64-pc-windows-msvc`), run the workspace tests from the
+repository root with stable Rust and `protoc` (`winget install Google.Protobuf`):
+
+```powershell
+python tools/check.py --rust
+```
+
+When `libclang.dll` is present (for example `winget install LLVM.LLVM` or
+`LIBCLANG_PATH` pointing at LLVM's `bin` directory), `tools/check.py --rust`
+builds and tests all 17 CI workspace crates including the Unicorn-backed crates
+(`d1-oracle`, `d1-replay`, `d1-rsat`). Without `libclang`, `tools/check.py --rust`
+automatically skips those three crates and tests the remaining 14.
+
+The following functionality remains Unix/Linux-only on Windows (compiled as stubs
+or gated behind `#[cfg(unix)]`):
+
+* **`d1-live`**: live `/proc/<pid>/mem` reading, `ptrace(2)` hardware watchpoints,
+  the `mmap` fixture, `controls`, `readcontrols`, and binary integration tests
+  (`cargo test --locked -p d1-live --lib` still runs offline library tests on Windows).
+* **`d1-replay`**: `capture --snapshot-on-hit` (requires Linux `ptrace`) and
+  `tests/onhit.rs` (`/proc/<pid>/mem`); offline snapshot replay, search, preset,
+  and rederive unit tests run on Windows.
+* **`d1-harness`**: `/dev/uinput` virtual gamepad (`pad run` and `pad-dev`
+  controls), `/proc`-based process lookups and `kill(2)` signalling
+  (`procs::execute`, `RealProcs`), and Linux namespace/FIFO preflight probes
+  (`/proc/net/route`, `/proc/self/status`, `is_fifo`).
+* **`d1-relay`**: `SIGTERM` shutdown hook (`Ctrl-C` handles shutdown on Windows).
+
 ## Owned-input and native work
 
 Follow [BOOTSTRAP.md](BOOTSTRAP.md) for the input/generator order, then inspect

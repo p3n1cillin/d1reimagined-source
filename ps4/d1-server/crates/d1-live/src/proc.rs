@@ -23,11 +23,15 @@
 //!   and searched 0.01 % of memory while reporting a confident "0 hits". Filter on **Rss** from
 //!   `smaps` instead - resident pages are the ones that exist.
 
+#[cfg(unix)]
 use std::fs::File;
+#[cfg(unix)]
 use std::os::unix::fs::FileExt;
 use std::path::PathBuf;
 
-use anyhow::{anyhow, Context, Result};
+#[cfg(unix)]
+use anyhow::Context;
+use anyhow::{anyhow, Result};
 use d1_eboot::Image;
 
 use crate::symbols::Symbols;
@@ -64,6 +68,7 @@ pub fn is_dead(e: &anyhow::Error) -> bool {
 
 /// ⚠ `pgrep -x shadps4` matches **nothing** - the comm is `shadPS4:Main`. The `[s]` character class
 /// keeps the pattern from matching the shell that evaluates it. Do not "simplify" either.
+#[cfg(unix)]
 pub fn emulator_pids() -> Result<Vec<i32>> {
     let out = std::process::Command::new("pgrep")
         .args(["-f", "[s]hadps4 -p "])
@@ -75,7 +80,13 @@ pub fn emulator_pids() -> Result<Vec<i32>> {
         .collect())
 }
 
+#[cfg(not(unix))]
+pub fn emulator_pids() -> Result<Vec<i32>> {
+    Err(anyhow!("live /proc process access is Linux-only"))
+}
+
 /// Field 22 of `/proc/<pid>/stat` - makes an identity pid-recycle-proof.
+#[cfg(unix)]
 pub fn starttime(pid: i32) -> Result<u64> {
     let data = std::fs::read_to_string(format!("/proc/{pid}/stat"))
         .with_context(|| format!("reading /proc/{pid}/stat"))?;
@@ -89,6 +100,11 @@ pub fn starttime(pid: i32) -> Result<u64> {
         .ok_or_else(|| anyhow!("/proc/{pid}/stat has no field 22"))?
         .parse()
         .context("parsing starttime")
+}
+
+#[cfg(not(unix))]
+pub fn starttime(_pid: i32) -> Result<u64> {
+    Err(anyhow!("live /proc process access is Linux-only"))
 }
 
 #[derive(Debug, Clone)]
@@ -118,11 +134,13 @@ impl Mapping {
 pub struct Proc {
     pub pid: i32,
     pub starttime: u64,
+    #[cfg(unix)]
     mem: File,
     cached_maps: Vec<Mapping>,
 }
 
 impl Proc {
+    #[cfg(unix)]
     pub fn open(pid: i32) -> Result<Self> {
         let starttime = starttime(pid)?;
         let mem = File::open(format!("/proc/{pid}/mem"))
@@ -132,11 +150,17 @@ impl Proc {
         Ok(p)
     }
 
+    #[cfg(not(unix))]
+    pub fn open(_pid: i32) -> Result<Self> {
+        Err(anyhow!("live /proc process access is Linux-only"))
+    }
+
     pub fn alive(&self) -> bool {
         starttime(self.pid).map(|t| t == self.starttime).unwrap_or(false)
     }
 
     /// A read that begins alive and finishes dead is an **error**, never a short buffer of zeros.
+    #[cfg(unix)]
     pub fn read(&self, addr: u64, len: usize) -> Result<Vec<u8>> {
         if !self.alive() {
             return Err(anyhow::Error::new(Dead(
@@ -158,6 +182,11 @@ impl Proc {
         Ok(buf)
     }
 
+    #[cfg(not(unix))]
+    pub fn read(&self, _addr: u64, _len: usize) -> Result<Vec<u8>> {
+        Err(anyhow!("live /proc process access is Linux-only"))
+    }
+
     /// Read into a caller-owned buffer. ⭐ **No allocation inside the caller's timed window.**
     ///
     /// Why this exists rather than [`Proc::read`]: `d1-replay capture --snapshot-on-hit` reads tens
@@ -171,6 +200,7 @@ impl Proc {
     /// per 1 MiB chunk is exactly the cost the caller is trying to avoid. It checks on *failure*, so
     /// a read that dies mid-way still reports an ERROR rather than a short buffer - and the caller
     /// is expected to have checked `alive()` once before the window opens.
+    #[cfg(unix)]
     pub fn read_into(&self, addr: u64, buf: &mut [u8]) -> Result<()> {
         match self.mem.read_exact_at(buf, addr) {
             Ok(()) => Ok(()),
@@ -185,11 +215,22 @@ impl Proc {
         }
     }
 
+    #[cfg(not(unix))]
+    pub fn read_into(&self, _addr: u64, _buf: &mut [u8]) -> Result<()> {
+        Err(anyhow!("live /proc process access is Linux-only"))
+    }
+
     /// Best-effort read: `None` when the range is not resident/readable. Used only where a miss is
     /// itself the answer (pointer plausibility), never where a zero could be mistaken for data.
+    #[cfg(unix)]
     pub fn try_read(&self, addr: u64, len: usize) -> Option<Vec<u8>> {
         let mut buf = vec![0u8; len];
         self.mem.read_exact_at(&mut buf, addr).ok().map(|()| buf)
+    }
+
+    #[cfg(not(unix))]
+    pub fn try_read(&self, _addr: u64, _len: usize) -> Option<Vec<u8>> {
+        None
     }
 
     pub fn mappings(&self) -> &[Mapping] {
@@ -200,6 +241,7 @@ impl Proc {
         self.cached_maps.iter().find(|m| m.start <= addr && addr < m.end)
     }
 
+    #[cfg(unix)]
     fn read_mappings(&self) -> Result<Vec<Mapping>> {
         let smaps = std::fs::read_to_string(format!("/proc/{}/smaps", self.pid))
             .with_context(|| format!("reading /proc/{}/smaps", self.pid))?;

@@ -91,13 +91,29 @@
 //! own reviewed change with its own journal. Use `capture-rig/d1guest.py poke` until then.
 
 pub mod addr;
+#[cfg(unix)]
 pub mod controls;
+#[cfg(unix)]
 pub mod fixture;
 pub mod format;
 pub mod proc;
+#[cfg(unix)]
 pub mod ptrace;
+#[cfg(unix)]
 pub mod readcontrols;
 pub mod registry;
 pub mod session;
 pub mod symbols;
+#[cfg(unix)]
 pub mod watch;
+
+#[cfg(not(unix))]
+pub mod watch {
+    /// Wall-clock nanoseconds since the Unix epoch.
+    pub fn unix_nanos() -> u64 {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(0)
+    }
+}

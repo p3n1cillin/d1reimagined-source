@@ -697,6 +697,7 @@ fn cmd_capture(a: &CaptureArgs, syms: &Symbols, image: &d1_eboot::Image) -> Resu
 /// process-wide `waitpid` ownership `Watcher::run` holds, and every interrupted thread would then
 /// need the queued-`SIGTRAP` drain or the intermittently-lethal disarm bug comes back in a new
 /// place (historicaldocs/design/live-watch.md §6a.5).
+#[cfg(unix)]
 fn validate_on_hit_flags(a: &CaptureArgs) -> Result<d1_replay::onhit::Opts> {
     use d1_live::ptrace::Rw;
     use d1_replay::onhit::{self, Opts, StopScope};
@@ -738,6 +739,12 @@ fn validate_on_hit_flags(a: &CaptureArgs) -> Result<d1_replay::onhit::Opts> {
     })
 }
 
+#[cfg(not(unix))]
+fn validate_on_hit_flags(_a: &CaptureArgs) -> Result<d1_replay::onhit::Opts> {
+    bail!("--snapshot-on-hit requires Linux ptrace (run on Linux or WSL)")
+}
+
+#[cfg(unix)]
 #[allow(clippy::too_many_arguments)]
 fn cmd_capture_on_hit(
     a: &CaptureArgs,
@@ -1134,6 +1141,25 @@ fn cmd_capture_on_hit(
     );
     println!("{}", snap.summary());
     Ok(0)
+}
+
+#[cfg(not(unix))]
+#[allow(clippy::too_many_arguments)]
+fn cmd_capture_on_hit(
+    _a: &CaptureArgs,
+    _expr: &str,
+    _opts: d1_replay::onhit::Opts,
+    _proc: &Proc,
+    _image: &d1_eboot::Image,
+    _base: u64,
+    _base_controls: d1_replay::live::BaseControls,
+    _live_state: d1_replay::live::Liveness,
+    _cs: snapshot::ClientState,
+    _spec: &CaptureSpec,
+    _syms: &Symbols,
+    _preset_notes: Vec<String>,
+) -> Result<i32> {
+    bail!("--snapshot-on-hit requires Linux ptrace (run on Linux or WSL)")
 }
 
 fn mk_ctx<'a>(base: u64, syms: &'a Symbols, proc: &'a Proc) -> Ctx<'a> {

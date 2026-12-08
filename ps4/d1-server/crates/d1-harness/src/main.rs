@@ -391,8 +391,14 @@ fn real_main() -> i32 {
                 }
             };
             let signal = match a.signal.to_uppercase().as_str() {
+                #[cfg(unix)]
                 "TERM" | "SIGTERM" => libc::SIGTERM,
+                #[cfg(not(unix))]
+                "TERM" | "SIGTERM" => 15,
+                #[cfg(unix)]
                 "KILL" | "SIGKILL" => libc::SIGKILL,
+                #[cfg(not(unix))]
+                "KILL" | "SIGKILL" => 9,
                 other => {
                     eprintln!(
                         "REFUSED: signal {other:?} is not one of TERM, KILL. A shutdown tool with \
