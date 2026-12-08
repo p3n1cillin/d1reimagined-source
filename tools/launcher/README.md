@@ -118,9 +118,9 @@ of the game is in the zip.
      Reporting (1001), Application Hang (1002) and .NET Runtime (1026) records that name our programs (`shadPS4.exe`, `Destiny.exe`, `d1-*.exe`,
      `shadnet-server.exe`, and `pwsh.exe` only from the release folder), with time (UTC), faulting module, exception code and offset; and from the
      System log the display-driver resets (4101, `nvlddmkm`, `amdwddmg`, `amdkmdag`, `igfx`). Other programs' crashes are never included;
-   - the run folder's logs and small files (`.log`, `.err`, `.console`, and exactly `plan.txt`, `receipt.json`, `listeners.txt`,
+   - the run folder's logs and small files (`.log` such as `boot-progress.log`, which times each step before the emulator starts, `.err`, `.console`, and exactly `plan.txt`, `receipt.json`, `listeners.txt`,
      `servers-stopped.txt`, `boot-refused.txt`, `emulator.env`, `server.env`, `server-environment.txt`, `relay-session.txt`, `crash_info.txt`,
-     `settings-<name>.env`), the mission1 sibling folder's `launcher.log` and `<name>.console`, and the two runs before it under `previous-1/` and
+     `settings-<name>.env`), the session's `launcher.log` and `<name>.console` (the mission1 sibling folder; both the run folder's own folder and the one above it are searched, and report.txt says when neither holds them), and the two runs before it under `previous-1/` and
      `previous-2/` (only their small files and the last 256 KB of `emulator.log`); the emulator log is whole whenever the report fits;
    - the launcher's own logs: the start log, the previous start log, and the timeline `destiny-launcher-events.log` (and `.prev.log`).
    Anything outside that list is never taken: the name list is an allow-list (`d1l::reportFileAllowed`), and the manifest, ELF, eboot, frames,

@@ -467,20 +467,23 @@ std::wstring collect(const std::wstring& root, const std::string& releaseLabel, 
             const fs::path runPath(run);
             const fs::path parent = runPath.parent_path();
             const std::string runName = narrow(runPath.filename().wstring());
-            // A mission1 run: the contained boot's folder "<time>-<name>" has its sibling folder "<name>" (launcher.log) and "<name>.console".
-            for (const std::string& cand : d1l::siblingNames(runName)) {
-                const fs::path dir = parent / widen(cand), console = parent / (widen(cand) + L".console");
+            // The session's own logs: the contained boot's folder "<time>-<name>" has "<name>\launcher.log" and "<name>.console" beside it
+            // (an older layout) or one folder above it (a hosted start, under the staging folder).
+            bool sessionLogs = false;
+            for (const d1l::SessionLogPath& c : d1l::sessionLogPaths(runPath)) {
                 bool any = false;
-                if (isPlainFolder(dir) && insideRoots(dir) && isPlainFile(dir / L"launcher.log")) {
-                    sources.push_back({"run-sibling/" + cand + "/launcher.log", dir / L"launcher.log", kLogMax});
+                if (isPlainFolder(c.dir) && insideRoots(c.dir) && isPlainFile(c.dir / L"launcher.log")) {
+                    sources.push_back({"run-sibling/" + c.name + "/launcher.log", c.dir / L"launcher.log", kLogMax});
                     any = true;
                 }
-                if (isPlainFile(console) && insideRoots(console) && d1l::reportFileAllowed(narrow(console.filename().wstring()))) {
-                    sources.push_back({"run-sibling/" + cand + ".console", console, kLogMax});
+                if (isPlainFile(c.console) && insideRoots(c.console) && d1l::reportFileAllowed(narrow(c.console.filename().wstring()))) {
+                    sources.push_back({"run-sibling/" + c.name + ".console", c.console, kLogMax});
                     any = true;
                 }
-                if (any) break;
+                if (any) { sessionLogs = true; break; }
             }
+            // A full-game run keeps them inside its own folder (boot.console, launcher.log), collected with the run's logs above.
+            if (!sessionLogs && !isPlainFile(runPath / L"boot.console") && !isPlainFile(runPath / L"launcher.log")) notes.push_back("the session's console and launcher log were not found beside the run folder or the folder above it");
             // The two runs before this one: only their small files and the end of the emulator log.
             std::vector<d1l::DirInfo> dirs;
             std::error_code ec;
