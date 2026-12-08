@@ -52,7 +52,9 @@ class LauncherFiles(unittest.TestCase):
         rc = (LAUNCHER / "src" / "destiny.rc").read_text(encoding="utf-8")
         for rel in re.findall(r'RCDATA\s+"([^"]+)"', rc):
             self.assertTrue((LAUNCHER / "src" / rel).is_file(), rel)
-        self.assertEqual(len(re.findall(r"RCDATA", rc)), 4)
+        self.assertEqual(len(re.findall(r"IDR_FONT_\w+\s+RCDATA", rc)), 4)
+        self.assertRegex(rc, r"IDR_MARK_PNG\s+RCDATA")
+        self.assertEqual(len(re.findall(r"RCDATA", rc)), 5)
 
     def test_the_readme_documents_every_knob_the_settings_write(self):
         written = set(re.findall(r'k\["(D1_[A-Z0-9_]+)"\]', (LAUNCHER / "src" / "session.cpp").read_text(encoding="utf-8")))

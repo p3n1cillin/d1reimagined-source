@@ -25,6 +25,10 @@ bool gfxFailed();
 bool gfxEnd();
 // Snapshot mode (snapshot.cpp): like gfxEnd(), but the frame is copied out as RGBA bytes and not presented. False when it failed.
 bool gfxEndCapture(std::vector<unsigned char>& rgba, UINT& width, UINT& height);
+// The logo texture (branding/mark-512.png, embedded) for an on-screen size of `px` pixels: a pre-reduced copy at the smallest
+// power-of-two size that is not smaller than `px` (the ImGui sampler has no mip levels). Created on first use, dropped with the
+// device and rebuilt after a recovery. Null when it could not be made: the caller draws a plain fallback.
+void* gfxMarkTexture(float px);
 // Message hook for the window procedure: true when ImGui took the message.
 bool gfxWndProc(HWND window, UINT msg, WPARAM wparam, LPARAM lparam, LRESULT& result);
 
