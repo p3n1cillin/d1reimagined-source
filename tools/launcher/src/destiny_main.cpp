@@ -58,6 +58,8 @@
 #include "ui_controls.h"
 #include "ui_draw.h"
 #include "ui_gfx.h"
+#include "update.h"
+#include "update_win.h"
 #include "win_util.h"
 
 #ifndef D1L_VERSION
@@ -74,7 +76,7 @@ constexpr UINT kMsgChecked = WM_APP + 1;  // the file check finished
 constexpr UINT kMsgRelay = WM_APP + 2;    // the request for the servers' address finished (wParam: which request)
 
 // Waiting: the servers said "full" (exit 75) or "new key" (exit 76): a countdown, then the script is started again.
-enum class Phase { Choose, Checking, Starting, Playing, Waiting };
+enum class Phase { Choose, Checking, Starting, Playing, Waiting, Updating };
 
 struct App {
     std::wstring root;      // the repository (the folder above tools\launcher)
@@ -135,6 +137,9 @@ struct App {
     d1l::RetryKind retryKind = d1l::RetryKind::None;
     int retriesFull = 0, retriesKey = 0, waitSeconds = 0;
     ULONGLONG waitStart = 0;
+    int deferredAutostart = 0;
+    bool retryUpdateAsked = false;
+    bool updatingRestart = false;
 } app;
 
 constexpr wchar_t kChoosePrompt[] = L"Choose where to start";
@@ -303,6 +308,7 @@ const wchar_t* phaseName(Phase p) {
     case Phase::Starting: return L"starting";
     case Phase::Playing: return L"playing";
     case Phase::Waiting: return L"waiting";
+    case Phase::Updating: return L"updating";
     }
     return L"unknown";
 }
@@ -1170,14 +1176,20 @@ void tick() {
 // 0.1.0"); "Developer checkout" outside tester mode.
 std::string releaseLabel() {
     if (!d1l_wizard::testerMode()) return "Developer checkout";
-    const std::string text = readFile(app.root + L"\\RELEASE.txt");
-    const std::string key = "tester release ";
-    const size_t at = text.find(key);
-    if (at == std::string::npos) return "Tester release";
-    size_t end = text.find_first_of("\r\n", at);
-    std::string version = text.substr(at + key.size(), end == std::string::npos ? std::string::npos : end - at - key.size());
-    while (!version.empty() && version.back() == ' ') version.pop_back();
+    const std::string version = d1l::releaseVersionText(readFile(app.root + L"\\RELEASE.txt"));
     return version.empty() ? "Tester release" : "Tester release " + version;
+}
+
+void enterNormalStart() {
+    app.phase = Phase::Choose;
+    if (app.deferredAutostart) {
+        const int id = app.deferredAutostart;
+        app.deferredAutostart = 0;
+        PostMessageW(app.window, WM_COMMAND, id, 0);
+    } else if (d1l_wizard::testerMode()) {
+        d1l_wizard::startBackgroundCheck(app.window, app.root, app.pwsh);
+    }
+    invalidate();
 }
 
 // D1_DISCORD in launcher.env: the sessions turn the presence on; "0" there turns it off.
@@ -1231,6 +1243,46 @@ void renderFrame() {
         if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !io.WantTextInput && !blocked) app.closeAsked = true;  // Esc closes the overlay
     } else if (d1l_settings::isOpen()) {
         animating = d1l_settings::draw(size);
+    } else if (app.phase == Phase::Updating) {
+        const d1_update::State st = d1_update::state();
+        std::string title = "Checking for updates...";
+        std::string detail = "Seeing if a newer release is available.";
+        float progress = -1.0f;
+        if (st.phase == d1_update::Phase::Failed) {
+            title = st.target.empty() ? "Update could not finish" : "Could not update to " + st.target;
+            detail = st.failure.empty() ? "The update could not finish. Try again or close Destiny." : st.failure;
+        } else if (st.phase == d1_update::Phase::Restarting) {
+            title = st.target.empty() ? "Restarting..." : "Updating to " + st.target + "...";
+            detail = "Starting the new Destiny launcher...";
+        } else if (st.phase == d1_update::Phase::Updating) {
+            title = st.target.empty() ? "Updating..." : "Updating to " + st.target + "...";
+            switch (st.step) {
+            case d1_update::Step::Download:
+                if (st.total > 0) {
+                    progress = static_cast<float>(static_cast<double>(st.done) / static_cast<double>(st.total));
+                    detail = "Downloading the update (" + d1l::formatBytes(st.done) + " of " + d1l::formatBytes(st.total) + ")...";
+                } else {
+                    detail = "Downloading the update...";
+                }
+                break;
+            case d1_update::Step::Verify:
+                detail = "Checking the downloaded update (SHA-256)...";
+                break;
+            case d1_update::Step::Unpack:
+                detail = "Unpacking the update...";
+                break;
+            case d1_update::Step::Install:
+                detail = "Installing the new files...";
+                break;
+            case d1_update::Step::Restart:
+                detail = "Starting the new Destiny launcher...";
+                break;
+            }
+        }
+        const d1ui::UpdateAct act = d1ui::drawUpdate(title, detail, progress, st.phase == d1_update::Phase::Failed, d1_update::closeAllowed(), size);
+        if (act == d1ui::UpdateAct::Retry) app.retryUpdateAsked = true;
+        if (act == d1ui::UpdateAct::Close) PostMessageW(app.window, WM_CLOSE, 0, 0);
+        animating = st.phase != d1_update::Phase::Failed;
     } else if (app.phase == Phase::Choose) {
         d1ui::HomeModel model;
         model.tester = d1l_wizard::testerMode();
@@ -1276,6 +1328,11 @@ void runPending() {
     app.pending = {};
     bool did = d1l_wizard::afterFrame(app.window);
     if (did) invalidate();
+    if (app.retryUpdateAsked) {
+        app.retryUpdateAsked = false;
+        d1_update::retry();
+        invalidate();
+    }
     if (app.saveReportAsked) {  // "Save bug report" on the Starting screen
         app.saveReportAsked = false;
         d1l_wizard::bugReport(app.window, app.root);
@@ -1362,6 +1419,17 @@ LRESULT CALLBACK wndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         }
         invalidate();
         return 0;
+    case d1_update::kMsgUpdate: {
+        const d1_update::State st = d1_update::state();
+        if (st.phase == d1_update::Phase::Done && app.phase == Phase::Updating) {
+            enterNormalStart();
+        } else if (st.phase == d1_update::Phase::Restarting) {
+            app.updatingRestart = true;
+            PostMessageW(w, WM_CLOSE, 0, 0);
+        }
+        invalidate();
+        return 0;
+    }
     case d1l_wizard::kMsgSummary:
         // The first start, with no usable game dump: open Setup and look for it, so the tester has one obvious next step.
         // Also when the game is fine but the hosted servers have no tester key yet. With game and key fine, Setup is not shown.
@@ -1410,15 +1478,24 @@ LRESULT CALLBACK wndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         }
         return 0;
     case WM_CLOSE:
+        if (!d1_update::closeAllowed() && !d1ui::gfxFailed()) {
+            logEvent(L"Close refused: an update is swapping files");
+            invalidate();
+            return 0;
+        }
         // A Setup step in progress is never abandoned: the same refusal as the Setup screen's own Close.
         if (d1l_wizard::busy() && !d1ui::gfxFailed()) {  // (no graphics left: close anyway; the kill-on-close jobs end the step)
             d1l_wizard::requestClose(w);
             invalidate();
             return 0;
         }
-        logEvent(std::wstring(L"Close: the window was asked to close (screen: ") + phaseName(app.phase) + L")");
-        if (app.phase != Phase::Choose && d1_report::sessionFacts().lastOutcome != "cancelled by the player") {
-            setOutcome(L"the launcher was closed by the player while a session was under way");
+        if (app.updatingRestart) {
+            logEvent(L"Close: exiting for the updated launcher");
+        } else {
+            logEvent(std::wstring(L"Close: the window was asked to close (screen: ") + phaseName(app.phase) + L")");
+            if (app.phase != Phase::Choose && d1_report::sessionFacts().lastOutcome != "cancelled by the player") {
+                setOutcome(L"the launcher was closed by the player while a session was under way");
+            }
         }
         KillTimer(w, kTimer);
         stopEverything();
@@ -1543,6 +1620,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         }
         LocalFree(argv);
     }
+    d1l::Version updatedFrom;
+    const bool hadUpdatedFrom = d1l::updatedFromArg(rawArgs, updatedFrom);
     if (wantSnapshot) {  // draws every screen from sample data into PNG files and exits; starts and changes nothing
         std::string log;
         const int code = badSnapshotArgs ? 2 : d1snap::run(instance, snapshot, log);
@@ -1567,7 +1646,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
 
     // One launcher at a time.
     HANDLE once = CreateMutexW(nullptr, TRUE, L"Local\\D1ReimaginedDestinyLauncher");
-    if (GetLastError() == ERROR_ALREADY_EXISTS) {
+    bool alreadyRunning = GetLastError() == ERROR_ALREADY_EXISTS;
+    if (alreadyRunning && hadUpdatedFrom && once) {
+        const DWORD waited = WaitForSingleObject(once, 8000);
+        if (waited == WAIT_OBJECT_0 || waited == WAIT_ABANDONED) alreadyRunning = false;
+    }
+    if (alreadyRunning) {
+        if (once) CloseHandle(once);
         MessageBoxW(nullptr, L"Destiny is already starting or running.", kTitle, MB_OK | MB_ICONINFORMATION);
         return 1;
     }
@@ -1628,10 +1713,24 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     ShowWindow(app.window, SW_SHOW);
     d1_upload::startQuietRetry(app.window);  // reports the player chose to "Send later", tried again once per start
 
-    // Destiny.exe --orbit / --mission1 / --tower starts at once (for shortcuts).
-    if (autostart) PostMessageW(app.window, WM_COMMAND, autostart, 0);
-    // The home status pill shows the last setup check: one is run in the background when the tester release opens.
-    else if (d1l_wizard::testerMode()) d1l_wizard::startBackgroundCheck(app.window, app.root, app.pwsh);
+    const std::wstring installRoot = d1lw::ownExeDir();
+    d1l::Version installedVer;
+    const bool hasInstalled =
+        d1l_wizard::testerMode() && !installRoot.empty() && d1l::installedVersion(readFile(installRoot + L"\\RELEASE.txt"), installedVer);
+    if (hasInstalled && hadUpdatedFrom) {
+        logEvent(L"update: now running " + widen(d1l::versionText(installedVer)) + L" (updated from " +
+                 widen(d1l::versionText(updatedFrom)) + L")");
+        std::thread([installRoot]() { d1_update::removeAfterUpdate(installRoot, logEvent); }).detach();
+        app.deferredAutostart = autostart;
+        enterNormalStart();
+    } else if (hasInstalled) {
+        app.phase = Phase::Updating;
+        app.deferredAutostart = autostart;
+        d1_update::start({app.window, installRoot, installedVer, rawArgs, logEvent});
+    } else {
+        app.deferredAutostart = autostart;
+        enterNormalStart();
+    }
 
     // Render on input, on the timer's changes and once a minute (the clock); about 30 frames a second while something moves.
     bool quit = false;
