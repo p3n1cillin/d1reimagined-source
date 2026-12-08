@@ -1,0 +1,1479 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>D1 Item Manager</title>
+<style>
+  /* ── palette & base ─────────────────────────────────────── */
+  :root {
+    --bg: #0c0f14; --bg2: #10151c; --panel: #151a22; --panel2: #1a2029; --panel3: #222a36;
+    --line: #28313d; --line2: #3c4859;
+    --text: #eef4fb; --dim: #a9b8cb; --dimmer: #7f8ea3;
+    --accent: #6cc0e6; --accent-soft: rgba(108,192,230,.15); --ok: #7ed69b; --bad: #ef9a9a;
+    --basic: #c3bcb4; --common: #4e9e5f; --rare: #5b86b8; --legendary: #8a5fad; --exotic: #d9b83c; --none: #3a4250;
+    --radius: 11px;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body { margin: 0; overflow: hidden; background: var(--bg); color: var(--text); font: 15px/1.5 "Segoe UI", system-ui, sans-serif; }
+  ::selection { background: rgba(108,192,230,.35); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  input, select, button { font: inherit; color: var(--text); }
+  input, select { background: var(--bg2); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; }
+  input:focus, select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px rgba(108,192,230,.14); }
+  button { background: var(--panel3); border: 1px solid var(--line); border-radius: 8px; padding: 7px 11px; cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--line2); background: #2a3341; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--accent); color: #06202c; border-color: var(--accent); font-weight: 700; }
+  button.primary:hover:not(:disabled) { filter: brightness(1.08); background: var(--accent); }
+
+  /* scrollbars */
+  #places, #gridwrap, .apanel { scrollbar-width: thin; scrollbar-color: #3d4a5c transparent; }
+  #places::-webkit-scrollbar, #gridwrap::-webkit-scrollbar, .apanel::-webkit-scrollbar { width: 10px; }
+  #places::-webkit-scrollbar-thumb, #gridwrap::-webkit-scrollbar-thumb, .apanel::-webkit-scrollbar-thumb { background: #3d4a5c; border-radius: 99px; border: 2px solid var(--panel); }
+  #places::-webkit-scrollbar-track, #gridwrap::-webkit-scrollbar-track, .apanel::-webkit-scrollbar-track { background: transparent; }
+
+  /* app shell */
+  .app { display: flex; flex-direction: column; height: 100vh; min-height: 0; }
+  .body { flex: 1; min-height: 0; display: grid; grid-template-columns: 210px minmax(0, 1fr) 372px; }
+
+  /* ── header ─────────────────────────────────────────────── */
+  header { flex: none; display: flex; align-items: center; gap: 16px; flex-wrap: wrap; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); z-index: 20; }
+  .brand { display: flex; align-items: center; gap: 11px; min-width: 0; }
+  .mark { width: 38px; height: 38px; border-radius: 10px; background: linear-gradient(140deg, #86d2f0, #3a6f8c); color: #07141b; display: grid; place-items: center; font-weight: 800; font-size: 14px; letter-spacing: .02em; box-shadow: inset 0 1px 0 rgba(255,255,255,.35); }
+  header h1 { margin: 0; font-size: 16.5px; font-weight: 700; letter-spacing: .01em; }
+  header .sub { margin-top: 1px; font-size: 11.5px; color: var(--dimmer); letter-spacing: .02em; }
+  .searchwrap { position: relative; display: flex; align-items: center; flex: 1 1 320px; min-width: 220px; max-width: 640px; }
+  #q { width: 100%; padding: 10px 46px 10px 36px; font-size: 15px; border-radius: 10px; }
+  .searchicon { position: absolute; left: 12px; color: var(--dimmer); pointer-events: none; display: grid; place-items: center; }
+  .searchkbd { position: absolute; right: 10px; pointer-events: none; font: 600 11px/1 ui-monospace, Consolas, monospace; color: var(--dimmer); border: 1px solid var(--line2); border-radius: 5px; padding: 3px 6px; }
+  .topright { display: flex; align-items: center; gap: 10px; margin-left: auto; flex-wrap: wrap; }
+  #charpick { position: relative; display: flex; align-items: center; min-width: 0; }
+  .charcard { position: relative; display: flex; align-items: center; gap: 13px; width: 452px; height: 94px; padding: 0 14px; overflow: hidden; border: 1px solid var(--line2); border-radius: 12px; background: var(--panel3); box-shadow: 0 3px 14px rgba(0,0,0,.35); transition: border-color .15s, box-shadow .15s; }
+  .charcard:hover, .charcard:focus-within { border-color: var(--accent); box-shadow: 0 3px 18px rgba(108,192,230,.22); }
+  .charbanner { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: right center; }
+  .charglow { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(8,11,16,.96) 0%, rgba(8,11,16,.86) 40%, rgba(8,11,16,.35) 70%, rgba(8,11,16,.05) 100%); }
+  .charemb { position: relative; z-index: 2; flex: none; width: 60px; height: 60px; border-radius: 11px; border: 1px solid rgba(255,255,255,.28); box-shadow: 0 3px 12px rgba(0,0,0,.55); object-fit: cover; }
+  .charmeta { position: relative; z-index: 2; min-width: 0; }
+  .charname { font-size: 17px; font-weight: 700; line-height: 1.2; letter-spacing: .01em; text-shadow: 0 1px 4px #000; }
+  .charsub { margin-top: 2px; font-size: 11.5px; color: #c8d6e6; text-shadow: 0 1px 4px #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .charbadges { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-top: 6px; }
+  .cbadge { padding: 1px 8px; border: 1px solid rgba(255,255,255,.22); border-radius: 99px; background: rgba(10,14,20,.55); color: #e6eef8; font-size: 10.5px; font-weight: 600; letter-spacing: .02em; }
+  .cbadge.light { color: #f4e0a0; border-color: rgba(217,184,60,.55); background: rgba(217,184,60,.14); }
+  .cbadge.playing { color: #bce8cb; border-color: rgba(126,214,155,.55); background: rgba(126,214,155,.14); }
+  .charpickcaret { position: absolute; z-index: 3; right: 10px; bottom: 8px; display: none; color: #d7e5f2; font-size: 12px; opacity: .75; pointer-events: none; }
+  #charpick.multi .charpickcaret { display: block; }
+  /* the select covers the whole card, so clicking anywhere switches Guardian */
+  .charcard select { position: absolute; inset: 0; z-index: 4; width: 100%; height: 100%; padding: 0; opacity: 0; border: 0; cursor: pointer; }
+  #status { display: flex; align-items: center; gap: 7px; padding: 6px 12px; border: 1px solid var(--line); border-radius: 99px; background: var(--bg2); color: var(--dim); font-size: 12.5px; white-space: nowrap; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--dimmer); flex: none; }
+  .dot.on { background: var(--ok); box-shadow: 0 0 8px var(--ok); }
+  .dot.off { background: var(--bad); }
+  .pending { font-size: 11px; color: var(--accent); border: 1px solid rgba(108,192,230,.4); background: rgba(108,192,230,.1); border-radius: 99px; padding: 0 7px; }
+
+  /* ── library rail ───────────────────────────────────────── */
+  #places { display: flex; flex-direction: column; gap: 18px; padding: 14px 10px 22px; background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto; }
+  .railgroup { display: flex; flex-direction: column; gap: 2px; }
+  .railtitle { padding: 0 10px 6px; font-size: 9.5px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--dimmer); }
+  .place { display: flex; align-items: center; gap: 8px; width: 100%; padding: 8px 10px; background: transparent; border: 0; border-radius: 8px; color: var(--dim); font-size: 13.5px; font-weight: 550; text-align: left; }
+  .place:hover:not(:disabled) { background: rgba(255,255,255,.05); border-color: transparent; color: var(--text); }
+  .place.active { background: var(--accent-soft); color: #dcf1fc; box-shadow: inset 2px 0 0 var(--accent); }
+  .place .n { margin-left: auto; min-width: 36px; padding: 1px 7px; text-align: center; font-size: 11px; font-variant-numeric: tabular-nums; color: var(--dimmer); background: var(--bg2); border: 1px solid var(--line); border-radius: 99px; }
+  .place.active .n { color: #c4eafa; border-color: rgba(108,192,230,.5); background: rgba(108,192,230,.14); }
+
+  /* ── toolbar ────────────────────────────────────────────── */
+  #toolbar { flex: none; display: flex; align-items: stretch; gap: 7px; flex-wrap: wrap; padding: 10px 16px; background: var(--panel2); border-bottom: 1px solid var(--line); }
+  .fgroup { display: flex; flex-direction: column; gap: 5px; padding: 6px 10px 7px; background: var(--bg2); border: 1px solid var(--line); border-radius: 10px; }
+  .fbody { display: flex; align-items: center; gap: 2px; flex-wrap: wrap; }
+  .flabel { font-size: 9.5px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--dimmer); }
+  .chip { padding: 4px 9px; background: transparent; border: 1px solid transparent; border-radius: 7px; color: var(--dim); font-size: 12.5px; line-height: 1.4; }
+  .chip:hover:not(:disabled) { background: rgba(255,255,255,.06); border-color: transparent; color: var(--text); }
+  .chip.active { background: rgba(108,192,230,.16); border-color: rgba(108,192,230,.55); color: #dcf1fc; font-weight: 600; }
+  .swatch { display: inline-block; width: 8px; height: 8px; margin-right: 5px; border-radius: 50%; background: var(--sw, var(--dim)); vertical-align: 1px; }
+  .chip.size { min-width: 30px; padding: 4px 0; text-align: center; font-weight: 700; }
+  #toolbar select { padding: 5px 8px; font-size: 12.5px; border-radius: 7px; }
+  #fsortdir { min-width: 34px; padding: 5px 0; font-size: 14px; }
+  .toggle { display: flex; align-items: center; gap: 6px; padding: 3px 7px; border-radius: 6px; color: var(--dim); font-size: 12.5px; cursor: pointer; user-select: none; white-space: nowrap; }
+  .toggle:hover { color: var(--text); background: rgba(255,255,255,.05); }
+  .toggle input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); flex: none; }
+  .linkbtn { display: inline-flex; align-items: center; padding: 8px 13px; background: var(--bg2); border: 1px solid var(--line); border-radius: 9px; color: var(--dim); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+  .linkbtn:hover:not(:disabled) { color: var(--text); border-color: var(--line2); background: var(--panel3); }
+  .linkbtn.active { background: rgba(126,214,155,.16); border-color: rgba(126,214,155,.55); color: #d8f4e2; }
+
+  /* ── advanced search ────────────────────────────────────── */
+  #advpanel { flex: none; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  #advpanel[hidden] { display: none; }
+  #advpanel label { display: flex; align-items: center; gap: 7px; color: var(--dim); font-size: 12.5px; }
+  #advpanel select { min-width: 160px; padding: 6px 8px; font-size: 12.5px; }
+  #advpanel input[type=checkbox] { width: 15px; height: 15px; accent-color: var(--accent); }
+  #advpanel .advsep { width: 1px; height: 22px; background: var(--line); }
+
+  /* ── active filter chips ────────────────────────────────── */
+  #activefilters { flex: none; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 8px 16px; background: var(--bg2); border-bottom: 1px solid var(--line); }
+  #activefilters[hidden] { display: none; }
+  .aflabel { font-size: 9.5px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--dimmer); margin-right: 2px; }
+  .afchip { display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px 2px 10px; background: rgba(108,192,230,.1); border: 1px solid rgba(108,192,230,.4); border-radius: 99px; color: #d3ecf9; font-size: 12px; }
+  .afchip:hover:not(:disabled) { border-color: var(--accent); background: rgba(108,192,230,.18); }
+  .afchip i { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%; background: rgba(255,255,255,.1); color: var(--dim); font-size: 11px; font-style: normal; }
+  .afchip:hover i { background: var(--bad); color: #1a0d0d; }
+  .afclear { padding: 2px 4px; background: transparent; border: 0; color: var(--dimmer); font-size: 12px; text-decoration: underline; }
+  .afclear:hover:not(:disabled) { background: transparent; color: var(--text); border-color: transparent; }
+
+  /* ── select-mode banner ─────────────────────────────────── */
+  #selectBanner { flex: none; display: flex; align-items: center; gap: 10px; padding: 9px 16px; background: rgba(126,214,155,.1); border-bottom: 1px solid rgba(126,214,155,.35); color: #cdeedd; font-size: 13px; }
+  #selectBanner[hidden] { display: none; }
+  #selectBanner button { padding: 3px 10px; font-size: 12px; }
+
+  /* ── main / item grid ───────────────────────────────────── */
+  main { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--bg); }
+  #gridwrap { flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 28px; }
+  #countbar { position: sticky; top: 0; z-index: 6; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 -16px 12px; padding: 8px 16px; background: var(--bg); border-bottom: 1px solid var(--line); }
+  #count { display: flex; flex: 1 1 auto; min-width: 0; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; color: var(--dim); font-size: 12.5px; }
+  #count b { color: var(--text); font-size: 13.5px; font-variant-numeric: tabular-nums; }
+  .c-warn { color: #e2c9a4; font-size: 12px; }
+  .countactions { display: flex; flex: none; align-items: center; gap: 7px; }
+  .countactions .linkbtn { padding: 7px 12px; border-radius: 8px; }
+
+  #grid { display: grid; align-content: start; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(222px, 1fr)); }
+  #grid.size-s { grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 8px; }
+  #grid.size-l { grid-template-columns: repeat(auto-fill, minmax(310px, 1fr)); gap: 12px; }
+  .tile { position: relative; display: flex; align-items: center; gap: 11px; width: 100%; min-width: 0; padding: 10px 12px 10px 15px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; text-align: left; overflow: hidden; transition: border-color .12s, background .12s; }
+  .tile:hover { background: #1b222c; border-color: var(--line2); }
+  .tile::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--rc, transparent); }
+  .tile:active { transform: scale(.996); }
+  .tile.sel { border-color: var(--accent); background: rgba(108,192,230,.09); box-shadow: inset 0 0 0 1px rgba(108,192,230,.35); }
+  .tile.selected { border-color: var(--ok); background: rgba(126,214,155,.09); box-shadow: inset 0 0 0 1px rgba(126,214,155,.4); }
+  .tile.selected::after { content: "✓"; position: absolute; top: 6px; right: 9px; color: var(--ok); font-weight: 700; font-size: 13px; }
+  /* Items that cannot be given stay readable: dim the artwork, not the text. */
+  .tile.off .icon { opacity: .55; filter: grayscale(.65); }
+  .tile.off .n { color: #cbd5e2; }
+  /* Class-locked gear for a different class: dim the artwork, flag the class chip in red. */
+  .tile.xclass .icon { opacity: .5; filter: grayscale(.8); }
+  .tile.xclass .n { color: #c2ccda; }
+  .tile.xclass .s .kls { border-color: rgba(233,110,110,.5); background: rgba(233,110,110,.1); color: #f2a0a0; }
+  .pill.xclass { border-color: rgba(233,110,110,.5); background: rgba(233,110,110,.1); color: #f2a0a0; }
+  .tile.r-Exotic { --rc: var(--exotic); } .tile.r-Legendary { --rc: var(--legendary); }
+  .tile.r-Rare { --rc: var(--rare); } .tile.r-Common { --rc: var(--common); }
+  .tile.r-Basic { --rc: var(--basic); } .tile.r-None { --rc: var(--none); }
+  .info { flex: 1; min-width: 0; }
+  .tile .n { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 14.5px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+  .tile .s { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; margin-top: 3px; font-size: 12px; color: var(--dim); }
+  .tile .s .ty { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--sc, var(--dim)); font-weight: 500; }
+  .tile .s .kls { flex: none; display: inline-flex; align-items: center; height: 16px; margin-left: auto; padding: 0 5px; border: 1px solid var(--line2); border-radius: 5px; color: var(--dim); font-size: 10.5px; font-weight: 600; letter-spacing: .01em; }
+  #grid.size-s .tile .n { font-size: 13px; }
+  #grid.size-s .tile .s { font-size: 11.5px; }
+  #grid.size-l .tile .n { font-size: 16px; }
+  #grid.size-l .tile .s { font-size: 12.5px; }
+  .own { display: inline-block; margin-top: 4px; padding: 0 7px; font-size: 11px; color: var(--ok); background: rgba(126,214,155,.12); border: 1px solid rgba(126,214,155,.38); border-radius: 99px; }
+  .dup { display: inline-block; margin-left: 6px; padding: 0 6px; font-size: 10.5px; font-weight: 600; vertical-align: 1px; color: var(--accent); background: rgba(108,192,230,.12); border: 1px solid rgba(108,192,230,.4); border-radius: 99px; }
+
+  /* icons: the whole point — big and clear */
+  .icon { flex: none; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 8px; font-weight: 700; font-size: 13px; color: #fff; border: 1px solid rgba(255,255,255,.14); background: var(--none); overflow: hidden; }
+  img.icon { object-fit: cover; }
+  #grid.size-s .icon { width: 32px; height: 32px; font-size: 11px; border-radius: 6px; }
+  #grid.size-l .icon { width: 64px; height: 64px; font-size: 16px; border-radius: 10px; }
+  .Basic { background: var(--basic); color: #222; } .Common { background: var(--common); } .Rare { background: var(--rare); }
+  .Legendary { background: var(--legendary); } .Exotic { background: var(--exotic); color: #221d00; } .None { background: var(--none); }
+
+  .grouphead { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 9px; margin: 14px 2px 2px; padding-bottom: 6px; border-bottom: 1px solid var(--line); font-size: 12px; font-weight: 700; letter-spacing: .09em; text-transform: uppercase; }
+  .grouphead:first-child { margin-top: 0; }
+  .grouphead span { color: var(--dim); font-size: 12px; font-weight: 400; letter-spacing: 0; text-transform: none; }
+
+  .empty { grid-column: 1 / -1; padding: 56px 20px; border: 1px dashed var(--line2); border-radius: 12px; text-align: center; color: var(--dim); font-size: 13.5px; }
+  .empty .big { margin-bottom: 5px; color: var(--text); font-size: 17px; font-weight: 650; }
+  .empty button { margin-top: 14px; }
+
+  /* ── side panel ─────────────────────────────────────────── */
+  aside { display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-left: 1px solid var(--line); }
+  .asidetabs { flex: none; display: flex; gap: 2px; padding: 8px 10px 0; background: var(--panel); border-bottom: 1px solid var(--line); }
+  .atab { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 9px 6px; background: transparent; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: var(--dim); font-size: 13px; font-weight: 600; }
+  .atab:hover:not(:disabled) { background: transparent; border-color: transparent; border-bottom-color: var(--line2); color: var(--text); }
+  .atab.active { color: var(--text); border-bottom-color: var(--accent); }
+  .apanel { display: none; }
+  .apanel.active { display: block; flex: 1; min-height: 0; overflow-y: auto; padding: 14px 14px 26px; }
+  .countpill { padding: 0 8px; background: var(--panel2); border: 1px solid var(--line); border-radius: 99px; color: var(--text); font-size: 11.5px; letter-spacing: 0; }
+  .countpill:empty { display: none; }
+
+  aside h2 { display: flex; align-items: center; gap: 8px; margin: 20px 0 9px; font-size: 11px; text-transform: uppercase; letter-spacing: .1em; color: var(--dim); font-weight: 700; }
+  aside h2:first-child { margin-top: 0; }
+  .panelhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 9px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; color: var(--dim); }
+  .mini { padding: 3px 9px; font-size: 11.5px; border-radius: 6px; }
+  .wide { width: 100%; margin-top: 12px; padding: 10px 12px; font-size: 14px; }
+
+  .dhead { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
+  .dhead .icon { width: 68px; height: 68px; border-radius: 12px; font-size: 18px; }
+  #detail .name { font-size: 19px; font-weight: 650; line-height: 1.25; overflow-wrap: anywhere; }
+  .pills { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+  .pill { padding: 2px 9px; border: 1px solid var(--line2); border-radius: 99px; color: var(--dim); font-size: 11.5px; }
+  .pill.r-Exotic { color: var(--exotic); border-color: var(--exotic); }
+  .pill.r-Legendary { color: #c39ae2; border-color: var(--legendary); }
+  .pill.r-Rare { color: #8fb6e0; border-color: var(--rare); }
+  .pill.r-Common { color: #82c792; border-color: var(--common); }
+
+  /* ── damage types (Solar / Arc / Void / Kinetic) and ammo slots ── */
+  .e-solar { --tc: #ffab6b; }
+  .e-arc { --tc: #6cc9f5; }
+  .e-void { --tc: #b98cf0; }
+  .e-kinetic { --tc: #b9c6d6; }
+  /* Destiny's own ammo colours: primary white, special green, heavy purple. */
+  .a-primary { --sc: #e4ebf5; }
+  .a-special { --sc: #7fd68f; }
+  .a-heavy { --sc: #c79bf5; }
+
+  .tag { display: inline-flex; flex: none; align-items: center; gap: 5px; color: var(--tc, #c6d0dc); font-size: 11px; font-weight: 600; }
+  .tag::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor; box-shadow: 0 0 7px currentColor; }
+
+  .pill.e-solar { color: #ffc08e; border-color: rgba(255,171,107,.5); background: rgba(255,171,107,.12); }
+  .pill.e-arc { color: #a8ddff; border-color: rgba(108,201,245,.5); background: rgba(108,201,245,.12); }
+  .pill.e-void { color: #d4b8f8; border-color: rgba(185,140,240,.5); background: rgba(185,140,240,.13); }
+  .pill.e-kinetic { color: #dbe4ee; border-color: rgba(185,198,214,.45); background: rgba(185,198,214,.1); }
+  .pill.a-primary { color: #f2f6fc; border-color: rgba(228,235,245,.42); background: rgba(228,235,245,.09); }
+  .pill.a-special { color: #a9e8b5; border-color: rgba(127,214,143,.45); background: rgba(127,214,143,.1); }
+  .pill.a-heavy { color: #dcbcf8; border-color: rgba(199,155,245,.45); background: rgba(199,155,245,.12); }
+
+  .ammo { color: var(--sc, #c9d3df); }
+  .grouphead.a-primary, .grouphead.a-special, .grouphead.a-heavy { color: var(--sc); }
+  #fslot.a-primary, #fslot.a-special, #fslot.a-heavy { color: var(--sc); }
+  .desc { margin: 0 0 12px; font-size: 13px; line-height: 1.5; color: #b9c6d7; }
+  .stats { display: grid; grid-template-columns: 1fr auto; gap: 7px 14px; margin: 12px 0 14px; padding: 11px 13px; background: var(--panel2); border: 1px solid var(--line); border-radius: 9px; font-size: 13.5px; }
+  .stats .k { color: var(--dim); }
+  .stats .v { text-align: right; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .meta { display: grid; grid-template-columns: auto 1fr; gap: 4px 14px; margin-bottom: 15px; color: var(--dim); font-size: 12.5px; }
+  .meta b { color: var(--text); font-weight: 500; overflow-wrap: anywhere; }
+  .givebox { padding: 12px; background: var(--panel2); border: 1px solid var(--line); border-radius: 9px; }
+  .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+  .row label { display: flex; align-items: center; gap: 7px; color: var(--dim); font-size: 13px; }
+  .row input[type=number] { width: 84px; }
+  .give { width: 100%; margin-top: 11px; padding: 10px 12px; font-size: 14.5px; }
+  .hint { margin-top: 9px; color: var(--dim); font-size: 12px; line-height: 1.45; }
+  .note { color: var(--dim); font-size: 13px; line-height: 1.5; }
+  .banner { display: block; width: 100%; max-width: 100%; margin: 8px 0; border: 1px solid var(--line); border-radius: 7px; }
+  .lockednote { padding: 9px 11px; margin: 0 0 12px; background: rgba(239,154,154,.12); border: 1px solid rgba(239,154,154,.45); border-radius: 9px; font-size: 12.5px; line-height: 1.5; }
+  .equipbox { margin-bottom: 10px; padding: 11px 12px; background: var(--panel2); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 9px; font-size: 13px; }
+  .equipbox.warn { border-left-color: #d9a95f; color: #e2c9a4; }
+  .equipbox.ok { border-left-color: var(--ok); color: #bce4ca; }
+  .equirow { display: flex; align-items: center; gap: 9px; flex-wrap: wrap; }
+  .equirow label { display: flex; align-items: center; gap: 7px; color: var(--dim); font-size: 13px; }
+  .equirow .equipto { flex: 1; min-width: 120px; color: var(--dim); }
+  .equirow button { margin-left: auto; padding: 8px 16px; font-size: 14px; }
+
+  /* xp / currencies */
+  /* guardian cards (progress, name, currency, saved) */
+  .gcards { margin: 0 0 4px; }
+  .gcard { padding: 10px 12px; margin: 0 0 10px; background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; }
+  .gcard h3 { margin: 0 0 4px; color: var(--dimmer); font-size: 9.5px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+  .grow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid rgba(255,255,255,.05); }
+  .grow:last-child { border-bottom: 0; padding-bottom: 2px; }
+  .glabel { flex: 1 1 130px; min-width: 0; font-size: 13px; }
+  .glabel b { display: block; font-weight: 600; }
+  .glabel small { display: block; margin-top: 1px; color: var(--dim); font-size: 11.5px; line-height: 1.4; }
+  .gctl { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
+  .gctl input { flex: none; width: 74px; padding: 6px 8px; font-size: 12.5px; }
+  .gctl select { flex: 1 1 90px; min-width: 80px; padding: 6px 8px; font-size: 12.5px; }
+  .gctl button { padding: 6px 10px; font-size: 12px; border-radius: 7px; }
+
+  /* carried / queue lists */
+  .sectionhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 18px 0 9px; }
+  .sectionhead h2 { margin: 0; }
+  .heldgroup { margin-bottom: 10px; padding: 2px 10px 4px; background: var(--panel2); border: 1px solid var(--line); border-radius: 10px; }
+  .heldhead { display: flex; align-items: center; gap: 8px; padding: 9px 2px 7px; border-bottom: 1px solid var(--line); color: var(--dimmer); font-size: 9.5px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+  .heldhead .countpill { margin-left: auto; }
+  .held { display: flex; align-items: center; gap: 10px; padding: 8px 2px; border-bottom: 1px solid rgba(255,255,255,.045); }
+  .held:last-child { border-bottom: 0; }
+  .held:hover { background: rgba(255,255,255,.03); }
+  .held .icon { width: 36px; height: 36px; border-radius: 8px; font-size: 10px; }
+  .held .t { flex: 1; min-width: 0; font-size: 13px; }
+  .held .t b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .held .t em { font-style: normal; color: var(--accent); }
+  .held .t small { display: block; margin-top: 1px; color: var(--dim); font-size: 11.5px; }
+  .held .acts { display: flex; align-items: center; gap: 5px; flex: none; }
+  .held .acts label { display: flex; align-items: center; gap: 4px; color: var(--dim); font-size: 11.5px; }
+  .held .acts input { width: 56px; padding: 4px 6px; font-size: 12px; }
+  .held button { flex: none; padding: 4px 9px; border-radius: 6px; font-size: 12px; }
+  .held button.equip { color: var(--accent); border-color: rgba(108,192,230,.45); background: rgba(108,192,230,.08); }
+  .held button.rm { color: var(--dimmer); border-color: transparent; background: transparent; }
+  .held button.rm:hover:not(:disabled) { color: var(--bad); border-color: rgba(239,154,154,.4); background: rgba(239,154,154,.08); }
+  .held.eq { background: rgba(108,192,230,.055); box-shadow: inset 3px 0 0 var(--accent); }
+  .held.eq .icon { box-shadow: 0 0 0 1px var(--accent); }
+  .eqtag { color: var(--accent); font-weight: 600; }
+  .eqpill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border: 1px solid rgba(108,192,230,.45); border-radius: 99px; background: rgba(108,192,230,.1); color: #cfeafa; font-size: 10.5px; font-weight: 600; white-space: nowrap; }
+
+  /* ── toast ──────────────────────────────────────────────── */
+  .toast { position: fixed; right: 18px; bottom: 18px; z-index: 50; max-width: min(440px, calc(100vw - 36px)); padding: 11px 15px; background: var(--panel2); border: 1px solid var(--line2); border-left: 4px solid var(--accent); border-radius: 9px; font-size: 13.5px; line-height: 1.45; box-shadow: 0 10px 32px rgba(0,0,0,.5); opacity: 0; transform: translateY(8px); pointer-events: none; transition: opacity .18s, transform .18s; }
+  .toast.show { opacity: 1; transform: none; }
+  .toast.ok { border-left-color: var(--ok); }
+  .toast.bad { border-left-color: var(--bad); }
+
+  /* ── narrower screens ───────────────────────────────────── */
+  @media (max-width: 1240px) {
+    .body { grid-template-columns: 196px minmax(0, 1fr) 344px; }
+  }
+  @media (max-width: 1080px) {
+    body { overflow: auto; height: auto; }
+    .app { height: auto; min-height: 100vh; }
+    .body { grid-template-columns: 1fr; }
+    #charpick { width: 100%; }
+    .charcard { width: 100%; max-width: 470px; }
+    #places { flex-direction: row; gap: 8px; padding: 8px 12px; border-right: 0; border-bottom: 1px solid var(--line); overflow-x: auto; overflow-y: hidden; }
+    .railgroup { flex-direction: row; gap: 4px; }
+    .railtitle { display: none; }
+    .place { width: auto; white-space: nowrap; }
+    .place .n { margin-left: 0; }
+    #toolbar { align-items: flex-start; }
+    aside { border-left: 0; border-top: 1px solid var(--line); }
+    .apanel.active { overflow: visible; }
+    #gridwrap { overflow: visible; }
+  }
+
+</style>
+</head>
+<body>
+<div class="app">
+<header>
+  <div class="brand">
+    <span class="mark">D1</span>
+    <div><h1>Item Manager</h1><div class="sub">Destiny item browser</div></div>
+  </div>
+  <div class="searchwrap">
+    <span class="searchicon" aria-hidden="true">⌕</span>
+    <input id="q" type="search" placeholder="Search name, type, slot or number…" autofocus>
+    <span class="searchkbd" aria-hidden="true">/</span>
+  </div>
+  <div class="topright">
+    <div id="charpick" title="Which Guardian the side panel shows. Click the card to switch; changes only go to the one signed in to the game.">
+      <div class="charcard">
+        <img id="charBanner" class="charbanner" alt="" hidden>
+        <span class="charglow" aria-hidden="true"></span>
+        <img id="charEmblem" class="charemb" alt="" hidden>
+        <div class="charmeta">
+          <div class="charname" id="charName">Loading…</div>
+          <div class="charsub" id="charSub"></div>
+          <div class="charbadges" id="charBadges"></div>
+        </div>
+        <span class="charpickcaret" aria-hidden="true">▾</span>
+        <select id="charSelect" aria-label="Choose Guardian"><option>Loading Guardians…</option></select>
+      </div>
+    </div>
+    <span id="status">checking…</span>
+  </div>
+</header>
+
+<div class="body">
+  <nav id="places" aria-label="Library">
+    <div class="railgroup">
+      <div class="railtitle">Equipment</div>
+      <button class="place" data-place="weapons" title="Primary, special and heavy weapons">Weapons <span class="n"></span></button>
+      <button class="place" data-place="armour" title="Helmets, gauntlets, chest and leg armour, class items">Armour <span class="n"></span></button>
+      <button class="place" data-place="ghosts" title="Ghost shells">Ghosts <span class="n"></span></button>
+      <button class="place" data-place="artifacts" title="Artifacts">Artifacts <span class="n"></span></button>
+      <button class="place" data-place="gear" title="Titan, Hunter and Warlock subclasses">Subclasses <span class="n"></span></button>
+    </div>
+    <div class="railgroup">
+      <div class="railtitle">Cosmetics</div>
+      <button class="place" data-place="ships" title="Ships">Ships <span class="n"></span></button>
+      <button class="place" data-place="sparrows" title="Sparrows and horns">Sparrows <span class="n"></span></button>
+      <button class="place" data-place="emblems" title="Emblems">Emblems <span class="n"></span></button>
+      <button class="place" data-place="shaders" title="Shaders">Shaders <span class="n"></span></button>
+      <button class="place" data-place="masks" title="Masks, including engram masks">Masks <span class="n"></span></button>
+      <button class="place" data-place="ornaments" title="Armour and weapon ornaments">Ornaments <span class="n"></span></button>
+      <button class="place" data-place="emotes" title="Every emote">Emotes <span class="n"></span></button>
+    </div>
+    <div class="railgroup">
+      <div class="railtitle">Supplies</div>
+      <button class="place" data-place="engrams" title="Encoded, encrypted and exotic engrams">Engrams <span class="n"></span></button>
+      <button class="place" data-place="consumables" title="Ammo synths, boosters, materials and the like">Consumables <span class="n"></span></button>
+    </div>
+    <div class="railgroup">
+      <div class="railtitle">Other</div>
+      <button class="place" data-place="quests" title="Bounties, quests, mission items and rewards">Quests &amp; misc <span class="n"></span></button>
+    </div>
+    <div class="railgroup">
+      <div class="railtitle">Everything</div>
+      <button class="place" data-place="all" title="The whole catalogue, one list">All items <span class="n"></span></button>
+    </div>
+  </nav>
+
+  <main>
+    <div id="toolbar">
+      <div class="fgroup" id="rarityChips">
+        <span class="flabel">Rarity</span>
+        <div class="fbody">
+          <button class="chip" data-rarity="">All</button>
+          <button class="chip" data-rarity="Exotic"><i class="swatch" style="--sw:var(--exotic)"></i>Exotic</button>
+          <button class="chip" data-rarity="Legendary"><i class="swatch" style="--sw:var(--legendary)"></i>Legendary</button>
+          <button class="chip" data-rarity="Rare"><i class="swatch" style="--sw:var(--rare)"></i>Rare</button>
+          <button class="chip" data-rarity="Common"><i class="swatch" style="--sw:var(--common)"></i>Common</button>
+          <button class="chip" data-rarity="Basic"><i class="swatch" style="--sw:var(--basic)"></i>Basic</button>
+        </div>
+      </div>
+      <div class="fgroup" id="classChips">
+        <span class="flabel">Class</span>
+        <div class="fbody">
+          <button class="chip" data-cls="">All</button>
+          <button class="chip" data-cls="Titan">Titan</button>
+          <button class="chip" data-cls="Hunter">Hunter</button>
+          <button class="chip" data-cls="Warlock">Warlock</button>
+          <button class="chip" data-cls="Any">Any</button>
+        </div>
+      </div>
+      <div class="fgroup">
+        <span class="flabel">Slot</span>
+        <div class="fbody"><select id="fslot"><option value="">All slots</option></select></div>
+      </div>
+      <div class="fgroup">
+        <span class="flabel">Sort</span>
+        <div class="fbody">
+          <select id="fsort">
+            <option value="default">Category</option>
+            <option value="name">Name</option>
+            <option value="rarity">Rarity</option>
+            <option value="type">Type</option>
+            <option value="number">Item number</option>
+          </select>
+          <button id="fsortdir" title="Reverse the sort order" aria-label="Reverse the sort order">↑</button>
+        </div>
+      </div>
+      <div class="fgroup" id="sizeGroup">
+        <span class="flabel">Icon size</span>
+        <div class="fbody">
+          <button class="chip size" data-size="s" title="Small icons">S</button>
+          <button class="chip size" data-size="m" title="Medium icons">M</button>
+          <button class="chip size" data-size="l" title="Large icons">L</button>
+        </div>
+      </div>
+      <div class="fgroup view">
+        <span class="flabel">View</span>
+        <div class="fbody">
+          <label class="toggle"><input id="fgroup" type="checkbox"> Group by slot</label>
+          <label class="toggle"><input id="fdedupe" type="checkbox" checked> Hide duplicates</label>
+          <label class="toggle"><input id="funnamed" type="checkbox"> Show unnamed</label>
+        </div>
+      </div>
+    </div>
+
+    <div id="advpanel" hidden>
+      <label><input id="advAllTabs" type="checkbox"> Search all tabs</label>
+      <span class="advsep"></span>
+      <label>Type <select id="advType"><option value="">All types</option></select></label>
+      <label><input id="advGivable" type="checkbox"> Givable only</label>
+      <label><input id="advInstanced" type="checkbox"> Instanced only</label>
+      <label><input id="advHeld" type="checkbox"> Held by Guardian</label>
+      <button id="advClear" class="linkbtn">Clear advanced</button>
+    </div>
+
+    <div id="activefilters" hidden></div>
+
+    <div id="selectBanner" hidden>
+      <span><b>Select mode</b> — click items to queue them for giving.</span>
+      <button id="selectDone">Done</button>
+    </div>
+
+    <div id="gridwrap">
+      <div id="countbar">
+        <div id="count"></div>
+        <div class="countactions">
+          <button id="resetfilters" class="linkbtn">Reset filters</button>
+          <button id="advancedToggle" class="linkbtn">Advanced search ▾</button>
+          <button id="selectModeBtn" class="linkbtn">Select</button>
+        </div>
+      </div>
+      <div id="grid" class="size-m"></div>
+    </div>
+  </main>
+
+  <aside>
+    <div class="asidetabs" role="tablist" aria-label="Side panel">
+      <button class="atab active" data-panel="detail" role="tab">Details</button>
+      <button class="atab" data-panel="queue" role="tab">Queue <span id="selCount" class="countpill">0</span></button>
+      <button class="atab" data-panel="guardian" role="tab">Guardian <span id="heldCount" class="countpill"></span></button>
+    </div>
+
+    <section class="apanel active" data-panel="detail">
+      <div id="detail"><div class="note">Pick an item on the left to see its details and give it to your Guardian.</div></div>
+    </section>
+
+    <section class="apanel" data-panel="queue">
+      <div class="panelhead"><span>Items to give</span><button id="clearSel" class="mini">Clear</button></div>
+      <div id="selected"><div class="note">Turn on “Select” in the toolbar, then click items to add them here.</div></div>
+      <button id="giveAll" class="primary wide" disabled>Give all selected</button>
+      <p class="note">Each item is given in turn. Set level or quantity above before giving.</p>
+    </section>
+
+    <section class="apanel" data-panel="guardian">
+      <div id="lockNote" class="lockednote" hidden></div>
+      <div id="xpBox" class="gcards" hidden></div>
+      <div class="sectionhead"><h2>Carried</h2><button id="refresh" class="mini">Refresh</button></div>
+      <div id="held"><div class="note">Loading…</div></div>
+      <div class="row"><button id="keep">Keep for next launch</button></div>
+      <p class="note" style="margin-top:10px">Each launch starts from the saved Guardian. “Keep” saves the Guardian as it is now, so what you gave stays after a restart.</p>
+    </section>
+  </aside>
+</div>
+</div>
+
+<div id="msg" class="toast" role="status" aria-live="polite"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const RARITY_RANK = { Exotic: 6, Legendary: 5, Rare: 4, Common: 3, Basic: 2, None: 1 };
+const CHUNK = 300;            // tiles added to the grid each time you scroll near the bottom
+
+let items = [], byContent = new Map(), sel = null, busy = false, heldCounts = {}, heldNow = [];
+let rafId = 0, wantReset = false;
+let pageUnits = [], pageAt = 0, moreTick = 0;
+let myClass = "";                 // the selected Guardian's class (Titan / Hunter / Warlock)
+let selectMode = false, selected = new Map();
+
+const f = { q: "", rarity: "", cls: "", slot: "", type: "", sort: "rarity", dir: 1, group: false, dedupe: true, unnamed: false, size: "m", place: "weapons", givableOnly: false, instancedOnly: false, heldOnly: false, searchAll: false, advOpen: false };
+
+// Library places are assigned by the server from the item's own type and Bungie's own
+// bucket, so shaders, sparrows and armour no longer end up under Emotes.
+const PLACES = {
+  weapons: "Weapons",
+  armour: "Armour",
+  ships: "Ships",
+  sparrows: "Sparrows",
+  emblems: "Emblems",
+  shaders: "Shaders",
+  masks: "Masks",
+  ornaments: "Ornaments",
+  ghosts: "Ghosts",
+  artifacts: "Artifacts",
+  gear: "Subclasses",
+  engrams: "Engrams",
+  consumables: "Consumables",
+  emotes: "Emotes",
+  quests: "Quests & misc",
+  all: "All items"
+};
+
+const letters = s => String(s || "").split(" ").filter(Boolean).map(w => w[0]).join("").slice(0, 2).toUpperCase() || "?";
+const esc = t => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const label = i => i.name || "Item #" + i.content;
+// Damage type and ammo slot decide the tag colours (see the CSS e-* / a-* classes).
+const dmgKey = d => {
+  const s = String(d || "").toLowerCase();
+  return s.includes("solar") ? "solar" : s.includes("arc") ? "arc" : s.includes("void") ? "void" : s.includes("kinetic") ? "kinetic" : "";
+};
+const ammoKey = s => {
+  const w = String(s || "").toLowerCase();
+  return w.startsWith("primary") ? "primary" : w.startsWith("special") ? "special" : w.startsWith("heavy") ? "heavy" : "";
+};
+const ammoClass = s => { const k = ammoKey(s); return k ? " a-" + k : ""; };
+// Class-locked gear that the selected Guardian cannot use.
+const wrongClass = i => !!myClass && ["Titan", "Hunter", "Warlock"].includes(i.cls) && i.cls !== myClass;
+
+function icon(i, slot) {
+  return i && i.icon
+    ? `<img class="icon ${i.rarity}" src="/icon/${esc(i.icon)}" alt="" loading="lazy">`
+    : `<span class="icon ${i ? i.rarity : "None"}">${esc(letters(slot))}</span>`;
+}
+
+function heldIcon(h) {
+  const d = byContent.get(h.content);
+  return d && d.icon ? icon(d, h.where) : `<span class="icon ${h.rarity}">${esc(letters(h.where))}</span>`;
+}
+
+let msgTimer;
+function say(text, ok) {
+  const m = $("msg");
+  m.textContent = text;
+  m.className = "toast show" + (ok === true ? " ok" : ok === false ? " bad" : "");
+  clearTimeout(msgTimer);
+  msgTimer = setTimeout(() => m.classList.remove("show"), ok === false ? 8000 : 4500);
+}
+
+const setBusy = on => {
+  busy = on;
+  document.querySelectorAll("#give, #giveAll, [data-equip]").forEach(b => b.disabled = on);
+};
+
+async function post(path, body) {
+  if (busy) return;
+  setBusy(true);
+  say("Working…");
+  try {
+    const r = await (await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
+    say(r.message || r.error || "Done", r.ok !== undefined ? r.ok : !r.error);
+  } catch (e) {
+    say("The item manager is not answering: " + e, false);
+  }
+  setBusy(false);
+  await loadGuardian();
+  renderEquipBox();
+}
+
+/* ── sorting ─────────────────────────────────────────────── */
+const cmpName = (a, b) => {
+  const an = label(a), bn = label(b);
+  // Natural sort: "Marshal-A2" < "Marshal-A10".
+  const ax = an.match(/(\d+)|(\D+)/g) || [an];
+  const bx = bn.match(/(\d+)|(\D+)/g) || [bn];
+  for (let i = 0; i < Math.max(ax.length, bx.length); i++) {
+    const ai = ax[i] || "", bi = bx[i] || "";
+    const anum = /^\d+$/.test(ai), bnum = /^\d+$/.test(bi);
+    if (anum && bnum) {
+      const d = +ai - +bi;
+      if (d) return d;
+    } else {
+      const c = ai.localeCompare(bi, undefined, { sensitivity: "base" });
+      if (c) return c;
+    }
+  }
+  return 0;
+};
+const comparators = {
+  default: (a, b) => (a.bucket - b.bucket) || (RARITY_RANK[b.rarity] - RARITY_RANK[a.rarity]) || cmpName(a, b) || (a.content - b.content),
+  name: (a, b) => cmpName(a, b) || (a.content - b.content),
+  rarity: (a, b) => (RARITY_RANK[b.rarity] - RARITY_RANK[a.rarity]) || cmpName(a, b) || (a.content - b.content),
+  type: (a, b) => String(a.type || a.slot).localeCompare(String(b.type || b.slot), undefined, { sensitivity: "base" }) || cmpName(a, b) || (a.content - b.content),
+  number: (a, b) => a.content - b.content
+};
+
+function draw(reset) {
+  wantReset = wantReset || !!reset;
+  if (rafId) return;
+  rafId = requestAnimationFrame(() => { rafId = 0; const r = wantReset; wantReset = false; render(r); });
+}
+
+function render(resetScroll) {
+  const q = f.q.trim().toLowerCase();
+  const pool = (f.searchAll || f.place === "all") ? items : items.filter(i => i.place === f.place);
+  const rows = pool.filter(i =>
+    (f.unnamed || i.name) &&
+    (!f.rarity || i.rarity === f.rarity) &&
+    (!f.cls || i.cls === f.cls) &&
+    (!f.slot || i.slot === f.slot) &&
+    (!f.type || i.type === f.type) &&
+    (!q || label(i).toLowerCase().includes(q) || String(i.type || "").toLowerCase().includes(q) ||
+      String(i.slot || "").toLowerCase().includes(q) || String(i.cls || "").toLowerCase().includes(q) ||
+      String(i.content) === q) &&
+    (!f.givableOnly || i.givable) &&
+    (!f.instancedOnly || i.instanced) &&
+    (!f.heldOnly || heldNow.some(h => h.content === i.content))
+  );
+
+  const isClassified = i => String(i.name || "").toLowerCase() === "classified";
+  let cmp = comparators[f.sort] || comparators.default;
+  // Sparrow horns sink to the bottom of the Sparrows tab.
+  if (f.place === "sparrows") {
+    const inner = cmp;
+    cmp = (a, b) => {
+      const ah = a.type === "Horn" ? 1 : 0;
+      const bh = b.type === "Horn" ? 1 : 0;
+      if (ah !== bh) return ah - bh;
+      return inner(a, b);
+    };
+  }
+  if (f.group && f.sort !== "default") {
+    const inner = cmp;
+    cmp = (a, b) => (a.bucket - b.bucket) || inner(a, b);
+  }
+  // "Classified" items always sink to the bottom, even when the sort is reversed.
+  const nonCls = rows.filter(i => !isClassified(i));
+  const cls = rows.filter(i => isClassified(i));
+  nonCls.sort(cmp);
+  cls.sort(cmp);
+  if (f.dir < 0) { nonCls.reverse(); cls.reverse(); }
+  const ordered = nonCls.concat(cls);
+  // collapse duplicate-named items (same name + type) into one tile with a count
+  const dupCount = new Map();
+  let deduped = ordered;
+  if (f.dedupe) {
+    const seen = new Map();
+    deduped = [];
+    for (const i of ordered) {
+      if (!i.name) { deduped.push(i); continue; }
+      const key = i.name + "\u0001" + (i.type || "");
+      if (seen.has(key)) {
+        const kept = seen.get(key);
+        dupCount.set(kept, (dupCount.get(kept) || 1) + 1);
+      } else {
+        seen.set(key, i.content);
+        dupCount.set(i.content, 1);
+        deduped.push(i);
+      }
+    }
+  }
+  const nonClsD = deduped.filter(i => !isClassified(i));
+  const clsD = deduped.filter(i => isClassified(i));
+  // rewrite rows in place
+  rows.length = 0;
+  rows.push(...deduped);
+
+  // Build the whole list once, but only turn a slice of it into DOM: more
+  // appears as you scroll (see more()). Nothing is ever cut off now.
+  const units = [];
+  const addTile = i => units.push({ tile: 1, h: tile(i, heldCounts[i.content] || 0, dupCount.get(i.content) || 1) });
+  const addHead = (name, count) => units.push({ tile: 0, h: `<div class="grouphead${ammoClass(name)}">${esc(name)} <span>${count}</span></div>` });
+
+  if (f.group) {
+    // Unknown buckets all read "Other (…)" - fold them into one "Other" section.
+    const groupKey = i => i.slot.startsWith("Other") ? "Other" : i.slot;
+    const groups = new Map();
+    const classified = [];
+    for (const i of rows) {
+      if (isClassified(i)) { classified.push(i); continue; }
+      const key = groupKey(i);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(i);
+    }
+    for (const [name, list] of groups) {
+      addHead(name, `${list.length} item${list.length === 1 ? "" : "s"}`);
+      for (const i of list) addTile(i);
+    }
+    if (classified.length) {
+      addHead("Classified", `${classified.length} item${classified.length === 1 ? "" : "s"}`);
+      for (const i of classified) addTile(i);
+    }
+  } else {
+    for (const i of nonClsD) addTile(i);
+    for (const i of clsD) addTile(i);
+  }
+
+  pageUnits = units;
+  const wrap = $("gridwrap");
+  const top = wrap.scrollTop;
+  // A redraw that keeps the scroll position (picking an item, poll refresh)
+  // must re-render at least what was already on screen.
+  const target = Math.min(resetScroll ? CHUNK : Math.max(pageAt, CHUNK), units.length);
+  $("grid").innerHTML = units.length
+    ? units.slice(0, target).map(u => u.h).join("")
+    : `
+    <div class="empty"><div class="big">Nothing matches${f.place === "all" ? "" : " in " + esc(PLACES[f.place])}</div>Try a different search, or clear the filters.<br>
+    <button id="clearfilters">Clear filters</button></div>`;
+  pageAt = target;
+  const scope = (f.searchAll || f.place === "all") ? "across all items" : "in " + esc(PLACES[f.place]);
+  $("count").innerHTML = `<span><b>${rows.length.toLocaleString()}</b> of ${pool.length.toLocaleString()} ${scope}</span>` +
+    `<span class="c-warn"></span>`;
+  wrap.scrollTop = resetScroll ? 0 : top;
+  updatePage();
+  renderActiveFilters();
+  saveState();
+  if (!resetScroll) fillViewport();
+}
+
+/* ── paging: the grid grows as you scroll ─────────────────── */
+function updatePage() {
+  const warn = document.querySelector("#count .c-warn");
+  if (warn) warn.textContent = pageAt < pageUnits.length ? "scroll for more" : "";
+}
+
+function more() {
+  if (pageAt >= pageUnits.length) return;
+  let end = Math.min(pageAt + CHUNK, pageUnits.length);
+  while (end < pageUnits.length && !pageUnits[end - 1].tile) end++;  // never stop on a group header
+  $("grid").insertAdjacentHTML("beforeend", pageUnits.slice(pageAt, end).map(u => u.h).join(""));
+  pageAt = end;
+  updatePage();
+}
+
+// A tall window (or a short list) must still fill the viewport before you can scroll.
+function fillViewport() {
+  const wrap = $("gridwrap");
+  const own = getComputedStyle(wrap).overflowY !== "visible";
+  while (pageAt < pageUnits.length) {
+    const room = own
+      ? wrap.scrollHeight <= wrap.clientHeight + 80
+      : window.scrollY + innerHeight >= document.documentElement.scrollHeight - 80;
+    if (!room) break;
+    more();
+  }
+}
+
+function nearBottom() {
+  const wrap = $("gridwrap");
+  if (getComputedStyle(wrap).overflowY === "visible")
+    return window.scrollY + innerHeight >= document.documentElement.scrollHeight - 1400;
+  return wrap.scrollTop + wrap.clientHeight >= wrap.scrollHeight - 1400;
+}
+
+function onScroll() {
+  if (moreTick) return;
+  moreTick = requestAnimationFrame(() => {
+    moreTick = 0;
+    if (nearBottom()) more();
+  });
+}
+$("gridwrap").addEventListener("scroll", onScroll, { passive: true });
+window.addEventListener("scroll", onScroll, { passive: true });
+window.addEventListener("resize", () => { onScroll(); fillViewport(); });
+
+function tile(i, owned, dup) {
+  const dk = dmgKey(i.damage);
+  const xc = wrongClass(i);
+  return `<button class="tile r-${i.rarity}${i.givable && i.works !== false ? "" : " off"}${xc ? " xclass" : ""}${sel && sel.content === i.content ? " sel" : ""}${selected.has(i.content) ? " selected" : ""}" data-c="${i.content}"
+      title="${esc(label(i))} · ${esc(i.slot)} · ${i.rarity} · ${esc(i.cls)}${xc ? ` · ${i.cls} only, your Guardian is a ${myClass}` : ""}">
+    ${icon(i, i.slot)}
+    <span class="info">
+      <span class="n">${esc(label(i))}${dup > 1 ? ` <span class="dup">×${dup}</span>` : ""}</span>
+      <span class="s">
+        ${dk ? `<span class="tag e-${dk}">${esc(i.damage)}</span>` : ""}
+        <span class="ty${ammoClass(i.slot)}">${esc(i.type || i.slot)}</span>
+        ${i.cls !== "Any" ? `<span class="kls">${esc(i.cls)}</span>` : ""}
+      </span>
+      ${owned ? `<span class="own">×${owned} carried</span>` : ""}
+    </span>
+  </button>`;
+}
+/* ── detail ──────────────────────────────────────────────── */
+function showDetail() {
+  const i = sel;
+  if (!i) {
+    $("detail").innerHTML = `<div class="note">Pick an item on the left to see its details and give it to your Guardian.</div>`;
+    return;
+  }
+  const stats = (i.stats || []).map(s => `<span class="k">${esc(s[0])}</span><span class="v">${esc(s[1])}</span>`).join("");
+  const xc = wrongClass(i);
+  const pills = [
+    `<span class="pill r-${i.rarity}">${i.rarity}</span>`,
+    `<span class="pill${ammoClass(i.slot)}">${esc(i.slot)}</span>`,
+    i.cls !== "Any" ? `<span class="pill${xc ? " xclass" : ""}">${esc(i.cls)}</span>` : "",
+    i.damage ? `<span class="pill${dmgKey(i.damage) ? " e-" + dmgKey(i.damage) : ""}">${esc(i.damage)}</span>` : ""
+  ].join("");
+  const give = xc
+    ? `<div class="equipbox warn"><b>${esc(i.cls)} ${i.slot === "Subclass" ? "subclass" : "item"}</b> — your Guardian is a ${esc(myClass)}, so this cannot be given.<br>Select a ${esc(i.cls)} Guardian in the header first.</div>`
+    : i.givable
+    ? `<div class="givebox">
+        <div class="row">${i.instanced
+          ? `<label>Item level <input id="lvl" type="number" min="1" max="80" value="40"></label>`
+          : `<label>Amount <input id="qty" type="number" min="1" max="${i.stack}" value="1"></label>`}</div>
+        <button class="primary give" id="give">Give to my Guardian</button>
+        ${i.instanced ? `<div class="hint">Item level sets Attack / Defense. 40 matches the project’s geared Guardian.</div>` : ""}
+      </div>`
+    : `<div class="note">${esc(i.slot)} items cannot be given yet.</div>`;
+
+  $("detail").innerHTML = `
+    <div class="dhead">${icon(i, i.slot)}
+      <div><div class="name">${esc(label(i))}</div><div class="pills">${pills}</div></div>
+    </div>
+    ${i.banner ? `<img class="banner" src="/icon/${esc(i.banner)}" alt="${esc(label(i))} banner">` : ""}
+    ${i.about ? `<p class="desc">${esc(i.about)}</p>` : ""}
+    ${i.blocked ? `<div class="equipbox warn">${esc(i.blocked)}</div>` : ""}
+    ${i.works === false && !i.blocked ? `<div class="equipbox warn">May not work properly in game (from the game's own data):<br>${i.problems.map(esc).join("<br>")}</div>` : ""}
+    ${i.works === true ? `<div class="hint">Checked against the game's data: everything it needs is present.</div>` : ""}
+    ${stats ? `<div class="stats">${stats}</div>` : ""}
+    <div class="meta">
+      <span>Kind</span><b>${i.instanced ? "Single item" : `Stack (up to ${i.stack})`}</b>
+      <span>Container</span><b>${esc(i.slot)}${i.bucket != null ? " · bucket " + i.bucket : ""}</b>
+      <span>Number</span><b>${i.content}${i.hash ? " · " + esc(i.hash) : ""}</b>
+    </div>
+    ${i.equippable && !xc ? `<div id="equipbox"></div>` : ""}
+    ${give}`;
+
+  if (i.givable && !xc) {
+    $("give").onclick = () => post("/api/give", {
+      content: i.content,
+      level: +($("lvl") || {}).value || 40,
+      quantity: +($("qty") || {}).value || 1
+    });
+  }
+  renderEquipBox();
+}
+
+function renderEquipBox() {
+  const box = $("equipbox");
+  if (!box || !sel) return;
+  const mine = heldNow.filter(h => h.content === sel.content);
+  // The 5-second guardian poll must not reset a choice the user is making.
+  const sig = JSON.stringify(mine.map(h => [h.slot, h.can_equip, h.equipped, h.level]));
+  if (box.dataset.sig === sig) return;
+  box.dataset.sig = sig;
+  if (!mine.length) {
+    box.innerHTML = `<div class="equipbox">Give this item to your Guardian first, then equip it here.</div>`;
+    return;
+  }
+  const worn = mine.find(h => h.equipped);
+  if (worn) {
+    box.innerHTML = `<div class="equipbox ok"><span class="eqtag">Equipped</span> — worn in ${esc(worn.where)}.</div>`;
+    return;
+  }
+  const ready = mine.filter(h => h.can_equip);
+  if (!ready.length) {
+    box.innerHTML = `<div class="equipbox warn">Cannot equip: ${esc(mine[0].equip_reason || "not supported")}.</div>`;
+    return;
+  }
+  const h = ready[0];
+  const pick = ready.length > 1
+    ? `<label>Which one <select id="equipslot">${ready.map(x =>
+        `<option value="${x.slot}">${esc(x.where)} · slot ${x.slot}${x.level != null ? " · level " + x.level : ""}</option>`
+      ).join("")}</select></label>`
+    : `<span class="equipto">Goes in <b>${esc(h.where)}</b>, slot ${h.slot}${h.level != null ? " · level " + h.level : ""}</span>`;
+  box.innerHTML = `<div class="equipbox"><div class="equirow">${pick}
+    <button class="primary" data-equip="${h.slot}" id="equip">Equip</button></div></div>`;
+  $("equip").onclick = () => {
+    const slot = +($("equipslot") || {}).value || h.slot;
+    const chosen = ready.find(x => x.slot === slot) || h;
+    if (confirm(`Equip ${label(sel)} in ${chosen.where}?`)) post("/api/equip", { slot });
+  };
+}
+
+/* ── characters ─────────────────────────────────────────── */
+async function loadCharacters() {
+  try {
+    const r = await (await fetch("/api/characters")).json();
+    const list = r.characters || [];
+    const sel = $("charSelect");
+    sel.innerHTML = list.map(c => `<option value="${esc(c.key)}"${c.selected ? " selected" : ""}>` +
+      `${c.signed_in ? "● " : ""}${esc([c.race, c.gender, c.cls].filter(Boolean).join(" ") || c.key)}` +
+      `${c.level != null ? " · level " + c.level : ""}${c.light != null ? " · Light " + c.light : ""}` +
+      `${c.emblem_name ? " · " + esc(c.emblem_name) : ""}${c.signed_in ? " (playing)" : ""}</option>`).join("") ||
+      `<option>No Guardians yet</option>`;
+    const cur = list.find(c => c.selected) || list[0] || null;
+    // Mark class-locked gear that this Guardian cannot use (subclasses, class armour, class weapons).
+    const nowClass = cur && ["Titan", "Hunter", "Warlock"].includes(cur.cls) ? cur.cls : "";
+    if (nowClass !== myClass) {
+      myClass = nowClass;
+      draw(false);
+      showDetail();
+    }
+    const img = $("charEmblem");
+    const file = cur && (cur.emblem_icon || "");
+    img.hidden = !file;
+    if (file) img.src = "/icon/" + file;
+    const ban = $("charBanner");
+    const bfile = cur && (cur.emblem_banner || "");
+    ban.hidden = !bfile;
+    if (bfile) ban.src = "/icon/" + bfile;
+    $("charName").textContent = cur ? (cur.cls || "Guardian") : "No Guardian";
+    $("charSub").textContent = cur
+      ? [cur.race, cur.gender, cur.emblem_name].filter(Boolean).join(" · ")
+      : "Create one in the game to see it here";
+    $("charBadges").innerHTML = cur ? [
+      cur.level != null ? `<span class="cbadge">Level ${cur.level}</span>` : "",
+      cur.light != null ? `<span class="cbadge light">☀ ${cur.light}</span>` : "",
+      cur.signed_in ? `<span class="cbadge playing">● Playing</span>` : ""
+    ].filter(Boolean).join("") : "";
+    $("charpick").classList.toggle("multi", list.length > 1);
+  } catch (e) { /* the status line shows a stopped manager */ }
+}
+$("charSelect").onchange = async () => {
+  await post("/api/select", { key: $("charSelect").value }, true);
+  await loadCharacters();
+  await loadGuardian();
+};
+
+let xpSig = "", heldSig = "";
+
+function renderXp(g) {
+  const box = $("xpBox");
+  const x = g.xp || {};
+  const nm = g.display || {};
+  const dis = g.editable === false ? " disabled" : "";
+  const sig = JSON.stringify([x, nm, g.editable, g.character]);
+  // Do not rebuild while the user is typing in the panel, and skip identical polls.
+  if (sig === xpSig) return;
+  const el = document.activeElement;
+  if (el && box.contains(el) && /^(input|select|textarea)$/i.test(el.tagName) && !box.hidden) return;
+  xpSig = sig;
+  box.hidden = false;
+
+  // Currencies, next to the Guardian (user, 14 Nov): the same give as the item tiles.
+  const money = [[869, "Glimmer", 25000], [4548, "Legendary Marks", 200], [870, "Vanguard Marks", 200],
+                 [871, "Crucible Marks", 200], [873, "Silver", 100000]];
+
+  const xpRow = (kind, label, v) => v ? `
+    <div class="grow">
+      <span class="glabel"><b>${label}</b><small>${v.xp.toLocaleString()} XP${v.cap ? " of " + v.cap.toLocaleString() : ""}${v.level != null ? " · level " + v.level : ""}${v.name ? " · " + esc(v.name) : ""}</small></span>
+      <span class="gctl">
+        <input type="number" min="0" ${v.cap ? `max="${v.cap}"` : ""} value="${v.xp}" id="xp_${kind}"${dis}>
+        <button data-xp="${kind}"${dis}>Set</button>
+        ${v.cap ? `<button data-xpmax="${kind}" data-cap="${v.cap}"${dis}>Max</button>` : ""}
+      </span>
+    </div>` : "";
+
+  box.innerHTML = `
+    <div class="gcard">
+      <h3>Progress</h3>
+      ${xpRow("guardian", "Guardian", x.guardian)}
+      ${xpRow("subclass", "Subclass", x.subclass)}
+      ${!x.guardian && !x.subclass ? `<div class="note">No progress data for this Guardian.</div>` : ""}
+    </div>
+    <div class="gcard">
+      <h3>Clan</h3>
+      <div class="grow">
+        <span class="glabel"><b>Clan name &amp; tag</b><small>shows from the next launch; the player name is the sign-in name</small></span>
+        <span class="gctl">
+          <input id="dispName" maxlength="26" placeholder="clan name" value="${esc(nm.name || "")}" style="width:118px">
+          <input id="dispClan" maxlength="4" placeholder="tag" value="${esc(nm.clan || "")}" style="width:54px">
+          <button id="dispSave">Save</button>
+        </span>
+      </div>
+    </div>
+    <div class="gcard">
+      <h3>Currency</h3>
+      <div class="grow">
+        <span class="glabel"><b>Marks &amp; materials</b><small>adds to what you hold · Max fills it</small></span>
+        <span class="gctl">
+          <select id="curPick"${dis}>${money.map(([c, n]) => `<option value="${c}">${n}</option>`).join("")}</select>
+          <input type="number" min="1" value="1000" id="curQty"${dis} style="width:76px">
+          <button id="curGive"${dis}>Give</button>
+          <button id="curMax"${dis}>Max</button>
+        </span>
+      </div>
+    </div>
+    <div id="savedCard"></div>`;
+
+  const giveCur = qty => post("/api/give", { content: Number($("curPick").value), quantity: qty, level: 40 });
+  $("curGive").onclick = () => giveCur(Number($("curQty").value));
+  $("curMax").onclick = () => giveCur(money.find(m => m[0] === Number($("curPick").value))[2]);
+  // Guardians kept aside (a new Guardian replaces the stored one; the old one is saved first).
+  fetch("/api/guardians").then(r => r.json()).then(r => {
+    const list = r.guardians || [];
+    const el = $("savedCard");
+    if (!el || !list.length) return;
+    el.innerHTML = `<div class="gcard">
+      <h3>Saved Guardians</h3>
+      <div class="grow">
+        <span class="glabel"><b>Kept aside</b><small>comes back at the next launch</small></span>
+        <span class="gctl">
+          <select id="savedPick">${list.map(g => `<option value="${esc(g.file)}">${g.pending ? "(next launch) " : ""}` +
+            `${esc([g.race, g.gender, g.cls].filter(Boolean).join(" ") || g.file)}${g.level != null ? " · level " + g.level : ""}` +
+            `${g.saved ? " · saved " + esc(g.saved) : ""}</option>`).join("")}</select>
+          <button id="savedBack">Bring back</button>
+        </span>
+      </div>
+    </div>`;
+    $("savedBack").onclick = () => post("/api/guardians/restore", { file: $("savedPick").value });
+  }).catch(() => {});
+  $("dispSave").onclick = () => post("/api/name", { name: $("dispName").value, clan: $("dispClan").value });
+  box.querySelectorAll("[data-xp]").forEach(b => b.onclick = () =>
+    post("/api/xp", { kind: b.dataset.xp, value: Number($("xp_" + b.dataset.xp).value) }));
+  box.querySelectorAll("[data-xpmax]").forEach(b => b.onclick = () =>
+    post("/api/xp", { kind: b.dataset.xpmax, value: Number(b.dataset.cap) }));
+}
+/* ── guardian ────────────────────────────────────────────── */
+const HELD_GROUPS = [
+  { name: "Subclasses", test: w => w === "Subclass" },
+  { name: "Weapons", test: w => /Weapon/.test(w) },
+  { name: "Armour", test: w => /Helmet|Gauntlet|Chest|Leg Armor|Class Armor|Ghost|Artifact|Armor/.test(w) },
+  { name: "Cosmetics", test: w => /Shader|Emblem|Emote|Ship|Vehicle|Horn/.test(w) },
+  { name: "Other", test: () => true }
+];
+
+function heldRow(h) {
+  return `<div class="held${h.equipped ? " eq" : ""}">
+    ${heldIcon(h)}
+    <span class="t">
+      <b>${esc(h.name)}${h.quantity > 1 ? ` <em>×${h.quantity}</em>` : ""}</b>
+      <small><span class="ammo${ammoClass(h.where)}">${esc(h.where)}</span>${h.level != null ? " · Lv " + h.level : ""}</small>
+    </span>
+    <span class="acts">
+      ${h.equipped
+        ? `<span class="eqpill">✔ Equipped</span>`
+        : `${h.can_equip ? `<button class="equip" data-equip="${h.slot}" title="Equip in ${esc(h.where)}">Equip</button>` : ""}
+           <button class="rm" data-slot="${h.slot}" title="Remove from Guardian">Remove</button>`}
+    </span>
+  </div>`;
+}
+
+function heldGroupsHtml(held) {
+  const groups = HELD_GROUPS.map(g => ({ name: g.name, test: g.test, items: [] }));
+  for (const h of held) {
+    const grp = groups.find(g => g.test(h.where || "")) || groups[groups.length - 1];
+    grp.items.push(h);
+  }
+  for (const g of groups) {
+    g.items.sort((a, b) =>
+      (b.equipped ? 1 : 0) - (a.equipped ? 1 : 0) ||
+      (RARITY_RANK[b.rarity] || 0) - (RARITY_RANK[a.rarity] || 0) ||
+      cmpName(a, b));
+  }
+  return groups.filter(g => g.items.length).map(g => `
+    <div class="heldgroup">
+      <div class="heldhead">${g.name}<span class="countpill">${g.items.length}</span></div>
+      ${g.items.map(heldRow).join("")}
+    </div>`).join("") || `<div class="note">Nothing carried yet.</div>`;
+}
+
+// Only the "carried" line on visible tiles changes when the Guardian gains an
+// item, so patch that instead of redrawing the whole grid.
+function patchOwned() {
+  for (const t of document.querySelectorAll("#grid .tile")) {
+    const n = heldCounts[+t.dataset.c] || 0;
+    const el = t.querySelector(".own");
+    if (n && el) el.textContent = `×${n} carried`;
+    else if (n) { const info = t.querySelector(".info"); if (info) info.insertAdjacentHTML("beforeend", `<span class="own">×${n} carried</span>`); }
+    else if (el) el.remove();
+  }
+}
+
+async function loadGuardian() {
+  try {
+    const g = await (await fetch("/api/guardian")).json();
+    $("status").innerHTML = `<span class="dot ${g.running ? "on" : "off"}"></span>` +
+      `<span>${g.running ? "Game servers running" : "Game servers not running"}</span>` +
+      (g.pending ? `<span class="pending">change waiting</span>` : "");
+
+    if (g.error) {
+      heldNow = [];
+      $("held").innerHTML = `<div class="note">${esc(g.error)}</div>`;
+      $("heldCount").textContent = "";
+      return;
+    }
+    renderXp(g);
+    const lock = $("lockNote");
+    lock.hidden = g.editable !== false;
+    if (g.editable === false) {
+      lock.textContent = `Viewing ${g.character}. The game is signed in as ${g.signed_in}: sign in as this Guardian to give, equip, remove or change XP. Changes only go to the Guardian you are playing.`;
+    }
+    const held = g.held || [];
+    heldNow = held;
+    const counts = {};
+    for (const h of held) counts[h.content] = (counts[h.content] || 0) + h.quantity;
+    // Just repaint the "carried" badges: a full redraw would rebuild every tile
+    // (slow when a long list is loaded).
+    if (JSON.stringify(counts) !== JSON.stringify(heldCounts)) { heldCounts = counts; patchOwned(); }
+
+    $("heldCount").textContent = held.length;
+    const sig = JSON.stringify(held.map(h => [h.slot, h.content, h.name, h.where, h.quantity, h.level, h.equipped, h.can_equip]));
+    if (sig !== heldSig) {
+      heldSig = sig;
+      $("held").innerHTML = heldGroupsHtml(held);
+    }
+    renderEquipBox();
+  } catch (e) {
+    $("status").innerHTML = `<span class="dot off"></span><span>Item manager stopped</span>`;
+  }
+}
+
+/* ── side panel tabs ─────────────────────────────────────── */
+function showPanel(name) {
+  document.querySelectorAll(".atab").forEach(b => b.classList.toggle("active", b.dataset.panel === name));
+  document.querySelectorAll(".apanel").forEach(p => p.classList.toggle("active", p.dataset.panel === name));
+}
+document.querySelectorAll(".atab").forEach(b => b.onclick = () => showPanel(b.dataset.panel));
+
+/* ── filters ─────────────────────────────────────────────── */
+function syncChips() {
+  document.querySelectorAll("#rarityChips .chip").forEach(b => b.classList.toggle("active", b.dataset.rarity === f.rarity));
+  document.querySelectorAll("#classChips .chip").forEach(b => b.classList.toggle("active", b.dataset.cls === f.cls));
+}
+
+function saveState() {
+  try {
+    localStorage.setItem("d1im-state", JSON.stringify({
+      place: f.place, sort: f.sort, dir: f.dir, group: f.group, dedupe: f.dedupe, unnamed: f.unnamed,
+      size: f.size, rarity: f.rarity, cls: f.cls, slot: f.slot, type: f.type, q: f.q,
+      searchAll: f.searchAll, givableOnly: f.givableOnly, instancedOnly: f.instancedOnly,
+      heldOnly: f.heldOnly, advOpen: f.advOpen
+    }));
+  } catch (e) {}
+}
+function applySize(s) {
+  f.size = ["s", "m", "l"].includes(s) ? s : "m";
+  $("grid").className = "size-" + f.size;
+  document.querySelectorAll("#sizeGroup .chip").forEach(b => b.classList.toggle("active", b.dataset.size === f.size));
+  try { localStorage.setItem("d1im-size", f.size); } catch (e) {}
+}
+
+// The slot list follows the place: no "Emotes" slot while browsing equipment.
+const markSlot = s => { $("fslot").className = ammoClass(s).trim(); };
+function fillSlots() {
+  const slots = [...new Set(items.filter(i => i.givable && (f.place === "all" || i.place === f.place)).map(i => i.slot))];
+  if (f.slot && !slots.includes(f.slot)) f.slot = "";
+  $("fslot").innerHTML = `<option value="">All slots</option>` + slots.map(s => `<option>${esc(s)}</option>`).join("");
+  $("fslot").value = f.slot;
+  markSlot(f.slot);
+}
+
+function updatePlaces() {
+  for (const b of document.querySelectorAll("#places .place")) {
+    const n = b.dataset.place === "all"
+      ? items.length
+      : items.filter(i => i.place === b.dataset.place).length;
+    b.querySelector(".n").textContent = n.toLocaleString();
+    const on = b.dataset.place === f.place;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-selected", on ? "true" : "false");
+  }
+}
+
+function setPlace(name) {
+  const next = PLACES[name] ? name : "all";
+  // A slot belongs to one place: "Emotes" in the container sense means nothing among gear.
+  if (next !== f.place) f.slot = "";
+  f.place = next;
+  try { localStorage.setItem("d1im-place", f.place); } catch (e) {}
+  fillSlots();
+  updatePlaces();
+  draw(true);
+}
+
+function syncControls() {
+  $("q").value = f.q;
+  $("fslot").value = f.slot;
+  markSlot(f.slot);
+  $("funnamed").checked = f.unnamed;
+  $("advAllTabs").checked = f.searchAll;
+  $("advType").value = f.type;
+  $("advGivable").checked = f.givableOnly;
+  $("advInstanced").checked = f.instancedOnly;
+  $("advHeld").checked = f.heldOnly;
+  syncChips();
+}
+
+function clearFilters() {
+  f.q = ""; f.rarity = ""; f.cls = ""; f.slot = ""; f.type = ""; f.unnamed = false;
+  f.givableOnly = false; f.instancedOnly = false; f.heldOnly = false; f.searchAll = false;
+  syncControls();
+  draw(true);
+}
+
+/* ── active filter chips ─────────────────────────────────── */
+function activeFilterList() {
+  const bits = [];
+  if (f.q) bits.push({ k: "q", text: `“${f.q}”` });
+  if (f.rarity) bits.push({ k: "rarity", text: f.rarity });
+  if (f.cls) bits.push({ k: "cls", text: f.cls });
+  if (f.slot) bits.push({ k: "slot", text: f.slot });
+  if (f.type) bits.push({ k: "type", text: f.type });
+  if (f.unnamed) bits.push({ k: "unnamed", text: "Unnamed shown" });
+  if (f.givableOnly) bits.push({ k: "givableOnly", text: "Givable only" });
+  if (f.instancedOnly) bits.push({ k: "instancedOnly", text: "Instanced only" });
+  if (f.heldOnly) bits.push({ k: "heldOnly", text: "Held by Guardian" });
+  if (f.searchAll) bits.push({ k: "searchAll", text: "All tabs" });
+  return bits;
+}
+function renderActiveFilters() {
+  const box = $("activefilters");
+  const bits = activeFilterList();
+  if (!bits.length) { box.hidden = true; box.innerHTML = ""; return; }
+  box.hidden = false;
+  box.innerHTML = `<span class="aflabel">Filters</span>` +
+    bits.map(b => `<button class="afchip" data-clear="${b.k}" title="Remove this filter">${esc(b.text)}<i>×</i></button>`).join("") +
+    `<button class="afclear" data-clear="all">Clear all</button>`;
+}
+function clearOneFilter(key) {
+  if (key === "all") { clearFilters(); return; }
+  if (["unnamed", "givableOnly", "instancedOnly", "heldOnly", "searchAll"].includes(key)) f[key] = false;
+  else f[key] = "";
+  syncControls();
+  draw(true);
+}
+$("activefilters").onclick = e => {
+  const b = e.target.closest("[data-clear]");
+  if (b) clearOneFilter(b.dataset.clear);
+};
+
+document.querySelectorAll("#rarityChips .chip").forEach(b => b.onclick = () => {
+  f.rarity = b.dataset.rarity; syncChips(); draw(true);
+});
+document.querySelectorAll("#classChips .chip").forEach(b => b.onclick = () => {
+  f.cls = b.dataset.cls; syncChips(); draw(true);
+});
+document.querySelectorAll("#sizeGroup .chip").forEach(b => b.onclick = () => applySize(b.dataset.size));
+document.querySelectorAll("#places .place").forEach(b => b.onclick = () => setPlace(b.dataset.place));
+
+// ── advanced search ───────────────────────────────────────
+function toggleAdvanced() {
+  f.advOpen = !f.advOpen;
+  $("advpanel").hidden = !f.advOpen;
+  $("advancedToggle").textContent = f.advOpen ? "Advanced search ▴" : "Advanced search ▾";
+}
+$("advancedToggle").onclick = toggleAdvanced;
+
+// ── batch give (select mode) ──────────────────────────────
+$("selectModeBtn").onclick = () => {
+  selectMode = !selectMode;
+  $("selectModeBtn").classList.toggle("active", selectMode);
+  $("selectModeBtn").textContent = selectMode ? "Selecting…" : "Select";
+  $("selectBanner").hidden = !selectMode;
+  if (selectMode) showPanel("queue");
+  draw();
+};
+$("selectDone").onclick = () => $("selectModeBtn").click();
+$("clearSel").onclick = () => {
+  selected.clear();
+  renderSelected();
+  document.querySelectorAll("#grid .tile.selected").forEach(x => x.classList.remove("selected"));
+};
+$("giveAll").onclick = async () => {
+  if (busy || !selected.size) return;
+  setBusy(true);
+  const entries = [...selected.entries()];
+  let done = 0;
+  for (const [c, s] of entries) {
+    const i = byContent.get(c);
+    if (!i) continue;
+    $("msg").textContent = `Giving ${++done} of ${entries.length}: ${label(i)}…`;
+    try {
+      const r = await (await fetch("/api/give", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ content: c, level: s.level || 40, quantity: s.qty || 1 }) })).json();
+      if (r.error) say(r.error, false);
+      else selected.delete(c);
+    } catch (e) { say("Item manager not answering: " + e, false); }
+    renderSelected();
+  }
+  setBusy(false);
+  await loadGuardian();
+  renderEquipBox();
+};
+
+function renderSelected() {
+  $("selCount").textContent = selected.size;
+  $("giveAll").disabled = busy || selected.size === 0;
+  if (!selected.size) {
+    $("selected").innerHTML = `<div class="note">Turn on "Select" in the toolbar, then click items to add them here.</div>`;
+    return;
+  }
+  $("selected").innerHTML = [...selected.entries()].map(([c, s]) => {
+    const i = byContent.get(c);
+    const name = i ? label(i) : "Item #" + c;
+    const iconHtml = i ? icon(i, i.slot) : "";
+    const input = i && i.instanced
+      ? `<label>lvl <input type="number" min="1" max="80" value="${s.level || 40}" data-lvl="${c}"></label>`
+      : `<label>qty <input type="number" min="1" max="${i ? i.stack : 99}" value="${s.qty || 1}" data-qty="${c}"></label>`;
+    return `<div class="held">
+      ${iconHtml}
+      <span class="t"><b>${esc(name)}</b><small>${i ? esc(i.slot) : ""}</small></span>
+      <span class="acts">${input}<button data-remove="${c}">Remove</button></span>
+    </div>`;
+  }).join("");
+  $("selected").querySelectorAll("input[data-lvl]").forEach(inp => {
+    inp.onchange = () => { const s = selected.get(+inp.dataset.lvl); if (s) s.level = +inp.value || 40; };
+  });
+  $("selected").querySelectorAll("input[data-qty]").forEach(inp => {
+    inp.onchange = () => { const s = selected.get(+inp.dataset.qty); if (s) s.qty = +inp.value || 1; };
+  });
+  $("selected").querySelectorAll("button[data-remove]").forEach(b => {
+    b.onclick = () => {
+      const c = +b.dataset.remove;
+      selected.delete(c);
+      renderSelected();
+      const t = document.querySelector(`#grid .tile[data-c="${c}"]`);
+      if (t) t.classList.remove("selected");
+    };
+  });
+}
+$("advAllTabs").onchange = () => { f.searchAll = $("advAllTabs").checked; draw(true); };
+$("advType").onchange = () => { f.type = $("advType").value; draw(true); };
+$("advGivable").onchange = () => { f.givableOnly = $("advGivable").checked; draw(true); };
+$("advInstanced").onchange = () => { f.instancedOnly = $("advInstanced").checked; draw(true); };
+$("advHeld").onchange = () => { f.heldOnly = $("advHeld").checked; draw(true); };
+$("advClear").onclick = () => {
+  f.searchAll = false; f.type = ""; f.givableOnly = false; f.instancedOnly = false; f.heldOnly = false;
+  syncControls();
+  draw(true);
+};
+
+$("q").oninput = () => { f.q = $("q").value; draw(true); };
+$("fslot").onchange = () => { f.slot = $("fslot").value; markSlot(f.slot); draw(true); };
+$("fsort").onchange = () => { f.sort = $("fsort").value; try { localStorage.setItem("d1im-sort", f.sort); } catch (e) {} draw(true); };
+$("fsortdir").onclick = () => {
+  f.dir *= -1;
+  $("fsortdir").textContent = f.dir > 0 ? "↑" : "↓";
+  $("fsortdir").title = f.dir > 0 ? "Ascending (click to reverse)" : "Descending (click to reverse)";
+  draw(true);
+};
+$("fgroup").onchange = () => { f.group = $("fgroup").checked; draw(true); };
+$("fdedupe").onchange = () => { f.dedupe = $("fdedupe").checked; try { localStorage.setItem("d1im-dedupe", f.dedupe ? "1" : "0"); } catch (e) {} draw(true); };
+$("resetfilters").onclick = clearFilters;
+
+$("grid").onclick = e => {
+  if (e.target.closest("#clearfilters")) { clearFilters(); return; }
+  const t = e.target.closest(".tile");
+  if (!t) return;
+  const c = +t.dataset.c;
+  if (selectMode) {
+    if (selected.has(c)) selected.delete(c);
+    else {
+      const it = items.find(i => i.content === c);
+      selected.set(c, { level: it && it.instanced ? 40 : null, qty: it && !it.instanced ? 1 : null });
+      showPanel("queue");
+    }
+    // Repaint just this tile: a full redraw rebuilds every tile on screen.
+    t.classList.toggle("selected", selected.has(c));
+    renderSelected();
+    return;
+  }
+  sel = items.find(i => i.content === c) || null;
+  showPanel("detail");
+  document.querySelectorAll("#grid .tile.sel").forEach(x => x.classList.remove("sel"));
+  t.classList.add("sel");
+  showDetail();
+};
+
+$("held").onclick = e => {
+  const q = e.target.closest("button[data-equip]");
+  if (q) {
+    const h = heldNow.find(x => x.slot === +q.dataset.equip);
+    if (h && confirm(`Equip ${h.name} in ${h.where}?`)) post("/api/equip", { slot: h.slot });
+    return;
+  }
+  const b = e.target.closest("button[data-slot]");
+  if (b && confirm("Remove this item from your Guardian?")) post("/api/remove", { slot: +b.dataset.slot });
+};
+$("keep").onclick = () => post("/api/keep", {});
+$("refresh").onclick = loadGuardian;
+
+document.addEventListener("keydown", e => {
+  const tag = (e.target.tagName || "").toLowerCase();
+  if (e.key === "/" && tag !== "input" && tag !== "select" && tag !== "textarea") {
+    e.preventDefault(); $("q").focus(); $("q").select();
+  } else if (e.key === "Escape" && e.target === $("q")) {
+    f.q = ""; $("q").value = ""; $("q").blur(); draw(true);
+  }
+});
+
+/* ── start ───────────────────────────────────────────────── */
+(async () => {
+  try {
+    items = await (await fetch("/api/items")).json();
+  } catch (e) {
+    $("count").textContent = "Could not load the item list. Is the item manager running?";
+    return;
+  }
+  byContent = new Map(items.map(i => [i.content, i]));
+
+  // Restore saved filter state.
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem("d1im-state") || "{}"); } catch (e) { saved = {}; }
+  f.place = PLACES[saved.place] ? saved.place : "weapons";
+  f.sort = saved.sort || "rarity";
+  f.dir = (saved.dir === -1) ? -1 : 1;
+  f.group = !!saved.group;
+  f.dedupe = saved.dedupe !== false;
+  f.unnamed = !!saved.unnamed;
+  f.size = saved.size || "m";
+  f.rarity = saved.rarity || "";
+  f.cls = saved.cls || "";
+  f.slot = saved.slot || "";
+  f.type = saved.type || "";
+  f.q = saved.q || "";
+  f.searchAll = !!saved.searchAll;
+  f.givableOnly = !!saved.givableOnly;
+  f.instancedOnly = !!saved.instancedOnly;
+  f.heldOnly = !!saved.heldOnly;
+  f.advOpen = !!saved.advOpen;
+
+  // Advanced search: type list.
+  const types = [...new Set(items.map(i => i.type || "(unnamed)"))].sort((a, b) => a.localeCompare(b));
+  $("advType").innerHTML = `<option value="">All types</option>` +
+    types.map(t => `<option value="${t === "(unnamed)" ? "" : esc(t)}">${esc(t)}</option>`).join("");
+
+  applySize(f.size);
+  $("fsort").value = f.sort;
+  $("fsortdir").textContent = f.dir > 0 ? "↑" : "↓";
+  $("fsortdir").title = f.dir > 0 ? "Ascending (click to reverse)" : "Descending (click to reverse)";
+  $("fgroup").checked = f.group;
+  $("fdedupe").checked = f.dedupe;
+  fillSlots();
+  syncControls();
+  $("advpanel").hidden = !f.advOpen;
+  $("advancedToggle").textContent = f.advOpen ? "Advanced search ▴" : "Advanced search ▾";
+  $("selectBanner").hidden = true;
+  updatePlaces();
+  draw(true);
+  showDetail();
+  renderSelected();
+  loadCharacters();
+  loadGuardian();
+  setInterval(loadGuardian, 5000);
+  setInterval(loadCharacters, 15000);
+})();
+</script>
+
+</body>
+</html>
