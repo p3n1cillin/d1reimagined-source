@@ -145,12 +145,23 @@ def main():
         sys.exit(f'{a.output} exists; choose a new file')
     if a.grid is None and not a.helmet and not a.stack and not a.item:
         sys.exit('nothing to do: give --grid, --helmet, --stack and/or --item')
+    if a.active is not None:
+        if a.grid is None:
+            ap.error('--active requires --grid')
+        try:
+            active = talent_grid().parse_active(a.active)
+        except ValueError as e:
+            ap.error(str(e))
+    else:
+        active = None
     tag = f'{TAGS[a.kind]:#010x}'
     with tempfile.TemporaryDirectory() as tmp:
         obj, new = Path(tmp) / 'in.obj', Path(tmp) / 'out.obj'
         run('object', '--tag', tag, '--decode-file', str(a.input), '--out-obj', str(obj))
-        active = [int(x) for x in a.active.split(',') if x.strip()] if a.active else None
-        new.write_bytes(fix(a.kind, obj.read_bytes(), a.grid, a.helmet, a.stack, a.item, active))
+        try:
+            new.write_bytes(fix(a.kind, obj.read_bytes(), a.grid, a.helmet, a.stack, a.item, active))
+        except ValueError as e:
+            ap.error(str(e))
         out = run('object', '--tag', tag, '--obj-file', str(new), '--out', str(a.output))
     if 'IDENTICAL' not in out:
         a.output.unlink(missing_ok=True)

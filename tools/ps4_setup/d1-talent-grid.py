@@ -100,11 +100,35 @@ def default_active(nodes):
     return active
 
 
+def parse_active(text):
+    """Parse comma-separated active node indices from `--active`. Rejects empty or non-integer tokens."""
+    if text is None or not text.strip():
+        raise ValueError('--active requires at least one node index')
+    indices = []
+    for raw in text.split(','):
+        tok = raw.strip()
+        if not tok:
+            raise ValueError(f'empty entry in --active: {text!r}')
+        try:
+            indices.append(int(tok))
+        except ValueError as exc:
+            raise ValueError(f'invalid --active node index: {tok!r}') from exc
+    return indices
+
+
 def abilities(grid, active=None):
     """The rows, options and perks of the ACTIVE nodes: the grid's defaults unless `active` names
     them (a subclass whose player picked other nodes)."""
     tag, d, nodes = read_grid(grid)
-    active = default_active(nodes) if active is None else [i for i in active if 0 <= i < len(nodes)]
+    if active is None:
+        active = default_active(nodes)
+    else:
+        checked = []
+        for i in active:
+            if not (0 <= i < len(nodes)):
+                raise ValueError(f'active node index {i} out of range for grid {grid} (0..{len(nodes) - 1})')
+            checked.append(i)
+        active = checked
     rows, options, perks = {}, [], []
     for i in active:
         n = nodes[i]
@@ -138,7 +162,17 @@ def main():
         _, _, nodes = read_grid(a.grid)
         print(json.dumps({'grid': a.grid, 'sets': [n['set'] for n in nodes], 'no_set': NO_SET}))
         return 0
-    r = abilities(a.grid, [int(x) for x in a.active.split(',') if x.strip()] if a.active else None)
+    if a.active is not None:
+        try:
+            active = parse_active(a.active)
+        except ValueError as e:
+            ap.error(str(e))
+    else:
+        active = None
+    try:
+        r = abilities(a.grid, active)
+    except ValueError as e:
+        ap.error(str(e))
     if a.json:
         print(json.dumps(r, indent=1))
         return 0
