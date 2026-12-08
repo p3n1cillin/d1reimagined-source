@@ -397,9 +397,9 @@ if ($Session -in 'orbit', 'tower') {
 
 # -- mission1: d1-agr-run.ps1 and the post-game watch ----------------------------------------------
 $profileKnobs = Read-EmulatorKnobs $profilePath
-# d1-agr-run.ps1 hands its paths to child processes unquoted (Start-Process joins an argument list with blanks), so
-# a folder with a blank in its path is given to it by its 8.3 short name: through the D1_* location variables the
-# lab's path resolver reads first, and through the short name of this repository's scripts.
+# d1-agr-run.ps1 quotes every path it hands to a child process (ConvertTo-D1ProcessArg), so a folder with a blank in its path
+# works as it is. Where the drive has 8.3 short names the short name is still used (the D1_* location variables the lab's path
+# resolver reads first, and this repository's scripts); where it has none the long path is passed on unchanged.
 function Get-ShortPath([string]$Path) {
     if ($Path -notmatch '\s') { return $Path }
     try {
@@ -407,13 +407,10 @@ function Get-ShortPath([string]$Path) {
         if (Test-Path -LiteralPath $Path -PathType Container) { $short = $fso.GetFolder($Path).ShortPath }
         elseif (Test-Path -LiteralPath $Path -PathType Leaf) { $short = $fso.GetFile($Path).ShortPath }
         else { $short = Join-Path (Get-ShortPath (Split-Path $Path)) (Split-Path $Path -Leaf) }
-        if ($short -match '\s') { throw "no 8.3 short name" }
+        if ($short -match '\s') { return $Path }   # no 8.3 name on this drive
         $short
     }
-    catch {
-        if ($DryRun) { return $Path }
-        throw "The path '$Path' has a blank and d1-agr-run.ps1 cannot take it ($($_.Exception.Message)). Use a lab folder without blanks, or enable 8.3 names on that drive."
-    }
+    catch { $Path }   # no COM (not Windows), or the path is gone: the long path, quoted by the callee
 }
 foreach ($pair in @(@('Fixtures', 'D1_FIXTURES'), @('Staging', 'D1_STAGING'), @('Workspace', 'D1_WORKSPACE'))) {
     if ($pair[0] -eq 'Workspace' -and (Test-D1TesterMode) -and -not (Test-D1PathSet Workspace)) { continue }   # tester mode has no lab workspace
@@ -500,7 +497,7 @@ foreach ($e in $env_.GetEnumerator()) {
 # Beside the session, hidden: the post-game pushes. It waits for this run's host log by name. Hosted servers run their own
 # copy beside the servers, so none starts here.
 if (-not $Hosted) {
-    Start-Process -FilePath $watch[0] -WindowStyle Hidden -ArgumentList ($watch[1..($watch.Count - 1)] | ForEach-Object { if ($_ -match '\s') { "`"$_`"" } else { $_ } }) | Out-Null
+    Start-Process -FilePath $watch[0] -WindowStyle Hidden -ArgumentList @($watch[1..($watch.Count - 1)] | ForEach-Object { ConvertTo-D1ProcessArg $_ }) | Out-Null
 }
 & $agr[0] $agr[1..($agr.Count - 1)]
 Exit-Session $LASTEXITCODE
