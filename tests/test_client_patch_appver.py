@@ -127,7 +127,7 @@ class BootWiring(unittest.TestCase):
         self.assertIn('if ($ClientPatch -and $pinOk)', text)
         self.assertIn('Check "launch executable is build $Build" $pinOk', text)
         self.assertLess(text.index('Resolve-D1ClientPatch'), text.index('$receipt = [ordered]@{'))
-        self.assertLess(text.index('Resolve-D1ClientPatch'), text.index("@('-p',"))
+        self.assertLess(text.index('Resolve-D1ClientPatch'), text.index("$emuPsi.ArgumentList.Add('-p')"))
 
 
 if __name__ == '__main__':
