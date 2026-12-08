@@ -85,6 +85,7 @@ struct App {
     Phase phase = Phase::Choose;
     d1l::Session session = d1l::Session::Orbit;
     ULONGLONG startedAt = 0;
+    ULONGLONG emulatorClosedAt = 0;
     ULONGLONG startedFileTime = 0;                     // FILETIME of this start: an emulator outside the job must be newer
     std::vector<std::pair<DWORD, ULONGLONG>> adopted;  // shadPS4 processes outside the job taken as the session's (id, creation time)
     // Every process started by this session's script, found by parentage, held by handle: includes the ones Windows took out of the
@@ -713,14 +714,12 @@ void launch() {
     app.scriptId = pi.dwProcessId;
     app.watch.clear();  // a new start: the timeline watches this one's processes
     app.emulatorId = 0;
+    app.emulatorClosedAt = 0;
     app.scriptEndLogged = false;
     app.runFolderLogged.clear();
     {
         d1l::SessionFacts& facts = d1_report::sessionFacts();
-        facts = {};
         facts.mode = app.hosted ? "our servers" : "This PC";
-        facts.session = d1l::sessionId(app.session);
-        facts.startedUtc = d1_events::nowUtcIso();
         facts.lastOutcome = "the start is under way";
         d1_upload::setTesterId(app.hosted ? app.testerId : std::string());  // This PC: no tester id in a report
     }
@@ -754,6 +753,15 @@ void start(d1l::Session s) {
     }
     if (app.phase != Phase::Choose || app.checking.load()) return;
     app.hosted = d1l_wizard::testerMode() && d1_hosted::servers(true) == d1l::Servers::Hosted;
+    auto& facts = d1_report::sessionFacts();
+    facts = {};
+    FILETIME playTime{};
+    GetSystemTimeAsFileTime(&playTime);
+    facts.startedFileTime = (static_cast<ULONGLONG>(playTime.dwHighDateTime) << 32) | playTime.dwLowDateTime;
+    facts.startedUtc = d1_events::nowUtcIso();
+    facts.mode = app.hosted ? "our servers" : "This PC";
+    facts.session = d1l::sessionId(s);
+    facts.lastOutcome = "the start was requested";
     app.testerId.clear();  // a new Play: the id of an earlier one does not carry over
     d1_upload::setTesterId(std::string());  // nor into a report about this Play when it fails before launch (This PC, or a refused hosted start)
     logEvent(std::wstring(L"Play pressed: session ") + widen(d1l::sessionId(s)) + (app.hosted ? L", our servers" : L", This PC"));
@@ -1045,7 +1053,17 @@ void tick() {
     DWORD code = 0;
     if (scriptEnded) GetExitCodeProcess(app.process, &code);
     const bool scriptFailed = !app.gameSeen && scriptEnded && code != 0;
-    if (!gameClosed && !startFailed && !scriptFailed) return;
+    // The contained boot needs time to write the receipt and its refusal after the emulator exits.
+    // The timer leaves the launcher responsive, and the deadline still stops a stuck script.
+    const bool emulatorEnded = app.emulatorId != 0 && emulators.empty();
+    if (emulatorEnded) {
+        const ULONGLONG now = GetTickCount64();
+        if (!app.emulatorClosedAt) app.emulatorClosedAt = now;
+        if (d1l::awaitingBootReport(!scriptEnded, bootAlive, now - app.emulatorClosedAt)) return;
+    } else {
+        app.emulatorClosedAt = 0;
+    }
+    if (!emulatorEnded && !startFailed && !scriptFailed) return;
 
     // Hosted servers: exit 75 (full) and 76 (new key) are waits, not failures: no error dialog, no crash report offer.
     if (app.hosted && !app.gameSeen && scriptEnded) {
@@ -1055,7 +1073,9 @@ void tick() {
         }
     }
 
-    if (gameClosed) {  // how it ended: by itself or by the player (the launcher has not stopped anything yet)
+    const std::wstring runFolder = d1_report::lastRunFolder(app.logPath, nullptr, app.startedFileTime);
+    const std::string refused = runFolder.empty() ? std::string() : readFile(runFolder + L"\\boot-refused.txt");
+    if (gameClosed) {
         unsigned long emulatorCode = 0;
         const bool haveCode = app.watch.exitOf(app.emulatorId, emulatorCode);
         const double lived = app.watch.secondsAlive(app.emulatorId);
@@ -1064,8 +1084,7 @@ void tick() {
         facts.emulatorExitCode = emulatorCode;
         facts.secondsUntilEnd = lived;
         logEvent(L"game closed: the emulator ended, " + (haveCode ? widen(d1l::exitCodeText(emulatorCode)) : std::wstring(L"its exit code could not be read")) +
-                 (lived >= 0 ? L", after " + std::to_wstring(static_cast<long long>(lived + 0.5)) + L" s" : std::wstring()) +
-                 L"; the launcher did not stop it (closed by the player or ended on its own)");
+                 (lived >= 0 ? L", after " + std::to_wstring(static_cast<long long>(lived + 0.5)) + L" s" : std::wstring()));
         setOutcome(haveCode ? L"the game closed; the emulator ended with " + widen(d1l::exitCodeText(emulatorCode)) : std::wstring(L"the game closed"));
     } else {
         logEvent(L"the start did not work: no game window appeared; start script " +
@@ -1076,15 +1095,14 @@ void tick() {
     }
     KillTimer(app.window, kTimer);
     stopEverything();  // the job: also ends every server and helper the script left behind
-    if (!app.gameSeen) {
+    if (!app.gameSeen || !refused.empty()) {
         const std::string log = readFile(app.logPath);
         const std::string tail = d1l::lastLines(log, 14);
         // The contained boot's refusal ("Refusing ...") is in the run folder, not in the start log.
-        std::string refused, bootErr;
-        const std::wstring runFolder = widen(d1l::runFolderFromLog(log));
-        if (!runFolder.empty()) {
-            refused = readFile(runFolder + L"\\boot-refused.txt");
-            bootErr = readFile(runFolder + L"\\boot.err");
+        const std::string bootErr = runFolder.empty() ? std::string() : readFile(runFolder + L"\\boot.err");
+        if (!refused.empty()) {
+            logEvent(L"the boot script recorded a refusal");
+            setOutcome(L"the boot script refused the start (see boot-refused.txt)");
         }
         const bool tester = d1l_wizard::testerMode();
         // The emulator's log (once, here, on the thread that already reads the logs of a failure): a known fatal line explains the failure.
@@ -1093,6 +1111,7 @@ void tick() {
         if (!d1l::fatalExplanation(emulatorLog).empty()) logEvent(L"the emulator's log has a known fatal line: its explanation is shown");
         ShowWindow(app.window, SW_SHOW);
         app.exitCode = 1;
+        app.gameSeen = false;
         app.phase = Phase::Choose;  // let the player fix the cause and try again
         showChoice(true);
         setStatus(L"Choose where to start");
@@ -1103,7 +1122,6 @@ void tick() {
     // On our servers, the game closed: did the servers end the session for good? (The run folder stays after stopEverything; the
     // connection program's own end is in its two logs, beside relay-session.txt: the run folder named in the start log, or its boot\.)
     if (app.hosted) {
-        const std::wstring runFolder = widen(d1l::runFolderFromLog(readFile(app.logPath)));
         d1l::SessionEnd ended = d1l::SessionEnd::Normal;
         for (const wchar_t* sub : {L"", L"\\boot"}) {
             if (runFolder.empty()) break;
@@ -1128,7 +1146,6 @@ void tick() {
     // The game window had opened and the game closed. Until now nothing was shown here. If its log has a SPECIFIC known fatal line (it
     // closed itself), say why; the generic entry is not enough to tell it from the player closing the game, so it shows nothing.
     {
-        const std::wstring runFolder = widen(d1l::runFolderFromLog(readFile(app.logPath)));
         const std::string emulatorLog = d1_report::emulatorLogForFailure(runFolder, app.root, (GetTickCount64() - app.startedAt) / 1000 + 5);
         const std::string why = d1l::fatalExplanation(emulatorLog, true);
         if (why.empty()) {

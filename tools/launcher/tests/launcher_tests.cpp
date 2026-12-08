@@ -40,6 +40,10 @@ int main() {
     EXPECT(runFolderFromLog("x\n2026-12-03T10:00:00Z run folder: C:\\runs\\a b\\play-1 (manifest.json, boot\\)\r\ny\n") == "C:\\runs\\a b\\play-1");
     EXPECT(runFolderFromLog("run folder: one (manifest.json)\nrun folder: two\n") == "two");
     EXPECT(runFolderFromLog("nothing here\n").empty());
+    EXPECT(awaitingBootReport(true, false, 0));
+    EXPECT(awaitingBootReport(false, true, 29999));
+    EXPECT(!awaitingBootReport(false, false, 500));
+    EXPECT(!awaitingBootReport(true, true, 30000));
     // anchored at the line's start (after the lab script's ISO timestamp): the key in the middle of a line is not a run folder
     EXPECT(runFolderFromLog("2026-12-03T10:00:00.1234567Z run folder: C:\\r\\one (manifest.json)\n") == "C:\\r\\one");
     EXPECT(runFolderFromLog("log: run folder: C:\\evil\nsee run folder: D:\\evil2\n").empty());
@@ -71,6 +75,9 @@ int main() {
         EXPECT(chooseRunFolder(cur, prev, only("C:\\r\\before")).fromPrevious);
         EXPECT(chooseRunFolder("nothing\n", "nothing either\n", all).folder.empty());
         EXPECT(chooseRunFolder(cur, "", only("C:\\elsewhere")).folder.empty());
+        // A Play that fails preflight leaves the last start log alone. A caller requiring a
+        // folder created during this Play rejects both the stale current log and any fallback.
+        EXPECT(chooseRunFolder(cur, "", only("C:\\r\\new-attempt")).folder.empty());
         EXPECT(runFolderNote(true).find("previous start log") != std::string::npos);
         EXPECT(runFolderNote(false).find("previous") == std::string::npos);
         EXPECT(keepAsPreviousLog(cur));

@@ -542,7 +542,7 @@ void open(const Inputs& in, const char* kind) {
     // (beside the logs, or in boot\: see d1l::relaySessionFiles)
     // Only the current start log's run counts: a previous run's id goes into report.txt's notes instead (bug_report.cpp).
     bool fromPrevious = false;
-    if (const std::wstring run = d1_report::lastRunFolder(in.launcherLog, &fromPrevious); !run.empty()) {
+    if (const std::wstring run = d1_report::lastRunFolder(in.launcherLog, &fromPrevious, sessionSnapshot.startedFileTime); !run.empty()) {
         relay = d1l::chooseRelaySession(fromPrevious, d1_report::relaySessionOf(run)).meta;
     }
     if (relay.empty()) relay = relaySession;

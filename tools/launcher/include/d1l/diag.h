@@ -167,6 +167,7 @@ struct SessionFacts {
     std::string mode;          // "our servers" or "This PC"; "" before any start
     std::string session;       // "orbit", "mission1", "tower"; ""
     std::string startedUtc;    // ISO time; ""
+    unsigned long long startedFileTime = 0;  // Play time for matching files to this attempt
     std::string lastOutcome;   // a short sentence; ""
     bool emulatorExitKnown = false;
     unsigned long emulatorExitCode = 0;
