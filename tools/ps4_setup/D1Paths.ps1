@@ -335,6 +335,18 @@ function Initialize-D1EmulatorHome([string]$UserDir) {
     'created'
 }
 
+# One argument for a Start-Process -ArgumentList (or any command line built from strings): Start-Process joins the list with
+# blanks and adds no quotes, so a path with a blank would arrive as several arguments. Quotes by the CommandLineToArgvW rules:
+# backslashes before an embedded quote are doubled and the quote escaped, and so are trailing backslashes (they sit before the
+# closing quote). An argument with no blank, tab or quote is returned unchanged; an empty one becomes "".
+function ConvertTo-D1ProcessArg([string]$Arg) {
+    if ($Arg -eq '') { return '""' }
+    if ($Arg -notmatch '[\s"]') { return $Arg }
+    $q = [regex]::Replace($Arg, '(\\*)"', '$1$1\"')
+    $q = [regex]::Replace($q, '(\\+)$', '$1$1')
+    '"' + $q + '"'
+}
+
 # Called (not dot-sourced) with a name: print that location, e.g. & D1Paths.ps1 Staging 'x.txt'.
 # Called with no arguments: list every location and its source.
 if ($MyInvocation.InvocationName -ne '.') {
