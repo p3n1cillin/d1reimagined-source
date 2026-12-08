@@ -14,7 +14,8 @@
 namespace d1ui {
 
 struct HomeModel {
-    bool tester = false;            // tester release: the Setup tile and pill show, The Tower is "Coming later"
+    bool tester = false;            // tester release: the Setup tile and pill show
+    bool hosted = false;            // the session will run on our servers: The Tower is playable in a tester release, else "Coming later"
     std::string releaseLabel;       // "Tester release 0.1.0" or "Developer checkout"
     bool discordOn = true;          // launcher.env D1_DISCORD is not "0"
     d1l_wizard::Summary setup;      // the last setup check

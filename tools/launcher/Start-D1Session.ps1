@@ -167,8 +167,12 @@ function Resolve-Profile([string]$Wanted) {
     if (-not $found) { throw "profile not found: $Wanted (looked in ps4\profiles)" }
     $found
 }
+# Where the servers run (see the hosted-servers block below for the rule). Decided here because the Tower on our servers is Mission 1's
+# own start (the hosted set plays Mission 1, then goes on to the Tower): it takes Mission 1's branch and profile, with the relay session 'tower'.
+$Hosted = (Resolve-D1ServersMode $(if ($hosting.Contains('D1_SERVERS')) { $hosting['D1_SERVERS'] } else { '' })) -eq 'hosted'
+$hostedTower = $Hosted -and $Session -eq 'tower' -and (Test-D1TesterMode)   # the lab's hosted tower stays d1-full-game.ps1's
 if (-not $Profile) { $Profile = $env:D1_LAUNCHER_PROFILE }
-if (-not $Profile) { $Profile = Join-Path $PSScriptRoot $(if ($Session -eq 'tower') { 'session-tower.env' } else { 'session-base.env' }) }
+if (-not $Profile) { $Profile = Join-Path $PSScriptRoot $(if ($Session -eq 'tower' -and -not $hostedTower) { 'session-tower.env' } else { 'session-base.env' }) }
 $profilePath = Resolve-Profile $Profile
 
 $pwsh = (Get-Process -Id $PID).Path
@@ -178,7 +182,6 @@ $pwsh = (Get-Process -Id $PID).Path
 # own contained network the boot uses that (no lab adapter, firewall rule or hosts entry); an older one takes the lab network as before.
 # The mode: launcher.env's D1_SERVERS (local or hosted) if it is there and not empty; otherwise hosted in tester mode and local
 # in the lab (Resolve-D1ServersMode, D1Paths.ps1: the same rule the launcher uses).
-$Hosted = (Resolve-D1ServersMode $(if ($hosting.Contains('D1_SERVERS')) { $hosting['D1_SERVERS'] } else { '' })) -eq 'hosted'
 # The mode is decided by launcher.env and tester mode alone: an ambient D1_SERVERS or D1_RELAY_* in this environment is neither read nor
 # passed on to the emulator or the servers.
 foreach ($ambient in @(Get-ChildItem env: | Where-Object { $_.Name -eq 'D1_SERVERS' -or $_.Name -like 'D1_RELAY_*' })) { Remove-Item -Path "env:$($ambient.Name)" }
@@ -269,8 +272,8 @@ function Exit-Session([int]$Code, [int]$WaitSeconds = 0) {
     exit $Code
 }
 
-# -- orbit and tower: the lab's own launcher, d1-full-game.ps1 ------------------------------------------------
-if ($Session -in 'orbit', 'tower') {
+# -- orbit and tower (not the Tower on hosted servers, which is mission1 below): the lab's own launcher, d1-full-game.ps1 ------------------------------------------------
+if ($Session -in 'orbit', 'tower' -and -not $hostedTower) {
     $stage = Join-Path (Get-Loc Staging) 'launcher'
     $set = @()
     if ($Hosted) {
@@ -468,6 +471,7 @@ foreach ($e in $knobs.GetEnumerator()) { $env_[$e.Key] = $e.Value }
 
 if ($DryRun) {
     'session mission1 (A Guardian Rises, hand-played)'
+    if ($hostedTower) { 'the Tower on hosted servers: Mission 1''s start; the relay session is tower (the hosted set plays Mission 1, then goes on to the Tower)' }
     'emulator environment (profile ' + (Split-Path $profilePath -Leaf) + ', then the settings; empty = unset):'
     $env_.GetEnumerator() | ForEach-Object { '  {0,-26} {1}' -f $_.Key, $(if ($_.Value -eq '') { '(unset)' } else { $_.Value }) }
     if ($Hosted) { "hosted servers: d1-relay.exe client --url (hidden) --key-file $($relay.KeyFile) --install-id $($relay.InstallId) --release `"$($relay.Release)`" --session $($relay.Session) (started by d1-lab-served.ps1 instead of the servers; the tester key is not printed)" }

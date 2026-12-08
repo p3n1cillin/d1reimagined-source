@@ -33,6 +33,10 @@ def git(repo, *args):
     return subprocess.run(["git", "-C", str(repo), *args], check=True, capture_output=True, text=True, env=GIT_ENV).stdout.strip()
 
 
+# The launcher exe carries its version as "D1L-VERSION=<version>" (tools/launcher/src/destiny_main.cpp); the release script checks it.
+LAUNCHER_BYTES = b"launcher\0D1L-VERSION=0.1.0\0"
+
+
 @unittest.skipUnless(PWSH, "pwsh is not installed: the release script is not run")
 class TesterRelease(unittest.TestCase):
     def setUp(self):
@@ -47,7 +51,7 @@ class TesterRelease(unittest.TestCase):
         git(self.repo, "commit", "-q", "-m", "init")
         self.sha = git(self.repo, "rev-parse", "HEAD")
         self.launcher = self.tmp / "Destiny.exe"
-        self.launcher.write_text("launcher")
+        self.launcher.write_bytes(LAUNCHER_BYTES)
         self.emu = self.tmp / "emu"
         self.emu.mkdir()
         (self.emu / "shadPS4.exe").write_text("emulator")
@@ -144,7 +148,7 @@ class TesterRelease(unittest.TestCase):
                 self.assertEqual(z.read(f"bin/pwsh/{n}"), data)
             release = z.read("RELEASE.txt").decode()
             sums = z.read("SHA256SUMS.txt").decode()
-            exe_bytes = {"Destiny.exe": b"launcher", "bin/shadPS4/shadPS4.exe": b"emulator",
+            exe_bytes = {"Destiny.exe": LAUNCHER_BYTES, "bin/shadPS4/shadPS4.exe": b"emulator",
                          **{f"bin/servers/{n}.exe": f"server {n}".encode() for n in SERVERS}}
             for name, data in exe_bytes.items():
                 digest = hashlib.sha256(data).hexdigest()
@@ -348,6 +352,15 @@ class TesterRelease(unittest.TestCase):
         cmd = [PWSH, "-NoProfile", "-File", str(SCRIPT), "-Version", "0.1.0", "-Repo", str(self.repo), "-LauncherExe", str(self.launcher),
                "-EmulatorDir", str(self.emu), "-ServerDir", str(self.srv), "-ForkCommit", "not-a-sha", "-PwshZip", str(self.pwsh_zip), *self.pin_args(), "-DryRun"]
         self.assertNotEqual(subprocess.run(cmd, capture_output=True, text=True).returncode, 0)
+
+    def test_refuses_a_launcher_stamped_with_another_version(self):
+        self.launcher.write_bytes(b"launcher\0D1L-VERSION=0.1.7\0")
+        r = self.run_script("-DryRun")
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("0.1.7", said(r))
+        self.assertIn("build.ps1 -Version 0.1.0", said(r))
+        self.launcher.write_bytes(b"launcher")
+        self.assertNotEqual(self.run_script("-DryRun").returncode, 0)
 
     def test_refuses_a_bad_version(self):
         r = self.run_script("-DryRun", version="latest")
