@@ -97,7 +97,8 @@ function Get-NetFirewallRule { [CmdletBinding()] param([Parameter(ValueFromPipel
         else { [pscustomobject]@{ Name = 'emu-block'; DisplayName = 'emu block'; Group = ''; Enabled = 'True'; Direction = 'Outbound'; Action = 'Block'; Profile = 'Any' } } } }
 function Get-NetFirewallApplicationFilter { [CmdletBinding()] param([Parameter(ValueFromPipeline)]$InputObject, $PolicyStore)
     process { Log 'Get-NetFirewallApplicationFilter'
-        if ($InputObject) { [pscustomobject]@{ Program = $env:FAKE_EMU_EXE } } else { [pscustomobject]@{ Program = $env:FAKE_RELAY_EXE } } } }
+        # The long form, as the boot's (Get-Item).FullName gives it: a temp folder under an 8.3 short name (as on the CI runners) would not match.
+        if ($InputObject) { [pscustomobject]@{ Program = (Get-Item -LiteralPath $env:FAKE_EMU_EXE).FullName } } else { [pscustomobject]@{ Program = (Get-Item -LiteralPath $env:FAKE_RELAY_EXE).FullName } } } }
 function Get-NetFirewallPortFilter { [CmdletBinding()] param([Parameter(ValueFromPipeline)]$InputObject) process { Log 'Get-NetFirewallPortFilter'; [pscustomobject]@{ LocalPort = 'Any'; Protocol = 'TCP' } } }
 function Get-NetFirewallAddressFilter { [CmdletBinding()] param([Parameter(ValueFromPipeline)]$InputObject)
     process { Log 'Get-NetFirewallAddressFilter'
