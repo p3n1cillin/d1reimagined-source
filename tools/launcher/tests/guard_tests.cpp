@@ -95,7 +95,7 @@ int main() {
         fs::remove(killed.backupPath());
         fs::remove(killed.metaPath());
     }
-    // A file with no D1Video at the default size needs no change; a broken or missing file is refused untouched.
+    // A file with no D1Video at the default size needs no change; a broken file is refused untouched; a missing file is created and removed on restore.
     put(cfg, "{\"a\":1}");
     {
         FileGuard g(cfg);
@@ -103,8 +103,15 @@ int main() {
         put(cfg, "not json");
         FileGuard bad(cfg);
         EXPECT(!bad.applyVideoSize(2560, 1440, err) && !err.empty() && slurp(cfg) == "not json" && !fs::exists(bad.backupPath()));
-        FileGuard missing(dir / "absent.json");
-        EXPECT(!missing.applyVideoSize(2560, 1440, err) && !err.empty());
+        const fs::path fresh = dir / "newuser" / "config.json";
+        FileGuard missingDefault(fresh);
+        EXPECT(!missingDefault.applyVideoSize(1920, 1080, err) && err.empty() && !fs::exists(fresh));
+        FileGuard missingSized(fresh);
+        EXPECT(missingSized.applyVideoSize(2560, 1440, err) && err.empty() && fs::exists(fresh) && !fs::exists(missingSized.backupPath()) &&
+               fs::exists(missingSized.metaPath()));
+        const std::string created = slurp(fresh);
+        EXPECT(created.find("2560") != std::string::npos && created.find("1440") != std::string::npos);
+        EXPECT(missingSized.restore(err) && err.empty() && !fs::exists(fresh) && !fs::exists(missingSized.metaPath()));
     }
 
     // An input_config ini file that exists: the player's bindings for the session, the original after.

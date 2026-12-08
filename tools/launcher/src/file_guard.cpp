@@ -210,8 +210,12 @@ bool FileGuard::apply(std::string_view newBytes, std::string& error) {
 bool FileGuard::applyVideoSize(int width, int height, std::string& error) {
     error.clear();
     std::string current;
-    if (!readFileBytes(file_, current)) {
-        error = "the emulator's config.json was not found";
+    std::error_code ec;
+    if (!std::filesystem::exists(file_, ec)) {
+        // Fresh installs have no user\config.json yet; seed an empty object so FileGuard::apply records existed=0 and removes it on restore.
+        current = "{}";
+    } else if (!readFileBytes(file_, current)) {
+        error = "the emulator's config.json could not be read";
         return false;
     }
     bool changed = false;
