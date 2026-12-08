@@ -10,6 +10,7 @@
 #include <cstdio>
 
 #include "d1l/json.h"
+#include "d1l/tester_id.h"
 
 namespace d1l {
 namespace {
@@ -80,6 +81,7 @@ std::string buildMetaJson(const ReportMeta& m) {
     j["description"] = Json::string(truncateChars(m.description, kDescriptionMax));
     j["contact"] = maybe(m.contact);
     j["relay_session"] = maybe(m.relaySession);
+    if (testerIdOk(m.tester)) j["tester"] = Json::string(m.tester);  // never null or empty: the site rejects the whole report
     return j.dump(0);
 }
 

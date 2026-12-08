@@ -123,6 +123,7 @@ struct App {
     // The hosted servers. The address lives in memory only: never shown, logged, stored, put in a report or in this process' environment.
     bool hosted = false;           // this start plays on the hosted servers
     std::string relayUrl;          // the address of this Play, kept for the 75 and 76 retries
+    std::string testerId;          // the tester id of this Play's relay answer ("" when none); not cleared with the address, a report after the session needs it
     bool localChecked = false;     // the checks that need no address are done (the hosted start asks for the address after them)
     bool relayStage = false;      // Checking: the address is being asked for (Cancel goes back to Home)
     std::atomic<unsigned> relayGen{0};  // which address request counts; a cancelled one is ignored when it ends
@@ -721,6 +722,7 @@ void launch() {
         facts.session = d1l::sessionId(app.session);
         facts.startedUtc = d1_events::nowUtcIso();
         facts.lastOutcome = "the start is under way";
+        d1_upload::setTesterId(app.hosted ? app.testerId : std::string());  // This PC: no tester id in a report
     }
     logEvent(L"start script started: pid=" + std::to_wstring(pi.dwProcessId) + L", session " + widen(d1l::sessionId(app.session)) +
              (app.hosted ? L", our servers" : L", This PC") + L", try " + std::to_wstring(app.retriesFull + app.retriesKey + 1));
@@ -752,6 +754,8 @@ void start(d1l::Session s) {
     }
     if (app.phase != Phase::Choose || app.checking.load()) return;
     app.hosted = d1l_wizard::testerMode() && d1_hosted::servers(true) == d1l::Servers::Hosted;
+    app.testerId.clear();  // a new Play: the id of an earlier one does not carry over
+    d1_upload::setTesterId(std::string());  // nor into a report about this Play when it fails before launch (This PC, or a refused hosted start)
     logEvent(std::wstring(L"Play pressed: session ") + widen(d1l::sessionId(s)) + (app.hosted ? L", our servers" : L", This PC"));
     if (app.hosted) {
         // The tester key first: with none, the key box opens instead of a request.
@@ -879,6 +883,7 @@ void relayDone(unsigned gen) {
     if (answer.result == d1l::RelayResult::Ok) {
         app.hosted = true;
         app.relayUrl = std::move(answer.url);
+        app.testerId = std::move(answer.tester);
         d1_hosted::rememberRelayUrl(app.relayUrl);  // only so that a report hides it
         beginChecks(app.session);
         return;

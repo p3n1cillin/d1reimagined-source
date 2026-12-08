@@ -35,6 +35,8 @@ bool draw(ImVec2 size);
 
 // A hosted-server session id for the meta's relay_session (null until one is set; the hosted mode comes later).
 void setRelaySession(const std::string& id);
+// The tester id of the hosted session just started (from the relay answer); "" for a This PC start. Sent as meta.tester when valid.
+void setTesterId(const std::string& id);
 
 // At start: tries the reports saved by "Send later" once each, in the background, at most 3 attempts per report over the starts.
 // Posts kMsgNotice to `notify` when a report was dropped.
