@@ -1,123 +1,222 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Render the D1 Reimagined logo (branding/logo.svg) with Pillow: mark-512.png, logo-256.png and logo.ico.
+"""Render the D1 Reimagined logo and wordmark from Space Grotesk (SIL OFL 1.1, branding/fonts/).
 
 Usage:  python tools/branding/render-mark.py [--out-dir branding]
 
-The geometry is defined once, here, in a 100 x 100 design square, and mirrored by hand in branding/logo.svg and in
-tools/launcher/src/ui_draw.cpp (drawMark). It is a RECREATION from a description of the Discord server's logo (the
-original file is pending): a rounded dark-navy square, a bold blue geometric "D" and a glowing white orb in its counter.
-Output is deterministic: the same bytes on every run. branding/mark-512.png keeps its name because the emulator's
-Discord presence links to it by URL.
+The mark is a plain typographic one: "D1" in Space Grotesk Bold, off-white, centred on a flat dark rounded square, with a
+flat blue bar under it. No gradient, glow or shadow. The wordmark is "D1 REIMAGINED" in Space Grotesk Medium.
+This is an INTERIM mark: it stands in until a community artist's logo replaces it.
+
+One run writes logo.svg, wordmark.svg, mark-512.png, logo-256.png, logo.ico (16, 24, 32, 48, 64, 256) and wordmark.png.
+The SVGs hold the glyphs as outlined paths (no <text>), so they render without the font. Output is deterministic: the same
+bytes on every run. branding/mark-512.png keeps its name because the emulator's Discord presence links to it by URL.
+Needs fontTools (with brotli, for the .woff2) and Pillow.
 """
 import argparse
-import math
 from pathlib import Path
 
+from fontTools.pens.basePen import BasePen
+from fontTools.pens.boundsPen import BoundsPen
+from fontTools.pens.svgPathPen import SVGPathPen
+from fontTools.pens.transformPen import TransformPen
+from fontTools.ttLib import TTFont
+from fontTools.varLib.instancer import instantiateVariableFont
 from PIL import Image, ImageChops, ImageDraw
 
-# --- geometry (design units, 0..100) --------------------------------------------------------------------------
-CORNER = 22.0                              # rounded-square radius
-BG_TOP, BG_BOTTOM = (0x14, 0x1A, 0x33), (0x0D, 0x11, 0x24)
-D_LEFT, D_TOP, D_BOTTOM, D_ARC_X = 22.0, 18.0, 82.0, 48.0   # the D's outer outline: bar + half circle
-D_STROKE = 13.0                            # its thickness; the counter is the outline inset by this
-BLUE_A, BLUE_B = (0x3A, 0x66, 0xFF), (0x6F, 0x8D, 0xFF)     # top-left -> bottom-right
-ORB = (50.0, 50.0)                         # orb centre: the counter's visual centre
-ORB_CORE_R, ORB_HALO_R = 10.0, 17.0
-HALO_STOPS = ((0.0, (255, 255, 255), 0.95), (0.55, (0xDF, 0xE8, 0xFF), 0.55), (1.0, (0xDF, 0xE8, 0xFF), 0.0))
-CORE_A, CORE_B = (255, 255, 255), (0xE3, 0xEB, 0xFF)
-SPEC = (46.6, 46.2, 2.6)                   # specular highlight (x, y, r), top-left of the orb
+ROOT = Path(__file__).resolve().parents[2]
+FONT = ROOT / 'branding' / 'fonts' / 'SpaceGrotesk[wght].woff2'
+
+# --- design (fractions of the mark's side) ----------------------------------------------------------------------
+BG = (0x10, 0x14, 0x24)                  # #101424
+FG = (0xF2, 0xF0, 0xEA)                  # #F2F0EA
+ACCENT = (0x4F, 0xA3, 0xFF)              # #4FA3FF
+CORNER = 0.22                            # corner radius
+FONT_SIZE = 0.56                         # em size of the "D1" text
+LIFT = 0.03                              # the text is shifted up by this
+BAR_H = 0.035                            # the bar's height
+BAR_GAP = 0.06                           # from the text's ink bottom to the bar
+MARK_TEXT, MARK_WGHT = 'D1', 700
+WORD_TEXT, WORD_WGHT = 'D1 REIMAGINED', 500
+WORD_W, WORD_H, WORD_MARGIN, WORD_SIZE = 2400, 600, 120, 220
+SVG_SIDE = 1024                          # the mark's SVG user units
+ICO_SIZES = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (256, 256)]
+SUPERSAMPLE = 8
 
 
-def d_polygon(inset, steps=96):
-    """The D outline inset by `inset` (0 = outer): left bar and a half circle on the right."""
-    top, bottom, left = D_TOP + inset, D_BOTTOM - inset, D_LEFT + inset
-    cy, r = (top + bottom) / 2, (bottom - top) / 2
-    pts = [(left, top), (D_ARC_X, top)]
-    pts += [(D_ARC_X + r * math.sin(math.pi * i / steps), cy - r * math.cos(math.pi * i / steps)) for i in range(1, steps)]
-    pts += [(D_ARC_X, bottom), (left, bottom)]
-    return pts
+def num(v):
+    """A number rounded to 2 decimals, without trailing zeros: stable bytes."""
+    s = f'{v:.2f}'.rstrip('0').rstrip('.')
+    return '0' if s in ('-0', '') else s
 
 
-def gradient_mask_values(size, p0, p1, scale, c0, c1):
-    """An RGB image of a linear gradient c0 -> c1 along p0 -> p1 (design units), clamped outside it."""
-    ramp = Image.new('RGB', (1, 256))
-    ramp.putdata([tuple(round(a + (b - a) * i / 255) for a, b in zip(c0, c1)) for i in range(256)])
-    dx, dy = p1[0] - p0[0], p1[1] - p0[1]
-    n = dx * dx + dy * dy
-    # output pixel (x, y) -> t = ((x/scale - p0x) dx + (y/scale - p0y) dy) / n ; ramp row = 255 t
-    a, b = 255 * dx / (scale * n), 255 * dy / (scale * n)
-    c = -255 * (p0[0] * dx + p0[1] * dy) / n + 0.5
-    return ramp.transform((size, size), Image.AFFINE, (0, 0, 0, a, b, c), resample=Image.BILINEAR)
+class Flatten(BasePen):
+    """Collects each contour as a polyline (curves split into straight pieces)."""
+
+    def __init__(self, glyph_set, steps=12):
+        super().__init__(glyph_set)
+        self.contours, self.steps, self._cur = [], steps, None
+
+    def _moveTo(self, p):
+        self._cur = [p]
+
+    def _lineTo(self, p):
+        self._cur.append(p)
+
+    def _curveToOne(self, p1, p2, p3):
+        p0, n = self._getCurrentPoint(), self.steps
+        for i in range(1, n + 1):
+            t = i / n
+            u = 1 - t
+            self._cur.append((u**3 * p0[0] + 3 * u * u * t * p1[0] + 3 * u * t * t * p2[0] + t**3 * p3[0],
+                              u**3 * p0[1] + 3 * u * u * t * p1[1] + 3 * u * t * t * p2[1] + t**3 * p3[1]))
+
+    def _qCurveToOne(self, p1, p2):
+        p0, n = self._getCurrentPoint(), self.steps
+        for i in range(1, n + 1):
+            t = i / n
+            u = 1 - t
+            self._cur.append((u * u * p0[0] + 2 * u * t * p1[0] + t * t * p2[0], u * u * p0[1] + 2 * u * t * p1[1] + t * t * p2[1]))
+
+    def _closePath(self):
+        if self._cur and len(self._cur) > 2:
+            self.contours.append(self._cur)
+        self._cur = None
+
+    _endPath = _closePath
 
 
-def render(size, supersample=4):
-    big = size * supersample
-    s = big / 100.0
-    img = Image.new('RGBA', (big, big), (0, 0, 0, 0))
+class Face:
+    """Space Grotesk at one weight: glyph outlines laid out left to right (no kerning), in font units."""
 
-    # rounded square with the vertical navy gradient
-    bg = gradient_mask_values(big, (0, 0), (0, 100), s, BG_TOP, BG_BOTTOM).convert('RGBA')
-    mask = Image.new('L', (big, big), 0)
-    ImageDraw.Draw(mask).rounded_rectangle((0, 0, big - 1, big - 1), radius=CORNER * s, fill=255)
-    img.paste(bg, (0, 0), mask)
+    def __init__(self, wght):
+        font = TTFont(str(FONT))
+        font.flavor = None
+        self.font = instantiateVariableFont(font, {'wght': wght})
+        self.upm = self.font['head'].unitsPerEm
+        self.cmap = self.font.getBestCmap()
+        self.glyphs = self.font.getGlyphSet()
+        self.hmtx = self.font['hmtx']
 
-    # the D: outer outline minus its counter, filled with the diagonal blue gradient
-    dmask = Image.new('L', (big, big), 0)
-    dd = ImageDraw.Draw(dmask)
-    dd.polygon([(x * s, y * s) for x, y in d_polygon(0)], fill=255)
-    dd.polygon([(x * s, y * s) for x, y in d_polygon(D_STROKE)], fill=0)
-    blue = gradient_mask_values(big, (D_LEFT, D_TOP), (D_ARC_X + (D_BOTTOM - D_TOP) / 2, D_BOTTOM), s, BLUE_A, BLUE_B).convert('RGBA')
-    img.paste(blue, (0, 0), dmask)
+    def layout(self, text):
+        """[(glyph name, x offset in font units)] and the ink box (xmin, ymin, xmax, ymax), y up."""
+        x, items, box = 0, [], None
+        for ch in text:
+            name = self.cmap[ord(ch)]
+            items.append((name, x))
+            bp = BoundsPen(self.glyphs)
+            self.glyphs[name].draw(bp)
+            if bp.bounds:
+                b = (bp.bounds[0] + x, bp.bounds[1], bp.bounds[2] + x, bp.bounds[3])
+                box = b if box is None else (min(box[0], b[0]), min(box[1], b[1]), max(box[2], b[2]), max(box[3], b[3]))
+            x += self.hmtx[name][0]
+        return items, box
 
-    # halo: a radial alpha ramp, then the core and the specular highlight
-    halo_px = int(ORB_HALO_R * 2 * s)
-    cx, cy = ORB[0] * s, ORB[1] * s
-    halo = Image.new('RGBA', (halo_px, halo_px))
-    px = []
-    for j in range(halo_px):
-        for i in range(halo_px):
-            f = min(1.0, math.hypot(i + 0.5 - halo_px / 2, j + 0.5 - halo_px / 2) / (halo_px / 2))
-            for k in range(len(HALO_STOPS) - 1):
-                f0, c0, a0 = HALO_STOPS[k]
-                f1, c1, a1 = HALO_STOPS[k + 1]
-                if f <= f1:
-                    t = (f - f0) / (f1 - f0)
-                    px.append(tuple(round(u + (v - u) * t) for u, v in zip(c0, c1)) + (round(255 * (a0 + (a1 - a0) * t)),))
-                    break
-    halo.putdata(px)
-    img.alpha_composite(halo, (round(cx - halo_px / 2), round(cy - halo_px / 2)))
-    core_px = int(ORB_CORE_R * 2 * s)
-    core = Image.new('RGBA', (core_px, core_px))
-    cp = []
-    for j in range(core_px):
-        for i in range(core_px):
-            # lighter towards the upper left: t = 0 at (40%, 38%), 1 at the far edge
-            t = min(1.0, math.hypot(i + 0.5 - core_px * 0.4, j + 0.5 - core_px * 0.38) / (core_px * 0.7))
-            cp.append(tuple(round(u + (v - u) * t) for u, v in zip(CORE_A, CORE_B)) + (255,))
-    core.putdata(cp)
-    cm = Image.new('L', (core_px, core_px), 0)
-    ImageDraw.Draw(cm).ellipse((0, 0, core_px - 1, core_px - 1), fill=255)
-    img.paste(core, (round(cx - core_px / 2), round(cy - core_px / 2)), cm)
-    sx, sy, sr = SPEC
-    layer = Image.new('L', (big, big), 0)
-    ImageDraw.Draw(layer).ellipse(((sx - sr) * s, (sy - sr) * s, (sx + sr) * s, (sy + sr) * s), fill=230)
-    img.paste(Image.new('RGBA', (big, big), (255, 255, 255, 255)), (0, 0), layer)
+    def draw(self, items, pen, scale, ox, oy):
+        """Draws the glyphs into `pen`; (ox, oy) is the output position of font unit (0, 0), y flipped to down."""
+        for name, x in items:
+            self.glyphs[name].draw(TransformPen(pen, (scale, 0, 0, -scale, ox + x * scale, oy)))
 
-    # premultiplied-safe downsample: keep the corners transparent
-    return img.resize((size, size), Image.LANCZOS)
+    def svg_path(self, items, scale, ox, oy):
+        pen = SVGPathPen(self.glyphs, ntos=num)
+        self.draw(items, pen, scale, ox, oy)
+        return pen.getCommands()
+
+    def mask(self, items, scale, ox, oy, size, factor):
+        """An 'L' mask `size` pixels square (or a (w, h) pair), `factor` times the output scale, of the glyphs (non-zero fill)."""
+        w, h = size if isinstance(size, tuple) else (size, size)
+        pen = Flatten(self.glyphs)
+        self.draw(items, pen, scale * factor, ox * factor, oy * factor)
+        outer, holes = Image.new('L', (w * factor, h * factor), 0), Image.new('L', (w * factor, h * factor), 0)
+        for c in pen.contours:
+            area = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(c, c[1:] + c[:1]))
+            # TrueType outers run clockwise (y up); after the y flip that is a positive area here, and a hole is negative
+            ImageDraw.Draw(outer if area > 0 else holes).polygon(c, fill=255)
+        return ImageChops.subtract(outer, holes)
+
+
+def mark_geometry(side=1.0):
+    """Everything placed, in units of `side`: the text's origin and scale and the bar's rectangle."""
+    face = Face(MARK_WGHT)
+    items, box = face.layout(MARK_TEXT)
+    scale = FONT_SIZE * side / face.upm
+    ink_w, ink_h = (box[2] - box[0]) * scale, (box[3] - box[1]) * scale
+    left = (side - ink_w) / 2
+    top = (side - ink_h) / 2 - LIFT * side
+    ox, oy = left - box[0] * scale, top + box[3] * scale          # font unit (0, 0), y down
+    bar = (left, top + ink_h + BAR_GAP * side, left + ink_w, top + ink_h + BAR_GAP * side + BAR_H * side)
+    return face, items, scale, ox, oy, bar
+
+
+def render(size):
+    """The mark as a size x size RGBA image (transparent outside the rounded square)."""
+    face, items, scale, ox, oy, bar = mark_geometry(float(size))
+    f = SUPERSAMPLE
+    big = size * f
+    img = Image.new('RGBA', (big, big), BG + (0,))               # the transparent corners carry the fill colour: no dark fringe
+    rr = Image.new('L', (big, big), 0)
+    ImageDraw.Draw(rr).rounded_rectangle((0, 0, big - 1, big - 1), radius=CORNER * big, fill=255)
+    img.paste(Image.new('RGBA', (big, big), BG + (255,)), (0, 0), rr)
+    img.paste(Image.new('RGBA', (big, big), FG + (255,)), (0, 0), face.mask(items, scale, ox, oy, size, f))
+    bm = Image.new('L', (big, big), 0)
+    ImageDraw.Draw(bm).rectangle((bar[0] * f, bar[1] * f, bar[2] * f - 1, bar[3] * f - 1), fill=255)
+    img.paste(Image.new('RGBA', (big, big), ACCENT + (255,)), (0, 0), bm)
+    return img.resize((size, size), Image.BOX)
+
+
+def wordmark_layout():
+    face = Face(WORD_WGHT)
+    items, box = face.layout(WORD_TEXT)
+    scale = WORD_SIZE / face.upm
+    ox = WORD_MARGIN - box[0] * scale
+    oy = WORD_H / 2 + (box[1] + box[3]) / 2 * scale               # the ink box is centred vertically
+    return face, items, scale, ox, oy
+
+
+def render_wordmark():
+    face, items, scale, ox, oy = wordmark_layout()
+    f = 4
+    img = Image.new('RGBA', (WORD_W * f, WORD_H * f), FG + (0,))
+    img.paste(Image.new('RGBA', img.size, FG + (255,)), (0, 0), face.mask(items, scale, ox, oy, (WORD_W, WORD_H), f))
+    return img.resize((WORD_W, WORD_H), Image.BOX)
+
+
+def hex_colour(c):
+    return '#%02X%02X%02X' % c
+
+
+def logo_svg():
+    side = float(SVG_SIDE)
+    face, items, scale, ox, oy, bar = mark_geometry(side)
+    return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" width="%d" height="%d">\n'
+            '<title>D1 Reimagined</title>\n'
+            '<rect width="%d" height="%d" rx="%s" fill="%s"/>\n'
+            '<path d="%s" fill="%s"/>\n'
+            '<rect x="%s" y="%s" width="%s" height="%s" fill="%s"/>\n'
+            '</svg>\n') % (SVG_SIDE, SVG_SIDE, SVG_SIDE, SVG_SIDE, SVG_SIDE, SVG_SIDE, num(CORNER * side), hex_colour(BG),
+                           face.svg_path(items, scale, ox, oy), hex_colour(FG),
+                           num(bar[0]), num(bar[1]), num(bar[2] - bar[0]), num(bar[3] - bar[1]), hex_colour(ACCENT))
+
+
+def wordmark_svg():
+    face, items, scale, ox, oy = wordmark_layout()
+    return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" width="%d" height="%d">\n'
+            '<title>D1 Reimagined</title>\n'
+            '<path d="%s" fill="%s"/>\n'
+            '</svg>\n') % (WORD_W, WORD_H, WORD_W, WORD_H, face.svg_path(items, scale, ox, oy), hex_colour(FG))
 
 
 def main():
-    here = Path(__file__).resolve().parents[2]
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument('--out-dir', default=str(here / 'branding'))
+    ap.add_argument('--out-dir', default=str(ROOT / 'branding'))
     out = Path(ap.parse_args().out_dir)
     out.mkdir(parents=True, exist_ok=True)
+    (out / 'logo.svg').write_text(logo_svg(), encoding='utf-8', newline='\n')
+    (out / 'wordmark.svg').write_text(wordmark_svg(), encoding='utf-8', newline='\n')
     render(512).save(out / 'mark-512.png', optimize=True)
     render(256).save(out / 'logo-256.png', optimize=True)
-    ico = render(256)
-    ico.save(out / 'logo.ico', sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (256, 256)])
-    print(f'wrote {out / "mark-512.png"}, {out / "logo-256.png"}, {out / "logo.ico"}')
+    render(256).save(out / 'logo.ico', sizes=ICO_SIZES)
+    render_wordmark().save(out / 'wordmark.png', optimize=True)
+    print(f'wrote logo.svg, wordmark.svg, mark-512.png, logo-256.png, logo.ico, wordmark.png in {out}')
 
 
 if __name__ == '__main__':

@@ -74,8 +74,8 @@ constexpr float rCard = 22, rPanel = 26, rInput = 14;
 
 // The window's background: the radial gradient and the faint warm glow bottom-left.
 void drawBackground(ImDrawList* dl, ImVec2 size);
-// The project logo (branding/logo.svg: a vector recreation, the original file is pending) with its top-left corner at `pos`,
-// `px` screen pixels square.
+// The project logo (branding/mark-512.png: the interim typographic mark) with its top-left corner at `pos`, `px` screen pixels
+// square (16..160 and beyond).
 void drawMark(ImDrawList* dl, ImVec2 pos, float px);
 
 // --- text -------------------------------------------------------------------------------------------------------
