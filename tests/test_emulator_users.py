@@ -123,12 +123,12 @@ class EmulatorHome(unittest.TestCase):
 class BootCall(unittest.TestCase):
     def test_home_folders_made_in_tester_mode_after_users(self):
         text = BOOT.read_text(encoding='utf-8')
-        self.assertRegex(text, r"\$receipt\.emulatorUsers = Update-D1EmulatorUsers \(Join-Path \$userDir 'users\.json'\)\n(?:\s*#[^\n]*\n)*\s*\$receipt\.emulatorHome = Initialize-D1EmulatorHome \$userDir\n\}")
+        self.assertRegex(text, r"\$receipt\.emulatorUsers = Update-D1EmulatorUsers \(Join-Path \$userDir 'users\.json'\)\r?\n(?:\s*(?:#|Write-D1BootProgress )[^\n]*\n)*\s*\$receipt\.emulatorHome = Initialize-D1EmulatorHome \$userDir\r?\n(?:\s*(?:#|Write-D1BootProgress )[^\n]*\n)*\s*\}")
         self.assertEqual(text.count('Initialize-D1EmulatorHome'), 1)
 
     def test_called_only_in_tester_mode_with_emulator_after_config(self):
         text = BOOT.read_text(encoding='utf-8')
-        self.assertRegex(text, r"if \(\$Tester -and -not \$NoEmulator\) \{\s*\$receipt\.emulatorConfig = Update-D1EmulatorConfig[^\n]*\n(?:\s*#[^\n]*\n)*\s*\$receipt\.emulatorUsers = Update-D1EmulatorUsers \(Join-Path \$userDir 'users\.json'\)")
+        self.assertRegex(text, r"if \(\$Tester -and -not \$NoEmulator\) \{(?:\s*(?:#|Write-D1BootProgress )[^\n]*\n)*\s*\$receipt\.emulatorConfig = Update-D1EmulatorConfig[^\n]*\n(?:\s*(?:#|Write-D1BootProgress )[^\n]*\n)*\s*\$receipt\.emulatorUsers = Update-D1EmulatorUsers \(Join-Path \$userDir 'users\.json'\)")
         self.assertEqual(text.count('Update-D1EmulatorUsers'), 1)
 
 
