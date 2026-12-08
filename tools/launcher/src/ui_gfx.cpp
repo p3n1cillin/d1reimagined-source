@@ -6,6 +6,10 @@
 #include "ui_gfx.h"
 
 #include <cstring>
+#include <vector>
+
+#include <objbase.h>
+#include <wincodec.h>
 
 #include <d3d11.h>
 #include <dxgi.h>
@@ -46,7 +50,75 @@ void dropTarget() {
     }
 }
 
+constexpr int kMarkSizes[] = {32, 64, 128, 256, 512};
+constexpr int kMarkCount = 5;
+ID3D11ShaderResourceView* g_mark[kMarkCount] = {};
+bool g_markFailed[kMarkCount] = {};
+
+void dropMarks() {
+    for (int i = 0; i < kMarkCount; ++i) {
+        if (g_mark[i]) { g_mark[i]->Release(); g_mark[i] = nullptr; }
+        g_markFailed[i] = false;
+    }
+}
+
+// Decodes the embedded PNG with WIC (straight alpha, which is how the ImGui DX11 backend blends), scales it to `size` with the
+// Fant filter when that is not 512, and uploads it as an immutable texture with linear filtering.
+ID3D11ShaderResourceView* makeMark(int size) {
+    HRSRC r = FindResourceW(nullptr, MAKEINTRESOURCEW(IDR_MARK_PNG), RT_RCDATA);
+    HGLOBAL h = r ? LoadResource(nullptr, r) : nullptr;
+    const void* data = h ? LockResource(h) : nullptr;
+    if (!data || !g_device) return nullptr;
+    IWICImagingFactory* factory = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&factory)))) return nullptr;
+    IWICStream* stream = nullptr;
+    IWICBitmapDecoder* decoder = nullptr;
+    IWICBitmapFrameDecode* frame = nullptr;
+    IWICFormatConverter* conv = nullptr;
+    IWICBitmapScaler* scaler = nullptr;
+    std::vector<unsigned char> px;
+    bool ok = false;
+    do {
+        if (FAILED(factory->CreateStream(&stream)) || FAILED(stream->InitializeFromMemory(const_cast<BYTE*>(static_cast<const BYTE*>(data)), SizeofResource(nullptr, r)))) break;
+        if (FAILED(factory->CreateDecoderFromStream(stream, nullptr, WICDecodeMetadataCacheOnLoad, &decoder)) || FAILED(decoder->GetFrame(0, &frame))) break;
+        if (FAILED(factory->CreateFormatConverter(&conv)) ||
+            FAILED(conv->Initialize(frame, GUID_WICPixelFormat32bppRGBA, WICBitmapDitherTypeNone, nullptr, 0.0, WICBitmapPaletteTypeCustom))) break;
+        IWICBitmapSource* src = conv;
+        UINT w = 0, hgt = 0;
+        conv->GetSize(&w, &hgt);
+        if (static_cast<int>(w) != size) {
+            if (FAILED(factory->CreateBitmapScaler(&scaler)) || FAILED(scaler->Initialize(conv, size, size, WICBitmapInterpolationModeFant))) break;
+            src = scaler;
+        }
+        px.resize(static_cast<size_t>(size) * size * 4);
+        if (FAILED(src->CopyPixels(nullptr, size * 4, static_cast<UINT>(px.size()), px.data()))) break;
+        ok = true;
+    } while (false);
+    if (scaler) scaler->Release();
+    if (conv) conv->Release();
+    if (frame) frame->Release();
+    if (decoder) decoder->Release();
+    if (stream) stream->Release();
+    factory->Release();
+    if (!ok) return nullptr;
+    D3D11_TEXTURE2D_DESC desc{};
+    desc.Width = desc.Height = static_cast<UINT>(size);
+    desc.MipLevels = desc.ArraySize = 1;
+    desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    desc.SampleDesc.Count = 1;
+    desc.Usage = D3D11_USAGE_IMMUTABLE;
+    desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+    D3D11_SUBRESOURCE_DATA init{px.data(), static_cast<UINT>(size * 4), 0};
+    ID3D11Texture2D* tex = nullptr;
+    if (FAILED(g_device->CreateTexture2D(&desc, &init, &tex)) || !tex) return nullptr;
+    ID3D11ShaderResourceView* view = nullptr;
+    g_device->CreateShaderResourceView(tex, nullptr, &view);
+    tex->Release();
+    return view;
+}
+
 void releaseDevice() {
+    dropMarks();
     dropTarget();
     if (g_swap) { g_swap->Release(); g_swap = nullptr; }
     if (g_context) { g_context->Release(); g_context = nullptr; }
@@ -146,6 +218,16 @@ bool recover() {
     return true;
 }
 }  // namespace
+
+void* gfxMarkTexture(float px) {
+    int i = 0;
+    while (i < kMarkCount - 1 && static_cast<float>(kMarkSizes[i]) < px) ++i;
+    if (!g_mark[i] && !g_markFailed[i]) {
+        g_mark[i] = makeMark(kMarkSizes[i]);
+        g_markFailed[i] = g_mark[i] == nullptr;
+    }
+    return g_mark[i];
+}
 
 bool gfxFailed() { return g_failed; }
 
