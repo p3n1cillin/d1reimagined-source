@@ -385,7 +385,8 @@ class ContainedBoot(BootBase):
         for gate in ('Get-NetFirewallProfile', 'Get-NetFirewallRule', 'Get-NetAdapter', 'Get-NetIPAddress', 'Get-NetRoute',
                      'Get-NetFirewallApplicationFilter', 'Get-NetFirewallAddressFilter'):
             self.assertNotIn(gate, calls, gate)
-        self.assertIn('Test-NetConnection 127.77.0.2', calls)
+        self.assertNotIn('Test-NetConnection 127.77.0.2', calls)   # a bounded connect now, not Test-NetConnection
+        self.assertIn('emulator start', (self.out / 'boot-progress.log').read_text())
         args = self.args_file.read_text()
         self.assertTrue(args.strip().endswith('--session orbit --lab-addr 127.77.0.2 --loop-ports 31313,31315'), args)
         seen = self.seen.read_text()
@@ -447,7 +448,7 @@ class ContainedBoot(BootBase):
         calls = self.called()
         for gate in ('Get-NetFirewallProfile', 'Get-NetFirewallRule', 'Get-NetAdapter', 'Get-NetIPAddress', 'Get-NetRoute'):
             self.assertIn(gate, calls, gate)
-        self.assertIn('Test-NetConnection 10.77.0.2', calls)
+        self.assertNotIn('Test-NetConnection 10.77.0.2', calls)
         self.assertNotIn('--lab-addr', self.args_file.read_text())
         self.assertNotIn('--loop-ports', self.args_file.read_text())
         seen = self.seen.read_text()
@@ -525,6 +526,24 @@ class ContainedBoot(BootBase):
                     self.assertFalse(self.seen.exists(), 'the emulator started')
                     relay_pid = int((self.out / 'relay.pid').read_text())
                     self.assertFalse(alive(relay_pid))
+
+
+class BootProgressStatic(unittest.TestCase):
+    """Offline: reads the script text."""
+
+    def test_no_test_netconnection_and_progress_comes_before_the_emulator_start(self):
+        text = BOOT.read_text(encoding='utf-8')
+        self.assertNotIn('Test-NetConnection', text)
+        self.assertIn('function Write-D1BootProgress', text)
+        at = text.index('function Write-D1BootProgress')
+        helper = text[at:at + 300]
+        self.assertIn('catch', helper)
+        launch = text.index('$emu = Start-Process')
+        for step in ('reachability probe start', 'reachability probe done', 'add-type win done', 'add-type forms done',
+                     'emulator config start', 'emulator users done', 'emulator home done', "'emulator start'"):
+            self.assertIn(step, text[:launch], step)
+        self.assertIn("'emulator start failed'", text)
+        self.assertIn('ConnectAsync($target, 443).Wait(5000)', text)
 
 
 class Refusals(BootBase):

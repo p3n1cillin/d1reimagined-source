@@ -609,6 +609,21 @@ std::vector<std::string> siblingNames(std::string_view runFolderName) {
     return out;
 }
 
+std::vector<SessionLogPath> sessionLogPaths(const std::filesystem::path& runPath) {
+    std::vector<SessionLogPath> out;
+    const std::filesystem::path parent = runPath.parent_path();
+    const std::u8string name8 = runPath.filename().u8string();
+    const std::string runName(name8.begin(), name8.end());
+    for (const std::string& cand : siblingNames(runName)) {
+        const std::u8string u(cand.begin(), cand.end());
+        for (const std::filesystem::path& base : {parent, parent.parent_path()}) {
+            if (base.empty() || base == runPath) continue;
+            out.push_back({cand, base / std::filesystem::path(u), base / std::filesystem::path(u + u8".console")});
+        }
+    }
+    return out;
+}
+
 std::vector<std::string> pickPreviousRuns(const std::vector<DirInfo>& dirs, const std::string& current, std::size_t count) {
     unsigned long long currentCreated = ~0ull;
     for (const DirInfo& d : dirs) {
