@@ -382,6 +382,31 @@ void testFilesystemSwapAndCleanup(const fs::path& base) {
         EXPECT(slurp(jUnpacked / "bin" / "x.txt") == "new-x");
         RemoveDirectoryW((jRoot / "bin").wstring().c_str());
     }
+
+    // 6. removeStaleFolders and removeAfterUpdate never follow or delete a .update junction.
+    const fs::path jUpdateRoot = base / "junction-update" / "root";
+    const fs::path jOutside = base / "junction-update" / "outside";
+    fs::create_directories(jUpdateRoot);
+    put(jOutside / "0.1.7" / "keep.txt", "outside-stale");
+    const std::wstring mkUpdate =
+        L"cmd.exe /c mklink /J \"" + (jUpdateRoot / ".update").wstring() + L"\" \"" + jOutside.wstring() + L"\" >nul 2>&1";
+    STARTUPINFOW siU{};
+    siU.cb = sizeof siU;
+    PROCESS_INFORMATION piU{};
+    std::wstring cmdU = mkUpdate;
+    if (CreateProcessW(nullptr, cmdU.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, nullptr, &siU, &piU)) {
+        WaitForSingleObject(piU.hProcess, 10000);
+        DWORD exitU = 1;
+        GetExitCodeProcess(piU.hProcess, &exitU);
+        CloseHandle(piU.hThread);
+        CloseHandle(piU.hProcess);
+        EXPECT(exitU == 0);
+        removeStaleFolders(jUpdateRoot.wstring(), {0, 1, 8}, nullptr);
+        removeAfterUpdate(jUpdateRoot.wstring(), nullptr);
+        EXPECT(fs::exists(jUpdateRoot / ".update"));
+        EXPECT(slurp(jOutside / "0.1.7" / "keep.txt") == "outside-stale");
+        RemoveDirectoryW((jUpdateRoot / ".update").wstring().c_str());
+    }
 }
 
 void testRestartArgs() {

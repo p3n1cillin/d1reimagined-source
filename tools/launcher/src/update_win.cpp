@@ -878,7 +878,7 @@ bool recoverInterruptedSwap(const std::wstring& root, const LogFn& logFn) {
 
 void removeStaleFolders(const std::wstring& root, const d1l::Version& installed, const LogFn& logFn) {
     const std::wstring base = updateFolder(root);
-    if (!isFolder(base) || hasMarker(root) || hasSwapJournal(root)) return;
+    if (!isFolder(base) || isReparseAt(root) || isReparseAt(base) || hasMarker(root) || hasSwapJournal(root)) return;
     WIN32_FIND_DATAW fd;
     HANDLE h = FindFirstFileW(lp(base + L"\\*").c_str(), &fd);
     if (h == INVALID_HANDLE_VALUE) return;
@@ -898,7 +898,7 @@ void removeStaleFolders(const std::wstring& root, const d1l::Version& installed,
 }
 
 void removeAfterUpdate(const std::wstring& root, const LogFn& logFn) {
-    if (hasMarker(root) || hasSwapJournal(root)) {
+    if (hasMarker(root) || hasSwapJournal(root) || isReparseAt(root) || isReparseAt(updateFolder(root))) {
         if (logFn) logFn(L"update: the .update folder is kept (an earlier update needs attention)");
         return;
     }
