@@ -59,10 +59,11 @@ name the same id:
 - 206 (`80801774`/`80801869`);
 - 503 `login_account`;
 - 501, 205 `fetch_universe`, 901 and 903;
-- the wire types 10–303;
+- the wire types 10–303, apart from five naming differences (9, 23, 24, 25, 171) listed in the status table;
 - the activity host's ids 0–42.
 
-Ids we don't use yet, which are candidates for the open vendor and inventory work:
+Ids we didn't use on 1 November 2026 (104, 402–405, 801–802 and 902 have been served since; see the
+status table linked below):
 
 | Id | Name |
 | --- | --- |
@@ -74,6 +75,10 @@ Ids we don't use yet, which are candidates for the open vendor and inventory wor
 | 1201–1227 | `cheat_*` (1202 `cheat_character_add_item`, 1207 `cheat_character_set_unlock_flag`) |
 | 1301–1304 | activity host |
 | 1401 | `update_offers` |
+
+Which of these ids our server serves, decodes only or doesn't handle, with the differences between
+2014 and 56578, is in [the status table](investment-services.md#status-against-blams-2014-dictionary-8-december-2026).
+Tests in `d1-bap`'s `tables.rs` check our ids against the dictionary.
 
 Wire ids 14/15 (Unsubscribe) and 250/251 (Echo) are also listed.
 
