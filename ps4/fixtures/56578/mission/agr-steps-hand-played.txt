@@ -1,7 +1,8 @@
 # agr-steps-divide-waves.txt for a PERSON at the controls (not the unattended replay). Same steps and lists;
 # only these waits differ, and they are design choices, not measured retail timings:
-#  - the dark room: the "lights" trigger (0xfc0e45a3/0x1d/120) falls back after 6 s instead of 900 s, and the
-#    fixed waits before and after it are 10 s and 8 s instead of 35 s and 22 s. The Ghost's lines are not served
+#  - the dark room: the "lights" trigger (0xfc0e45a3/0x1d/120) falls back after 4 s instead of 900 s, and the
+#    fixed waits before and after it are trimmed (4 s, 3 s, 4 s instead of 10 s, 8 s, 10 s; hand-played wait
+#    cut from ~36 s to ~17 s while keeping trigger order). The Ghost's lines are not served
 #    (no mission scripts here), so the waits stood in for them in silence; and a player already past the trigger
 #    spot never reports it, so the step stood still (hand-played run agr-1, 2026-11-29).
 #  - the Divide gate to Dock 13: the three trigger steps (39, 40, 41) fall back after 120 s instead of 4 h, so a
@@ -16,11 +17,11 @@
 164  ^0x992bb471/0x1d/30|900  0x4786c0e0  agr-wall-done.txt
 164  +4  0x4786c0e0  agr-breach.txt
 164  %24|900  0x4786c0e0  agr-investigate.txt
-164  +10  0x4786c0e0  agr-b-light-armed.txt
-164  ^0xfc0e45a3/0x1d/120|6  0x4786c0e0  agr-b-light-up.txt
-164  +8  0x4786c0e0  agr-b-lights.txt
+164  +4  0x4786c0e0  agr-b-light-armed.txt
+164  ^0xfc0e45a3/0x1d/120|4  0x4786c0e0  agr-b-light-up.txt
+164  +3  0x4786c0e0  agr-b-lights.txt
 164  +2  0x4786c0e0  agr-b-activate.txt
-164  +10  0x4786c0e0  agr-b-activate-c.txt  incident=1851:0000000140000000104fb75e0b0200000000000000000000000000000000000000001e8d0000000000000940000000000000000000000010f3549bf111a6291063722d20000000c0
+164  +4  0x4786c0e0  agr-b-activate-c.txt  incident=1851:0000000140000000104fb75e0b0200000000000000000000000000000000000000001e8d0000000000000940000000000000000000000010f3549bf111a6291063722d20000000c0
 164  ^0x992bb471/0x1d/34|900  0x4786c0e0  agr-b-investigated2-c.txt
 164  +4  0x4786c0e0  agr-b-get-weapon2-c.txt
 164  ^0x992bb471/0x1d/35|900  0x4786c0e0  agr-b-got-weapon-c.txt
