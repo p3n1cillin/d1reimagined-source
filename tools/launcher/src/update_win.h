@@ -37,6 +37,10 @@ bool applySwap(const std::wstring& root, const std::wstring& unpacked, const std
 bool undoSwap(const std::wstring& root, const std::wstring& unpacked, const std::wstring& backup, const d1l::SwapPlan& plan, std::string& why);
 // Deletes a folder with everything in it (links are removed, never followed). True when it is gone.
 bool deleteTree(const std::wstring& dir);
+// True when `root` or any existing path component under it up to `path` is a reparse point (junction or link).
+bool hasReparsePointInTree(const std::wstring& root, const std::wstring& path, std::string& why);
+// Rolls back any swap left by an interrupted update using SWAP-IN-PROGRESS.txt. True when nothing was interrupted or rollback succeeded.
+bool recoverInterruptedSwap(const std::wstring& root, const LogFn& logFn);
 // <root>\.update
 std::wstring updateFolder(const std::wstring& root);
 // Deletes the folders of <root>\.update that are not newer than `installed` (and .update itself when it is then empty). Worker thread.

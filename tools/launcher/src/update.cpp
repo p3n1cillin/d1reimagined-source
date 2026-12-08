@@ -34,6 +34,16 @@ bool hasPrefixNoCase(std::string_view s, std::string_view prefix) {
     return s.size() >= prefix.size() && lowerAscii(s.substr(0, prefix.size())) == prefix;
 }
 
+bool isReservedDeviceName(std::string_view segment) {
+    const std::size_t dot = segment.find('.');
+    const std::string stem = lowerAscii(segment.substr(0, dot));
+    if (stem == "con" || stem == "prn" || stem == "aux" || stem == "nul") return true;
+    if (stem.size() == 4 && (stem.rfind("com", 0) == 0 || stem.rfind("lpt", 0) == 0)) {
+        return stem[3] >= '1' && stem[3] <= '9';
+    }
+    return false;
+}
+
 }  // namespace
 
 std::string lowerAscii(std::string_view s) {
@@ -161,6 +171,18 @@ bool parseLatestRelease(std::string_view json, ReleaseInfo& out, std::string& wh
                 return false;
             }
             info.zipSize = static_cast<std::uint64_t>(n);
+            const Json* digest = a.find("digest");
+            if (digest && digest->isString()) {
+                const std::string& raw = digest->asString();
+                if (hasPrefixNoCase(raw, "sha256:")) {
+                    const std::string_view hex = std::string_view(raw).substr(7);
+                    if (!isHex64(hex)) {
+                        why = "the SHA-256 digest of " + info.zipName + " in the release answer is invalid";
+                        return false;
+                    }
+                    info.zipDigest = lowerAscii(hex);
+                }
+            }
         } else if (name->asString() == kSumsName) {
             if (haveSums) {
                 why = std::string("the latest release lists ") + kSumsName + " twice";
@@ -249,6 +271,10 @@ bool checkRelPath(std::string_view rel, std::string& norm, std::string& why) {
             why = "a path part ending in a blank or a dot: " + std::string(rel);
             return false;
         }
+        if (isReservedDeviceName(p)) {
+            why = "a Windows device name: " + std::string(rel);
+            return false;
+        }
     }
     const std::string low = lowerAscii(n);
     if (lowerAscii(parts[0]) == ".update") {
@@ -284,6 +310,23 @@ bool checkArchiveListing(std::string_view listing, std::string& why) {
     return true;
 }
 
+bool checkArchiveVerboseModes(std::string_view verboseListing, std::string& why) {
+    std::size_t pos = 0;
+    while (pos < verboseListing.size()) {
+        std::size_t eol = verboseListing.find('\n', pos);
+        if (eol == std::string_view::npos) eol = verboseListing.size();
+        std::string_view line = verboseListing.substr(pos, eol - pos);
+        pos = eol + 1;
+        if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
+        if (line.empty()) continue;
+        if (line[0] != '-' && line[0] != 'd') {
+            why = "a link or special file in the archive";
+            return false;
+        }
+    }
+    return true;
+}
+
 SwapPlan planSwap(const std::vector<std::string>& unpackedRels, const std::function<ExistsIn(const std::string&)>& inRoot) {
     SwapPlan plan;
     std::set<std::string> seen;
@@ -304,7 +347,18 @@ SwapPlan planSwap(const std::vector<std::string>& unpackedRels, const std::funct
         plan.problem = "the release holds no files";
         return plan;
     }
+    std::vector<std::string> ordered;
+    ordered.reserve(rels.size());
+    std::string releaseRel, exeRel;
     for (const std::string& rel : rels) {
+        const std::string low = lowerAscii(rel);
+        if (low == "release.txt") releaseRel = rel;
+        else if (low == "destiny.exe") exeRel = rel;
+        else ordered.push_back(rel);
+    }
+    if (!releaseRel.empty()) ordered.push_back(std::move(releaseRel));
+    if (!exeRel.empty()) ordered.push_back(std::move(exeRel));
+    for (const std::string& rel : ordered) {
         const ExistsIn there = inRoot(rel);
         if (there == ExistsIn::Folder) {
             plan.problem = "a folder of this install is a file in the release: " + rel;
@@ -326,6 +380,49 @@ std::vector<Move> rollbackMoves(const SwapPlan& plan, std::size_t done) {
         undo.push_back({m.kind == MoveKind::RootToBackup ? MoveKind::BackupToRoot : MoveKind::RootToUnpacked, m.rel});
     }
     return undo;
+}
+
+std::string formatSwapJournal(const SwapJournal& j) {
+    std::string out = "from=" + j.fromVersion + "\nto=" + j.toVersion + "\n";
+    for (const Move& m : j.moves) {
+        if (m.kind == MoveKind::RootToBackup) out += "B " + m.rel + "\n";
+        else if (m.kind == MoveKind::UnpackedToRoot) out += "U " + m.rel + "\n";
+    }
+    return out;
+}
+
+bool parseSwapJournal(std::string_view text, SwapJournal& out) {
+    SwapJournal j;
+    bool haveFrom = false, haveTo = false;
+    std::size_t pos = 0;
+    while (pos < text.size()) {
+        std::size_t eol = text.find('\n', pos);
+        if (eol == std::string_view::npos) eol = text.size();
+        std::string_view line = text.substr(pos, eol - pos);
+        pos = eol + 1;
+        if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
+        if (line.empty()) continue;
+        if (line.rfind("from=", 0) == 0) {
+            Version v{};
+            if (haveFrom || !parseVersion(line.substr(5), v)) return false;
+            j.fromVersion = versionText(v);
+            haveFrom = true;
+        } else if (line.rfind("to=", 0) == 0) {
+            Version v{};
+            if (haveTo || !parseVersion(line.substr(3), v)) return false;
+            j.toVersion = versionText(v);
+            haveTo = true;
+        } else if (line.size() > 2 && (line[0] == 'B' || line[0] == 'U') && line[1] == ' ') {
+            std::string norm, why;
+            if (!checkRelPath(line.substr(2), norm, why)) return false;
+            j.moves.push_back({line[0] == 'B' ? MoveKind::RootToBackup : MoveKind::UnpackedToRoot, std::move(norm)});
+        } else {
+            return false;
+        }
+    }
+    if (!haveFrom || !haveTo || j.moves.empty()) return false;
+    out = std::move(j);
+    return true;
 }
 
 bool isStaleUpdateFolder(std::string_view name, const Version& installed) {

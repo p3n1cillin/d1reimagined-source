@@ -45,6 +45,7 @@ struct ReleaseInfo {
     std::string zipName;   // D1Reimagined-tester-0.1.8.zip
     std::string zipUrl;
     std::uint64_t zipSize = 0;  // the asset's size in the JSON (0: not stated)
+    std::string zipDigest;      // optional lowercase 64-hex SHA-256 from asset digest
     std::string sumsUrl;        // SHA256SUMS.txt
 };
 // `zipNameFor("0.1.8")`: the one name the zip of a release may have.
@@ -72,6 +73,8 @@ bool checkRelPath(std::string_view rel, std::string& norm, std::string& why);
 // The names of an archive listing (one per line, as `tar -tf` prints them): each must pass checkRelPath, a trailing '/' (a folder) and
 // a leading "./" are allowed. False with `why` naming the first refused entry.
 bool checkArchiveListing(std::string_view listing, std::string& why);
+// Verbose archive listing (`tar -tvf`): every non-empty line must start with '-' (regular file) or 'd' (folder).
+bool checkArchiveVerboseModes(std::string_view verboseListing, std::string& why);
 
 enum class ExistsIn { No, File, Folder };
 enum class MoveKind {
@@ -95,6 +98,14 @@ struct SwapPlan {
 SwapPlan planSwap(const std::vector<std::string>& unpackedRels, const std::function<ExistsIn(const std::string&)>& inRoot);
 // What puts back the first `done` moves of the plan: the inverse of each, last first.
 std::vector<Move> rollbackMoves(const SwapPlan& plan, std::size_t done);
+
+struct SwapJournal {
+    std::string fromVersion;
+    std::string toVersion;
+    std::vector<Move> moves;
+};
+std::string formatSwapJournal(const SwapJournal& j);
+bool parseSwapJournal(std::string_view text, SwapJournal& out);
 
 // --- the .update folder -----------------------------------------------------------------------------------------------------
 // A folder name inside <root>\.update: "X.Y.Z" (a download) or "backup-X.Y.Z" (the files an update replaced). True when it is a leftover
