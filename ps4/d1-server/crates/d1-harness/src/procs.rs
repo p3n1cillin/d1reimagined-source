@@ -206,10 +206,17 @@ pub fn execute(plan: &[Action], signal: i32) -> Vec<String> {
                 log.push(format!("refused {role} pid {pid}"));
                 continue;
             }
-            // SAFETY: `pid` is a positive integer resolved from /proc and re-verified by start time
-            // in `plan`. No pattern, no group, no wildcard.
-            let rc = unsafe { libc::kill(*pid, signal) };
-            log.push(format!("kill({pid}, {signal}) -> {rc}   [{role}]"));
+            #[cfg(unix)]
+            {
+                // SAFETY: `pid` is a positive integer resolved from /proc and re-verified by start time
+                // in `plan`. No pattern, no group, no wildcard.
+                let rc = unsafe { libc::kill(*pid, signal) };
+                log.push(format!("kill({pid}, {signal}) -> {rc}   [{role}]"));
+            }
+            #[cfg(not(unix))]
+            {
+                log.push(format!("unsupported on this platform: pid {pid} signal {signal}   [{role}]"));
+            }
         }
     }
     log
@@ -223,11 +230,15 @@ pub fn load(path: &str) -> Result<Ledger, String> {
 /// Writes only into an **existing** directory. The harness never creates a run tree as a side
 /// effect of recording something.
 pub fn save(path: &str, ledger: &Ledger) -> Result<(), String> {
-    let parent = path.rsplit_once('/').map(|(d, _)| d).unwrap_or(".");
-    if !std::path::Path::new(parent).is_dir() {
+    let parent = std::path::Path::new(path)
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or_else(|| std::path::Path::new("."));
+    if !parent.is_dir() {
         return Err(format!(
-            "{parent} does not exist. The pid ledger lives in the run directory; create the run \
-             directory deliberately, not as a side effect of recording a pid."
+            "{} does not exist. The pid ledger lives in the run directory; create the run \
+             directory deliberately, not as a side effect of recording a pid.",
+            parent.display()
         ));
     }
     fs::write(path, serde_json::to_string_pretty(ledger).unwrap())
@@ -247,6 +258,7 @@ mod tests {
         assert_eq!(parse_starttime(stat), Some(987654));
     }
 
+    #[cfg(unix)]
     #[test]
     fn our_own_starttime_reads_and_is_stable() {
         // Positive control that the /proc reader works at all - without it, "no starttime" would be

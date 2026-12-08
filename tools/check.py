@@ -16,6 +16,7 @@ Each step prints PASS, FAIL or SKIP (with the reason), and the exit code is non-
 Tests that need your own game inputs skip without them, as they do in CI.
 """
 import argparse
+import os
 import shutil
 import subprocess
 import sys
@@ -26,13 +27,65 @@ PY_DIRS = ('server', 'scripts', 'tests', 'tools/content_capture')
 # The same exclusions as CI's rust-workspace job (.github/workflows/ci.yml).
 CARGO_TEST = ['cargo', 'test', '--locked', '--no-fail-fast', '--workspace',
               '--exclude', 'd1-activity-host', '--exclude', 'd1-pkg', '--exclude', 'd1-live']
+UNICORN_CRATES = ('d1-oracle', 'd1-replay', 'd1-rsat')
 # The ruff rules CI's lint job reports.
 RUFF_RULES = 'E9,F63,F7,F82,F401,F811,F841'
 
 
-def run(label, args, cwd=ROOT):
+def find_windows_libclang(
+    env=None,
+    which=shutil.which,
+    default_dirs=(
+        Path('C:/Program Files/LLVM/bin'),
+        Path('C:/Program Files (x86)/LLVM/bin'),
+    ),
+):
+    """Return a directory containing libclang.dll / clang.dll on Windows, or None."""
+    env_map = os.environ if env is None else env
+    candidates = []
+    if env_map.get('LIBCLANG_PATH'):
+        raw = Path(env_map['LIBCLANG_PATH'])
+        candidates.append(raw.parent if raw.is_file() else raw)
+    candidates.extend(Path(d) for d in default_dirs)
+    clang_exe = which('clang') if which else None
+    if clang_exe:
+        candidates.append(Path(clang_exe).parent)
+    for directory in candidates:
+        if any((directory / dll).is_file() for dll in ('libclang.dll', 'clang.dll')):
+            return str(directory)
+    return None
+
+
+def rust_cargo_command(
+    platform=sys.platform,
+    env=None,
+    which=shutil.which,
+    default_dirs=(
+        Path('C:/Program Files/LLVM/bin'),
+        Path('C:/Program Files (x86)/LLVM/bin'),
+    ),
+):
+    """Build (args, env, note) for the Rust workspace test invocation."""
+    cmd = list(CARGO_TEST)
+    if platform != 'win32':
+        return cmd, None, None
+    env_map = dict(os.environ if env is None else env)
+    libclang_dir = find_windows_libclang(env_map, which=which, default_dirs=default_dirs)
+    if libclang_dir:
+        env_map.setdefault('LIBCLANG_PATH', libclang_dir)
+        return cmd, env_map, None
+    for crate in UNICORN_CRATES:
+        cmd += ['--exclude', crate]
+    note = (
+        'note: libclang not found; skipping Unicorn crates '
+        f"({', '.join(UNICORN_CRATES)}) — install LLVM or set LIBCLANG_PATH to include them"
+    )
+    return cmd, None, note
+
+
+def run(label, args, cwd=ROOT, env=None):
     print(f'\n== {label}: {" ".join(args)}', flush=True)
-    ok = subprocess.run(args, cwd=cwd).returncode == 0
+    ok = subprocess.run(args, cwd=cwd, env=env).returncode == 0
     return label, 'PASS' if ok else 'FAIL'
 
 
@@ -70,10 +123,16 @@ def main():
             results.append(('ruff', 'SKIP (install it with `pip install ruff`)'))
 
     if everything or a.rust:
-        if shutil.which('cargo'):
-            results.append(run('rust workspace', CARGO_TEST, ROOT / 'ps4' / 'd1-server'))
-        else:
+        if not shutil.which('cargo'):
             results.append(('rust workspace', 'SKIP (no cargo; install Rust from https://rustup.rs)'))
+        elif sys.platform == 'win32' and not (os.environ.get('PROTOC') or shutil.which('protoc')):
+            print('\n== rust workspace: protoc not found; install it (e.g. `winget install Google.Protobuf`) or set PROTOC', flush=True)
+            results.append(('rust workspace', 'FAIL'))
+        else:
+            cmd, run_env, note = rust_cargo_command()
+            if note:
+                print(f'\n{note}', flush=True)
+            results.append(run('rust workspace', cmd, ROOT / 'ps4' / 'd1-server', env=run_env))
 
     print('\n== summary')
     for label, verdict in results:

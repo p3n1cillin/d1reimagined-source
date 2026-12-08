@@ -162,6 +162,7 @@ fn the_pid_ledger_refuses_a_directory_it_would_have_to_create() {
     assert!(!path.parent().unwrap().exists());
 }
 
+#[cfg(unix)]
 #[test]
 fn shutdown_is_a_dry_run_by_default_and_refuses_an_arbitrary_signal() {
     let dir = std::env::temp_dir().join(format!("d1-harness-test-{}", std::process::id()));
