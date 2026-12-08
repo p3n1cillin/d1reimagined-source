@@ -2331,7 +2331,14 @@ impl ActivityInstance {
         let _ = std::fs::remove_file(path);
         for line in text.lines() {
             let f: Vec<&str> = line.split_whitespace().collect();
-            if let ["clients", g, file] = f.as_slice() {
+            // `clients GROUP PATH`: the path is the rest of the line, so a folder with a blank in it (a drive without
+            // 8.3 names) arrives whole; the post-game watcher writes the long path there.
+            let clients = line.trim().strip_prefix("clients").filter(|r| r.starts_with(char::is_whitespace)).and_then(|r| {
+                let (g, file) = r.trim_start().split_once(char::is_whitespace)?;
+                let file = file.trim();
+                (!file.is_empty()).then_some((g, file))
+            });
+            if let Some((g, file)) = clients {
                 let group = u32::from_str_radix(g.trim_start_matches("0x"), 16).ok();
                 match (group, self.control_builder.clone()) {
                     (Some(group), Some(b)) => {
@@ -3939,6 +3946,28 @@ mod tests {
         }
         assert_eq!(i.sensor_payload.as_deref(), Some(&[0xE0, 11][..]));
         assert!(i.control_builds.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A `clients` path with a blank in it (a release folder on a drive without 8.3 names) reaches the builder whole.
+    #[test]
+    fn a_clients_control_line_keeps_a_path_with_blanks() {
+        let (mut i, _) = instance();
+        let dir = std::env::temp_dir().join(format!("d1ah-control-blank-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let control = dir.join("ah-control.txt");
+        std::fs::write(&control, "clients 0x4786c0e0 C:/Some Folder/D1 tester/list.txt  
+").unwrap();
+        let (tx, rx) = std::sync::mpsc::channel::<String>();
+        let tx = std::sync::Mutex::new(tx);
+        i.set_control_file(control.clone());
+        i.set_control_builder(ControlBuilder(std::sync::Arc::new(move |_, path, _| {
+            tx.lock().unwrap().send(path.to_string()).unwrap();
+            Ok(vec![1])
+        })));
+        i.poll_control();
+        let got = rx.recv_timeout(std::time::Duration::from_secs(5)).expect("the line was taken");
+        assert_eq!(got, "C:/Some Folder/D1 tester/list.txt");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

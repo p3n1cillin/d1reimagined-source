@@ -362,7 +362,9 @@ class SessionDryRun(unittest.TestCase):
 
     def test_the_tower_on_hosted_servers_takes_missions_path_with_relay_session_tower(self):
         self.key()
-        out_h = self.dry('tower', 'D1_SERVERS=hosted\nD1_RELAY_URL=wss://relay.example/ws\n')
+        game = self.tmp / 'game'   # tester mode: the tester's own dump (D1_GAME); the lab has none
+        game.mkdir()
+        out_h = self.dry('tower', 'D1_SERVERS=hosted\nD1_RELAY_URL=wss://relay.example/ws\n', env={'D1_GAME': str(game)})
         out = out_h.stdout + out_h.stderr
         self.assertEqual(out_h.returncode, 0, out)
         self.assertIn('session mission1', out)
@@ -378,6 +380,10 @@ class SessionDryRun(unittest.TestCase):
         self.assertIn('d1-full-game.ps1', local.stdout + local.stderr)
         self.assertNotIn('session mission1', local.stdout + local.stderr)
         self.assertNotIn('-RelaySession', local.stdout + local.stderr)
+        # The lab (no D1_GAME) on hosted servers keeps its own hosted Tower: d1-full-game.ps1's
+        lab = self.dry('tower', 'D1_SERVERS=hosted\nD1_RELAY_URL=wss://relay.example/ws\n')
+        self.assertIn('d1-full-game.ps1', lab.stdout + lab.stderr)
+        self.assertNotIn('session mission1', lab.stdout + lab.stderr)
 
     def test_the_hand_played_session_starts_the_relay_through_its_own_scripts(self):
         self.key()
