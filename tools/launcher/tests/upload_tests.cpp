@@ -263,6 +263,22 @@ int main() {
         EXPECT(has(droppedNotice(2, 2), "2 saved reports could not be sent") && has(droppedNotice(2, 2), "were not accepted"));
     }
 
+    // --- automatic crash/run report setting and description.
+    {
+        EXPECT(std::string(kKnobAutoReports) == "D1_LAUNCHER_AUTO_REPORTS");
+        EXPECT(autoReportsEnabled({}));
+        EXPECT(autoReportsEnabled({{kKnobAutoReports, ""}}));
+        EXPECT(autoReportsEnabled({{kKnobAutoReports, "1"}}));
+        EXPECT(!autoReportsEnabled({{kKnobAutoReports, "0"}}));
+        EXPECT(!autoReportsEnabled({{kKnobAutoReports, "false"}}));
+        EXPECT(!autoReportsEnabled({{kKnobAutoReports, " OFF "}}));
+        EXPECT(!autoReportsEnabled({{kKnobAutoReports, "1"}}, "0"));
+        EXPECT(autoReportsEnabled({{kKnobAutoReports, "0"}}, "1"));
+        EXPECT(autoReportDescription("run ended", "orbit", "the game closed") == "[auto] run ended (orbit): the game closed");
+        EXPECT(autoReportDescription("", "", "") == "[auto] session ended");
+        EXPECT(autoReportDescription("crash", "mission1", std::string(5000, 'x')).size() == kDescriptionMax);
+    }
+
     if (failures) {
         std::fprintf(stderr, "%d failure(s)\n", failures);
         return 1;
