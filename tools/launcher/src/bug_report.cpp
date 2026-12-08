@@ -482,7 +482,8 @@ std::wstring collect(const std::wstring& root, const std::string& releaseLabel, 
                 }
                 if (any) { sessionLogs = true; break; }
             }
-            if (!sessionLogs) notes.push_back("the session's console and launcher log were not found beside the run folder or the folder above it");
+            // A full-game run keeps them inside its own folder (boot.console, launcher.log), collected with the run's logs above.
+            if (!sessionLogs && !isPlainFile(runPath / L"boot.console") && !isPlainFile(runPath / L"launcher.log")) notes.push_back("the session's console and launcher log were not found beside the run folder or the folder above it");
             // The two runs before this one: only their small files and the end of the emulator log.
             std::vector<d1l::DirInfo> dirs;
             std::error_code ec;
