@@ -159,6 +159,14 @@ function Stop-IfHostedFailed {
             $raw = [string](Get-Content -LiteralPath $x -Raw -ErrorAction SilentlyContinue)
             if (-not $raw.EndsWith("`n")) { continue }   # still being written: the next look has the whole line
             $exited = @($raw -split "`r?`n" | Where-Object { $_ -like 'exited *' } | Select-Object -First 1)
+            if ($exited.Count -and $exited[0] -match '^exited \S+ pid=\d+ after=\d+s code=0 hex=0x00000000 window=yes meaning=closed normally$') {
+                Say 'emulator closed normally; ending start wait' | Out-Host
+                if ($servedProc -and -not $servedProc.HasExited) {
+                    $servedProc.WaitForExit(90000) | Out-Null
+                    if (-not $servedProc.HasExited) { Stop-Process -Id $servedProc.Id -Force -ErrorAction SilentlyContinue }
+                }
+                exit 0
+            }
             $text = if ($exited.Count) { Get-D1EmulatorExitText $exited[0] } else { $null }
             if ($text) {
                 $why = $text
