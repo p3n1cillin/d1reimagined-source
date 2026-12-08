@@ -32,8 +32,7 @@ them those three buttons get "unknown command" from the responder; everything el
   Tabs cover Weapons, Armour, Ghosts, Ships, Sparrows, Shaders, Emblems, Emotes, Ornaments, Masks,
   Artifacts, Subclasses, Consumables, Engrams, Currency and Quests & misc. Sort by name, rarity,
   type or item number; advanced search narrows to one type, givable items, instanced items or items
-  the Guardian holds, across all tabs. Icons show if they have been downloaded (`fetch_icons.py` in
-  the companion CLI tools PR).
+  the Guardian holds, across all tabs. Icons show if they have been downloaded (`fetch_icons.py`).
 - **Carried.** What the signed-in Guardian has in each slot right now, with the equipped item
   marked, read from the player store.
 - **Give.** Puts the chosen item into the right slot with a chosen item level (and quantity for
@@ -80,4 +79,4 @@ them those three buttons get "unknown command" from the responder; everything el
 | `D1_STAGING` | `d1paths` staging | Staging folder (audits). |
 | `D1_DIM_MANIFEST_DIR` | `<data>/manifest` | Folder holding DIM's `d1-manifest-base.json.gz` and `d1-manifest-strings-en.json.gz` for public item names and icons (optional). |
 
-Nothing the tool writes goes into the repository (`state.json` is kept in `D1_ITEM_MANAGER_DATA`). Companion helper scripts (`dress_guardian.py`, `grids.py`, `talent_node.py`, `audit_*.py`, `fetch_icons.py`) ship in the follow-up PR.
+Nothing the tool writes goes into the repository (`state.json` is kept in `D1_ITEM_MANAGER_DATA`).
