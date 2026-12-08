@@ -1084,6 +1084,33 @@ bool afterFrame(HWND parent) {
             if (dirExists(data)) d1_report::openFolder(data);
             else d1ui::modalShow("The data folder does not exist yet", "Press Check again, or Set up everything, and it is created.", {{"OK", 1, true}});
         }
+        if ((act == 6 || act == 7) && !w.busy && !w.preview) {
+            const d1l::Servers mode = act == 6 ? d1l::Servers::Local : d1l::Servers::Hosted;
+            std::string err;
+            if (!d1_hosted::saveServers(mode, err)) {
+                setStatus(widen(err));
+            } else {
+                d1_events::write(mode == d1l::Servers::Local ? L"setup: switched servers to This PC" : L"setup: switched servers to our servers");
+                refreshHosted();
+                w.guided = false;
+                w.prog = {};
+                w.needStep = -1;
+                w.celebrate = false;
+                w.playRequest = false;
+                w.checks.clear();
+                w.message.clear();
+                if (dumpUsable()) {
+                    checkNow();
+                    setStatus(mode == d1l::Servers::Local ? L"Switched to This PC (no tester key needed). Checking setup\x2026"
+                                                          : L"Switched to our servers. Checking setup\x2026");
+                } else if (!w.pwsh.empty()) {
+                    run(Job::Check, mode == d1l::Servers::Local ? L"Switched to This PC (no tester key needed). Checking setup\x2026"
+                                                                  : L"Switched to our servers. Checking setup\x2026");
+                } else {
+                    setStatus(mode == d1l::Servers::Local ? L"Switched to This PC (no tester key needed)." : L"Switched to our servers.");
+                }
+            }
+        }
         ImGui::GetIO().ClearInputKeys();
         ImGui::GetIO().ClearInputMouse();
         did = true;
@@ -1189,7 +1216,9 @@ float keyBlock(ImDrawList* dl, float x, float y, float width) {
             w.keyEditing = false;
             wipeKeyBox();
         }
-        return ry + rowH;
+        const float ry2 = ry + rowH + S(2), cy2 = ry2 + S(12);
+        if (link("##uselocal", x, cy2, "Play on this PC instead (no key needed)", !w.busy)) w.pendingAct = 6;
+        return ry2 + S(24);
     }
     char shown[128];
     std::snprintf(shown, sizeof shown, "%s", w.keyMasked.c_str());
@@ -1198,7 +1227,9 @@ float keyBlock(ImDrawList* dl, float x, float y, float width) {
         w.keyEditing = true;
         wipeKeyBox();
     }
-    return y + h;
+    const float ry2 = y + h + S(6), cy2 = ry2 + S(12);
+    if (link("##uselocal_saved", x, cy2, "Play on this PC instead (no key needed)", !w.busy)) w.pendingAct = 6;
+    return ry2 + S(24);
 }
 
 // The four steps of "Set up everything", as one row of marks with their names under them.
@@ -1518,9 +1549,17 @@ bool draw(ImVec2 size) {
     y += S(14) * 2 + S(18) + S(14) + S(24);
 
     const bool usable = dumpUsable();
-    y = labelledInput("Game dump", "##game", w.game, x0, y, leftW, 2, !w.busy, "Choose the CUSA00219 folder of your dump") + S(14);
-    if (w.hosted) y = keyBlock(dl, x0, y, leftW) + S(10);
-    else y = labelledInput("Data folder", "##data", w.data, x0, y, leftW, 1, !w.busy, nullptr) + S(14);
+    y = labelledInput("Game dump", "##game", w.game, x0, y, leftW, 2, !w.busy, "Choose the CUSA00219 folder of your dump") + S(12);
+    if (w.hosted) y = keyBlock(dl, x0, y, leftW) + S(8);
+    else {
+        y = labelledInput("Data folder", "##data", w.data, x0, y, leftW, 1, !w.busy, nullptr) + S(6);
+        if (testerMode()) {
+            if (link("##usehosted", x0, y + S(12), "Use our servers instead (needs a tester key)", !w.busy)) w.pendingAct = 7;
+            y += S(28);
+        } else {
+            y += S(8);
+        }
+    }
 
     // What is happening, or what happened.
     const float rowsTop = size.y - S(34) - S(ds::compact);

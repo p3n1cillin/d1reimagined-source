@@ -34,6 +34,8 @@ void wipe(std::string& secret);
 
 // The servers a start uses: launcher.env D1_SERVERS when set, else the mode's default (d1l::serversFor).
 d1l::Servers servers(bool testerMode);
+// Saves D1_SERVERS in %APPDATA%\d1reimagined\launcher.env, preserving all other settings.
+bool saveServers(d1l::Servers mode, std::string& error);
 
 // The relay address request (blocking; use a worker thread). `key` is sent as a Bearer token and nothing else is sent. TLS certificates are
 // always checked, redirects are not followed, the answer is read up to d1l::kRelayBodyMax bytes. A failure to connect is status 0.
