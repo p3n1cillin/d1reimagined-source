@@ -370,4 +370,41 @@ bool drawProgress(const std::string& title, const std::string& detail, ImVec2 si
     return cancel;
 }
 
+UpdateAct drawUpdate(const std::string& title, const std::string& detail, float progress, bool failed, bool canClose, ImVec2 size) {
+    ImDrawList* dl = ImGui::GetWindowDrawList();
+    const float cx = size.x * 0.5f;
+    const float wrap = std::min(S(640), size.x - S(96));
+    const float detailH = detail.empty() ? 0.0f : paragraphHeight(fonts.inter400, ds::body, detail.c_str(), wrap, 1.5f);
+    const float markPx = S(72), titleH = S(34) * 1.2f, btnH = S(ds::large);
+    const float bodyH = failed ? btnH : (progress >= 0.0f ? S(10) : S(34));
+    const float stack = markPx + S(32) + titleH + S(12) + detailH + S(32) + bodyH;
+    float y = std::max(S(24), (size.y - stack) * 0.46f);
+    drawMark(dl, ImVec2(cx - markPx * 0.5f, y), markPx);
+    y += markPx + S(32);
+    drawTextCentre(dl, fonts.sg700, 34, ImVec2(cx, y + titleH * 0.5f), colour::text, title.c_str());
+    y += titleH + S(12);
+    if (!detail.empty()) y += drawParagraph(dl, fonts.inter400, ds::body, ImVec2(cx, y), colour::muted, detail.c_str(), wrap, Align::Centre, 1.5f);
+    y += S(32);
+    if (!failed) {
+        if (progress >= 0.0f) {
+            const float barW = std::min(S(420), size.x - S(96)), barH = S(10), x0 = cx - barW * 0.5f;
+            const ImVec2 bmin(x0, y), bmax(x0 + barW, y + barH);
+            dl->AddRectFilled(bmin, bmax, colour::surface, barH * 0.5f);
+            dl->AddRect(bmin, bmax, colour::border, barH * 0.5f, 0, S(1));
+            const float frac = std::clamp(progress, 0.0f, 1.0f);
+            if (frac > 0.0f) {
+                const float fillW = std::max(barH, barW * frac);
+                dl->AddRectFilled(bmin, ImVec2(std::min(bmax.x, x0 + fillW), bmax.y), colour::gold, barH * 0.5f);
+            }
+        } else {
+            drawSpinner(dl, ImVec2(cx, y + S(17)), S(13), colour::gold, S(2.4f));
+        }
+        return UpdateAct::None;
+    }
+    const float rw = S(180), cw = S(140), gap = S(12), x0 = cx - (rw + gap + cw) * 0.5f;
+    if (button("Try again", ImVec2(x0, y), ImVec2(rw, btnH), "Try again", ButtonKind::Primary, true).pressed) return UpdateAct::Retry;
+    if (button("Close", ImVec2(x0 + rw + gap, y), ImVec2(cw, btnH), "Close", ButtonKind::Outline, canClose).pressed) return UpdateAct::Close;
+    return UpdateAct::None;
+}
+
 }  // namespace d1ui

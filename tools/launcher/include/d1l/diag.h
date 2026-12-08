@@ -45,8 +45,8 @@ std::string processStartText(std::string_view name, unsigned long pid, unsigned 
 // "process ended: shadPS4.exe pid=12 started=<iso> code=... hex=...". `haveCode` false: the exit code could not be read.
 // `stoppedByLauncher`: the launcher was ending the session and the code is the 1 it ends processes with; a note says so.
 std::string processEndText(std::string_view name, unsigned long pid, std::string_view startedIso, bool haveCode, unsigned long code, bool stoppedByLauncher);
-// The command line of the launcher for the timeline: the options it knows, a value only for --size and --scale; every other word is
-// replaced by "(other)", a folder or file value by "<path>". Never a secret: nothing unknown is copied.
+// The command line of the launcher for the timeline: the options it knows, a value only for --size, --scale and --updated-from; every
+// other word is replaced by "(other)", a folder or file value by "<path>". Never a secret: nothing unknown is copied.
 std::string safeLaunchArgs(const std::vector<std::string>& args);
 
 // --- PC facts (system.txt) -----------------------------------------------------------------------------------------------------------
