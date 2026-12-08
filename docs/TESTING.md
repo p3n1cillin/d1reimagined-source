@@ -72,7 +72,7 @@ This PC" below.)
    controller, or **A** on an Xbox controller. With the legacy keyboard layout, press **Numpad 2**.
 
 **Settings** (the gear at the top right, or **Options**) has four tabs: Display, Controls, Keys and **Servers**. On Servers you
-choose **Our servers (recommended)** or **This PC**, and change your key. **Save** keeps your changes and **Cancel** leaves
+choose **Our servers (recommended)** or **This PC**, change your key, and toggle **Send crash and run reports automatically**. **Save** keeps your changes and **Cancel** leaves
 without saving.
 
 ## Playing on This PC
@@ -245,7 +245,7 @@ The short list of known problems in the current build is [KNOWN-ISSUES.md](KNOWN
 
 Every release zip is checked on the project's own PC before it is published: unzipped to a new folder with a
 never-run emulator, the setup checks pass, **Orbit** reaches orbit and **Mission 1** reaches its first area (build
-0.1.7, 8 December 2026, US dump, on our servers, in a folder without any network setup). That PC still has the network
+0.1.8, 8 December 2026, US dump, on our servers, in a folder without any network setup). That PC still has the network
 setup of older builds, so a PC with nothing of ours installed is tested only by testers. The status page's other runs used scripts, not this launcher. Expect setup problems as well
 as game problems, and report both.
 
@@ -298,7 +298,7 @@ first line, a URL to a server other than ours is replaced by `(hidden)`, and so 
 the encoded forms a URL uses. A file Windows keeps only online (OneDrive and the like) is never opened; the report says it was not
 read. The window keeps drawing while the report is gathered.
 **Logs folder** and **Data folder** (Setup window) open the last run's folder and your data folder.
-**Send report…** (home screen) sends the same report to the project, but only after you read it and press **Send**: it shows the files that go, lets you open the zip first, and gives you a report id to quote if you want it deleted (reports are kept for 90 days). After a start that failed, the error dialog offers **Send a crash report…** the same way. If the network is down, **Send later** keeps it and Destiny tries again at its next start (3 tries, then it is deleted).
+**Send report…** (home screen) sends the same redacted report to the project by hand after you read it and press **Send**: it shows the files that go, lets you open the zip first, and gives you a report id to quote if you want it deleted (reports are kept for 90 days). In tester releases, redacted crash and run reports are also submitted automatically when a start fails, the game crashes or closes unexpectedly, or a session ends (you can turn this off under **Settings -> Servers**). If the network is down, saved reports try again at the next start (up to 3 tries).
 
 Open a [tester report](https://github.com/p3n1cillin/d1reimagined-source/issues/new?template=tester-report.yml).
 Fill in every field. Please attach:
