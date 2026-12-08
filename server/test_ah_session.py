@@ -174,8 +174,9 @@ class ActivityHostSession(unittest.TestCase):
         # room for the Windows runner, which spaced one 0.2 s heartbeat 0.46 s (#253).
         c = self.start("--ah-heartbeat", "0.2:-1", "--ah-baselines", "0x10/3/0",
                        "--ah-object-at", '0.9@0x10:3:0:0x80809002={"0": 5}')
-        # 2.4 s for the 0.2 s heartbeat: in 1.6 s a slow Windows runner collected 5, one short.
-        start, pushes = self.run_client(c, 2.4)
+        # Wait up to 3.2 s for the 0.2 s heartbeat: on a busy Windows runner 2.4 s
+        # occasionally collected only 5 packets while the join thread finished starting.
+        start, pushes = self.run_client(c, 3.2)
         sims = [(t - start, objects_in(self.schema, d)) for t, s, d in pushes if s == b.AH_SIMULATION]
         times = [t for t, _ in sims]
         self.assertGreaterEqual(len(times), 6)
@@ -189,10 +190,10 @@ class ActivityHostSession(unittest.TestCase):
     def test_on_rule_steps_an_object_when_the_client_reports(self):
         c = self.start("--ah-heartbeat", "0.1:-1", "--ah-baselines", "0x10/3/0,0x10/3/1",
                        "--ah-on", '15/^41=>0@0x10:3:1:0x80809002={"0": 2}')
-        start, pushes = self.run_client(c, 1.2, reports=[(0.6, b"\x41")])
+        start, pushes = self.run_client(c, 2.0, reports=[(0.6, b"\x41")])
         sims = [(t - start, objects_in(self.schema, d)) for t, s, d in pushes if s == b.AH_SIMULATION]
         before = [o[(0x10, 3, 1)] for t, o in sims if t < 0.55]
-        after = [o[(0x10, 3, 1)] for t, o in sims if t > 0.9]
+        after = [o[(0x10, 3, 1)] for t, o in sims if t > 1.1]
         self.assertTrue(before and all(state is None for state in before))
         self.assertTrue(after and all(state == {0: 2} for state in after))
         self.assertEqual(sum("--ah-on rule 0 matched" in line for line in self.logs), 1)

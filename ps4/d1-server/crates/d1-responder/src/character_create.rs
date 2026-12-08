@@ -17,7 +17,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::store::{self, Character, CharacterId, Item, Owner, PlayerStore};
+use crate::store::{self, Character, CharacterId, Item, PlayerStore};
 use crate::tables::Tables;
 
 pub const MAX_CHARACTERS: usize = 3;
@@ -120,7 +120,7 @@ pub fn needs_introduction<S: PlayerStore + ?Sized>(s: &S, t: &Tables, id: Charac
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::store::MemoryStore;
+    use crate::store::{MemoryStore, Owner};
 
     #[test]
     fn three_guardians_with_their_kit_and_the_introduction() {
