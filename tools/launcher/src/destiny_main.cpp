@@ -66,6 +66,9 @@
 #ifndef D1L_VERSION
 #define D1L_VERSION "unknown"
 #endif
+// The release version as a plain string in the exe: tools/release/New-TesterRelease.ps1 reads "D1L-VERSION=<version>" from the bytes
+// and refuses an exe stamped with another version than the release (build.ps1 -Version). The log line below uses it, so it stays linked.
+static const char kVersionMarker[] = "D1L-VERSION=" D1L_VERSION;
 
 namespace {
 
@@ -193,11 +196,14 @@ void saveLastSession(d1l::Session s) {
     d1lw::writeFile(file, d1l::formatLastSession(s));  // best effort: a failure only loses the default tile
 }
 
-// The tile of the last session, when it is a visible one (the Tower is greyed out in the tester release).
+// Tester mode with This PC servers: the Tower needs inputs a release does not ship (on our servers it plays the hosted set).
+bool towerBlocked() { return d1l_wizard::testerMode() && d1_hosted::servers(true) != d1l::Servers::Hosted; }
+
+// The tile of the last session, when it is a visible one (the Tower is greyed out in the tester release with This PC servers).
 void selectLastSessionTile() {
     d1l::Session last = d1l::Session::Orbit;
     if (!d1l::parseLastSession(readFile(stateFile()), last)) return;
-    if (last == d1l::Session::Tower && d1l_wizard::testerMode()) return;
+    if (last == d1l::Session::Tower && towerBlocked()) return;
     const int index = last == d1l::Session::Orbit ? 0 : last == d1l::Session::Mission1 ? 1 : 2;
     app.home.selected = index;
     for (int i = 0; i < 4; ++i) app.home.grow[i] = i == index ? 1.0f : 0.0f;
@@ -770,7 +776,7 @@ void launch() {
 void beginChecks(d1l::Session s);
 
 void start(d1l::Session s) {
-    if (s == d1l::Session::Tower && d1l_wizard::testerMode()) {  // the release does not bring the Tower's setup yet
+    if (s == d1l::Session::Tower && towerBlocked()) {  // This PC servers: the release does not bring the Tower's setup
         logEvent(L"Play pressed: the Tower; dialog shown: The Tower is coming later");
         d1ui::modalShow("The Tower is coming later", "The Tower needs extra setup that a tester release does not ship yet.", {{"OK", 1, true}});
         invalidate();
@@ -1328,6 +1334,16 @@ void renderFrame() {
     } else if (app.phase == Phase::Choose) {
         d1ui::HomeModel model;
         model.tester = d1l_wizard::testerMode();
+        {   // launcher.env is read at most once a second, not on every frame
+            static ULONGLONG lastRead = 0;
+            static bool hosted = false;
+            const ULONGLONG now = GetTickCount64();
+            if (now - lastRead > 1000 || lastRead == 0) {
+                lastRead = now;
+                hosted = model.tester && d1_hosted::servers(true) == d1l::Servers::Hosted;
+            }
+            model.hosted = model.tester && hosted;
+        }
         model.releaseLabel = app.releaseLabel;
         model.discordOn = app.discordOn;
         model.setup = d1l_wizard::summary();
@@ -1716,7 +1732,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         return 1;
     }
     app.logPath = logFile();
-    logEvent(L"launcher start: version " + widen(D1L_VERSION) + L", repository " + app.root + L", arguments: " + widen(d1l::safeLaunchArgs(rawArgs)));
+    logEvent(L"launcher start: version " + widen(kVersionMarker + 12) + L", repository " + app.root + L", arguments: " + widen(d1l::safeLaunchArgs(rawArgs)));
     if (d1lw::bundledPwshPathFailed()) logEvent(L"the bundled PowerShell folder could not be put first on PATH; children may not find pwsh by name");
 
     WNDCLASSW wc{};

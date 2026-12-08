@@ -102,7 +102,9 @@ of the game is in the zip.
    and says so. Destiny.exe elevates nothing for this: `winget` asks Windows itself if it needs to.
 6. When every row passes, close the Setup screen (Esc) and press **Play** on **Orbit** or **Mission 1** (the last session you
    started is selected next time; it is kept in `%APPDATA%\d1reimagined\launcher-state.txt`). In tester mode
-   **The Tower** is greyed out ("Coming later").
+   **The Tower** is playable only with our servers (Settings > Servers, the default in a tester release): it
+   runs the hosted Mission 1 (a short run that finishes by itself after a few minutes) and you hold CONTINUE on the rewards screen to go
+   to the Tower. With This PC servers it stays greyed out ("Coming later").
 7. **Save bug report** (home screen, and Setup's panel) writes `D1Reimagined-report-<time>.zip` to the Desktop and opens the
    folder. It is meant to be enough to see why a start failed. It holds:
    - `report.txt`: a summary first (release, mode, session, last outcome, the emulator's exit code, seconds until it ended, whether a game
@@ -161,7 +163,7 @@ grows or a spinner turns).
   complete" or "Setup needed", from the last setup check; tester release only), the gear (Settings) and the clock.
   Then a row of tiles (Orbit, Mission 1, The Tower, and Setup with "N of 11 checks" in a tester release): the
   selected tile is larger with a cream border, and below it the hero (kicker, title, text, **Play** and **Options**;
-  The Tower shows a disabled "Coming later" in a tester release). The footer shows the build, the Discord status
+  The Tower shows a disabled "Coming later" in a tester release with This PC servers; with our servers it plays the hosted set). The footer shows the build, the Discord status
   (`D1_DISCORD` in `launcher.env`) and the keys. Keys: left/right choose, Enter plays, Tab walks the buttons.
 - **Setup**: two columns. Left: the first-time-setup text, the primary button (**Set up everything**, **Install PowerShell 7**
   or **Go to Play**), the four steps, **Game dump** and **Data folder** boxes with Browse buttons, a status line and the four
@@ -193,6 +195,11 @@ The result is `tools/launcher/build/Release/bin/Destiny.exe`; `-Test` also build
 `launcher_tests` (the portable core: settings, session commands, key bindings, JSON). `-Config Debug` or
 `RelWithDebInfo` builds those instead.
 
+`-Version 0.1.8` stamps the release version into the exe (its user-agent `D1ReimaginedLauncher/0.1.8`, bug reports and log;
+CMake variable `D1L_RELEASE_VERSION`, default CMake's placeholder project version). The exe holds the text `D1L-VERSION=<version>`;
+`tools/release/New-TesterRelease.ps1` refuses a `-LauncherExe` whose text differs from its `-Version`. The updater reads the installed
+version from `RELEASE.txt`, not from the exe, and is unchanged.
+
 `Destiny.exe` finds the repository by looking up from its own folder for `tools/launcher/Start-D1Session.ps1`,
 so keep it inside the checkout (or set `D1_REPO` to it). A shortcut works from anywhere.
 
@@ -221,7 +228,11 @@ The sessions, and the scripts behind each (all in `tools/launcher/Start-D1Sessio
   session (a game folder is configured) the script gets `-NoAutoSkip`: it presses no skip key, so the Mars opening, the
   revival and the wake-up cutscenes play until the player skips them (the script only presses X at the title to start).
   Lab runs keep the unattended skips.
-- **tower**: the route lab run ec1 proved (build 56578, emulator fork d1 b5088541): A Guardian Rises started at its
+- **tower on hosted servers** (tester release, our servers): `Start-D1Session.ps1 -Session tower` takes **mission1's** branch
+  (`d1-agr-run.ps1 -Hosted`) with `-RelaySession tower` and mission1's profile (`session-base.env`). The relay's own set for
+  "tower" decides what the servers serve; the local schedule, unlock list and world table that branch builds are inputs
+  `d1-agr-run.ps1` requires and the hosted servers do not read. No node, tiger or bundle export is needed on the PC.
+- **tower** (This PC servers, the lab): the route lab run ec1 proved (build 56578, emulator fork d1 b5088541): A Guardian Rises started at its
   last phase, its real scripted completion, the rewards screen, CONTINUE, the reveal (165), Tower North. It is
   `tools/ps4_setup/d1-full-game.ps1` on `ps4/profiles/full-game.env` (the script bridge), with
   `D1_AH_SCRIPTS_START_PHASE=164:6`, `D1_AH_SCRIPTS_LIST_RETRY=0`, `D1_AH_SCRIPTS_START_DELAY=5` and the tutorial

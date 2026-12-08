@@ -40,12 +40,21 @@ if(MSVC)
 endif()
 target_link_libraries(imgui PUBLIC d3d11 dxgi d3dcompiler dwmapi)
 
+# The version the launcher reports (its user-agent, bug reports, the log): the release's, e.g. -DD1L_RELEASE_VERSION=0.1.8
+# (build.ps1 -Version). Empty = the project version above, which is only a placeholder between releases.
+set(D1L_RELEASE_VERSION "" CACHE STRING "Release version stamped into the launcher (empty: PROJECT_VERSION)")
+if(D1L_RELEASE_VERSION)
+    set(D1L_VERSION_STRING "${D1L_RELEASE_VERSION}")
+else()
+    set(D1L_VERSION_STRING "${PROJECT_VERSION}")
+endif()
+
 # Destiny.exe: the one program to double-click. The fonts (Inter, Space Grotesk; SIL OFL 1.1) are embedded by destiny.rc.
 add_executable(destiny_launcher WIN32 src/destiny_main.cpp src/destiny_settings.cpp src/setup_wizard.cpp src/home_ui.cpp src/bug_report.cpp src/report_upload.cpp src/hosted_win.cpp src/diag_win.cpp src/event_log.cpp
                src/ui_draw.cpp src/ui_controls.cpp src/ui_gfx.cpp src/snapshot.cpp src/update_win.cpp src/destiny.rc)
 set_target_properties(destiny_launcher PROPERTIES OUTPUT_NAME Destiny)
 target_link_libraries(destiny_launcher PRIVATE d1l_core d1l_options imgui user32 gdi32 shell32 advapi32 ole32 windowscodecs winhttp bcrypt wevtapi version dxgi)
-target_compile_definitions(destiny_launcher PRIVATE D1L_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(destiny_launcher PRIVATE D1L_VERSION="${D1L_VERSION_STRING}")
 
 if(D1L_BUILD_TESTS)
     enable_testing()
@@ -76,6 +85,6 @@ if(D1L_BUILD_TESTS)
     add_executable(update_tests tests/update_tests.cpp src/update_win.cpp)
     target_include_directories(update_tests PRIVATE src)
     target_link_libraries(update_tests PRIVATE d1l_core d1l_options winhttp bcrypt)
-    target_compile_definitions(update_tests PRIVATE D1L_VERSION="${PROJECT_VERSION}")
+    target_compile_definitions(update_tests PRIVATE D1L_VERSION="${D1L_VERSION_STRING}")
     add_test(NAME update_tests COMMAND update_tests)
 endif()

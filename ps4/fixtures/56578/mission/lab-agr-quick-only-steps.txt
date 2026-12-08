@@ -1,0 +1,8 @@
+# LAB STAND-IN (not retail timing): A Guardian Rises skipped to its completion and post-game, so
+# CONTINUE launches 165 by the client's own choice, and the world table takes 165 to the Tower.
+# The hosted tower session (our servers) plays this; it is lab-agr-quick-then-reveal-steps.txt without the 165 rows.
+# index  when      group       list                                  [region]
+164  0         0x4786c0e0  sensor-clients-act_cosmo_m0_highway-r113-cine.txt
+164  @2014|120 0x4786c0e0  sensor-clients-act_cosmo_m0_highway-r113-cine.txt
+164  +60       0x4786c0e0  lab-agr-quick-phase6.txt  complete=0x6e0dae89:0x648999f4:0x648999f4:0xdf617463:gameplay
+164  +30       0x4786c0e0  lab-agr-quick-phase7.txt
