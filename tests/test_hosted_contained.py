@@ -800,6 +800,7 @@ class FailurePaths(unittest.TestCase):
         trap = text[text.index('trap {'):text.index('if ($NoEmulator -and $NoServers)')]
         self.assertIn('Stop-Process -Id $emu.Id', trap)
         self.assertIn('Stop-Process -Id $sp.Id', trap)
+        self.assertLess(trap.index('AppendAllText'), trap.index('Stop-Process -Id $emu.Id'))
         self.assertLess(trap.index('Stop-Process -Id $sp.Id'), trap.index('Write-D1Status'))
         self.assertNotRegex(text, r'Stop-Process -Name|taskkill')
 

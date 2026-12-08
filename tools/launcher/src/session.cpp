@@ -126,6 +126,10 @@ RelayChoice chooseRelaySession(bool fromPrevious, std::string_view sessionOfRun)
 
 bool keepAsPreviousLog(std::string_view log) { return !runFolderFromLog(log).empty(); }
 
+bool awaitingBootReport(bool scriptRunning, bool bootRunning, unsigned long long elapsedMs) {
+    return (scriptRunning || bootRunning) && elapsedMs < 30000;
+}
+
 const std::vector<std::string>& relaySessionFiles() {
     static const std::vector<std::string> files = {"relay-session.txt", "boot/relay-session.txt"};
     return files;
