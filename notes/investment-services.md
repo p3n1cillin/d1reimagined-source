@@ -41,8 +41,8 @@ This table is the PS3 01.24 one. The PS4 56578 table also has 904 `vendor_intera
 | 601 | `0x3bf631f4` `loot_pickup_item` |  | `0x80801757` u8:3 {{i32 u64} i32} | `0x808017ab` {u8:4 i32} {{i32 u64} i32} |  |
 | 701 | `0x54f74ceb` `profile_set_account_profile` | `0x41258c` | `0x808016dd` {{{0x808047c9}? {0x808041c3}?}? {{0x80801705}? {0x808017f0}?}?} | `0x8080189b` {u8:4 i32} |  |
 | 702 | `0xfc75eb1b` `profile_set_character_profile` | `0x4126e8` | `0x808016cf` {{{0x808016d2}? {0x808041c3}? f32?}? {{0x808018db}? {0x80801927}? {0x808018fe}? u32? {0x80 | `0x8080194d` {u8:4 i32} | activity/character history update (LIKELY: same record types as the self character +0x18e8) |
-| 801 | `0xf9d0480f` | `0x412e54` | `0x8080171f` u64 u8 | `0x80801720` {u8:4 i32} | item flag (LIKELY lock/track: instance + u8) |
-| 802 | `0x9997cc20` | `0x412f88` | `0x8080174d` u64 u8 | `0x8080183d` {u8:4 i32} | item flag (LIKELY lock/track: instance + u8) |
+| 801 | `0xf9d0480f` | `0x412e54` | `0x8080171f` u64 u8 | `0x80801720` {u8:4 i32} | talent grid: activate a node (item instance + node; `d1_bap::investment_ops`) |
+| 802 | `0x9997cc20` | `0x412f88` | `0x8080174d` u64 u8 | `0x8080183d` {u8:4 i32} | talent grid: change a node's step (item instance + node; `d1_bap::investment_ops`) |
 | 803 | `0x0484d2fb` |  | `0x8080184a` u64 {{u8x2} u8} u8:3 | `0x80801792` {u8:4 i32} |  |
 | 901 | `0x4d0ea80c` `vendor_buy_item` | `0x412be0` | `0x80801777` u8 i16 u64? | `0x80801888` {u8:4 i32} | vendor purchase (LIKELY: u8 vendor, i16 item index, u64?) |
 | 902 | `0x890c0597` |  | `0x8080180d` {bool u64 i16} i16 | `0x808016ef` {u8:4 i32} | item action with {bool,u64,i16} + i16 (UNKNOWN: refund/dismantle?) |
@@ -92,3 +92,96 @@ Eververse-only), and the 2013 alpha dictionary has the item-action tags `dismant
 (`0x38EF03D5`), `dismantle_armor` (`0x280E2902`) and `dismantle_item_timer` (`0xFE30D2E6`). So a
 dismantle is a 402: run sense118 sent one (2 November), decoded in
 [the dismantle note](ps4-56578-dismantle-2026-11-02.md) as {1, instance, content index} + quantity 0.
+
+## Status against Blam's 2014 dictionary (8 December 2026)
+
+Blam Network's `tiger` (MIT) names every BAP id of the 2014 live build 41375 in
+`packages/dictionary/destiny1/v41375_14_07_03_1501_live/network-ids.csv`. The repository could not be
+reached on 8 December 2026; this table was made from a checkout of commit `82c57cb4` (1 November). The
+dictionary folder carries no licence, so nothing from it is copied into the repository: the tests in
+`ps4/d1-server/crates/d1-bap/src/tables.rs` read it from a local checkout named by `D1_TIGER_DIR`
+(`cargo test -p d1-bap`) and skip without one. Our tables come from 56578, so the differences between
+the two builds are listed below rather than hidden.
+
+### Investment services (wire 10 → 11)
+
+**Served** means a code path keyed on the id writes a reply for that service. **Gated** rows are
+served only with the knobs named; without them they take the fallback. **Decode only** would mean we
+read the request but have no reply of our own; no id is in that state today. **Not handled** means
+nothing keys on the id: the responder answers with the fallback, a status-200 reply with no object
+(`D1_INV_STATUS`, `D1_INV_PAD`). The client rejected that reply for 104
+(`handle_response_internal: Failed to decode`); for the other ids the same failure is expected but not
+observed. `D1_INV_BODY_<id>` can give
+any id a body by hand, and `D1_INV_SILENT` drops the reply. Code paths are in
+`ps4/d1-server/crates/d1-responder/src/main.rs` (the wire 10 arm) unless named.
+
+| Id | In Blam's 2014 list | Status | Where | Notes |
+| ---: | --- | --- | --- | --- |
+| 104 | yes | Served | `d1_bap::investment_104_response_body` | Result composite. |
+| 105 | yes | Served | 104's sibling arm | Result OK. No live 105 seen yet. |
+| 201 | yes | Not handled |  |  |
+| 202 | yes | Not handled |  |  |
+| 203 | yes | Not handled |  |  |
+| 204 | yes | Not handled |  |  |
+| 205 | yes | Served | `served_205_body` | `D1_205_RAW` overrides the body. |
+| 206 | yes | Served | `message_206_body` | Family span attached. `D1_206_BODY`, `D1_206_TAIL`. |
+| 207 | yes | Not handled |  |  |
+| 303 | yes | Not handled |  |  |
+| 304 | yes | Not handled |  |  |
+| 305 | yes, unnamed | Not handled |  |  |
+| 402 | yes | Served | 402–405 arm; `investment::serve` | Result OK; dismantle via the vendor state. Bounty turn-in is gated on `D1_SOCIAL=1`, `D1_STORE=1`. |
+| 403 | yes | Served | 402–405 arm | Result OK; the equip applies with the vendor state. |
+| 404 | yes | Served | 402–405 arm; `social_hooks.rs` | Result OK; side effect with `D1_SOCIAL=1`. |
+| 405 | yes, unnamed | Served | 402–405 arm; `social_hooks.rs` | As 404. |
+| 406 | no | Gated | `investment::serve`, `d1_bap::investment_ops` | `D1_SOCIAL=1`, `D1_STORE=1`, family-4 baseline. |
+| 501 | yes | Served | `character_lifecycle_reply` | On by default; `D1_CHARACTER_LIFECYCLE=0` turns it off. |
+| 502 | yes | Served | `character_lifecycle_reply` | Acknowledged; the roster is unchanged. |
+| 503 | yes | Served | `served_503_body` | `D1_503_RAW`; `D1_503_SOID=0` opts out. |
+| 504 | yes | Served | `d1_bap::investment_504_response_body` | `D1_504_RAW`. |
+| 505 | yes | Served | `character_lifecycle_reply` | Saves the player store. |
+| 506 | yes | Served | `character_lifecycle_reply` | Acknowledged only. |
+| 601 | yes | Served | `d1_bap::loot` | Nonce echoed; grant queued. |
+| 701 | yes | Served | 701 arm | `D1_701_RAW`. |
+| 702 | yes | Served | 702 arm (701's body) | `D1_702_RAW`. |
+| 801 | yes | Gated | `investment::serve`, `d1_bap::investment_ops` | `D1_REWARDS=1`, `D1_STORE=1`, family-4 baseline. |
+| 802 | yes | Gated | as 801 | As 801. |
+| 803 | yes | Not handled |  |  |
+| 804 | no | Gated | as 801 | As 801 (infusion). |
+| 901 | yes | Served | 901/903 arm | Result OK. |
+| 902 | yes | Served | 902 arm | Result OK; buyback with `D1_SOCIAL=1`. |
+| 903 | yes | Served | 901/903 arm | Result OK; side effect with `D1_SOCIAL=1`. |
+| 904 | no | Gated | `investment::serve` | As 406 (`vendor_interact` in 56578). |
+| 905 | no | Served | 905 arm | Result OK (`vendor_refund_item` in 56578). |
+| 1101–1103 | yes | Not handled |  |  |
+| 1201–1227 | yes (1219–1227 unnamed) | Not handled |  |  |
+| 1301–1304 | yes | Not handled |  |  |
+| 1401 | yes | Not handled |  | `d1-oracle/tests/wire_catalog.rs` checks only the request descriptor's shape (no fields, 1 byte). |
+| 1501 | yes, unnamed | Not handled |  |  |
+| 1801–1803 | no | Gated | as 801 | As 801 (Record Book). |
+
+Names for most of these ids are in the first table above. Every name in Blam's list hashes to its row's
+FNV-1 value with `d1_bap::character_lifecycle::fnv1` (a test checks all 54 named rows).
+
+**Differences between 2014 and 56578:**
+- 56578 has services that 2014 does not: 406, 804, 904 `vendor_interact`, 905 `vendor_refund_item`
+  and 1801–1803.
+- The issue that asked for this table (#183) listed 104, 402–405, 801–802 and 902 as not served. They
+  are served now (some gated).
+
+### Wire ids
+
+Of the 29 wire ids Blam names, 24 have the same name in 56578's message registry (`MESSAGE_CLASS`).
+The other five differ:
+
+| Id | 56578 registry (RTTI) | How Blam's 2014 name differs |
+| ---: | --- | --- |
+| 9 | `bap_to_client_notification` | names it an activity notification |
+| 23 | `client_to_bap_account_id_translation_request` | adds that the translation is platform to investment |
+| 24 | `client_to_bap_account_id_translation_response` | as 23 |
+| 25 | (no registry row) | names it the secure hello request; 56578 builds hello requests outside the registry |
+| 171 | `client_to_xetrov_request` | calls it a notification, as 56578's policy class `client_to_xetrov_notification` does (no reply expected) |
+
+Blam's direction agrees with our policy table for all 18 `POLICIES` rows whose request id Blam names:
+each Blam request expects the matching `…Response`, and each push or response expects nothing.
+Blam does not name these ids in our policy table: 20, 21, 27, 29, 32, 34, 36, 38, 40, 42, 44, 46,
+102, 110, 150, 160, 161, 162 and 300. That means Blam's list leaves them out, not that 2014 lacked them.

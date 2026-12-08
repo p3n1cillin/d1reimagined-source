@@ -522,4 +522,263 @@ mod tests {
             assert!(!is_pushable(id), "{id} must be a reply, never a push");
         }
     }
+
+    // ── Blam Network's 2014 dictionary ────────────────────────────────────────────────────────
+    //
+    // Blam Network's `tiger` names every BAP id of the 2014 live build 41375 in
+    // `packages/dictionary/destiny1/v41375_14_07_03_1501_live/network-ids.csv`. That folder carries
+    // no licence, so it is read from a local checkout (`D1_TIGER_DIR`) and never copied here
+    // (`ps4/design/licensing.md` §3 rule 2). Without it these tests skip and say why. The
+    // expectations below are ours: which ids differ, which are absent, which are newer than 2014.
+    // Our tables come from 56578, so differences are listed rather than hidden.
+    // `notes/investment-services.md` has the status table these tests back.
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum BlamDirection {
+        Request,
+        Response,
+        Push,
+    }
+
+    struct BlamRow {
+        space: String,
+        id: u16,
+        name: String,
+        hash: Option<u32>,
+        direction: String,
+    }
+
+    struct Blam2014(Vec<BlamRow>);
+
+    impl Blam2014 {
+        /// The dictionary from `D1_TIGER_DIR`, or `None` (with the reason printed) to skip.
+        fn load(test: &str) -> Option<Self> {
+            let Some(dir) = std::env::var_os("D1_TIGER_DIR") else {
+                eprintln!("{test}: skipped, D1_TIGER_DIR (a local Blam Network tiger checkout) is not set");
+                return None;
+            };
+            let path = std::path::Path::new(&dir)
+                .join("packages/dictionary/destiny1/v41375_14_07_03_1501_live/network-ids.csv");
+            let Ok(text) = std::fs::read_to_string(&path) else {
+                eprintln!("{test}: skipped, {} is not readable", path.display());
+                return None;
+            };
+            let rows: Vec<BlamRow> = text
+                .lines()
+                .skip(1)
+                .filter(|line| !line.trim().is_empty())
+                .map(|line| {
+                    let f: Vec<&str> = line.split(',').collect();
+                    BlamRow {
+                        space: f[0].to_owned(),
+                        id: f[1].parse().unwrap_or_else(|_| panic!("bad id in {line}")),
+                        name: f[2].to_owned(),
+                        hash: u32::from_str_radix(f[3], 16).ok(),
+                        direction: f[4].to_owned(),
+                    }
+                })
+                .collect();
+            // The checkout is present: from here on an empty or reshaped file fails, never passes.
+            assert_eq!(
+                rows.iter().filter(|r| r.space == "bap_wire").count(),
+                29,
+                "{}",
+                path.display()
+            );
+            assert_eq!(
+                rows.iter().filter(|r| r.space == "bap_message").count(),
+                66,
+                "{}",
+                path.display()
+            );
+            Some(Self(rows))
+        }
+
+        fn wire(&self, id: u16) -> Option<(&str, BlamDirection)> {
+            self.0
+                .iter()
+                .find(|r| r.space == "bap_wire" && r.id == id)
+                .map(|r| {
+                    let dir = match r.direction.as_str() {
+                        "request" => BlamDirection::Request,
+                        "response" => BlamDirection::Response,
+                        "push" => BlamDirection::Push,
+                        other => panic!("{}: unknown direction {other}", r.id),
+                    };
+                    (r.name.as_str(), dir)
+                })
+        }
+
+        fn wire_rows(&self) -> impl Iterator<Item = &BlamRow> {
+            self.0.iter().filter(|r| r.space == "bap_wire")
+        }
+
+        fn service(&self, id: u16) -> Option<&BlamRow> {
+            self.0
+                .iter()
+                .find(|r| r.space == "bap_message" && r.id == id)
+        }
+    }
+
+    /// Our snake_case names against a CamelCase spelling: underscores and case are ignored.
+    fn same_name(ours: &str, blam: &str) -> bool {
+        ours.replace('_', "").eq_ignore_ascii_case(blam)
+    }
+
+    /// Every wire id Blam names, against the client's own RTTI name in [`MESSAGE_CLASS`]. Five
+    /// differ: 9 is named differently in 2014, 23 and 24 carry a longer name in 2014, 25 has no
+    /// registry row in 56578, and 171 is a `_request` class in 56578's registry while both Blam and
+    /// the 56578 policy class call it a notification.
+    #[test]
+    fn blam_2014_wire_names_match_the_registry_except_the_listed_differences() {
+        let Some(blam) = Blam2014::load("wire names") else {
+            return;
+        };
+        let differ: Vec<u16> = blam
+            .wire_rows()
+            .filter(|r| !message_name(r.id).is_some_and(|ours| same_name(ours, &r.name)))
+            .map(|r| r.id)
+            .collect();
+        assert_eq!(differ, [9, 23, 24, 25, 171]);
+        assert_eq!(message_name(25), None);
+        assert_eq!(
+            policy_for(171).map(|p| p.policy_class),
+            Some("client_to_xetrov_notification")
+        );
+        // Positive control: the same comparison accepts a known match.
+        assert!(same_name(
+            message_name(250).unwrap(),
+            blam.wire(250).unwrap().0
+        ));
+    }
+
+    /// Each request id in [`POLICIES`] is either named by Blam or listed here as absent from
+    /// Blam's 2014 list. Absent means "Blam does not name it", not "2014 did not have it".
+    #[test]
+    fn every_policy_request_id_is_named_by_blam_or_listed_as_absent() {
+        let Some(blam) = Blam2014::load("policy ids") else {
+            return;
+        };
+        const NOT_IN_BLAM_2014: &[u16] = &[
+            20, 21, 27, 29, 32, 34, 36, 38, 40, 42, 44, 46, 102, 110, 150, 160, 161, 162, 300,
+        ];
+        let mut absent: Vec<u16> = POLICIES
+            .iter()
+            .map(|row| row.request)
+            .filter(|id| blam.wire(*id).is_none())
+            .collect();
+        absent.sort_unstable();
+        absent.dedup();
+        assert_eq!(absent, NOT_IN_BLAM_2014);
+        // Positive control: an id both name is found.
+        assert!(blam.wire(302).is_some());
+    }
+
+    /// Blam's direction against ours, for every id in both: a Blam request is one the client waits
+    /// on (and the reply it waits for is the matching `...Response`); a push or a response expects
+    /// nothing back.
+    #[test]
+    fn blam_2014_directions_agree_with_the_policy_table() {
+        let Some(blam) = Blam2014::load("directions") else {
+            return;
+        };
+        let mut checked = 0;
+        for row in POLICIES {
+            let Some((name, dir)) = blam.wire(row.request) else {
+                continue;
+            };
+            checked += 1;
+            match dir {
+                BlamDirection::Request => {
+                    let ResponsePolicy::Expects(resp) = response_for(row.request) else {
+                        panic!(
+                            "Blam says {name} ({}) is a request; we expect no reply",
+                            row.request
+                        )
+                    };
+                    let (resp_name, resp_dir) = blam
+                        .wire(resp)
+                        .unwrap_or_else(|| panic!("{resp} is not in Blam's list"));
+                    assert_eq!(
+                        resp_dir,
+                        BlamDirection::Response,
+                        "{name} pairs to {resp_name}"
+                    );
+                    assert_eq!(
+                        resp_name.strip_suffix("Response"),
+                        name.strip_suffix("Request"),
+                        "{name} ({}) pairs to {resp_name} ({resp})",
+                        row.request
+                    );
+                }
+                BlamDirection::Response | BlamDirection::Push => assert_eq!(
+                    response_for(row.request),
+                    ResponsePolicy::FireAndForget,
+                    "Blam says {name} ({}) is {dir:?}",
+                    row.request
+                ),
+            }
+        }
+        assert_eq!(
+            checked, 18,
+            "POLICIES rows whose request Blam names (10 has two rows)"
+        );
+    }
+
+    /// Blam's service names hash to the FNV-1 values in the same rows, so the names belong to
+    /// these ids and our `fnv1` is the client's.
+    #[test]
+    fn blam_2014_service_names_hash_to_their_listed_fnv1() {
+        let Some(blam) = Blam2014::load("service hashes") else {
+            return;
+        };
+        use crate::character_lifecycle::fnv1;
+        let named: Vec<_> = blam
+            .0
+            .iter()
+            .filter(|r| r.space == "bap_message" && !r.name.is_empty())
+            .collect();
+        assert_eq!(named.len(), 54);
+        for r in named {
+            assert_eq!(Some(fnv1(&r.name)), r.hash, "{} {}", r.id, r.name);
+        }
+    }
+
+    /// The services this crate names or decodes, against Blam's 2014 list: the ones it names are
+    /// named by Blam under the name our constant's doc gives (checked by hash, so no name is
+    /// copied here), and the rest of [`crate::investment_ops::SERVICES`] beyond 801 and 802 are
+    /// newer than build 41375.
+    #[test]
+    fn our_services_against_blams_2014_names() {
+        let Some(blam) = Blam2014::load("our services") else {
+            return;
+        };
+        use crate::character_lifecycle::*;
+        use crate::loot::LOOT_PICKUP_ITEM;
+        // FNV-1 of each constant's name as its doc comment gives it.
+        for (id, hash) in [
+            (CREATE_CHARACTER, 0xE906_221F),
+            (DELETE_CHARACTER, 0xF721_133E),
+            (LOGIN_CHARACTER, 0x7D61_46CC),
+            (SIGNOUT_CHARACTER, 0x1CE1_1BB6),
+            (CUSTOMIZE_CHARACTER, 0x27B1_2A16),
+            (LOOT_PICKUP_ITEM, 0x3BF6_31F4),
+        ] {
+            let row = blam
+                .service(id)
+                .unwrap_or_else(|| panic!("Blam does not list {id}"));
+            assert_eq!(row.hash, Some(hash), "service {id}");
+            assert_eq!(fnv1(&row.name), hash, "service {id}: {}", row.name);
+        }
+        let in_2014: Vec<u16> = crate::investment_ops::SERVICES
+            .into_iter()
+            .filter(|id| blam.service(*id).is_some())
+            .collect();
+        assert_eq!(in_2014, [801, 802]);
+        let newer: Vec<u16> = crate::investment_ops::SERVICES
+            .into_iter()
+            .filter(|id| blam.service(*id).is_none())
+            .collect();
+        assert_eq!(newer, [406, 804, 904, 1801, 1802, 1803]);
+    }
 }
