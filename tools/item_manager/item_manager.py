@@ -146,6 +146,13 @@ def _push_path():
 def _state_path():
     ctrl = _control_path()
     return os.path.splitext(ctrl)[0] + ".state.json" if ctrl else ""
+
+
+# Backward-compatible module-level paths for companion tools (e.g. dress_guardian.NAME_FILE).
+STATE = os.path.splitext(CONTROL)[0] + ".state.json" if CONTROL else ""
+GUARDIANS = os.path.join(STORE_DIR, "guardians")
+GUARDIAN_SWAP = os.path.join(STORE_DIR, "guardian-swap.json")
+NAME_FILE = os.path.join(STORE_DIR, "guardian-name.json")
 SAVED_DIR = os.path.join(DATA, "saved-guardian")
 BACKUPS = os.path.join(DATA, "saved-guardian-backups")
 # content index -> item hash (the names come from the item database)
