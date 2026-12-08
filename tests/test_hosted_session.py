@@ -42,13 +42,14 @@ foreach ($f in $fns) { . ([scriptblock]::Create($f.Extent.Text)) }
 if ($env:D1_TEST_PATHS) { . $env:D1_TEST_PATHS }
 '''
 
+# Waits in one-second pings: stopping the double ends cmd.exe only, and a long ping left behind would hold the test's output pipe.
 FAKE_RELAY = r'''@echo off
 echo %*> "%FAKE_ARGS%"
-if "%FAKE_MODE%"=="ready" (echo d1-relay: ready session=s-4242 slot=3& echo d1-relay: reconnecting& ping -n 60 127.0.0.1 >nul& exit /b 0)
+if "%FAKE_MODE%"=="ready" (echo d1-relay: ready session=s-4242 slot=3& echo d1-relay: reconnecting& (for /L %%i in (1,1,60) do ping -n 2 127.0.0.1 >nul)& exit /b 0)
 if "%FAKE_MODE%"=="refused" (echo d1-relay: refused: tester key not accepted& exit /b 3)
 if "%FAKE_MODE%"=="bind" (echo d1-relay: cannot bind 10.77.0.2:443: address in use 1>&2& exit /b 2)
 if "%FAKE_MODE%"=="gone" (exit /b 5)
-ping -n 60 127.0.0.1 >nul
+for /L %%i in (1,1,60) do ping -n 2 127.0.0.1 >nul
 '''
 
 
@@ -543,7 +544,7 @@ class HostedFailureReachesTheLauncher(unittest.TestCase):
         self.run_dir = self.tmp / 'contained-boot' / '20261207-010203-t1'
         self.run_dir.mkdir(parents=True)
 
-    def run_check(self, hosted=True, exit_code=None, stale=False):
+    def run_check(self, hosted=True, exit_code=None, stale=False, life=30):
         drv = self.tmp / 'driver.ps1'
         drv.write_text(EXTRACT + r'''
 $script:BootFolderSaid = $false; $Hosted = [bool]$env:T_HOSTED; $Name = 't1'; $runStartedAt = (Get-Date).AddSeconds(-30)
@@ -551,19 +552,18 @@ function Get-D1Path($a, $b) { if ($b) { Join-Path $env:T_STAGING $b } else { $en
 function Say($m) { $m }
 if ($env:T_STALE) { (Get-Item -LiteralPath $env:T_RUNDIR).CreationTime = (Get-Date).AddHours(-3) }
 if ($env:T_EXIT) { $servedProc = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', "exit $env:T_EXIT" -PassThru -WindowStyle Hidden; $servedProc.WaitForExit() }
-else { $servedProc = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 30' -PassThru -WindowStyle Hidden }
-Stop-IfHostedFailed
-'CONTINUED'
-if (-not $servedProc.HasExited) { Stop-Process -Id $servedProc.Id -Force }
+else { $servedProc = Start-Process pwsh -ArgumentList '-NoProfile', '-Command', "Start-Sleep $env:T_LIFE" -PassThru -WindowStyle Hidden }
+try { Stop-IfHostedFailed; 'CONTINUED' }
+finally { if (-not $servedProc.HasExited) { Stop-Process -Id $servedProc.Id -Force } }   # also when the check exits: an orphan holds the output pipe
 ''', encoding='utf-8')
         env = {'D1_TEST_SRC': str(REPO / 'tools' / 'ps4_setup' / 'd1-agr-run.ps1'), 'D1_TEST_FUNCS': 'Publish-BootFolder,Stop-HostedStart,Stop-IfHostedFailed',
                'T_STAGING': str(self.tmp), 'T_RUNDIR': str(self.run_dir), 'T_HOSTED': '1' if hosted else '',
-               'T_EXIT': str(exit_code) if exit_code is not None else '', 'T_STALE': '1' if stale else ''}
+               'T_EXIT': str(exit_code) if exit_code is not None else '', 'T_STALE': '1' if stale else '', 'T_LIFE': str(life)}
         return run_pwsh(['-File', str(drv)], env)
 
     def test_a_refusal_in_the_boots_run_folder_ends_the_session_script_with_its_text(self):
         (self.run_dir / 'boot-refused.txt').write_text('Hosted servers: re-run setup (the relay has no firewall rule yet).\r\n')
-        r = self.run_check()
+        r = self.run_check(life=3)   # a refused boot stops its servers and ends itself; the script waits for that end
         self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
         self.assertIn('REFUSED: Hosted servers: re-run setup (the relay has no firewall rule yet).', r.stdout)
         self.assertNotIn('CONTINUED', r.stdout)
