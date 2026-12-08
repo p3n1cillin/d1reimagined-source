@@ -382,12 +382,12 @@ int main() {
         EXPECT(fixActionFor(rename) == FixAction::RenameUpdate && fixActionFor(plain) == FixAction::ChooseFolder);
         EXPECT(fixActionLabel(FixAction::RenameUpdate) == "Rename update folder");
         EXPECT(plainProblem(rename).find("new name") != std::string::npos && plainProblem(plain) == plainProblem("param_sfo"));
-        const std::vector<CheckResult> checks = {{"game", true, "", ""}, rename};
+        const std::vector<CheckResult> renameChecks = {{"game", true, "", ""}, rename};
         GuidedProgress gp;
         gp.checked = true;
-        EXPECT(guidedNext(checks, true, true, gp) == GuidedDo::RenameUpdate);
+        EXPECT(guidedNext(renameChecks, true, true, gp) == GuidedDo::RenameUpdate);
         gp.renameTried = true;
-        EXPECT(guidedNext(checks, true, true, gp) == GuidedDo::StepFailed);
+        EXPECT(guidedNext(renameChecks, true, true, gp) == GuidedDo::StepFailed);
     }
 
     // The guided run: what it does next, never repeating a job that did not fix its step.
@@ -418,12 +418,12 @@ int main() {
             GuidedProgress f;
             f.checked = true;
             EXPECT(guidedNext(none, true, true, f) == GuidedDo::StepFailed);  // checked, nothing came back (timeout or no results)
-            GuidedProgress p;
-            p.checked = true;
-            p.prepareTried = true;
-            p.failed = true;
-            EXPECT(guidedNext(needData, true, true, p) == GuidedDo::StepFailed);  // Prepare failed
-            EXPECT(guidedNext(none, true, true, p) == GuidedDo::StepFailed);
+            GuidedProgress prep;
+            prep.checked = true;
+            prep.prepareTried = true;
+            prep.failed = true;
+            EXPECT(guidedNext(needData, true, true, prep) == GuidedDo::StepFailed);  // Prepare failed
+            EXPECT(guidedNext(none, true, true, prep) == GuidedDo::StepFailed);
             GuidedProgress n;
             n.checked = true;
             n.networkTried = true;
