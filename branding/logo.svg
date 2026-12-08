@@ -1,15 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="512" height="512">
-  <!-- D1 Reimagined logo: a vector RECREATION from a description (the original file is pending). -->
-  <!-- The geometry is mirrored in tools/branding/render-mark.py and tools/launcher/src/ui_draw.cpp. -->
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#141a33"/><stop offset="1" stop-color="#0d1124"/></linearGradient>
-    <linearGradient id="blue" gradientUnits="userSpaceOnUse" x1="22" y1="18" x2="80" y2="82"><stop offset="0" stop-color="#3a66ff"/><stop offset="1" stop-color="#6f8dff"/></linearGradient>
-    <radialGradient id="halo"><stop offset="0" stop-color="#ffffff" stop-opacity="0.95"/><stop offset="0.55" stop-color="#dfe8ff" stop-opacity="0.55"/><stop offset="1" stop-color="#dfe8ff" stop-opacity="0"/></radialGradient>
-    <radialGradient id="core" cx="0.4" cy="0.38" r="0.7"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e3ebff"/></radialGradient>
-  </defs>
-  <rect width="100" height="100" rx="22" fill="url(#bg)"/>
-  <path fill="url(#blue)" fill-rule="evenodd" d="M22 18H48A32 32 0 0 1 48 82H22ZM35 31H48A19 19 0 0 1 48 69H35Z"/>
-  <circle cx="50" cy="50" r="17" fill="url(#halo)"/>
-  <circle cx="50" cy="50" r="10" fill="url(#core)"/>
-  <circle cx="46.6" cy="46.2" r="2.6" fill="#ffffff" fill-opacity="0.9"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+<title>D1 Reimagined</title>
+<rect width="1024" height="1024" rx="225.28" fill="#101424"/>
+<path d="M223.56 681.98V615.46H276.32V347.1H223.56V280.58H388.71Q469.57 280.58 511.71 321.58Q553.86 362.58 553.86 443.43V519.13Q553.86 599.98 511.71 640.98Q469.57 681.98 388.71 681.98ZM352.01 613.17H389.86Q435.73 613.17 456.95 589.09Q478.17 565 478.17 521.42V441.14Q478.17 396.98 456.95 373.19Q435.73 349.39 389.86 349.39H352.01ZM727.04 681.98V334.48H716.72L662.81 461.78H585.97L667.98 280.58H800.44V681.98Z" fill="#F2F0EA"/>
+<rect x="223.56" y="743.42" width="576.88" height="35.84" fill="#4FA3FF"/>
 </svg>

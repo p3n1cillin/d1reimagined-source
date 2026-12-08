@@ -6,6 +6,7 @@
 #include "resource.h"
 
 IDI_APP ICON "../../../branding/logo.ico"
+IDR_MARK_PNG RCDATA "../../../branding/mark-512.png"
 IDR_FONT_INTER_400 RCDATA "../third_party/fonts/inter/Inter-Regular.ttf"
 IDR_FONT_INTER_500 RCDATA "../third_party/fonts/inter/Inter-Medium.ttf"
 IDR_FONT_INTER_600 RCDATA "../third_party/fonts/inter/Inter-SemiBold.ttf"
