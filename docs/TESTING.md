@@ -34,7 +34,7 @@ before you start.
   If the update folder has another name, the Game info check fails and names the exact rename; the **Rename update folder**
   button (or `d1-tester-setup.ps1 -RenameUpdate`) renames it to `<base folder name>-UPDATE` beside the base. Nothing is
   renamed unless you press it (or run Set up everything, which presses it once).
-- A tester key from our Discord: type `/tester-key` there. You paste it into the launcher once.
+- A tester key from our Discord: type `/tester-key` there. You paste it into the launcher once. Only needed when playing on our hosted servers (not needed for **This PC**).
 - Only for "This PC" (the section after this one): plenty of free disk space for the prepared game data, and administrator
   rights, once, for the network setup. Windows asks you with its own permission prompt (UAC); the launcher never asks a
   second time in the same run.
@@ -59,6 +59,7 @@ This PC" below.)
    (or click the box and press Ctrl+V). Spaces, quotes and capital letters do not matter. A text that is not a key is refused at
    once, and nothing is sent. The key is kept on this PC, for your Windows user only, and shown with all but its last four
    characters hidden; **Change key** replaces it (also in **Settings**, on the **Servers** tab). Never post your key.
+   *(If you prefer to run local servers offline on your own PC without a tester key, click **Play on this PC instead (no key needed)** right under the key box.)*
 5. **Check everything.** Setup lists the checks it ran (the list can differ between releases; each row says what it found), and
    the count includes your key. When all pass, Setup shows "Everything is ready. Taking you to Play..." and opens the home
    screen with **Play** selected.
@@ -76,8 +77,7 @@ without saving.
 
 ## Playing on This PC
 
-Choose **This PC** under Settings, Servers, to run the game's servers on your own PC instead of using ours. It needs the
-one-time network setup (below) and prepared game data. Everything in this section only applies then.
+Choose **This PC** on the Setup screen (**Play on this PC instead (no key needed)**) or under **Settings -> Servers**, to run the game's servers on your own PC instead of using ours (no Discord tester key needed). It needs the one-time network setup (below) and prepared game data. Everything in this section only applies then.
 
 1. Download `D1Reimagined-tester-<version>.zip` from the GitHub release and unzip it to a folder with a
    short path, on a normal drive (not a network or WSL path). `RELEASE.txt` inside lists the exact source
