@@ -1,28 +1,26 @@
-# Known issues: tester build 0.1.8
+# Known issues: tester build 0.1.9
 <!-- Shown in Discord's #known-issues as it is: keep it under 1,900 characters, plain bullets, first line "# Known issues: tester build <version>". Update it with every tester release. -->
 
 **What runs**
-- Only **Orbit** and **Mission 1** (A Guardian Rises). Mission 1 runs in part: expect missing pieces and stops.
-- The Tower tile is greyed out. You won't meet other players yet.
-- Patrol always opens the Moon (one report).
-- Crashes (#556, #604): on a job thread, when summoning the sparrow in patrol, in Mission 1's Cosmodrome.
-- **Progress is not saved** between sessions.
+- **Orbit** (Reef, Strikes, Patrols via Director) and **Mission 1** (A Guardian Rises). Expect missing pieces and occasional stops (#634).
+- **This PC** Orbit saves player state (`tools/item_manager`); **Our servers** sessions still reset between runs.
+- Remaining Cosmodrome / surface-copy crashes (#604, #556) are tracked via reports (`d1_crash.txt` included automatically).
 
 **Our servers**
-- No network setup or game data needed. Orbit takes ~2 min to start, Mission 1 ~5 min.
-- Key required for **Our servers** (`/tester-key` in Discord). **This PC** needs no key.
-- 30 players at a time. Error **weasel**: connection lost; close the game.
+- No network setup or game data needed. Orbit ~2 min, Mission 1 ~5 min.
+- Key required (`/tester-key` in Discord); 30 players max. Error **weasel**: connection lost; close the game.
 - **This PC** (Settings, Servers) needs network setup once per folder and refuses if port 80 or another server port is busy.
-- Future updates download and apply automatically when `Destiny.exe` starts.
+- Future updates apply automatically when `Destiny.exe` starts.
 
 **Your dump**
-- Game closes right after starting: re-copy `sku_config.txt` in FTP **Binary** mode.
-- Europe/Japan dumps accepted if build 56578; not yet verified in game by us.
+- Closes right after start: re-copy `sku_config.txt` in FTP **Binary** mode.
+- EU/JP dumps accepted if build 56578 (unverified by us).
+- Above 30 FPS increases recoil (original engine physics coupling).
 
-**Fixed in 0.1.8**
-- Automatic updates (#609-#614), keyless This PC (#615), automatic crash & run reports (#627).
-- Pre-emulator start hang (#598, #626), Mission 1 blank-path error (#626), normal Mission 1 close (#628).
-- Server-side Mission 1 step hold during loads (#625) and prompt emulator log flush (`2c9e9d25`).
+**Fixed in 0.1.9**
+- Fresh-install render size save (`1440p`/`4K`) and bundled binary precedence (#633).
+- Sparrow crash guard, KBM `WASD` lock after LMB fire (`shadps4#43`), and entity-bucket null guard (`shadps4#45`).
+- Orbit Director worlds & Item Manager auto-discovery (#635); shorter Mission 1 dark-room waits (#636).
 
 **Reporting**
-Redacted logs submit automatically on crashes, failed starts, and ended runs (toggle off in Settings, Servers). Use **Send report...** or **Save bug report** any time to add notes.
+Redacted logs (`d1_crash.txt` included) submit automatically on crashes, failed starts, and ended runs. Use **Send report...** or **Save bug report** to add notes.

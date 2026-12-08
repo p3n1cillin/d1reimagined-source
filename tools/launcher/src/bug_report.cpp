@@ -180,30 +180,34 @@ std::wstring knownEmulatorFolder(const std::wstring& root) {
     return {};
 }
 
-fs::path liveEmulatorLog(const std::wstring& folder, std::string& why) {
+fs::path emulatorUserLogFile(const std::wstring& folder, const wchar_t* const (&parts)[3], const char* label, std::string& why) {
     if (folder.empty()) {
-        why = "the emulator's live log was left out: the launcher does not know the emulator folder yet (it is set when a start is checked)";
+        why = std::string("the emulator's ") + label + " was left out: the launcher does not know the emulator folder yet (it is set when a start is checked)";
         return {};
     }
     fs::path p(folder);
-    for (const wchar_t* part : {L"user", L"log", L"shad_log.txt"}) {
+    for (const wchar_t* part : parts) {
         p /= part;
         const DWORD a = GetFileAttributesW(p.c_str());
         if (a == INVALID_FILE_ATTRIBUTES) {
-            why = "the emulator's live log was left out: the emulator has not written one yet (" + narrow(part) + " is missing)";
+            why = std::string("the emulator's ") + label + " was left out: the emulator has not written one yet (" + narrow(part) + " is missing)";
             return {};
         }
         if (a & FILE_ATTRIBUTE_REPARSE_POINT) {
-            why = "the emulator's live log was left out: " + narrow(part) + " in the emulator folder is a link";
+            why = std::string("the emulator's ") + label + " was left out: " + narrow(part) + " in the emulator folder is a link";
             return {};
         }
     }
     std::error_code ec;
     if (!fs::is_regular_file(p, ec)) {
-        why = "the emulator's live log was left out: it is not a plain file";
+        why = std::string("the emulator's ") + label + " was left out: it is not a plain file";
         return {};
     }
     return p;
+}
+
+fs::path liveEmulatorLog(const std::wstring& folder, std::string& why) {
+    return emulatorUserLogFile(folder, {L"user", L"log", L"shad_log.txt"}, "live log", why);
 }
 
 // The bytes of a wide string in the ANSI code page ("" when it cannot be converted).
@@ -515,6 +519,12 @@ std::wstring collect(const std::wstring& root, const std::string& releaseLabel, 
                 sources.push_back({d1l::kLiveEmulatorLogName, live, kEmulatorLogMax});
                 notes.push_back("the run folder has no emulator.log yet, so the tail of the emulator's live log is included (emulator/shad_log.txt)");
             }
+        }
+        // Unhandled-fault summary (d1_crash.txt) written directly by the emulator if it crashed before flushing logs.
+        std::string crashWhy;
+        const fs::path crash = emulatorUserLogFile(emulatorDir, {L"user", L"log", L"d1_crash.txt"}, "crash summary", crashWhy);
+        if (!crash.empty() && (!sf.startedFileTime || fileTimeOf(crash, false) >= sf.startedFileTime)) {
+            sources.push_back({d1l::kEmulatorCrashName, crash, kSmallMax});
         }
     }
     for (const wchar_t* name : {L"destiny-launcher.log", L"destiny-launcher.prev.log", L"destiny-launcher-events.log", L"destiny-launcher-events.prev.log"}) {

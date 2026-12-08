@@ -166,6 +166,9 @@ int main(int argc, char** argv) {
     EXPECT(zipEntryName("C:\\Windows\\x.log") == "C/Windows/x.log");  // the colon is dropped: no drive path
     EXPECT(zipEntryName("/abs/./x.log") == "abs/x.log");
     EXPECT(zipEntryName("").empty());
+    EXPECT(reportFileAllowed("d1_crash.txt"));
+    EXPECT(reportFileAllowed("user\\log\\d1_crash.txt"));
+    EXPECT(std::string(kEmulatorCrashName) == "emulator/d1_crash.txt");
 
     // --- the report text.
     {

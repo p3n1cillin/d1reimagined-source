@@ -61,6 +61,9 @@ bool reportFileAllowed(std::string_view relativePath);
 // report it is named kLiveEmulatorLogName.
 constexpr const char* kLiveEmulatorLogRel = "user\\log\\shad_log.txt";
 constexpr const char* kLiveEmulatorLogName = "emulator/shad_log.txt";
+// Windows unhandled fault summary written directly by the emulator beside shad_log.txt.
+constexpr const char* kEmulatorCrashRel = "user\\log\\d1_crash.txt";
+constexpr const char* kEmulatorCrashName = "emulator/d1_crash.txt";
 // True when the live log should be added: none of the report's entries (names as in the zip) is a run's emulator.log.
 bool needsLiveEmulatorLog(const std::vector<std::string>& entryNames);
 
