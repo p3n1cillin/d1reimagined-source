@@ -1220,6 +1220,15 @@ fn main() -> anyhow::Result<()> {
                         }
                         i.set_world_table(world_table.clone());
                         i.set_mission_steps(mission_steps.clone());
+                        // ⭐ D1_AH_HOLD_STEPS_IN_SLICE_LOAD=1: hold due mission steps while the client loads
+                        // a slice set; D1_AH_HOLD_STEPS_MAX_S (default 60) releases them if it never arrives.
+                        if std::env::var("D1_AH_HOLD_STEPS_IN_SLICE_LOAD").is_ok_and(|v| v.trim() == "1") {
+                            let max_s = std::env::var("D1_AH_HOLD_STEPS_MAX_S").ok()
+                                .and_then(|v| v.trim().parse::<f32>().ok())
+                                .and_then(|v| std::time::Duration::try_from_secs_f32(v).ok())
+                                .unwrap_or(std::time::Duration::from_secs(60));
+                            i.set_hold_steps_in_slice_load(Some(max_s));
+                        }
                         if let Ok(path) = std::env::var("D1_AH_CONTROL_FILE") {
                             i.set_control_file(path.into());
                             if let Some(b) = control_builder.clone() {
