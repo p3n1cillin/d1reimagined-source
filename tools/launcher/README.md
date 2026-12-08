@@ -365,3 +365,4 @@ keeps a line for it, for a settings value that was ignored, and for a restore th
 | `session-base.env`, `session-tower.env` | the launch profiles of the orbit and Tower sessions |
 | `build.ps1`, `CMakeLists.txt`, `tests/` | the build and its tests (`launcher_tests`, `guard_tests`, `setup_tests`, `report_tests`, `diag_tests`, `upload_tests`, `hosted_tests`) |
 | `include/d1l/hosted.h`, `src/hosted.cpp`, `src/hosted_win.cpp` | the hosted servers: the mode rule, the tester key, the address request and its answer parser, the 75 and 76 retries, the child environment block (portable core, tested by `hosted_tests`) and the Windows side (key file, WinHTTP) |
+| `DESIGN-WEBVIEW2-UI.md` | architecture, JS/C++ bridge, build/CI, and licence plan for the `0.1.9` WebView2 React UI redesign |
