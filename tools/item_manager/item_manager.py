@@ -67,6 +67,85 @@ STAGING = _location("staging", os.path.join(DATA, "staging"))
 STORE_DIR = os.environ.get("D1_STORE_DIR") or _local("player-store")
 CONTROL = os.environ.get("D1_STORE_CONTROL", "")
 PUSH = os.environ.get("D1_PROFILE_PUSH_FILE", "")
+_INITIAL_STORE_DIR, _INITIAL_CONTROL, _INITIAL_PUSH = STORE_DIR, CONTROL, PUSH
+
+
+def _discover_run_files(staging=None):
+    """Find D1_STORE_DIR, D1_STORE_CONTROL and D1_PROFILE_PUSH_FILE from the newest staging run."""
+    root = str(staging or STAGING)
+    if not os.path.isdir(root):
+        return {}
+    runs = []
+    for name in os.listdir(root):
+        d = os.path.join(root, name)
+        if not os.path.isdir(d):
+            continue
+        env_file = next((os.path.join(d, fn) for fn in ("server-environment.txt", "server.env") if os.path.isfile(os.path.join(d, fn))), None)
+        if env_file:
+            try:
+                runs.append((os.path.getmtime(env_file), d, env_file))
+            except OSError:
+                pass
+    if not runs:
+        return {}
+    runs.sort(reverse=True)
+    _, run_dir, env_file = runs[0]
+    found = {}
+    try:
+        with open(env_file, encoding="utf-8", errors="replace") as f:
+            for raw in f:
+                line = raw.strip()
+                if "=" not in line or line.startswith("#"):
+                    continue
+                k, _, v = line.partition("=")
+                k, v = k.strip(), v.strip()
+                if k in ("D1_STORE_DIR", "D1_STORE_CONTROL", "D1_PROFILE_PUSH_FILE") and v:
+                    found[k] = v
+    except OSError:
+        return {}
+    # server-environment.txt may omit control/push if set via server.env or beside it: fall back to files in run_dir.
+    server_env = os.path.join(run_dir, "server.env")
+    if os.path.isfile(server_env) and env_file != server_env:
+        try:
+            with open(server_env, encoding="utf-8", errors="replace") as f:
+                for raw in f:
+                    line = raw.strip()
+                    if "=" not in line or line.startswith("#"):
+                        continue
+                    k, _, v = line.partition("=")
+                    k, v = k.strip(), v.strip()
+                    if k in ("D1_STORE_DIR", "D1_STORE_CONTROL", "D1_PROFILE_PUSH_FILE") and v:
+                        found.setdefault(k, v)
+        except OSError:
+            pass
+    if "D1_PROFILE_PUSH_FILE" not in found:
+        found["D1_PROFILE_PUSH_FILE"] = os.path.join(run_dir, "profile-push.bin")
+    if "D1_STORE_CONTROL" not in found:
+        found["D1_STORE_CONTROL"] = os.path.join(run_dir, "store-control.txt")
+    return found
+
+
+def _store_dir():
+    if os.environ.get("D1_STORE_DIR") or STORE_DIR != _INITIAL_STORE_DIR:
+        return STORE_DIR
+    return _discover_run_files().get("D1_STORE_DIR") or STORE_DIR
+
+
+def _control_path():
+    if CONTROL != _INITIAL_CONTROL or os.environ.get("D1_STORE_CONTROL"):
+        return CONTROL
+    return _discover_run_files().get("D1_STORE_CONTROL") or CONTROL
+
+
+def _push_path():
+    if PUSH != _INITIAL_PUSH or os.environ.get("D1_PROFILE_PUSH_FILE"):
+        return PUSH
+    return _discover_run_files().get("D1_PROFILE_PUSH_FILE") or PUSH
+
+
+def _state_path():
+    ctrl = _control_path()
+    return os.path.splitext(ctrl)[0] + ".state.json" if ctrl else ""
 SAVED_DIR = os.path.join(DATA, "saved-guardian")
 BACKUPS = os.path.join(DATA, "saved-guardian-backups")
 # content index -> item hash (the names come from the item database)
@@ -451,10 +530,14 @@ ITEMS = {}
 
 # ── the store ───────────────────────────────────────────────────────────────────────────────
 def store_file():
-    files = [f for f in os.listdir(STORE_DIR) if f.startswith("account-") and f.endswith(".json")] if os.path.isdir(STORE_DIR) else []
+    store_dir = _store_dir()
+    files = [f for f in os.listdir(store_dir) if f.startswith("account-") and f.endswith(".json")] if os.path.isdir(store_dir) else []
     if not files:
-        raise Refused("no Guardian yet: launch the game and sign in first")
-    return os.path.join(STORE_DIR, sorted(files)[0])
+        raise Refused(
+            f"No local Guardian store found yet in {store_dir}. In Destiny.exe Settings -> Servers choose 'This PC', "
+            "launch Orbit, and sign in once (Item Manager works with This PC servers, not Our servers)."
+        )
+    return os.path.join(store_dir, sorted(files)[0])
 
 
 def read_store():
@@ -470,7 +553,6 @@ def read_store():
 # The character the page shows (the picker), and the one signed in to the game: the responder writes
 # the signed-on character to store-control.state.json beside its control file (D1_STORE_CONTROL).
 # Changes go to the game only for the signed-in character, so none reaches the wrong one.
-STATE = os.path.splitext(CONTROL)[0] + ".state.json" if CONTROL else ""
 SELECTED = {"key": None}
 RACES = {0: "Human", 1: "Awoken", 2: "Exo"}
 GENDERS = {0: "Male", 1: "Female"}
@@ -478,8 +560,11 @@ GENDERS = {0: "Male", 1: "Female"}
 
 def signed_in():
     """The character signed in to the game (its SOID as the store writes it), or None."""
+    state_file = _state_path()
+    if not state_file:
+        return None
     try:
-        with open(STATE, encoding="utf-8") as f:
+        with open(state_file, encoding="utf-8") as f:
             key = json.load(f).get("character")
     except (OSError, ValueError):
         return None
@@ -541,26 +626,25 @@ def characters():
 # Guardians kept aside: the responder saves the Guardian a create replaces (player-store/guardians/),
 # and the launch setup (dress_guardian.py) puts a chosen one back at the next launch, keeping the one
 # it replaces there in turn. GUARDIAN_SWAP names the file to put back.
-GUARDIANS = os.path.join(STORE_DIR, "guardians")
-GUARDIAN_SWAP = os.path.join(STORE_DIR, "guardian-swap.json")
-
-
 def saved_guardians():
     try:
         import dress_guardian as d
     except ImportError:
         return []
     out = []
+    store_dir = _store_dir()
+    guardians_dir = os.path.join(store_dir, "guardians")
+    swap_file = os.path.join(store_dir, "guardian-swap.json")
     try:
-        pending = json.load(open(GUARDIAN_SWAP, encoding="utf-8")).get("file")
+        pending = json.load(open(swap_file, encoding="utf-8")).get("file")
     except (OSError, ValueError):
         pending = None
-    for name in sorted(os.listdir(GUARDIANS), reverse=True) if os.path.isdir(GUARDIANS) else []:
+    for name in sorted(os.listdir(guardians_dir), reverse=True) if os.path.isdir(guardians_dir) else []:
         if not name.endswith(".json"):
             continue
         row = {"file": name, "pending": name == pending}
         try:
-            with open(os.path.join(GUARDIANS, name), encoding="utf-8") as f:
+            with open(os.path.join(guardians_dir, name), encoding="utf-8") as f:
                 c = json.load(f)
             card = d.decode_any(d.CARD_TAG, base64.b64decode(c["character"]), "saved-card")
             row.update(race=RACES.get(card[0x08], ""), gender=GENDERS.get(card[0x09], ""), cls=CLASSES.get(card[0x0A], ""),
@@ -573,34 +657,35 @@ def saved_guardians():
 
 
 def choose_saved_guardian(name):
-    if not name or os.path.basename(name) != name or not os.path.exists(os.path.join(GUARDIANS, name)):
+    store_dir = _store_dir()
+    guardians_dir = os.path.join(store_dir, "guardians")
+    swap_file = os.path.join(store_dir, "guardian-swap.json")
+    if not name or os.path.basename(name) != name or not os.path.exists(os.path.join(guardians_dir, name)):
         raise Refused("no such saved Guardian")
-    with open(GUARDIAN_SWAP, "w", encoding="utf-8") as f:
+    with open(swap_file, "w", encoding="utf-8") as f:
         json.dump({"file": name}, f)
     return {"ok": True, "message": "That Guardian comes back at the next launch; the current one is kept in the saved list."}
 
 
 def control(command):
     """One store command to the responder (D1_STORE_CONTROL); waits until it has taken it."""
-    if not CONTROL:
-        raise Refused("D1_STORE_CONTROL is not set: set it to the responder's store control file")
+    ctrl = _control_path()
+    if not ctrl:
+        raise Refused("D1_STORE_CONTROL is not set: launch the game with This PC servers or set D1_STORE_CONTROL")
     if not responder_running():
         raise Refused("the game's servers are not running: launch the game first")
-    with open(CONTROL, "a", encoding="utf-8") as f:
+    with open(ctrl, "a", encoding="utf-8") as f:
         f.write(command + "\n")
     for _ in range(20):
         time.sleep(0.25)
-        if not os.path.exists(CONTROL) or os.path.getsize(CONTROL) == 0:
+        if not os.path.exists(ctrl) or os.path.getsize(ctrl) == 0:
             return {"ok": True, "message": f"{command}: sent to the game"}
     return {"ok": True, "message": f"{command}: written; the servers will apply it within a few seconds"}
 
 
-NAME_FILE = os.path.join(STORE_DIR, "guardian-name.json")
-
-
 def get_name():
     try:
-        with open(NAME_FILE, encoding="utf-8") as f:
+        with open(os.path.join(_store_dir(), "guardian-name.json"), encoding="utf-8") as f:
             return json.load(f)
     except (OSError, ValueError):
         return {"name": "", "clan": ""}
@@ -612,7 +697,9 @@ def set_name(name, clan):
     (users.json shadnet_npid), which this does not change. The file keeps the keys "name"
     (clan name) and "clan" (clan tag) so files saved before stay valid."""
     name, clan = (name or "").strip()[:26], (clan or "").strip()[:4]
-    with open(NAME_FILE, "w", encoding="utf-8") as f:
+    store_dir = _store_dir()
+    os.makedirs(store_dir, exist_ok=True)
+    with open(os.path.join(store_dir, "guardian-name.json"), "w", encoding="utf-8") as f:
         json.dump({"name": name, "clan": clan}, f)
     return {"ok": True, "message": f"Clan saved as {name or '(no name)'}" + (f" [{clan}]" if clan else "") + ": it shows from the next launch."}
 
@@ -801,9 +888,10 @@ def guardian():
     except Exception as e:
         xp = {"error": str(e)[:160]}
     on = signed_in()
+    push_path = _push_path()
     return {"character": key, "signed_in": on, "editable": not on or key.lower() == on, "xp": xp, "display": get_name(),
             "revision": rec.get("revision"), "held": held, "running": responder_running(),
-            "pending": bool(PUSH) and os.path.exists(PUSH), "saved": os.path.isdir(SAVED_DIR)}
+            "pending": bool(push_path) and os.path.exists(push_path), "saved": os.path.isdir(SAVED_DIR)}
 
 
 # ── changes ─────────────────────────────────────────────────────────────────────────────────
@@ -853,26 +941,27 @@ def element_template(rec):
 
 def push(profile_obj, item, what):
     """Encode and hand to the responder; wait for the game to take it."""
-    if not PUSH:
-        raise Refused("D1_PROFILE_PUSH_FILE is not set: set it to the responder's profile push file")
+    push_path = _push_path()
+    if not push_path:
+        raise Refused("D1_PROFILE_PUSH_FILE is not set: launch the game with This PC servers or set D1_PROFILE_PUSH_FILE")
     if not responder_running():
         raise Refused("the game's servers are not running: launch the game first")
-    if os.path.exists(PUSH):
+    if os.path.exists(push_path):
         raise Refused("the last change is still waiting for the game (is it signed in?). Try again in a moment")
     profile = encode(PROFILE_TAG, profile_obj, "profile")
-    base = os.path.splitext(PUSH)[0]
+    base = os.path.splitext(push_path)[0]
     if item:
         soid, el = item
         with open(base + ".item", "wb") as f:
             f.write(encode(ITEM_TAG, el, "item"))
         with open(base + ".soid", "w") as f:
             f.write(f"{soid:#x}")
-    tmp = PUSH + ".tmp"
+    tmp = push_path + ".tmp"
     with open(tmp, "wb") as f:
         f.write(profile)
-    os.replace(tmp, PUSH)
+    os.replace(tmp, push_path)
     for _ in range(40):  # the game's keep-alive comes every few seconds
-        if not os.path.exists(PUSH):
+        if not os.path.exists(push_path):
             return {"ok": True, "delivered": True, "message": what + ": sent to the game"}
         time.sleep(0.5)
     return {"ok": True, "delivered": False,
@@ -884,9 +973,10 @@ def backup_store(tag):
     root = BACKUPS
     dest = os.path.join(root, time.strftime(f"{tag}-%Y%m%d-%H%M%S"))
     os.makedirs(dest, exist_ok=True)
-    for f in os.listdir(STORE_DIR):
+    store_dir = _store_dir()
+    for f in os.listdir(store_dir):
         if f.endswith(".json"):
-            shutil.copy2(os.path.join(STORE_DIR, f), os.path.join(dest, f))
+            shutil.copy2(os.path.join(store_dir, f), os.path.join(dest, f))
     old = sorted(d for d in (os.listdir(root) if os.path.isdir(root) else []) if d.startswith(tag + "-"))
     for d in old[:-10]:
         shutil.rmtree(os.path.join(root, d), ignore_errors=True)
@@ -904,7 +994,8 @@ def equip(slot):
         return {"ok": True, "message": f"{label} is already equipped"}
     if not responder_running():
         raise Refused("the game's servers are not running: launch the game first")
-    if os.path.exists(PUSH):
+    push_path = _push_path()
+    if push_path and os.path.exists(push_path):
         raise Refused("the last change is still waiting for the game (is it signed in?). Try again in a moment")
     backup = backup_store("pre-equip")
     struct.pack_into("<Q", obj, EQUIPPED + 8 * index, inst)
@@ -1031,16 +1122,18 @@ def remove(slot):
 
 def keep():
     """Copy the current Guardian's store files into the saved copy (the previous copy is backed up first)."""
-    if os.path.exists(PUSH):
+    push_path = _push_path()
+    if push_path and os.path.exists(push_path):
         raise Refused("a change is still waiting for the game: keep it once it has been delivered")
     read_store()
     if os.path.isdir(SAVED_DIR):
         backup = os.path.join(BACKUPS, time.strftime("%Y%m%d-%H%M%S"))
         shutil.copytree(SAVED_DIR, backup)
     os.makedirs(SAVED_DIR, exist_ok=True)
-    for f in os.listdir(STORE_DIR):
+    store_dir = _store_dir()
+    for f in os.listdir(store_dir):
         if f.endswith(".json"):
-            shutil.copy2(os.path.join(STORE_DIR, f), os.path.join(SAVED_DIR, f))
+            shutil.copy2(os.path.join(store_dir, f), os.path.join(SAVED_DIR, f))
     return {"ok": True, "message": "Kept: this Guardian is copied to saved-guardian (the previous copy is in saved-guardian-backups)"}
 
 
