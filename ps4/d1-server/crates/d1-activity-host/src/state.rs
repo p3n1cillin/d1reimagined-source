@@ -2690,10 +2690,16 @@ impl ActivityInstance {
             Some((region, peer, token)) if (region, token) != (target, client_token) => {
                 self.pah_region = Some((target, peer, client_token));
                 self.membership_dirty = true;
-                if self.hold_steps_cap.is_some() && self.current_slice != Some(target) {
-                    // Open the window, or move its target (the cap keeps counting from the first).
-                    let since = self.slice_load.map_or(now, |(_, t)| t);
-                    self.slice_load = Some((target, since));
+                if self.hold_steps_cap.is_some() {
+                    if self.current_slice == Some(target) {
+                        // Back to the set it is in: nothing is loading, so nothing waits for an arrival.
+                        self.slice_load = None;
+                    } else if self.current_slice.is_some() {
+                        // Open the window, or move its target (the cap keeps counting from the first).
+                        // Not before the first arrival: the mission's opening steps go out as before.
+                        let since = self.slice_load.map_or(now, |(_, t)| t);
+                        self.slice_load = Some((target, since));
+                    }
                 }
                 tracing::info!(
                     "⭐ client targets slice set {target}: region record {region} -> {target}, client token {token} -> {client_token}"
@@ -3673,6 +3679,31 @@ mod tests {
         assert_eq!(i.slice_load, None);
         trigger(&mut i, TRIG);
         assert!(i.advance_mission(now + Duration::from_secs(1)));
+        assert_eq!(payload(&i), Some(1));
+    }
+
+    /// Before the client's first arrival there is no window: the opening steps are never held.
+    #[test]
+    fn no_window_before_the_first_arrival() {
+        let (mut i, now) = instance();
+        i.set_pah_region(10, 0, 1);
+        i.set_hold_steps_in_slice_load(Some(Duration::from_secs(60)));
+        assert_eq!(i.current_slice, None);
+        i.on_client_message(&slice_image(None, Some((96, 2))), now);
+        assert_eq!(i.pah_region.map(|r| r.0), Some(96), "the target was followed");
+        assert_eq!(i.slice_load, None);
+    }
+
+    /// A retarget back to the set the client is in closes the window.
+    #[test]
+    fn a_retarget_to_the_current_set_closes_the_window() {
+        let (mut i, now) = hold_fixture(true, &[on_trigger(TRIG)]);
+        i.on_client_message(&slice_image(Some(10), Some((96, 2))), now);
+        assert_eq!(i.slice_load.map(|(t, _)| t), Some(96));
+        i.on_client_message(&slice_image(Some(10), Some((10, 3))), now + Duration::from_secs(1));
+        assert_eq!(i.slice_load, None);
+        trigger(&mut i, TRIG);
+        assert!(i.advance_mission(now + Duration::from_secs(2)), "not held");
         assert_eq!(payload(&i), Some(1));
     }
 
