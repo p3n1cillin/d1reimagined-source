@@ -130,8 +130,10 @@ class TesterRelease(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         zpath = self.out / "D1Reimagined-tester-0.1.0-TESTPIN.zip"
         self.assertTrue(zpath.is_file(), r.stdout)
-        self.assertIn(hashlib.sha256(zpath.read_bytes()).hexdigest(), r.stdout)
-        self.assertEqual([p.name for p in self.out.iterdir()], [zpath.name], "staging was not cleaned up")
+        zip_digest = hashlib.sha256(zpath.read_bytes()).hexdigest()
+        self.assertIn(zip_digest, r.stdout)
+        self.assertEqual({p.name for p in self.out.iterdir()}, {zpath.name, "SHA256SUMS-TESTPIN.txt"})
+        self.assertEqual((self.out / "SHA256SUMS-TESTPIN.txt").read_bytes(), f"{zip_digest}  {zpath.name}\n".encode())
         with zipfile.ZipFile(zpath) as z:
             names = set(z.namelist())
             want = {"README.md", "docs/TESTING.md", "Destiny.exe", "bin/shadPS4/shadPS4.exe", "bin/shadPS4/SDL3.dll",
@@ -198,6 +200,8 @@ class TesterRelease(unittest.TestCase):
         self.assertNotIn("TEST PIN", r.stdout)
         zpath = self.out / "D1Reimagined-tester-0.1.0.zip"
         self.assertTrue(zpath.is_file())
+        zip_digest = hashlib.sha256(zpath.read_bytes()).hexdigest()
+        self.assertEqual((self.out / "SHA256SUMS.txt").read_bytes(), f"{zip_digest}  {zpath.name}\n".encode())
         with zipfile.ZipFile(zpath) as z:
             self.assertNotIn("TEST PIN", z.read("RELEASE.txt").decode())
 

@@ -47,7 +47,8 @@ This PC" below.)
 
 1. Download `D1Reimagined-tester-<version>.zip` from the GitHub release and unzip it to a folder with a short path, on a
    normal drive (not a network or WSL path). `RELEASE.txt` inside lists the exact source and emulator commits and a SHA-256
-   for every program. `SHA256SUMS.txt` lets you check them.
+   for every program. The `SHA256SUMS.txt` release asset checks the ZIP itself. The copy inside the ZIP checks
+   the bundled files.
 2. Run `Destiny.exe`. The home screen shows **Play** when your game and your key are already fine. The first time, the Setup
    window opens by itself ("Let's get your game ready") and shows three steps: **Find your game**, **Your tester key** and
    **Check everything**.
