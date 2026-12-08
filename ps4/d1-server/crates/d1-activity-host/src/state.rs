@@ -562,6 +562,13 @@ pub struct ActivityInstance {
     frames_installed: u64,
     /// ⭐ The host teleport in progress: (state, slice-set index, when it was asked).
     slice_request: Option<(u8, u32, Instant)>,
+    /// `D1_AH_HOLD_STEPS_IN_SLICE_LOAD`: `Some(cap)` holds a due mission step while the client's
+    /// slice-set transition is in flight, for at most `cap` (`D1_AH_HOLD_STEPS_MAX_S`).
+    hold_steps_cap: Option<Duration>,
+    /// The transition in flight: (the newest slice set the client targets, when the window opened).
+    slice_load: Option<(u32, Instant)>,
+    /// The mission step index that was due and is being held (it fires once the window closes).
+    held_step: Option<usize>,
     /// Re-publish `replicate_membership` on the next poll (a teleport state changed).
     membership_dirty: bool,
     /// ⭐ The membership update number at image `+0x00` (the client's `MEM-%d`). The client's
@@ -854,6 +861,9 @@ impl ActivityInstance {
             control_builds: Vec::new(),
             frames_installed: 0,
             slice_request: None,
+            hold_steps_cap: None,
+            slice_load: None,
+            held_step: None,
             membership_dirty: false,
             membership_update: 1,
             group: None, // MP(H)
@@ -1052,7 +1062,7 @@ impl ActivityInstance {
         // while the host's inferred next token was 4. The listener seeds these deltas.
         if let ClientMessage::ClientAuthoritativeDataUpdate { struct_image } = msg {
             self.track_current_slice(struct_image);
-            self.follow_slice_target(struct_image);
+            self.follow_slice_target(struct_image, now);
             self.track_target_search(struct_image, now);
             self.track_public_session(struct_image);
             // ── stream G hook ── a public instance learns its region from this report.
@@ -2416,6 +2426,13 @@ impl ActivityInstance {
         self.mission_steps = steps;
     }
 
+    /// `D1_AH_HOLD_STEPS_IN_SLICE_LOAD`: hold a due mission step between "client targets slice set N"
+    /// and "client is now in slice set N", and release it after at most `cap` regardless.
+    /// `None` (the default) leaves the steps exactly as they were.
+    pub fn set_hold_steps_in_slice_load(&mut self, cap: Option<Duration>) {
+        self.hold_steps_cap = cap;
+    }
+
     /// Move to the latest mission step that is due. Returns true when the step changed, so the
     /// caller sends its state now instead of waiting for the repeat interval.
     fn advance_mission(&mut self, now: Instant) -> bool {
@@ -2431,7 +2448,8 @@ impl ActivityInstance {
             return false;
         };
         let prev = self.mission_step_at.unwrap_or(t0);
-        let due = match step.when {
+        // A step already held was due when it was held (a consumed trigger report stays consumed).
+        let due = self.held_step == Some(i) || match step.when {
             StepWhen::At(d) => elapsed >= d,
             StepWhen::AfterPrevious(d) => now.saturating_duration_since(prev) >= d,
             StepWhen::OnTrigger { group, kind, index, timeout } => {
@@ -2472,6 +2490,26 @@ impl ActivityInstance {
         };
         if !due {
             return false;
+        }
+        if let (Some(cap), Some((target, since))) = (self.hold_steps_cap, self.slice_load) {
+            if now.saturating_duration_since(since) >= cap {
+                tracing::warn!(
+                    "mission step {i}: no arrival in slice set {target} after {:.0} s; releasing held steps anyway",
+                    now.saturating_duration_since(since).as_secs_f32()
+                );
+                self.slice_load = None;
+            } else if step.region.is_none() {
+                // A step with a region IS the host teleport that starts the slice handshake; holding
+                // it behind another transition would stall that handshake, so it is never held.
+                if self.held_step != Some(i) {
+                    tracing::info!("⭐ held mission step {i} until the client is in slice set {target}");
+                    self.held_step = Some(i);
+                }
+                return false;
+            }
+        }
+        if self.held_step.take() == Some(i) {
+            tracing::info!("⭐ released held mission step {i}");
         }
         let team0 = matches!(&self.sensor_team_frames, Some((_, _, set)) if set.contains(&self.activity_index));
         if let Some((t, body)) = step.incident.clone() {
@@ -2626,11 +2664,14 @@ impl ActivityInstance {
         tracing::info!("⭐ client is now in slice set {index} (hash {hash:#010x}, was {:?})", self.current_slice);
         if self.current_slice.is_some() { self.squad_live.reset(); }
         self.current_slice = Some(index);
+        if matches!(self.slice_load, Some((target, _)) if target == index) {
+            self.slice_load = None;
+        }
     }
 
     /// Move the region record to the slice set the client targets (see [`Self::on_client_message`]).
     /// Returns true when it moved.
-    fn follow_slice_target(&mut self, image: &[u8]) -> bool {
+    fn follow_slice_target(&mut self, image: &[u8], now: Instant) -> bool {
         const TARGET: usize = 0x158;
         // 0x80800C56[1] @0xB8 -> 0x80800D9F[2] @0x140, an 8-bit field.
         // Native 56578: this matches sstm+0x1D0, including a same-region retry.
@@ -2649,6 +2690,17 @@ impl ActivityInstance {
             Some((region, peer, token)) if (region, token) != (target, client_token) => {
                 self.pah_region = Some((target, peer, client_token));
                 self.membership_dirty = true;
+                if self.hold_steps_cap.is_some() {
+                    if self.current_slice == Some(target) {
+                        // Back to the set it is in: nothing is loading, so nothing waits for an arrival.
+                        self.slice_load = None;
+                    } else if self.current_slice.is_some() {
+                        // Open the window, or move its target (the cap keeps counting from the first).
+                        // Not before the first arrival: the mission's opening steps go out as before.
+                        let since = self.slice_load.map_or(now, |(_, t)| t);
+                        self.slice_load = Some((target, since));
+                    }
+                }
                 tracing::info!(
                     "⭐ client targets slice set {target}: region record {region} -> {target}, client token {token} -> {client_token}"
                 );
@@ -3567,6 +3619,177 @@ mod tests {
         assert_eq!(req(i.membership_due(now + Duration::from_secs(21))), Some((3, 112)), "state 3 finishes");
         assert_eq!(req(i.membership_due(now + Duration::from_secs(31))), Some((0, 0)), "then the request is dropped");
         assert_eq!(i.pah_region(), Some((112, 0, 2)), "the teleport is the second transition");
+    }
+
+    /// `D1_AH_HOLD_STEPS_IN_SLICE_LOAD` fixtures: an instance in slice set 10 with a step list
+    /// [t=0 step, then the given steps], the first already fired.
+    fn hold_fixture(on: bool, whens: &[StepWhen]) -> (ActivityInstance, Instant) {
+        let (mut i, now) = instance();
+        i.set_pah_region(10, 0, 1);
+        i.set_hold_steps_in_slice_load(on.then_some(Duration::from_secs(60)));
+        let step = |when, b: u8| MissionStep { when, team0: vec![b], team_minus1: vec![b], region: None, incident: None, complete: None, lifetime: None };
+        let mut list = vec![step(StepWhen::At(Duration::ZERO), 0)];
+        list.extend(whens.iter().enumerate().map(|(k, w)| step(w.clone(), k as u8 + 1)));
+        let mut steps = std::collections::HashMap::new();
+        steps.insert(i.activity_index(), list);
+        i.set_mission_steps(steps);
+        assert!(i.advance_mission(now));
+        let mut cur = vec![0u8; 0x220];
+        cur[0xB8..0xBC].copy_from_slice(&10u32.to_le_bytes());
+        cur[0xBC..0xC0].copy_from_slice(&0x1234u32.to_le_bytes());
+        i.on_client_message(&ClientMessage::ClientAuthoritativeDataUpdate { struct_image: cur }, now);
+        assert_eq!(i.current_slice, Some(10));
+        (i, now)
+    }
+
+    fn slice_image(current: Option<u32>, target: Option<(u32, u8)>) -> ClientMessage {
+        let mut b = vec![0u8; 0x220];
+        if let Some(c) = current {
+            b[0xB8..0xBC].copy_from_slice(&c.to_le_bytes());
+            b[0xBC..0xC0].copy_from_slice(&0x1234u32.to_le_bytes());
+        }
+        if let Some((t, token)) = target {
+            b[0x158..0x15C].copy_from_slice(&t.to_le_bytes());
+            b[0x15C..0x160].copy_from_slice(&0x5678u32.to_le_bytes());
+            b[0x1F8] = token;
+        }
+        ClientMessage::ClientAuthoritativeDataUpdate { struct_image: b }
+    }
+
+    const TRIG: (u32, u8, u16) = (0x992B_B471, 0x1D, 34);
+    const TRIG2: (u32, u8, u16) = (0x992B_B471, 0x1D, 35);
+
+    fn trigger(i: &mut ActivityInstance, t: (u32, u8, u16)) {
+        i.trigger_reports.push((t, false));
+    }
+
+    fn payload(i: &ActivityInstance) -> Option<u8> {
+        i.sensor_payload.as_ref().and_then(|p| p.first().copied())
+    }
+
+    fn on_trigger(t: (u32, u8, u16)) -> StepWhen {
+        StepWhen::OnTrigger { group: t.0, kind: t.1, index: t.2, timeout: Duration::from_secs(900) }
+    }
+
+    /// Knob off: a trigger due mid-load fires at once, as before.
+    #[test]
+    fn hold_knob_off_leaves_steps_unchanged() {
+        let (mut i, now) = hold_fixture(false, &[on_trigger(TRIG)]);
+        i.on_client_message(&slice_image(Some(10), Some((96, 2))), now);
+        assert_eq!(i.slice_load, None);
+        trigger(&mut i, TRIG);
+        assert!(i.advance_mission(now + Duration::from_secs(1)));
+        assert_eq!(payload(&i), Some(1));
+    }
+
+    /// Before the client's first arrival there is no window: the opening steps are never held.
+    #[test]
+    fn no_window_before_the_first_arrival() {
+        let (mut i, now) = instance();
+        i.set_pah_region(10, 0, 1);
+        i.set_hold_steps_in_slice_load(Some(Duration::from_secs(60)));
+        assert_eq!(i.current_slice, None);
+        i.on_client_message(&slice_image(None, Some((96, 2))), now);
+        assert_eq!(i.pah_region.map(|r| r.0), Some(96), "the target was followed");
+        assert_eq!(i.slice_load, None);
+    }
+
+    /// A retarget back to the set the client is in closes the window.
+    #[test]
+    fn a_retarget_to_the_current_set_closes_the_window() {
+        let (mut i, now) = hold_fixture(true, &[on_trigger(TRIG)]);
+        i.on_client_message(&slice_image(Some(10), Some((96, 2))), now);
+        assert_eq!(i.slice_load.map(|(t, _)| t), Some(96));
+        i.on_client_message(&slice_image(Some(10), Some((10, 3))), now + Duration::from_secs(1));
+        assert_eq!(i.slice_load, None);
+        trigger(&mut i, TRIG);
+        assert!(i.advance_mission(now + Duration::from_secs(2)), "not held");
+        assert_eq!(payload(&i), Some(1));
+    }
+
+    /// A trigger step due between the target and the arrival is held, then fires after the arrival.
+    #[test]
+    fn a_trigger_step_due_mid_load_is_held_until_the_arrival() {
+        let (mut i, now) = hold_fixture(true, &[on_trigger(TRIG)]);
+        i.on_client_message(&slice_image(Some(10), Some((96, 2))), now);
+        assert_eq!(i.slice_load.map(|(t, _)| t), Some(96));
+        trigger(&mut i, TRIG);
+        assert!(!i.advance_mission(now + Duration::from_secs(1)), "held");
+        assert_eq!(i.held_step, Some(1));
+        assert!(!i.advance_mission(now + Duration::from_secs(5)), "still held (the report is consumed, the hold remembers it)");
+        assert_eq!(payload(&i), Some(0));
+        i.on_client_message(&slice_image(Some(96), Some((96, 2))), now + Duration::from_secs(6));
+        assert_eq!(i.slice_load, None);
+        assert!(i.advance_mission(now + Duration::from_secs(6)), "fires right after the arrival");
+        assert_eq!(payload(&i), Some(1));
+        assert_eq!(i.held_step, None);
+    }
+
+    /// Two held steps fire in their original order, one per advance.
+    #[test]
+    fn held_steps_keep_their_order() {
+        let (mut i, now) = hold_fixture(true, &[on_trigger(TRIG), on_trigger(TRIG2)]);
+        i.on_client_message(&slice_image(Some(10), Some((96, 2))), now);
+        trigger(&mut i, TRIG2);
+        trigger(&mut i, TRIG);
+        assert!(!i.advance_mission(now + Duration::from_secs(1)));
+        assert!(!i.advance_mission(now + Duration::from_secs(2)));
+        i.on_client_message(&slice_image(Some(96), None), now + Duration::from_secs(3));
+        assert!(i.advance_mission(now + Duration::from_secs(3)));
+        assert_eq!(payload(&i), Some(1), "step 1 first");
+        assert!(i.advance_mission(now + Duration::from_secs(3)));
+        assert_eq!(payload(&i), Some(2), "then step 2");
+    }
+
+    /// No arrival: the cap releases the held step.
+    #[test]
+    fn the_cap_releases_a_held_step() {
+        let (mut i, now) = hold_fixture(true, &[on_trigger(TRIG)]);
+        i.on_client_message(&slice_image(Some(10), Some((96, 2))), now);
+        trigger(&mut i, TRIG);
+        assert!(!i.advance_mission(now + Duration::from_secs(10)));
+        assert!(!i.advance_mission(now + Duration::from_secs(59)));
+        assert!(i.advance_mission(now + Duration::from_secs(60)), "60 s after the target, no arrival");
+        assert_eq!(payload(&i), Some(1));
+        assert_eq!(i.slice_load, None);
+    }
+
+    /// A new target mid-flight moves the window: the arrival in the first target does not end it.
+    #[test]
+    fn a_retarget_extends_the_window() {
+        let (mut i, now) = hold_fixture(true, &[on_trigger(TRIG)]);
+        i.on_client_message(&slice_image(Some(10), Some((96, 2))), now);
+        i.on_client_message(&slice_image(Some(10), Some((97, 3))), now + Duration::from_secs(2));
+        assert_eq!(i.slice_load.map(|(t, _)| t), Some(97));
+        i.on_client_message(&slice_image(Some(96), Some((97, 3))), now + Duration::from_secs(3));
+        assert_eq!(i.slice_load.map(|(t, _)| t), Some(97), "96 is not the newest target");
+        trigger(&mut i, TRIG);
+        assert!(!i.advance_mission(now + Duration::from_secs(4)));
+        i.on_client_message(&slice_image(Some(97), None), now + Duration::from_secs(5));
+        assert!(i.advance_mission(now + Duration::from_secs(5)));
+        assert_eq!(payload(&i), Some(1));
+    }
+
+    /// A `%S` step for the set being arrived at fires on the arrival; it is not held.
+    #[test]
+    fn a_slice_step_fires_on_its_arrival_and_is_not_held() {
+        let (mut i, now) = hold_fixture(true, &[StepWhen::OnSlice { slice: 96, timeout: Duration::from_secs(900) }]);
+        i.on_client_message(&slice_image(Some(10), Some((96, 2))), now);
+        assert!(!i.advance_mission(now + Duration::from_secs(1)), "not there yet");
+        assert_eq!(i.held_step, None);
+        i.on_client_message(&slice_image(Some(96), Some((96, 2))), now + Duration::from_secs(2));
+        assert!(i.advance_mission(now + Duration::from_secs(2)));
+        assert_eq!(payload(&i), Some(1));
+    }
+
+    /// A step with a region is the host teleport itself and is never held.
+    #[test]
+    fn a_teleport_step_is_never_held() {
+        let (mut i, now) = hold_fixture(true, &[StepWhen::At(Duration::ZERO)]);
+        i.mission_steps.get_mut(&i.activity_index).unwrap()[1].region = Some(112);
+        i.on_client_message(&slice_image(Some(10), Some((96, 2))), now);
+        assert!(i.advance_mission(now + Duration::from_secs(1)));
+        assert_eq!(i.held_step, None);
     }
 
     /// Run fg2 (6 November): a script phase in the start slice set, while the client still loads
