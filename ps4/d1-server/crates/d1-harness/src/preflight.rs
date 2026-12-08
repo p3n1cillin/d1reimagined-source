@@ -34,6 +34,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::net::{IpAddr, Ipv4Addr, UdpSocket};
+#[cfg(unix)]
 use std::os::unix::fs::{FileTypeExt, PermissionsExt};
 
 use sha2::{Digest, Sha256};
@@ -225,12 +226,24 @@ impl SysProbe for Real {
     fn is_dir(&self, path: &str) -> bool {
         fs::metadata(path).map(|m| m.is_dir()).unwrap_or(false)
     }
+    #[cfg(unix)]
     fn is_fifo(&self, path: &str) -> bool {
         fs::metadata(path).map(|m| m.file_type().is_fifo()).unwrap_or(false)
     }
+    #[cfg(not(unix))]
+    fn is_fifo(&self, _path: &str) -> bool {
+        false
+    }
+    #[cfg(unix)]
     fn writable_dir(&self, path: &str) -> bool {
         fs::metadata(path)
             .map(|m| m.is_dir() && m.permissions().mode() & 0o200 != 0)
+            .unwrap_or(false)
+    }
+    #[cfg(not(unix))]
+    fn writable_dir(&self, path: &str) -> bool {
+        fs::metadata(path)
+            .map(|m| m.is_dir() && !m.permissions().readonly())
             .unwrap_or(false)
     }
     fn readable_file(&self, path: &str) -> bool {

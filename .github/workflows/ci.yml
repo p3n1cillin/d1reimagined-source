@@ -104,6 +104,46 @@ jobs:
       - name: d1-live library tests
         run: cargo test --locked -p d1-live --lib
 
+  # Keep the existing required Linux 'rust-workspace' check context unchanged.
+  rust-workspace-windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ps4/d1-server/target
+          key: rust-workspace-windows-${{ hashFiles('ps4/d1-server/Cargo.lock') }}
+          restore-keys: rust-workspace-windows-
+      - name: Native build dependencies for shadnet-proto and d1-oracle
+        shell: pwsh
+        run: |
+          if (-not (Get-Command protoc -ErrorAction SilentlyContinue)) {
+            choco install protoc -y --no-progress
+          }
+          protoc --version
+          $llvmBin = 'C:\Program Files\LLVM\bin'
+          if (-not (Test-Path "$llvmBin\libclang.dll")) {
+            choco install llvm -y --no-progress
+          }
+          if (-not (Test-Path "$llvmBin\libclang.dll")) {
+            throw "libclang.dll not found under $llvmBin"
+          }
+          "LIBCLANG_PATH=$llvmBin" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+      - name: Workspace tests
+        shell: pwsh
+        run: python tools/check.py --rust
+      - name: d1-live library tests
+        working-directory: ps4/d1-server
+        shell: pwsh
+        run: cargo test --locked -p d1-live --lib
+
   # The mission-script sidecar's Node tests (tools/script-host), against BullShcript (MIT) built
   # from Blam Network's public tiger repository at a pinned commit. The sparse checkout leaves out
   # packages/fukugen-daihon: those scripts are unlicensed and stay out of CI as well as the repo,
