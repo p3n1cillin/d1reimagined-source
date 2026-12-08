@@ -21,6 +21,7 @@ import unittest
 REPO = Path(__file__).resolve().parents[1]
 SESSION = REPO / 'tools' / 'launcher' / 'Start-D1Session.ps1'
 BOOT = REPO / 'tools' / 'ps4_setup' / 'Start-D1ContainedBoot.ps1'
+PATHS = REPO / 'tools' / 'ps4_setup' / 'D1Paths.ps1'
 FULL_GAME = REPO / 'tools' / 'ps4_setup' / 'd1-full-game.ps1'
 RELEASE = REPO / 'tools' / 'release' / 'New-TesterRelease.ps1'
 PWSH = shutil.which('pwsh')
@@ -37,6 +38,8 @@ $names = $env:D1_TEST_FUNCS -split ','
 $fns = $ast.FindAll({ param($n) $n -is [Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in $names }, $true)
 if ($fns.Count -ne $names.Count) { "functions found: $($fns.Name -join ',')"; exit 8 }
 foreach ($f in $fns) { . ([scriptblock]::Create($f.Extent.Text)) }
+# The script's shared helpers (ConvertTo-D1ProcessArg), as the script itself dot-sources them.
+if ($env:D1_TEST_PATHS) { . $env:D1_TEST_PATHS }
 '''
 
 FAKE_RELAY = r'''@echo off
@@ -140,7 +143,7 @@ class FakeRelay(unittest.TestCase):
             "$p = [int](Get-Content (Join-Path $env:RUN_DIR 'relay.pid')); \"ALIVE=$([bool](Get-Process -Id $p -ErrorAction SilentlyContinue))\"")
         drv = self.tmp / 'driver.ps1'
         drv.write_text(EXTRACT + body, encoding='utf-8')
-        env = {'D1_TEST_SRC': str(BOOT), 'D1_TEST_FUNCS': 'Start-D1Relay,Format-RelayArg', 'FAKE_EXE': str(self.exe),
+        env = {'D1_TEST_SRC': str(BOOT), 'D1_TEST_FUNCS': 'Start-D1Relay,Format-RelayArg', 'D1_TEST_PATHS': str(PATHS), 'FAKE_EXE': str(self.exe),
                'KEY_FILE': str(self.key), 'REL': release, 'RUN_DIR': str(self.run_dir), 'FAKE_MODE': mode,
                'FAKE_ARGS': str(self.args)}
         r = run_pwsh(['-File', str(drv)], env)
