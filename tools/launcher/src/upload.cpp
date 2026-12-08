@@ -48,7 +48,37 @@ std::string_view trimView(std::string_view s) {
 
 std::string mb(std::size_t bytes) { return std::to_string(bytes / (1024 * 1024)); }
 
+bool isDisabledValue(std::string_view v) {
+    const std::string_view t = trimView(v);
+    std::string lower;
+    lower.reserve(t.size());
+    for (const char c : t) lower.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
+    return lower == "0" || lower == "false" || lower == "off";
+}
+
 }  // namespace
+
+bool autoReportsEnabled(const std::map<std::string, std::string>& knobs, std::string_view envOverride) {
+    if (!trimView(envOverride).empty()) return !isDisabledValue(envOverride);
+    const auto it = knobs.find(kKnobAutoReports);
+    if (it != knobs.end() && !trimView(it->second).empty()) return !isDisabledValue(it->second);
+    return true;
+}
+
+std::string autoReportDescription(std::string_view reason, std::string_view session, std::string_view outcome) {
+    std::string s = "[auto] ";
+    s.append(reason.empty() ? "session ended" : reason);
+    if (!session.empty()) {
+        s += " (";
+        s.append(session);
+        s += ")";
+    }
+    if (!outcome.empty()) {
+        s += ": ";
+        s.append(outcome);
+    }
+    return truncateChars(s, kDescriptionMax);
+}
 
 std::string truncateChars(std::string_view text, std::size_t maxChars) {
     std::size_t chars = 0, i = 0;

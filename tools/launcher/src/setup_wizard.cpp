@@ -835,14 +835,22 @@ std::wstring bugReportTo(const std::wstring& root, const std::wstring& file) {
     return d1_report::writeTo(root, releaseLabelText, lastChecks(), d1_report::launcherLogFolder() + L"\\destiny-launcher.log", runFolderRoots(), file);
 }
 
-void sendReport(HWND, const std::wstring& root, const char* kind) {
+d1_upload::Inputs reportInputs(const std::wstring& root) {
     d1_upload::Inputs in;
     in.root = root;
     in.releaseLabel = releaseLabelText;
     in.checks = lastChecks();
     in.launcherLog = d1_report::launcherLogFolder() + L"\\destiny-launcher.log";
     in.runRoots = runFolderRoots();
-    d1_upload::open(in, kind);
+    return in;
+}
+
+void sendReport(HWND, const std::wstring& root, const char* kind) {
+    d1_upload::open(reportInputs(root), kind);
+}
+
+void autoSubmitReport(const std::wstring& root, const char* kind, const std::string& description, bool blocking) {
+    d1_upload::submitAuto(reportInputs(root), kind, description, blocking);
 }
 
 void startBackgroundCheck(HWND notify, const std::wstring& root, const std::wstring& pwsh) {
