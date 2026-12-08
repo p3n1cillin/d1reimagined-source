@@ -170,7 +170,7 @@ function Resolve-Profile([string]$Wanted) {
 # Where the servers run (see the hosted-servers block below for the rule). Decided here because the Tower on our servers is Mission 1's
 # own start (the hosted set plays Mission 1, then goes on to the Tower): it takes Mission 1's branch and profile, with the relay session 'tower'.
 $Hosted = (Resolve-D1ServersMode $(if ($hosting.Contains('D1_SERVERS')) { $hosting['D1_SERVERS'] } else { '' })) -eq 'hosted'
-$hostedTower = $Hosted -and $Session -eq 'tower'
+$hostedTower = $Hosted -and $Session -eq 'tower' -and (Test-D1TesterMode)   # the lab's hosted tower stays d1-full-game.ps1's
 if (-not $Profile) { $Profile = $env:D1_LAUNCHER_PROFILE }
 if (-not $Profile) { $Profile = Join-Path $PSScriptRoot $(if ($Session -eq 'tower' -and -not $hostedTower) { 'session-tower.env' } else { 'session-base.env' }) }
 $profilePath = Resolve-Profile $Profile
