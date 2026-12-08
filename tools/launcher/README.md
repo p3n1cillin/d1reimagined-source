@@ -176,7 +176,7 @@ grows or a spinner turns).
 - **Messages**: what used to be Windows message boxes (a start that failed, the bug report written, a step still running) are
   dialogs in the same look, with **Copy details** for the long ones; Enter or Esc presses the main button.
 
-The logo is drawn with `ImDrawList` from the same geometry as `branding/logo.svg` (a vector recreation of the Discord server's logo, pending the original file; see [branding/README.md](../../branding/README.md)) and is also the exe, taskbar and window icon (`branding/logo.ico`, embedded by `src/destiny.rc`).
+The logo is the typographic "D1" mark in Space Grotesk (`branding/mark-512.png`, embedded by `src/destiny.rc` and drawn as a texture; see [branding/README.md](../../branding/README.md)), and `branding/logo.ico` is the exe, taskbar and window icon.
 
 Fonts (Inter and Space Grotesk, SIL OFL 1.1) are embedded in `Destiny.exe` as resources, so a tester release is still
 one exe. Licences and checksums: `third_party/` and [THIRD_PARTY.md](../../THIRD_PARTY.md).
