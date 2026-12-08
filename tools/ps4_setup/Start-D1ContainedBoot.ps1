@@ -774,10 +774,23 @@ if ($Contained) { Remove-Item -LiteralPath $shadLog -Force -ErrorAction Silently
 $started = Get-Date
 $emu = $null
 $emuStartError = $null
+# Downloaded releases can carry Mark-of-the-Web (Zone.Identifier); clear it and start directly via
+# CreateProcess (UseShellExecute = $false) so SmartScreen cannot block inside ShellExecuteExW under a hidden host.
+Unblock-File -LiteralPath $exe -ErrorAction SilentlyContinue
 Write-D1BootProgress 'emulator start'
 try {
-    $emu = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru `
-        -ArgumentList ($(if ($ClientPatch) { @('-p', "`"$((Get-Item -LiteralPath $ClientPatch).FullName)`"") } else { @('-i') }) + @('-g', "`"$launch`""))
+    $emuPsi = [Diagnostics.ProcessStartInfo]::new($exe)
+    $emuPsi.WorkingDirectory = Split-Path $exe
+    $emuPsi.UseShellExecute = $false
+    if ($ClientPatch) {
+        $emuPsi.ArgumentList.Add('-p')
+        $emuPsi.ArgumentList.Add((Get-Item -LiteralPath $ClientPatch).FullName)
+    } else {
+        $emuPsi.ArgumentList.Add('-i')
+    }
+    $emuPsi.ArgumentList.Add('-g')
+    $emuPsi.ArgumentList.Add($launch)
+    $emu = [Diagnostics.Process]::Start($emuPsi)
 } catch { $emuStartError = $_.Exception.Message }
 # Keeping the handle makes ExitCode readable once the emulator has ended; a failure here is not a failed start.
 if ($emu) { try { $null = $emu.Handle } catch { } }

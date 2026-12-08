@@ -449,13 +449,10 @@ if (Test-Path -LiteralPath $oracle) {
         "D1_VENDOR_ITEM_TEMPLATE=$V\vendor-item-template.obj", 'D1_VENDOR_ACCOUNT_SLOTS=308:869:25000,309:873:500,310:4548:200',
         "D1_ORACLE=$oracle")
 }
-if (-not $DryRun -and (($extra -join ',') -match '\s' -or $steps -match '\s')) {
-    throw "A path in the session's server settings still has a blank: $(($extra + $steps | Where-Object { $_ -match '\s' }) -join '; ')"
-}
 $agr = @($pwsh, '-NoProfile', '-File', (Join-Path $SetupRun 'd1-agr-run.ps1'), '-Name', $Name, '-Minutes', "$Minutes",
     '-UnlockFlags', $unlock, '-Extra', ($extra -join ','), '-Steps', $steps, '-HostTimeoutSeconds', '1800')
 if ($Hosted) {
-    # d1-agr-run.ps1 passes these on to d1-lab-served.ps1 unquoted, so the key file is given by its 8.3 name when its path has a blank.
+    # d1-agr-run.ps1 quotes every argument with ConvertTo-D1ProcessArg; keep the 8.3 name when available.
     $agr += @('-Hosted', '-RelayKeyFile', (Get-ShortPath $relay.KeyFile), '-RelayInstallId', $relay.InstallId, '-RelaySession', $relay.Session)
     if ($relay.Release) { $agr += @('-RelayRelease', $relay.Release) }
 }
