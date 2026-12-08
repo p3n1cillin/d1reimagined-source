@@ -135,6 +135,16 @@ class WindowsSide(unittest.TestCase):
         self.assertIn('FOLDERID_Desktop', self.src)
         self.assertRegex(self.src, r'D1Reimagined-report-')
 
+    def test_auto_submit_uses_redaction_and_pending_cap(self):
+        upload = (LAUNCHER / 'src' / 'report_upload.cpp').read_text(encoding='utf-8')
+        main = (LAUNCHER / 'src' / 'destiny_main.cpp').read_text(encoding='utf-8')
+        self.assertIn('void submitAuto(', upload)
+        self.assertIn('d1_report::collect(', upload)
+        self.assertIn('d1l::redactMeta(', upload)
+        self.assertIn('kAutoPendingCap', upload)
+        self.assertIn('maybeAutoReport(', main)
+        self.assertIn('waitForAutoSubmit(', main)
+
 
 if __name__ == '__main__':
     unittest.main()

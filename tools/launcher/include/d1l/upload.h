@@ -9,6 +9,7 @@
 
 #include <array>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -23,6 +24,12 @@ constexpr std::size_t kReportMaxBytes = 25u * 1024u * 1024u;  // the whole reque
 constexpr std::size_t kMetaReserve = 64u * 1024u;             // room kept in kReportMaxBytes for the meta part and the part headers
 constexpr std::size_t kDescriptionMax = 4000;                 // characters (code points)
 constexpr int kPendingMaxAttempts = 3;
+constexpr const char* kKnobAutoReports = "D1_LAUNCHER_AUTO_REPORTS";
+constexpr int kAutoPendingCap = 5;
+
+// Whether automatic crash and run reporting is turned on (default true in tester mode; "0", "false", or "off" turns it off).
+bool autoReportsEnabled(const std::map<std::string, std::string>& knobs, std::string_view envOverride = {});
+std::string autoReportDescription(std::string_view reason, std::string_view session, std::string_view outcome);
 
 // --- the meta part -----------------------------------------------------------------------------------------------------------
 struct ReportMeta {

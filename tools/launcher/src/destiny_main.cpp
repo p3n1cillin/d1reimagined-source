@@ -45,6 +45,7 @@
 #include "d1l/file_guard.h"
 #include "d1l/session.h"
 #include "d1l/session_track.h"
+#include "d1l/upload.h"
 #include "bug_report.h"
 #include "event_log.h"
 #include "d1l/hosted.h"
@@ -141,6 +142,7 @@ struct App {
     int deferredAutostart = 0;
     bool retryUpdateAsked = false;
     bool updatingRestart = false;
+    bool autoReportSent = false;
 } app;
 
 constexpr wchar_t kChoosePrompt[] = L"Choose where to start";
@@ -316,6 +318,21 @@ const wchar_t* phaseName(Phase p) {
 
 // What the report's summary says of the last outcome (see d1l::SessionFacts).
 void setOutcome(const std::wstring& text) { d1_report::sessionFacts().lastOutcome = narrow(text); }
+
+bool autoReportsOn() {
+    if (!d1l_wizard::testerMode()) return false;
+    const auto knobs = d1l::parseKnobs(readFile(settingsFile()));
+    return d1l::autoReportsEnabled(knobs, narrow(d1lw::envVar(L"D1_LAUNCHER_AUTO_REPORTS")));
+}
+
+void maybeAutoReport(const char* kind, const char* reason, bool blocking = false) {
+    if (app.autoReportSent || !autoReportsOn()) return;
+    app.autoReportSent = true;
+    const auto& f = d1_report::sessionFacts();
+    const std::string desc = d1l::autoReportDescription(reason, f.session, f.lastOutcome);
+    logEvent(L"auto-report started (" + widen(kind) + L"): " + widen(reason));
+    d1l_wizard::autoSubmitReport(app.root, kind, desc, blocking);
+}
 
 // Puts the emulator's files back to their original bytes (checked by length and hash) after a session changed them.
 void restoreFiles() {
@@ -656,6 +673,7 @@ void launch() {
         setStatus(L"Choose where to start");
         logEvent(L"the start was stopped before the script ran: " + problem);
         setOutcome(L"the start was stopped before the script ran (the emulator's settings files)");
+        maybeAutoReport("crash", "launch failed", false);
         fail(problem, false, "session-files");
         return;
     }
@@ -663,6 +681,7 @@ void launch() {
         logEvent(L"the start script could not be run: " + why);
         setOutcome(L"the start script could not be run");
         stopEverything();
+        maybeAutoReport("crash", "launch failed", false);
         app.phase = Phase::Choose;
         showChoice(true);
         setStatus(L"Choose where to start");
@@ -769,6 +788,7 @@ void start(d1l::Session s) {
     facts.session = d1l::sessionId(s);
     facts.lastOutcome = "the start was requested";
     app.testerId.clear();  // a new Play: the id of an earlier one does not carry over
+    app.autoReportSent = false;
     d1_upload::setTesterId(std::string());  // nor into a report about this Play when it fails before launch (This PC, or a refused hosted start)
     logEvent(std::wstring(L"Play pressed: session ") + widen(d1l::sessionId(s)) + (app.hosted ? L", our servers" : L", This PC"));
     if (app.hosted) {
@@ -1110,6 +1130,7 @@ void tick() {
             logEvent(L"the boot script recorded a refusal");
             setOutcome(L"the boot script refused the start (see boot-refused.txt)");
         }
+        maybeAutoReport("crash", refused.empty() ? "start failed" : "boot refused", false);
         const bool tester = d1l_wizard::testerMode();
         // The emulator's log (once, here, on the thread that already reads the logs of a failure): a known fatal line explains the failure.
         const std::string emulatorLog = d1_report::emulatorLogForFailure(runFolder, app.root, (GetTickCount64() - app.startedAt) / 1000 + 5);
@@ -1139,6 +1160,7 @@ void tick() {
         if (ended != d1l::SessionEnd::Normal) {
             logEvent(std::wstring(L"the servers ended the session: ") + widen(d1l::sessionEndWord(ended)));
             setOutcome(L"the game closed after the servers ended the session: " + widen(d1l::sessionEndWord(ended)));
+            maybeAutoReport("log", "session ended by servers", false);
             clearRelay();  // the next Play asks for a fresh address
             app.gameSeen = false;
             app.phase = Phase::Choose;  // as after a failed start: Play works at once; the exit code stays 0
@@ -1161,6 +1183,7 @@ void tick() {
             if (!unexpected.empty()) {
                 logEvent(L"the game closed on its own with a non-zero exit code: the unexpected-close dialog is shown");
                 setOutcome(L"the game closed unexpectedly; the emulator ended with " + widen(d1l::exitCodeText(facts.emulatorExitCode)));
+                maybeAutoReport("crash", "game closed unexpectedly", false);
                 app.exitCode = 1;
                 app.gameSeen = false;
                 app.phase = Phase::Choose;
@@ -1174,6 +1197,7 @@ void tick() {
         if (!why.empty()) {
             logEvent(L"the game closed itself with a known fatal line: its explanation is shown");
             setOutcome(L"the game closed itself with a known fatal line");
+            maybeAutoReport("crash", "game closed with fatal error", false);
             app.exitCode = 1;
             app.gameSeen = false;
             app.phase = Phase::Choose;
@@ -1184,6 +1208,7 @@ void tick() {
             return;
         }
     }
+    maybeAutoReport("log", "run ended", true);
     DestroyWindow(app.window);
 }
 
@@ -1494,7 +1519,7 @@ LRESULT CALLBACK wndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             stopEverything();
         }
         return 0;
-    case WM_CLOSE:
+    case WM_CLOSE: {
         if (!d1_update::closeAllowed() && !d1ui::gfxFailed()) {
             logEvent(L"Close refused: an update is swapping files");
             invalidate();
@@ -1506,18 +1531,23 @@ LRESULT CALLBACK wndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             invalidate();
             return 0;
         }
+        const Phase closingPhase = app.phase;
         if (app.updatingRestart) {
             logEvent(L"Close: exiting for the updated launcher");
         } else {
-            logEvent(std::wstring(L"Close: the window was asked to close (screen: ") + phaseName(app.phase) + L")");
-            if (app.phase != Phase::Choose && d1_report::sessionFacts().lastOutcome != "cancelled by the player") {
+            logEvent(std::wstring(L"Close: the window was asked to close (screen: ") + phaseName(closingPhase) + L")");
+            if (closingPhase != Phase::Choose && d1_report::sessionFacts().lastOutcome != "cancelled by the player") {
                 setOutcome(L"the launcher was closed by the player while a session was under way");
             }
         }
         KillTimer(w, kTimer);
         stopEverything();
+        if (!app.updatingRestart && (closingPhase == Phase::Starting || closingPhase == Phase::Playing)) {
+            maybeAutoReport("log", closingPhase == Phase::Starting ? "cancelled while starting" : "closed while playing", true);
+        }
         DestroyWindow(w);
         return 0;
+    }
     case WM_DESTROY:
         PostQuitMessage(0);
         return 0;
@@ -1805,6 +1835,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         MsgWaitForMultipleObjects(0, nullptr, FALSE, wait, QS_ALLINPUT);
     }
     stopEverything();  // the session job and the emulator's files first: never dependent on graphics teardown
+    d1_upload::waitForAutoSubmit(5000);
     d1ui::gfxShutdown();
     if (once) CloseHandle(once);
     return app.exitCode;

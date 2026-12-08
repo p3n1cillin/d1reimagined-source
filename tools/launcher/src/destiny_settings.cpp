@@ -16,6 +16,7 @@
 #include "d1l/hosted.h"
 #include "d1l/json.h"
 #include "d1l/session.h"
+#include "d1l/upload.h"
 #include "hosted_win.h"
 #include "setup_wizard.h"
 #include "ui_controls.h"
@@ -53,6 +54,7 @@ struct State {
     int tab = 0;  // 0 Display, 1 Controls, 2 Keys, 3 Servers (tester release only)
     bool tester = false;       // a tester release: the Servers tab shows
     int servers = 0;           // 0 our servers (D1_SERVERS=hosted), 1 this PC (local)
+    bool autoReports = true;   // D1_LAUNCHER_AUTO_REPORTS (tester release): send crash and run reports automatically
     bool keyRequest = false;   // "Change key" was pressed: Setup opens at the key box when this screen closes
     std::string keyMasked;     // the saved key as shown ("" when none)
     int resolution = 0, mode = 0, rate = 0, guard = 0;
@@ -145,6 +147,7 @@ void load() {
         const auto it = s.knobs.find(d1l::kKnobServers);
         s.servers = d1l::serversFor(it == s.knobs.end() ? std::string_view() : std::string_view(it->second), true) == d1l::Servers::Hosted ? 0 : 1;
         s.keyMasked = d1_hosted::keyState().masked;
+        s.autoReports = d1l::autoReportsEnabled(s.knobs);
     }
 }
 
@@ -185,7 +188,10 @@ std::string save() {
     // "Default" frame rate writes no D1_FPS line: an empty one would unset the session profile's own default (60).
     if (v.fps < 0) knobs.erase("D1_FPS");
     // Which servers (a tester release only): written whichever is chosen, so the choice stays when a later release changes the default.
-    if (s.tester) knobs[d1l::kKnobServers] = d1l::serversKnobValue(s.servers == 0 ? d1l::Servers::Hosted : d1l::Servers::Local);
+    if (s.tester) {
+        knobs[d1l::kKnobServers] = d1l::serversKnobValue(s.servers == 0 ? d1l::Servers::Hosted : d1l::Servers::Local);
+        knobs[d1l::kKnobAutoReports] = s.autoReports ? "1" : "0";
+    }
     const std::wstring file = settingsPath();
     bool ok = !file.empty();
     if (ok) {
@@ -359,6 +365,9 @@ void serversPage(ImDrawList* dl, ImVec2 min, ImVec2) {
                ButtonKind::Outline).pressed && !s.preview) {
         s.keyRequest = true;
     }
+    y += S(kRowH) + S(20);
+    toggle("##autoreports", ImVec2(x, y), S(560), "Send crash and run reports automatically",
+           "Sends redacted logs when a session fails or ends (turn off to send only by hand)", s.autoReports);
 }
 
 }  // namespace

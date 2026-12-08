@@ -12,6 +12,8 @@
 
 #include <algorithm>
 #include <atomic>
+#include <chrono>
+#include <condition_variable>
 #include <filesystem>
 #include <map>
 #include <memory>
@@ -164,7 +166,7 @@ struct Handle {
 };
 
 // POST `body`; the HTTP status (0 when there was no answer) and the first bytes of the answer.
-int httpPost(const std::wstring& url, const std::wstring& contentType, const std::string& body, std::string& response) {
+int httpPost(const std::wstring& url, const std::wstring& contentType, const std::string& body, std::string& response, int timeoutMs = 60000) {
     URL_COMPONENTSW u{};
     u.dwStructSize = sizeof u;
     u.dwSchemeLength = u.dwHostNameLength = u.dwUrlPathLength = u.dwExtraInfoLength = static_cast<DWORD>(-1);
@@ -175,7 +177,8 @@ int httpPost(const std::wstring& url, const std::wstring& contentType, const std
     Handle session(WinHttpOpen(agent.c_str(), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
                                WINHTTP_NO_PROXY_BYPASS, 0));
     if (!session.h) return 0;
-    WinHttpSetTimeouts(session.h, 10000, 15000, 60000, 60000);
+    const int connectMs = std::min(15000, timeoutMs);
+    WinHttpSetTimeouts(session.h, 10000, connectMs, timeoutMs, timeoutMs);
     DWORD protocols = 0x00000800 /* TLS 1.2 */ | 0x00002000 /* TLS 1.3 */;
     WinHttpSetOption(session.h, WINHTTP_OPTION_SECURE_PROTOCOLS, &protocols, sizeof protocols);  // best effort: older Windows lacks TLS 1.3
     Handle connect(WinHttpConnect(session.h, host.c_str(), u.nPort, 0));
@@ -209,7 +212,7 @@ int httpPost(const std::wstring& url, const std::wstring& contentType, const std
 }
 
 // One attempt: builds the request and sends it.
-Result sendOnce(const std::string& metaJson, const std::string& zipName, const std::string& zipBytes) {
+Result sendOnce(const std::string& metaJson, const std::string& zipName, const std::string& zipBytes, int timeoutMs = 60000) {
     Result r;
     std::string boundary, body;
     bool unique = false;
@@ -229,7 +232,7 @@ Result sendOnce(const std::string& metaJson, const std::string& zipName, const s
         return r;
     }
     std::string response;
-    const int status = httpPost(widen(d1l::kReportEndpoint), widen(d1l::multipartContentType(boundary)), body, response);
+    const int status = httpPost(widen(d1l::kReportEndpoint), widen(d1l::multipartContentType(boundary)), body, response, timeoutMs);
     r.outcome = d1l::outcomeFromStatus(status);
     if (r.outcome == d1l::SendOutcome::Created) {
         r.id = d1l::parseReportId(response);  // may be empty: a 201 is still a sent report
@@ -269,6 +272,47 @@ void removePending(const fs::path& base) {
 std::mutex noticeLock;
 std::string noticeText;
 std::atomic<bool> retryRunning{false};
+std::mutex autoLock;
+std::condition_variable autoCv;
+int autoInFlight = 0;
+
+size_t pendingCount() {
+    const fs::path dir = pendingDir();
+    std::error_code ec;
+    size_t n = 0;
+    if (!dir.empty()) {
+        for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+            if (it->path().extension() == L".json" && d1l::isPendingStem(narrow(it->path().stem().wstring()))) ++n;
+        }
+    }
+    return n;
+}
+
+d1l::ReportMeta buildMetaBase(const Inputs& in, const std::string& kind, const d1l::SessionFacts& sessionSnapshot) {
+    d1l::ReportMeta m;
+    m.kind = kind;
+    m.launcherVersion = D1L_VERSION;
+    m.os = osText();
+    m.cpu = cpuText();
+    m.gpu = gpuText();
+    m.ramGb = ramGb();
+    m.activity = lastActivity();
+    m.occurredAt = nowIsoUtc();
+    m.installId = installId();
+    // relay_session: the hosted-server session writes relay-session.txt (one line) in its run folder; else what was set; else null.
+    std::string relay;
+    // (beside the logs, or in boot\: see d1l::relaySessionFiles)
+    // Only the current start log's run counts: a previous run's id goes into report.txt's notes instead (bug_report.cpp).
+    bool fromPrevious = false;
+    if (const std::wstring run = d1_report::lastRunFolder(in.launcherLog, &fromPrevious, sessionSnapshot.startedFileTime); !run.empty()) {
+        relay = d1l::chooseRelaySession(fromPrevious, d1_report::relaySessionOf(run)).meta;
+    }
+    if (relay.empty()) relay = relaySession;
+    if (!relay.empty()) m.relaySession = d1l::truncateChars(relay, 200);
+    // tester: the id of the latest hosted start (a This PC start clears it). Not sent for a run folder that is the previous start's.
+    if (!fromPrevious && d1l::testerIdOk(testerId)) m.tester = testerId;
+    return m;
+}
 
 // Each saved report once; a report that was sent, rejected or given up on is removed.
 void retryPending(HWND notify) {
@@ -528,29 +572,69 @@ void open(const Inputs& in, const char* kind) {
 
     // The facts of this PC; the whole meta is redacted when it is built for sending (currentMetaJson).
     // (release and emulator_rev come from the worker's RELEASE.txt read: pollGather)
-    s.meta.kind = s.kind;
-    s.meta.launcherVersion = D1L_VERSION;
-    s.meta.os = osText();
-    s.meta.cpu = cpuText();
-    s.meta.gpu = gpuText();
-    s.meta.ramGb = ramGb();
-    s.meta.activity = lastActivity();
-    s.meta.occurredAt = nowIsoUtc();
-    s.meta.installId = installId();
-    // relay_session: the hosted-server session writes relay-session.txt (one line) in its run folder; else what was set; else null.
-    std::string relay;
-    // (beside the logs, or in boot\: see d1l::relaySessionFiles)
-    // Only the current start log's run counts: a previous run's id goes into report.txt's notes instead (bug_report.cpp).
-    bool fromPrevious = false;
-    if (const std::wstring run = d1_report::lastRunFolder(in.launcherLog, &fromPrevious, sessionSnapshot.startedFileTime); !run.empty()) {
-        relay = d1l::chooseRelaySession(fromPrevious, d1_report::relaySessionOf(run)).meta;
-    }
-    if (relay.empty()) relay = relaySession;
-    if (!relay.empty()) s.meta.relaySession = d1l::truncateChars(relay, 200);
-    // tester: the id of the latest hosted start (a This PC start clears it). Not sent for a run folder that is the previous start's.
-    if (!fromPrevious && d1l::testerIdOk(testerId)) s.meta.tester = testerId;
+    s.meta = buildMetaBase(in, s.kind, sessionSnapshot);
     if (s.meta.installId.empty()) s.installProblem = "Destiny could not make or keep its install id, so a report cannot be sent.";
     d1_events::write(L"dialog opened: send a report (" + widen(s.kind) + L"), gathering the files");
+}
+
+void submitAuto(const Inputs& in, const char* kind, const std::string& description, bool blocking) {
+    const std::string k = (kind && std::string(kind) == "crash") ? "crash" : "log";
+    const d1l::SessionFacts sessionSnapshot = d1_report::sessionFacts();
+    d1l::ReportMeta meta = buildMetaBase(in, k, sessionSnapshot);
+    if (meta.installId.empty()) {
+        d1_events::write(L"auto-report skipped: no install id");
+        return;
+    }
+    meta.description = description;
+    const std::string zipName = "D1Reimagined-report-" + stampLocal() + ".zip";
+    const int timeoutMs = blocking ? 10000 : 30000;
+    {
+        std::lock_guard<std::mutex> g(autoLock);
+        ++autoInFlight;
+    }
+    std::thread([in, sessionSnapshot, meta = std::move(meta), zipName, timeoutMs, k]() mutable {
+        struct DoneGuard {
+            ~DoneGuard() {
+                std::lock_guard<std::mutex> g(autoLock);
+                if (autoInFlight > 0) --autoInFlight;
+                autoCv.notify_all();
+            }
+        } guard;
+        const std::wstring releaseFile = in.root + L"\\RELEASE.txt";
+        const d1l::ReleaseFacts release =
+            d1l::parseReleaseText(d1l::mayOpenForReport(GetFileAttributesW(releaseFile.c_str())) ? d1lw::readFile(releaseFile) : std::string());
+        meta.release = release.version;
+        meta.emulatorRev = release.emulatorRev;
+        std::vector<d1l::ReportFile> files;
+        const std::string problem = narrow(d1_report::collect(in.root, in.releaseLabel, in.checks, in.launcherLog, in.runRoots, files, &sessionSnapshot));
+        if (!problem.empty()) {
+            d1_events::write(L"auto-report skipped: files could not be gathered");
+            return;
+        }
+        d1l::StagedTrim t = d1l::trimReportFilesStaged(std::move(files), d1l::kReportMaxBytes - d1l::kMetaReserve);
+        if (!t.fits) {
+            d1_events::write(L"auto-report skipped: report too large");
+            return;
+        }
+        const std::string zipBytes = d1l::makeZip(t.files);
+        const std::string metaJson = d1l::buildMetaJson(d1l::redactMeta(std::move(meta), d1_report::thisPcRedaction()));
+        const Result r = sendOnce(metaJson, zipName, zipBytes, timeoutMs);
+        if (r.outcome == d1l::SendOutcome::Created) {
+            d1_events::write(L"auto-report sent (" + widen(k) + L"): " + (r.id.empty() ? std::wstring(L"ok") : widen(r.id)));
+        } else if (d1l::outcomeRetryable(r.outcome) && pendingCount() < static_cast<size_t>(d1l::kAutoPendingCap)) {
+            if (savePending(metaJson, zipBytes, 1)) d1_events::write(L"auto-report queued for retry (" + widen(k) + L"): " + outcomeWord(r.outcome));
+            else d1_events::write(L"auto-report not sent (" + widen(k) + L"): " + outcomeWord(r.outcome));
+        } else {
+            d1_events::write(L"auto-report not sent (" + widen(k) + L"): " + outcomeWord(r.outcome));
+        }
+    }).detach();
+    if (blocking) waitForAutoSubmit(15000);
+}
+
+void waitForAutoSubmit(int maxWaitMs) {
+    if (maxWaitMs <= 0) return;
+    std::unique_lock<std::mutex> g(autoLock);
+    autoCv.wait_for(g, std::chrono::milliseconds(maxWaitMs), [] { return autoInFlight == 0; });
 }
 
 bool isOpen() { return s.open; }
