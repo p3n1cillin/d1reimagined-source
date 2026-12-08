@@ -1673,6 +1673,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         MessageBoxW(nullptr, L"Destiny is already starting or running.", kTitle, MB_OK | MB_ICONINFORMATION);
         return 1;
     }
+    const std::wstring installRoot = d1lw::ownExeDir();
+    if (!hadUpdatedFrom && !installRoot.empty()) {
+        d1_update::recoverInterruptedSwap(installRoot, logEvent);
+        if (app.root.empty()) app.root = findRoot();
+    }
     if (app.root.empty()) {
         MessageBoxW(nullptr,
                     L"Destiny.exe must stay inside the D1 Reimagined repository (it looks for tools\\launcher\\Start-D1Session.ps1 "
@@ -1730,7 +1735,6 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     ShowWindow(app.window, SW_SHOW);
     d1_upload::startQuietRetry(app.window);  // reports the player chose to "Send later", tried again once per start
 
-    const std::wstring installRoot = d1lw::ownExeDir();
     d1l::Version installedVer;
     const bool hasInstalled =
         d1l_wizard::testerMode() && !installRoot.empty() && d1l::installedVersion(readFile(installRoot + L"\\RELEASE.txt"), installedVer);

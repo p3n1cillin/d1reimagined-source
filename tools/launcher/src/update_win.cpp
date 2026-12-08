@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <mutex>
 #include <thread>
+#include <unordered_set>
 
 #include "win_util.h"
 
@@ -110,6 +111,40 @@ std::wstring normWin(std::wstring p) {
 bool isReparseAt(const std::wstring& p) {
     const DWORD a = GetFileAttributesW(lp(p).c_str());
     return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_REPARSE_POINT) != 0;
+}
+
+bool checkSwapPathsSafe(const std::wstring& root, const std::wstring& unpacked, const std::wstring& backup, const d1l::SwapPlan& plan,
+                        std::string& why) {
+    if (hasReparsePointInTree(root, root, why) || hasReparsePointInTree(root, unpacked, why) ||
+        hasReparsePointInTree(root, backup, why) || hasReparsePointInTree(unpacked, unpacked, why) ||
+        hasReparsePointInTree(backup, backup, why)) {
+        return false;
+    }
+    std::unordered_set<std::wstring> cleanDirs;
+    const auto checkOne = [&](const std::wstring& treeRoot, const std::wstring& fullPath) -> bool {
+        const std::wstring r = normWin(treeRoot), p = normWin(fullPath);
+        const std::wstring prefix = (!r.empty() && r.back() == L'\\') ? r : (r + L"\\");
+        const std::wstring lowPrefix = widen(d1l::lowerAscii(narrow(prefix)));
+        const std::wstring lowP = widen(d1l::lowerAscii(narrow(p)));
+        if (lowP.compare(0, lowPrefix.size(), lowPrefix) != 0) return !hasReparsePointInTree(treeRoot, fullPath, why);
+        for (size_t i = prefix.size(); i <= p.size(); ++i) {
+            if (i < p.size() && p[i] != L'\\') continue;
+            if (i < p.size() && cleanDirs.find(lowP.substr(0, i)) != cleanDirs.end()) continue;
+            const std::wstring sub = p.substr(0, i);
+            if (isReparseAt(sub)) {
+                why = "a link or junction is at " + narrow(sub.substr(prefix.size()));
+                return false;
+            }
+            if (i < p.size()) cleanDirs.insert(lowP.substr(0, i));
+        }
+        return true;
+    };
+    for (const d1l::Move& m : plan.moves) {
+        if (!checkOne(root, join(root, m.rel)) || !checkOne(backup, join(backup, m.rel)) || !checkOne(unpacked, join(unpacked, m.rel))) {
+            return false;
+        }
+    }
+    return true;
 }
 
 // --- HTTP -------------------------------------------------------------------------------------------------------------------
@@ -421,7 +456,7 @@ bool doUpdate(const d1l::ReleaseInfo& info, std::string& why) {
         why = "An earlier update did not finish cleanly (.update\\SWAP-IN-PROGRESS.txt). Restart Destiny to recover.";
         return false;
     }
-    if (hasReparsePointInTree(r.root, r.dir, why)) {
+    if (hasReparsePointInTree(r.root, r.dir, why) || hasReparsePointInTree(r.root, r.backup, why)) {
         return false;
     }
 
@@ -510,6 +545,10 @@ bool doUpdate(const d1l::ReleaseInfo& info, std::string& why) {
 
     if (anotherInstanceRunning()) {
         why = "Another copy of Destiny is running from this folder. Close it and try again.";
+        return false;
+    }
+    if (!checkSwapPathsSafe(r.root, r.unpacked, r.backup, plan, why)) {
+        why = "The update was refused: " + why + ".";
         return false;
     }
 
@@ -698,18 +737,7 @@ bool applySwap(const std::wstring& root, const std::wstring& unpacked, const std
         why = plan.problem;
         return false;
     }
-    if (hasReparsePointInTree(root, root, why) || hasReparsePointInTree(root, unpacked, why) ||
-        hasReparsePointInTree(root, backup, why) || hasReparsePointInTree(unpacked, unpacked, why) ||
-        hasReparsePointInTree(backup, backup, why)) {
-        return false;
-    }
-    for (const d1l::Move& m : plan.moves) {
-        if (hasReparsePointInTree(root, join(root, m.rel), why) ||
-            hasReparsePointInTree(backup, join(backup, m.rel), why) ||
-            hasReparsePointInTree(unpacked, join(unpacked, m.rel), why)) {
-            return false;
-        }
-    }
+    if (!checkSwapPathsSafe(root, unpacked, backup, plan, why)) return false;
     for (size_t i = 0; i < plan.moves.size(); ++i) {
         if (doMove(plan.moves[i], root, unpacked, backup, why)) continue;
         for (const d1l::Move& undo : d1l::rollbackMoves(plan, i)) {

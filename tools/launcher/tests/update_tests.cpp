@@ -175,6 +175,8 @@ void testArchivePathsAndPlan() {
     }
 
     EXPECT(checkArchiveListing("./\n./Destiny.exe\r\n./bin/\r\n./bin/pwsh/pwsh.exe\r\n", why));
+    EXPECT(!checkArchiveListing("docs/a.txt\nDOCS/A.TXT\n", why));
+    EXPECT(!checkArchiveListing("docs/\ndocs\n", why));
     EXPECT(!checkArchiveListing("Destiny.exe\nbin/shadPS4/user/config.json\n", why));
     EXPECT(!checkArchiveListing("Destiny.exe\n../escape.exe\n", why));
     EXPECT(checkArchiveVerboseModes("-rw-rw-rw-  0 0 0 10 Jan 01 00:00 Destiny.exe\r\ndrwxr-xr-x  0 0 0 0 Jan 01 00:00 bin/\r\n", why));
@@ -320,6 +322,35 @@ void testFilesystemSwapAndCleanup(const fs::path& base) {
     EXPECT(slurp(crashRoot / "Destiny.exe") == "old-exe");
     EXPECT(slurp(crashUnpacked / "a.txt") == "new-a");
     EXPECT(slurp(crashUnpacked / "Destiny.exe") == "new-exe");
+
+    // 4b. Mid-swap recovery when repo marker files and RELEASE.txt were moved to backup before interruption.
+    const fs::path repoCrash = base / "repo-marker-crash";
+    const fs::path repoUnpacked = repoCrash / ".update" / "0.1.9" / "unpacked";
+    const fs::path repoBackup = repoCrash / ".update" / "backup-0.1.8";
+    put(repoCrash / "tools" / "launcher" / "Start-D1Session.ps1", "old-start");
+    put(repoCrash / "tools" / "ps4_setup" / "d1-full-game.ps1", "old-full");
+    put(repoCrash / "RELEASE.txt", "D1 Reimagined tester release 0.1.8\n");
+    put(repoCrash / "Destiny.exe", "old-exe");
+    put(repoUnpacked / "tools" / "launcher" / "Start-D1Session.ps1", "new-start");
+    put(repoUnpacked / "tools" / "ps4_setup" / "d1-full-game.ps1", "new-full");
+    put(repoUnpacked / "RELEASE.txt", "D1 Reimagined tester release 0.1.9\n");
+    put(repoUnpacked / "Destiny.exe", "new-exe");
+    const SwapPlan repoPlan = planSwap(
+        {"tools/launcher/Start-D1Session.ps1", "tools/ps4_setup/d1-full-game.ps1", "RELEASE.txt", "Destiny.exe"},
+        [&](const std::string& rel) { return existsIn(repoCrash.wstring(), rel); });
+    EXPECT(repoPlan.ok);
+    put(repoCrash / ".update" / "SWAP-IN-PROGRESS.txt", formatSwapJournal({"0.1.8", "0.1.9", repoPlan.moves}));
+    fs::create_directories(repoBackup / "tools" / "launcher");
+    fs::create_directories(repoBackup / "tools" / "ps4_setup");
+    fs::rename(repoCrash / "tools" / "launcher" / "Start-D1Session.ps1", repoBackup / "tools" / "launcher" / "Start-D1Session.ps1");
+    fs::rename(repoCrash / "tools" / "ps4_setup" / "d1-full-game.ps1", repoBackup / "tools" / "ps4_setup" / "d1-full-game.ps1");
+    fs::rename(repoCrash / "RELEASE.txt", repoBackup / "RELEASE.txt");
+    EXPECT(!fs::exists(repoCrash / "RELEASE.txt"));
+    EXPECT(recoverInterruptedSwap(repoCrash.wstring(), nullptr));
+    EXPECT(!fs::exists(repoCrash / ".update" / "SWAP-IN-PROGRESS.txt"));
+    EXPECT(slurp(repoCrash / "tools" / "launcher" / "Start-D1Session.ps1") == "old-start");
+    EXPECT(slurp(repoCrash / "tools" / "ps4_setup" / "d1-full-game.ps1") == "old-full");
+    EXPECT(slurp(repoCrash / "RELEASE.txt") == "D1 Reimagined tester release 0.1.8\n");
 
     // 5. Reparse point / junction in a target ancestor is refused before moving files.
     const fs::path jRoot = base / "junction-test" / "root";
