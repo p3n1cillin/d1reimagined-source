@@ -56,6 +56,14 @@ int main() {
     EXPECT(serversFor("bogus", false) == Servers::Local);
     EXPECT(std::string(serversKnobValue(Servers::Hosted)) == "hosted" && std::string(serversKnobValue(Servers::Local)) == "local");
     EXPECT(std::string(kKnobServers) == "D1_SERVERS");
+    {
+        const std::string added = setServersKnob("", Servers::Local);
+        EXPECT(has(added, "D1_SERVERS=local"));
+        const std::string preserved = setServersKnob("D1_FPS=60\nD1_SERVERS=hosted\nD1_DISCORD=0\n", Servers::Local);
+        EXPECT(has(preserved, "D1_SERVERS=local") && has(preserved, "D1_FPS=60") && has(preserved, "D1_DISCORD=0"));
+        const std::string back = setServersKnob(preserved, Servers::Hosted);
+        EXPECT(has(back, "D1_SERVERS=hosted") && !has(back, "D1_SERVERS=local") && has(back, "D1_FPS=60"));
+    }
 
     // --- the key: shape, trimming, case.
     {

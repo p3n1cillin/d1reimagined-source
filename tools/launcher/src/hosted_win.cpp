@@ -149,6 +149,22 @@ d1l::Servers servers(bool testerMode) {
     return d1l::serversFor(value, testerMode);
 }
 
+bool saveServers(d1l::Servers mode, std::string& error) {
+    const std::wstring appdata = d1lw::envVar(L"APPDATA");
+    if (appdata.empty()) {
+        error = "Destiny cannot tell where to keep your settings on this PC.";
+        return false;
+    }
+    const std::wstring dir = appdata + L"\\d1reimagined";
+    const std::wstring file = dir + L"\\launcher.env";
+    d1lw::makeDirs(dir);
+    if (!d1lw::writeFile(file, d1l::setServersKnob(d1lw::readFile(file), mode))) {
+        error = "Destiny could not save your servers choice on this PC.";
+        return false;
+    }
+    return true;
+}
+
 d1l::RelayAnswer fetchRelay(const std::string& key) {
     d1l::RelayAnswer fail;  // Unreachable, status 0
     URL_COMPONENTSW u{};

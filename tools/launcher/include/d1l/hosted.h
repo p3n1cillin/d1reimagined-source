@@ -24,6 +24,8 @@ enum class Servers { Local, Hosted };
 constexpr const char* kKnobServers = "D1_SERVERS";
 Servers serversFor(std::string_view knobValue, bool testerMode);
 const char* serversKnobValue(Servers s);  // "local" / "hosted"
+// Updates or adds D1_SERVERS in `envText` (preserving other launcher.env entries).
+std::string setServersKnob(std::string_view envText, Servers mode);
 
 // --- the tester key ---------------------------------------------------------------------------------------------------------
 // d1t_ and 32 Crockford base32 characters (0-9 and A-Z without I, L, O, U): 36 characters.
