@@ -58,24 +58,39 @@
 //! On a DualShock layout shadPS4 maps SDL south (`BTN_A`) to **cross**, the "press X to play"
 //! button Destiny wants.
 
+#[cfg(unix)]
 use std::ffi::CString;
+#[cfg(unix)]
 use std::io::{self, Read, Write};
+#[cfg(unix)]
 use std::os::unix::ffi::OsStrExt;
+#[cfg(unix)]
 use std::os::unix::fs::OpenOptionsExt;
+#[cfg(unix)]
 use std::os::unix::io::RawFd;
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(unix)]
+use std::path::PathBuf;
+#[cfg(unix)]
 use std::sync::atomic::{AtomicBool, Ordering};
+#[cfg(unix)]
 use std::sync::{Arc, Mutex};
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
 use crate::controls::{check, skipped, Control, State};
 
 // ── uinput / evdev constants (linux/uinput.h, linux/input-event-codes.h) ─────────────────────
 // _IOW('U', n, int) = dir(write)<<30 | size(4)<<16 | 'U'<<8 | n
+#[cfg(unix)]
 const UI_SET_EVBIT: libc::c_ulong = 0x4004_5564; // _IOW('U', 100, int)
+#[cfg(unix)]
 const UI_SET_KEYBIT: libc::c_ulong = 0x4004_5565; // _IOW('U', 101, int)
+#[cfg(unix)]
 const UI_SET_ABSBIT: libc::c_ulong = 0x4004_5567; // _IOW('U', 103, int)
+#[cfg(unix)]
 const UI_DEV_CREATE: libc::c_ulong = 0x5501; // _IO('U', 1)
+#[cfg(unix)]
 const UI_DEV_DESTROY: libc::c_ulong = 0x5502; // _IO('U', 2)
 
 pub const EV_SYN: u16 = 0x00;
@@ -228,14 +243,17 @@ pub fn axis_value(code: u16, value: f64) -> Option<(i32, i32)> {
 
 // ── the device ───────────────────────────────────────────────────────────────────────────────
 
+#[cfg(unix)]
 fn ioctl_val(fd: RawFd, req: libc::c_ulong, val: libc::c_int) -> io::Result<()> {
     if unsafe { libc::ioctl(fd, req, val) } < 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
 }
 
+#[cfg(unix)]
 fn ioctl_none(fd: RawFd, req: libc::c_ulong) -> io::Result<()> {
     if unsafe { libc::ioctl(fd, req) } < 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
 }
 
+#[cfg(unix)]
 fn write_all_fd(fd: RawFd, buf: &[u8]) -> io::Result<()> {
     let mut off = 0;
     while off < buf.len() {
@@ -254,11 +272,13 @@ fn write_all_fd(fd: RawFd, buf: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(unix)]
 pub struct VirtualPad {
     fd: RawFd,
     pub identity: PadIdentity,
 }
 
+#[cfg(unix)]
 impl VirtualPad {
     /// Create the kernel device and centre every axis. An uninitialised pad can read as a held
     /// stick, which in a menu shows up as phantom cursor drift and looks like the game ignoring us.
@@ -345,6 +365,7 @@ impl VirtualPad {
     }
 }
 
+#[cfg(unix)]
 impl Drop for VirtualPad {
     fn drop(&mut self) {
         let _ = ioctl_none(self.fd, UI_DEV_DESTROY);
@@ -421,6 +442,7 @@ pub fn fmt_f(x: f64) -> String {
     }
 }
 
+#[cfg(unix)]
 fn unknown_axis_msg() -> String {
     let mut names: Vec<&str> = STICK.iter().map(|&(k, _)| k).collect();
     names.sort_unstable();
@@ -428,12 +450,14 @@ fn unknown_axis_msg() -> String {
     format!("UNKNOWN AXIS (have [{list}])")
 }
 
+#[cfg(unix)]
 fn secs_dur(s: f64) -> Duration {
     Duration::from_secs_f64(s.max(0.0))
 }
 
 /// Execute one FIFO line. Reply strings are the Python's, byte for byte (the button token is
 /// echoed in its original case; the lookup is case-insensitive). Returns `Ok(true)` on `quit`.
+#[cfg(unix)]
 pub fn handle_line(pad: &VirtualPad, line: &str, out: &mut dyn Write) -> io::Result<bool> {
     match parse_line(line) {
         Parsed::Empty => {}
@@ -477,6 +501,7 @@ pub fn handle_line(pad: &VirtualPad, line: &str, out: &mut dyn Write) -> io::Res
 /// Create the control FIFO and serve commands until `quit`, a signal, or an error. The Python
 /// re-opened the FIFO per EOF (a FIFO read returns EOF each time the last writer closes); here
 /// one non-blocking handle is polled, which has the same semantics and stays interruptible.
+#[cfg(unix)]
 pub fn run_fifo(pad: &VirtualPad, fifo: &Path, out: &mut dyn Write, stop: &AtomicBool) -> io::Result<()> {
     if fifo.exists() {
         std::fs::remove_file(fifo)?;
@@ -642,12 +667,14 @@ pub fn parse_input_devices(text: &str) -> Vec<InputDev> {
     out
 }
 
+#[cfg(unix)]
 fn live_input_devices() -> Vec<InputDev> {
     std::fs::read_to_string("/proc/bus/input/devices")
         .map(|t| parse_input_devices(&t))
         .unwrap_or_default()
 }
 
+#[cfg(unix)]
 fn find_by_name(name: &str) -> Vec<InputDev> {
     live_input_devices().into_iter().filter(|d| d.name == name).collect()
 }
@@ -674,6 +701,7 @@ pub fn expected_abs_bitmap() -> String {
 
 /// Pids of live emulator processes, by the launchers' own predicate (`shadps4` plus a `-p` arg;
 /// `pgrep -x` misses it because the process renames itself `shadPS4:Main`).
+#[cfg(unix)]
 pub fn live_emulators() -> Vec<i32> {
     let mut out = Vec::new();
     let Ok(entries) = std::fs::read_dir("/proc") else {
@@ -697,12 +725,15 @@ pub fn live_emulators() -> Vec<i32> {
 
 // ── the CLI entry points ─────────────────────────────────────────────────────────────────────
 
+#[cfg(unix)]
 static STOP: AtomicBool = AtomicBool::new(false);
 
+#[cfg(unix)]
 extern "C" fn on_signal(_: libc::c_int) {
     STOP.store(true, Ordering::SeqCst);
 }
 
+#[cfg(unix)]
 fn install_signal_handlers() {
     unsafe {
         let mut sa: libc::sigaction = std::mem::zeroed();
@@ -733,6 +764,7 @@ pub fn print_ignore_cli(vendor: &str, product: &str) -> i32 {
     }
 }
 
+#[cfg(unix)]
 pub fn run_cli(fifo: &str, name: &str, vendor: &str, product: &str, version: &str) -> i32 {
     let (v, p, ver) = match parse_ids(vendor, product, version) {
         Ok(t) => t,
@@ -787,6 +819,16 @@ pub fn run_cli(fifo: &str, name: &str, vendor: &str, product: &str, version: &st
     }
 }
 
+#[cfg(not(unix))]
+pub fn run_cli(_fifo: &str, _name: &str, vendor: &str, product: &str, version: &str) -> i32 {
+    if let Err(e) = parse_ids(vendor, product, version) {
+        eprintln!("REFUSED: {e}");
+        return 2;
+    }
+    eprintln!("REFUSED: virtual pad (/dev/uinput) is Linux-only");
+    2
+}
+
 // ── controls ─────────────────────────────────────────────────────────────────────────────────
 //
 // Two tiers. `pure_controls` runs everywhere and is folded into `d1-harness controls`; the
@@ -795,15 +837,18 @@ pub fn run_cli(fifo: &str, name: &str, vendor: &str, product: &str, version: &st
 // (`/proc/bus/input/devices`, the evdev node), never our own bookkeeping.
 
 /// A `Write` that several threads can share; the FIFO end-to-end controls read replies out of it.
+#[cfg(unix)]
 #[derive(Clone, Default)]
 pub struct SharedOut(Arc<Mutex<Vec<u8>>>);
 
+#[cfg(unix)]
 impl SharedOut {
     pub fn text(&self) -> String {
         String::from_utf8_lossy(&self.0.lock().unwrap()).to_string()
     }
 }
 
+#[cfg(unix)]
 impl Write for SharedOut {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         self.0.lock().unwrap().extend_from_slice(buf);
@@ -1160,6 +1205,7 @@ pub fn pure_controls() -> Vec<Control> {
         got_other_self == "0x054c/0x09cc,0x045e/0x028e",
         format!("self=045e:028f => {got_other_self:?}"),
     ));
+    #[cfg(unix)]
     c.push(check(
         "pad: the live /proc/bus/input/devices parses without error",
         // Empty is legal (a headless box); the axis is "does not error", the fixture above is
@@ -1170,12 +1216,18 @@ pub fn pure_controls() -> Vec<Control> {
             live_input_devices().len()
         ),
     ));
+    #[cfg(not(unix))]
+    c.push(skipped(
+        "pad: the live /proc/bus/input/devices parses without error",
+        "Linux-only (/proc/bus/input/devices)",
+    ));
 
     c
 }
 
 // ---- device tier -----------------------------------------------------------------------------
 
+#[cfg(unix)]
 fn uinput_open_error() -> Option<String> {
     let path = CString::new("/dev/uinput").unwrap();
     let fd = unsafe { libc::open(path.as_ptr(), libc::O_WRONLY | libc::O_NONBLOCK) };
@@ -1187,6 +1239,12 @@ fn uinput_open_error() -> Option<String> {
     }
 }
 
+#[cfg(not(unix))]
+fn uinput_open_error() -> Option<String> {
+    Some("virtual pad (/dev/uinput) is Linux-only".to_string())
+}
+
+#[cfg(unix)]
 fn wait_for_dev(name: &str, deadline: Duration) -> Option<InputDev> {
     let start = Instant::now();
     loop {
@@ -1204,6 +1262,7 @@ fn wait_for_dev(name: &str, deadline: Duration) -> Option<InputDev> {
 /// Wait for a device with `name` whose sysfs path is NOT in `existing`. This is how the
 /// side-by-side control stays safe while a production pad with the same hardcoded name is live
 /// in another lane: the live pad is identified by sysfs and never matched, let alone touched.
+#[cfg(unix)]
 fn wait_for_new_dev(
     name: &str,
     existing: &std::collections::BTreeSet<String>,
@@ -1223,10 +1282,12 @@ fn wait_for_new_dev(
     }
 }
 
+#[cfg(unix)]
 fn sysfs_set_for_name(name: &str) -> std::collections::BTreeSet<String> {
     find_by_name(name).into_iter().map(|d| d.sysfs).collect()
 }
 
+#[cfg(unix)]
 fn wait_sysfs_gone(name: &str, sysfs: &str, deadline: Duration) -> bool {
     let start = Instant::now();
     loop {
@@ -1240,6 +1301,7 @@ fn wait_sysfs_gone(name: &str, sysfs: &str, deadline: Duration) -> bool {
     }
 }
 
+#[cfg(unix)]
 fn wait_gone(name: &str, deadline: Duration) -> bool {
     let start = Instant::now();
     loop {
@@ -1253,6 +1315,7 @@ fn wait_gone(name: &str, deadline: Duration) -> bool {
     }
 }
 
+#[cfg(unix)]
 fn event_node(dev: &InputDev) -> Option<PathBuf> {
     dev.handlers
         .iter()
@@ -1262,6 +1325,7 @@ fn event_node(dev: &InputDev) -> Option<PathBuf> {
 
 /// Open the pad's evdev node for reading. udev applies the seat ACL asynchronously
 /// (ID_INPUT_JOYSTICK => uaccess), so EACCES is retried until the deadline.
+#[cfg(unix)]
 fn open_event_readable(path: &Path, deadline: Duration) -> io::Result<std::fs::File> {
     let start = Instant::now();
     loop {
@@ -1275,6 +1339,7 @@ fn open_event_readable(path: &Path, deadline: Duration) -> io::Result<std::fs::F
     }
 }
 
+#[cfg(unix)]
 fn read_events(f: &mut std::fs::File, min: usize, deadline: Duration) -> Vec<(u16, u16, i32)> {
     let start = Instant::now();
     let mut raw: Vec<u8> = Vec::new();
@@ -1300,6 +1365,7 @@ fn read_events(f: &mut std::fs::File, min: usize, deadline: Duration) -> Vec<(u1
     out
 }
 
+#[cfg(unix)]
 fn drain_events(f: &mut std::fs::File) {
     let mut chunk = [0u8; 24 * 32];
     loop {
@@ -1311,6 +1377,7 @@ fn drain_events(f: &mut std::fs::File) {
     }
 }
 
+#[cfg(unix)]
 fn handler_kinds(dev: &InputDev) -> Vec<String> {
     let mut kinds: Vec<String> = dev
         .handlers
@@ -1322,6 +1389,7 @@ fn handler_kinds(dev: &InputDev) -> Vec<String> {
     kinds
 }
 
+#[cfg(unix)]
 fn bit(dev: &InputDev, key: &str) -> String {
     dev.bits
         .iter()
@@ -1330,6 +1398,7 @@ fn bit(dev: &InputDev, key: &str) -> String {
         .unwrap_or_default()
 }
 
+#[cfg(unix)]
 fn device_controls(c: &mut Vec<Control>) {
     let pid = std::process::id();
 
@@ -1661,6 +1730,7 @@ fn side_by_side_ignore(c: &mut Vec<Control>) {
     }
 }
 
+#[cfg(unix)]
 fn side_by_side_device(c: &mut Vec<Control>) {
     const NAME: &str = "pad-dev: kernel-visible identity matches the Python pad field for field \
                         (side by side)";
@@ -1791,10 +1861,13 @@ pub fn controls(require_device: bool) -> Vec<Control> {
             "pad-dev: device controls (identity, two-pad distinctness, FIFO end to end)",
             format!("/dev/uinput not accessible: {e} - every pad-dev control is UNEXECUTED"),
         )),
+        #[cfg(unix)]
         None => {
             device_controls(&mut c);
             side_by_side_device(&mut c);
         }
+        #[cfg(not(unix))]
+        None => {}
     }
     if require_device {
         for ctl in &mut c {

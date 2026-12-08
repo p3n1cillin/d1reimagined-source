@@ -891,9 +891,13 @@ pub fn run() -> Vec<Control> {
         "the refusals above are selective, not blanket",
     ));
 
+    #[cfg(unix)]
+    let sig = libc::SIGTERM;
+    #[cfg(not(unix))]
+    let sig = 15;
     let signalled = procs::execute(
         &[Action::Skip { role: "x".into(), pid: 100, reason: Skip::Exited }],
-        libc::SIGTERM,
+        sig,
     );
     c.push(check(
         "shutdown: execute() signals only what plan() cleared - a Skip sends nothing",
@@ -902,14 +906,22 @@ pub fn run() -> Vec<Control> {
     ));
 
     // ---- /proc reader, against the one process we independently know -------------------
-    let real = procs::RealProcs;
-    let me = std::process::id() as i32;
-    c.push(check(
+    #[cfg(unix)]
+    {
+        let real = procs::RealProcs;
+        let me = std::process::id() as i32;
+        c.push(check(
+            "the /proc reader resolves OUR OWN process and refuses a pid that cannot exist",
+            real.starttime(me).is_some()
+                && real.starttime(me) == real.starttime(me)
+                && real.starttime(i32::MAX).is_none(),
+            format!("pid {me} starttime {:?}", real.starttime(me)),
+        ));
+    }
+    #[cfg(not(unix))]
+    c.push(skipped(
         "the /proc reader resolves OUR OWN process and refuses a pid that cannot exist",
-        real.starttime(me).is_some()
-            && real.starttime(me) == real.starttime(me)
-            && real.starttime(i32::MAX).is_none(),
-        format!("pid {me} starttime {:?}", real.starttime(me)),
+        "Linux-only (/proc)",
     ));
 
     let sys = preflight::Real;
