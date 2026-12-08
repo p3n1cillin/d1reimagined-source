@@ -10,7 +10,9 @@
     bin/shadPS4/shadPS4.exe (+ the fork build's runtime files, never user/ or config.json)
     bin/servers/{d1-responder,d1-activity-host,shadnet-server,d1-oracle,d1-pkg,d1-relay}.exe
     bin/pwsh/ (the official portable PowerShell 7 zip, pinned below; its LICENSE.txt and ThirdPartyNotices.txt stay)
-    RELEASE.txt, SHA256SUMS.txt
+    RELEASE.txt, SHA256SUMS.txt (hashes of the bundled files)
+  Publish the ZIP and the separate SHA256SUMS.txt beside it. This second file contains the ZIP's hash for the
+  launcher's updater. Use a separate -Out directory for each release. A test pin uses SHA256SUMS-TESTPIN.txt.
   -PwshZip must be the official PowerShell-<version>-win-x64.zip: its SHA-256 is pinned in this script and any other
   file is refused. The pinned zip is exempt from the name, folder and size rules; everything else is not.
   It builds nothing, never touches the network and never uploads. It refuses a dirty tracked tree, a missing
@@ -118,6 +120,7 @@ $bad = @(Get-Forbidden (@($repoEntries) + @($emuExtra)))
 if ($bad) { Fail "refusing: forbidden content would be published:`n  $($bad -join "`n  ")" }
 
 $zipName = "D1Reimagined-tester-$Version$(if ($IsTestPin) { '-TESTPIN' }).zip"
+$zipSumsName = if ($IsTestPin) { 'SHA256SUMS-TESTPIN.txt' } else { 'SHA256SUMS.txt' }
 if ($DryRun) {
     Remove-PwshWork
     Write-Host "Dry run: $zipName from $($sha.Substring(0, 12)) (nothing written)"
@@ -126,6 +129,7 @@ if ($DryRun) {
     foreach ($x in $emuExtra) { Write-Host "  $($x.Path)" }
     Write-Host "  bin/pwsh/  <-  PowerShell $($Pwsh.Version) ($($pwshEntries.Count) entries, hash verified)"
     Write-Host '  RELEASE.txt'; Write-Host '  SHA256SUMS.txt'
+    Write-Host "  beside the ZIP: $zipSumsName"
     return
 }
 
@@ -133,6 +137,8 @@ New-Item -ItemType Directory -Force -Path $Out | Out-Null
 $Out = (Resolve-Path -LiteralPath $Out).Path
 $stage = Join-Path $Out ".stage-$([guid]::NewGuid().ToString('N'))"
 $tmpZip = Join-Path $Out ".snapshot-$([guid]::NewGuid().ToString('N')).zip"
+$archiveTemp = "$stage.zip"
+$zipSumsTemp = "$stage.sha256"
 try {
     Invoke-Git archive --format=zip -o $tmpZip $Commit | Out-Null
     Expand-Archive -LiteralPath $tmpZip -DestinationPath $stage
@@ -190,15 +196,21 @@ try {
     [IO.File]::WriteAllText((Join-Path $stage 'SHA256SUMS.txt'), ($sums -join "`n") + "`n", $utf8)
 
     $zip = Join-Path $Out $zipName
-    if (Test-Path -LiteralPath $zip) { Remove-Item -LiteralPath $zip -Force }
+    $zipSums = Join-Path $Out $zipSumsName
     Add-Type -AssemblyName System.IO.Compression.FileSystem
-    [IO.Compression.ZipFile]::CreateFromDirectory($stage, $zip, [IO.Compression.CompressionLevel]::Optimal, $false)
-    $zipSha = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+    [IO.Compression.ZipFile]::CreateFromDirectory($stage, $archiveTemp, [IO.Compression.CompressionLevel]::Optimal, $false)
+    $zipSha = (Get-FileHash -LiteralPath $archiveTemp -Algorithm SHA256).Hash.ToLowerInvariant()
+    [IO.File]::WriteAllText($zipSumsTemp, "$zipSha  $zipName`n", $utf8)
+    [IO.File]::Move($archiveTemp, $zip, $true)
+    [IO.File]::Move($zipSumsTemp, $zipSums, $true)
     Write-Host $zip
+    Write-Host $zipSums
     Write-Host "sha256 $zipSha"
 }
 finally {
     Remove-PwshWork
     if (Test-Path -LiteralPath $stage) { Remove-Item -LiteralPath $stage -Recurse -Force }
     if (Test-Path -LiteralPath $tmpZip) { Remove-Item -LiteralPath $tmpZip -Force }
+    if (Test-Path -LiteralPath $archiveTemp) { Remove-Item -LiteralPath $archiveTemp -Force }
+    if (Test-Path -LiteralPath $zipSumsTemp) { Remove-Item -LiteralPath $zipSumsTemp -Force }
 }
