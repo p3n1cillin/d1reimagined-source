@@ -915,17 +915,7 @@ async fn session_switch_restarts_the_set_in_the_same_slot() {
     });
     let log = std::env::temp_dir().join(format!("d1relay-hooklog-{}.txt", std::process::id()));
     let _ = std::fs::remove_file(&log);
-    let (launch, stop) = if cfg!(windows) {
-        (
-            format!("echo start-%D1R_SESSION%-%D1R_SLOT% >>\"{}\"", log.display()),
-            format!("echo stop-%D1R_SESSION% >>\"{}\"", log.display()),
-        )
-    } else {
-        (
-            format!("echo start-$D1R_SESSION-$D1R_SLOT >> '{}'", log.display()),
-            format!("echo stop-$D1R_SESSION >> '{}'", log.display()),
-        )
-    };
+    let (launch, stop) = hook_cmds(&log);
     let mgr = Manager::new(SetConfig {
         max_sets: 2,
         launch_cmd: Some(launch),
@@ -1002,9 +992,16 @@ async fn session_switch_restarts_the_set_in_the_same_slot() {
 
 fn hook_cmds(log: &std::path::Path) -> (String, String) {
     if cfg!(windows) {
+        // Retry briefly on Windows when concurrent stop/start hooks or the reader briefly lock `log`.
         (
-            format!("echo start-%D1R_SESSION%-%D1R_SLOT% >>\"{}\"", log.display()),
-            format!("echo stop-%D1R_SESSION% >>\"{}\"", log.display()),
+            format!(
+                "for /L %i in (1,1,20) do @(echo start-%D1R_SESSION%-%D1R_SLOT% >>\"{0}\" 2>nul && exit /b 0 || ping -n 1 127.0.0.1 >nul)",
+                log.display()
+            ),
+            format!(
+                "for /L %i in (1,1,20) do @(echo stop-%D1R_SESSION% >>\"{0}\" 2>nul && exit /b 0 || ping -n 1 127.0.0.1 >nul)",
+                log.display()
+            ),
         )
     } else {
         (
