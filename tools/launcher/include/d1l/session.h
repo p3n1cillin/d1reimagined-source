@@ -72,6 +72,9 @@ struct SnapshotProc {
 std::vector<TrackedProc> growSessionProcesses(std::vector<TrackedProc>& known, const std::vector<SnapshotProc>& snapshot,
                                               unsigned long launcherId, unsigned long long sessionStart);
 
+// Give the start scripts a bounded chance to record the emulator's exit and any refusal.
+bool awaitingBootReport(bool scriptRunning, bool bootRunning, unsigned long long elapsedMs);
+
 // The text of the "game did not start" dialog. A refusal of the contained boot comes first: the lines of
 // boot-refused.txt (`refused`), else the last lines of boot.err (`bootErr`); then, in tester mode, the Setup
 // guidance; then the start log's tail (`logTail`) and the log's path.
