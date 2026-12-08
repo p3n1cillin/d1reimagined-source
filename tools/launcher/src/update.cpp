@@ -295,6 +295,7 @@ bool checkRelPath(std::string_view rel, std::string& norm, std::string& why) {
 }
 
 bool checkArchiveListing(std::string_view listing, std::string& why) {
+    std::set<std::string> seen;
     std::size_t pos = 0;
     while (pos < listing.size()) {
         std::size_t eol = listing.find('\n', pos);
@@ -306,6 +307,10 @@ bool checkArchiveListing(std::string_view listing, std::string& why) {
         if (line.empty() || line == ".") continue;
         std::string norm;
         if (!checkRelPath(line, norm, why)) return false;
+        if (!seen.insert(lowerAscii(norm)).second) {
+            why = "two entries with the same name: " + norm;
+            return false;
+        }
     }
     return true;
 }
