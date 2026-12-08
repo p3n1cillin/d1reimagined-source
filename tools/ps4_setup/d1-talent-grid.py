@@ -3,7 +3,8 @@
 its abilities: the default active nodes, the five ability rows with their option hashes, and the perk
 indices. Served characters with these left empty have no sprint, grenade or melee (issue #134).
 
-    d1-talent-grid.py GRID [--json]          e.g. 132 (Striker); 130-135 and 888-890 are the subclasses
+    d1-talent-grid.py GRID [--json] [--active I,J,...]   e.g. 132 (Striker); 130-135 and 888-890 are the subclasses
+    d1-talent-grid.py GRID --sets                         each node's exclusive set
 
 The grid table is content tag 0x80A5E227: 24-byte rows after its header, the definition tag at row
 +0x10. A definition holds its node count at +0x10 and, at +0x18, a self-relative offset to the nodes
@@ -99,9 +100,35 @@ def default_active(nodes):
     return active
 
 
-def abilities(grid):
+def parse_active(text):
+    """Parse comma-separated active node indices from `--active`. Rejects empty or non-integer tokens."""
+    if text is None or not text.strip():
+        raise ValueError('--active requires at least one node index')
+    indices = []
+    for raw in text.split(','):
+        tok = raw.strip()
+        if not tok:
+            raise ValueError(f'empty entry in --active: {text!r}')
+        try:
+            indices.append(int(tok))
+        except ValueError as exc:
+            raise ValueError(f'invalid --active node index: {tok!r}') from exc
+    return indices
+
+
+def abilities(grid, active=None):
+    """The rows, options and perks of the ACTIVE nodes: the grid's defaults unless `active` names
+    them (a subclass whose player picked other nodes)."""
     tag, d, nodes = read_grid(grid)
-    active = default_active(nodes)
+    if active is None:
+        active = default_active(nodes)
+    else:
+        checked = []
+        for i in active:
+            if not (0 <= i < len(nodes)):
+                raise ValueError(f'active node index {i} out of range for grid {grid} (0..{len(nodes) - 1})')
+            checked.append(i)
+        active = checked
     rows, options, perks = {}, [], []
     for i in active:
         n = nodes[i]
@@ -128,8 +155,24 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
     ap.add_argument('grid', type=int)
     ap.add_argument('--json', action='store_true')
+    ap.add_argument('--active', help='comma-separated active node indices (default: the grid defaults)')
+    ap.add_argument('--sets', action='store_true', help='print the exclusive set of each node (JSON)')
     a = ap.parse_args()
-    r = abilities(a.grid)
+    if a.sets:
+        _, _, nodes = read_grid(a.grid)
+        print(json.dumps({'grid': a.grid, 'sets': [n['set'] for n in nodes], 'no_set': NO_SET}))
+        return 0
+    if a.active is not None:
+        try:
+            active = parse_active(a.active)
+        except ValueError as e:
+            ap.error(str(e))
+    else:
+        active = None
+    try:
+        r = abilities(a.grid, active)
+    except ValueError as e:
+        ap.error(str(e))
     if a.json:
         print(json.dumps(r, indent=1))
         return 0
