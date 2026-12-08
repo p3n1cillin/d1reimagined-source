@@ -138,6 +138,19 @@ int main() {
         a = parseRelayAnswer(200, "{\"relay_url\":\"" + kUrl + "\",\"extra\":[1,2,{\"a\":null}]}", "");
         EXPECT(a.result == RelayResult::Ok);
         EXPECT(relayDialog(a).text.empty());
+        EXPECT(a.tester.empty());  // no "tester" in the answer: still Ok
+        // the tester id: kept when valid, empty when not; a bad or missing one never changes the start
+        a = parseRelayAnswer(200, "{\"relay_url\":\"" + kUrl + "\",\"tester\":\"t0abc1234\"}", "");
+        EXPECT(a.result == RelayResult::Ok && a.url == kUrl && a.tester == "t0abc1234");
+        for (const std::string& bad : {std::string("\"\""), std::string("\"T0ABC1234\""), std::string("\"t0abc123\""), std::string("\"t0abc12345\""), std::string("\"t0abc 234\""),
+                                       std::string("\"d1t_secretkey\""), std::string("5"), std::string("null"), std::string("[\"t0abc1234\"]"), std::string("\"t0abc123\u00e9\"")}) {
+            a = parseRelayAnswer(200, "{\"relay_url\":\"" + kUrl + "\",\"tester\":" + bad + "}", "");
+            EXPECT(a.result == RelayResult::Ok && a.url == kUrl && a.tester.empty());
+        }
+        // no usable address: the id is not kept either, and the other statuses carry none
+        a = parseRelayAnswer(200, "{\"tester\":\"t0abc1234\"}", "");
+        EXPECT(a.result == RelayResult::Unknown && a.tester.empty());
+        for (const int st : {401, 403, 429, 503, 500}) EXPECT(parseRelayAnswer(st, "{\"tester\":\"t0abc1234\"}", "").tester.empty());
         EXPECT(parseRelayAnswer(0, "", "").result == RelayResult::Unreachable);
         EXPECT(relayDialog(parseRelayAnswer(0, "", "")).text == "Can't reach d1reimagined.com. Check your internet connection and try again.");
         // 200 that is not usable.

@@ -23,6 +23,7 @@
 #include "d1l/json.h"
 #include "d1l/report.h"
 #include "d1l/session.h"
+#include "d1l/tester_id.h"
 #include "d1l/diag.h"
 #include "d1l/upload.h"
 #include "event_log.h"
@@ -143,6 +144,7 @@ std::string stampLocal() {
 }
 
 std::string relaySession;  // set by setRelaySession (the UI thread)
+std::string testerId;      // set by setTesterId (the UI thread)
 
 // --- WinHTTP -----------------------------------------------------------------------------------------------------------------
 
@@ -467,6 +469,7 @@ const char* const kPrivacy =
 }  // namespace
 
 void setRelaySession(const std::string& id) { relaySession = id; }
+void setTesterId(const std::string& id) { testerId = id; }
 
 void startQuietRetry(HWND notify) {
     if (retryRunning.exchange(true)) return;
@@ -544,6 +547,8 @@ void open(const Inputs& in, const char* kind) {
     }
     if (relay.empty()) relay = relaySession;
     if (!relay.empty()) s.meta.relaySession = d1l::truncateChars(relay, 200);
+    // tester: the id of the latest hosted start (a This PC start clears it). Not sent for a run folder that is the previous start's.
+    if (!fromPrevious && d1l::testerIdOk(testerId)) s.meta.tester = testerId;
     if (s.meta.installId.empty()) s.installProblem = "Destiny could not make or keep its install id, so a report cannot be sent.";
     d1_events::write(L"dialog opened: send a report (" + widen(s.kind) + L"), gathering the files");
 }
@@ -628,6 +633,10 @@ bool draw(ImVec2 size) {
         ry += S(ds::compact) + S(16);
         ry += drawParagraph(dl, fonts.inter400, ds::caption, ImVec2(rx, ry), colour::muted, kIncluded, rw, Align::Left, 1.45f) + S(8);
         ry += drawParagraph(dl, fonts.inter400, ds::caption, ImVec2(rx, ry), colour::muted, kPrivacy, rw, Align::Left, 1.45f);
+        if (const std::string line = d1l::testerIdLine(s.meta.tester); !line.empty()) {  // what goes out with the report: shown, not hidden
+            ry += S(8);
+            ry += drawParagraph(dl, fonts.inter400, ds::caption, ImVec2(rx, ry), colour::muted, line.c_str(), rw, Align::Left, 1.45f);
+        }
         if (!s.problem.empty()) {
             drawParagraph(dl, fonts.inter500, ds::bodySm, ImVec2(rx, ry + S(10)), colour::warnText, s.problem.c_str(), rw, Align::Left, 1.45f);
         }
