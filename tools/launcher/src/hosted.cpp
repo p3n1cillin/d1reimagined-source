@@ -165,6 +165,12 @@ Servers serversFor(std::string_view knobValue, bool testerMode) {
 
 const char* serversKnobValue(Servers s) { return s == Servers::Hosted ? "hosted" : "local"; }
 
+std::string setServersKnob(std::string_view envText, Servers mode) {
+    auto knobs = parseKnobs(envText);
+    knobs[kKnobServers] = serversKnobValue(mode);
+    return writeKnobs(knobs);
+}
+
 // --- the key ---------------------------------------------------------------------------------------------------------------
 
 KeyParse parseTesterKey(std::string_view pasted) {
