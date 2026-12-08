@@ -161,16 +161,22 @@ class Static(unittest.TestCase):
 
     def test_the_emulator_is_started_exactly_as_before_and_the_handle_is_kept_apart(self):
         text = BOOT.read_text(encoding='utf-8').replace('\r\n', '\n')
-        start = text[text.index('$emu = Start-Process'):text.index('} catch { $emuStartError')]
+        start = text[text.index('$emuPsi = [Diagnostics.ProcessStartInfo]::new($exe)'):text.index('} catch { $emuStartError')]
         self.assertNotIn('Redirect', start)
-        self.assertNotIn('-WindowStyle', start)
-        self.assertNotIn('-NoNewWindow', start)
+        self.assertNotIn('CreateNoWindow', start)
+        self.assertNotIn('WindowStyle', start)
         self.assertNotIn('emulator.err', text)
-        self.assertIn('-WorkingDirectory (Split-Path $exe) -PassThru `', start)
+        self.assertIn('$emuPsi.WorkingDirectory = Split-Path $exe', start)
+        self.assertIn('$emuPsi.UseShellExecute = $false', start)
+        self.assertIn('$emu = [Diagnostics.Process]::Start($emuPsi)', start)
         # the handle is kept after the start, in a try of its own: a failure there is not a failed start
         self.assertIn('if ($emu) { try { $null = $emu.Handle } catch { } }', text)
         self.assertLess(text.index('} catch { $emuStartError'), text.index('try { $null = $emu.Handle }'))
-        self.assertIn("@('-p', \"`\"$((Get-Item -LiteralPath $ClientPatch).FullName)`\"\") } else { @('-i') }) + @('-g', \"`\"$launch`\"\")", start)
+        self.assertIn("$emuPsi.ArgumentList.Add('-p')", start)
+        self.assertIn("$emuPsi.ArgumentList.Add((Get-Item -LiteralPath $ClientPatch).FullName)", start)
+        self.assertIn("$emuPsi.ArgumentList.Add('-i')", start)
+        self.assertIn("$emuPsi.ArgumentList.Add('-g')", start)
+        self.assertIn("$emuPsi.ArgumentList.Add($launch)", start)
 
     def test_no_new_required_parameter(self):
         text = BOOT.read_text(encoding='utf-8')
