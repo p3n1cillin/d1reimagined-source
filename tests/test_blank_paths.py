@@ -93,6 +93,7 @@ class ChildArgumentsAreQuoted(unittest.TestCase):
         text = SESSION.read_text(encoding='utf-8')
         self.assertIn('ConvertTo-D1ProcessArg $_', text)
         self.assertNotIn('no 8.3 short name', text)
+        self.assertNotIn('still has a blank', text)
 
     def test_contained_boot(self):
         # The responder's certificate paths are under the run folder, which can have a blank; the relay's words share the helper.
