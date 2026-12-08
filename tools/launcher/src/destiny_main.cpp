@@ -39,11 +39,18 @@
 
 #include <filesystem>
 #include <memory>
+#include <mutex>
 
+#include "d1l/diag.h"
 #include "d1l/file_guard.h"
 #include "d1l/session.h"
+#include "d1l/session_track.h"
+#include "bug_report.h"
+#include "event_log.h"
+#include "d1l/hosted.h"
 #include "destiny_settings.h"
 #include "home_ui.h"
+#include "hosted_win.h"
 #include "report_upload.h"
 #include "resource.h"
 #include "setup_wizard.h"
@@ -53,6 +60,10 @@
 #include "ui_gfx.h"
 #include "win_util.h"
 
+#ifndef D1L_VERSION
+#define D1L_VERSION "unknown"
+#endif
+
 namespace {
 
 constexpr wchar_t kClass[] = L"D1ReimaginedDestinyLauncher";
@@ -60,8 +71,10 @@ constexpr wchar_t kTitle[] = L"Destiny";
 constexpr int kIdOrbit = 101, kIdMission = 102, kIdTower = 105;  // WM_COMMAND ids of the --orbit / --mission1 / --tower starts
 constexpr UINT_PTR kTimer = 1;
 constexpr UINT kMsgChecked = WM_APP + 1;  // the file check finished
+constexpr UINT kMsgRelay = WM_APP + 2;    // the request for the servers' address finished (wParam: which request)
 
-enum class Phase { Choose, Checking, Starting, Playing };
+// Waiting: the servers said "full" (exit 75) or "new key" (exit 76): a countdown, then the script is started again.
+enum class Phase { Choose, Checking, Starting, Playing, Waiting };
 
 struct App {
     std::wstring root;      // the repository (the folder above tools\launcher)
@@ -72,6 +85,17 @@ struct App {
     Phase phase = Phase::Choose;
     d1l::Session session = d1l::Session::Orbit;
     ULONGLONG startedAt = 0;
+    ULONGLONG startedFileTime = 0;                     // FILETIME of this start: an emulator outside the job must be newer
+    std::vector<std::pair<DWORD, ULONGLONG>> adopted;  // shadPS4 processes outside the job taken as the session's (id, creation time)
+    // Every process started by this session's script, found by parentage, held by handle: includes the ones Windows took out of the
+    // job (a Store PowerShell's children). Ended by their handles when the session ends.
+    std::unique_ptr<d1l::SessionTracker> tracker;
+    DWORD scriptId = 0;
+    // The timeline (event_log.h): every process of the session with its exit code, and what has been written once already.
+    d1_events::ProcessWatch watch;
+    DWORD emulatorId = 0;           // the emulator last seen in this session
+    bool scriptEndLogged = false;
+    std::string runFolderLogged;    // the run folder the start log named, once written to the timeline
     bool gameSeen = false;
     int exitCode = 0;
     std::atomic<bool> checking{false};
@@ -94,7 +118,23 @@ struct App {
     bool closeAsked = false;
     bool gfxReported = false;  // the "lost the graphics device" box was shown
     bool crashOffered = false; // the failed-start dialog on screen offers "Send a crash report"
+    bool saveReportAsked = false;  // "Save bug report" on the Starting screen was pressed: written after the frame
     bool openCrashReport = false;  // that button was pressed: open the dialog after the frame
+    // The hosted servers. The address lives in memory only: never shown, logged, stored, put in a report or in this process' environment.
+    bool hosted = false;           // this start plays on the hosted servers
+    std::string relayUrl;          // the address of this Play, kept for the 75 and 76 retries
+    std::string testerId;          // the tester id of this Play's relay answer ("" when none); not cleared with the address, a report after the session needs it
+    bool localChecked = false;     // the checks that need no address are done (the hosted start asks for the address after them)
+    bool relayStage = false;      // Checking: the address is being asked for (Cancel goes back to Home)
+    std::atomic<unsigned> relayGen{0};  // which address request counts; a cancelled one is ignored when it ends
+    std::mutex relayLock;
+    d1l::RelayAnswer relayAnswer;  // the answer of request relayAnswerGen (relayLock)
+    unsigned relayAnswerGen = 0;
+    bool keyDialog = false;        // the dialog on screen has "Enter key" as button 2
+    bool openKeyBox = false;       // that button was pressed: open Setup at the key box after the frame
+    d1l::RetryKind retryKind = d1l::RetryKind::None;
+    int retriesFull = 0, retriesKey = 0, waitSeconds = 0;
+    ULONGLONG waitStart = 0;
 } app;
 
 constexpr wchar_t kChoosePrompt[] = L"Choose where to start";
@@ -240,32 +280,35 @@ void setStatus(const std::wstring& line, const std::wstring& detail = L"") {
     invalidate();
 }
 void showChoice(bool) { invalidate(); }  // the phase picks the screen
-void fail(const std::wstring& text, bool offerReport = false) {
+// `id` names the text in the timeline (never the text itself: it may hold log lines).
+void fail(const std::wstring& text, bool offerReport = false, const char* id = "start-failed", const char* title = "Destiny could not start") {
+    d1_events::write(L"dialog shown: " + widen(title) + L", text id " + widen(id) + (offerReport ? L", offers a crash report" : L""));
     app.crashOffered = offerReport;
+    app.keyDialog = false;
     std::vector<d1ui::ModalButton> buttons;
     if (offerReport) buttons.push_back({"Send a crash report…", 2, false});  // opens the dialog: nothing is sent before Send there
     buttons.push_back({"OK", 1, true});
-    d1ui::modalShow("Destiny could not start", narrow(text), buttons, d1ui::ModalKind::Problem, true);
+    d1ui::modalShow(title, narrow(text), buttons, d1ui::ModalKind::Problem, true);
     invalidate();
 }
 
-// A line in %LOCALAPPDATA%\d1reimagined\destiny-launcher-events.log (kept across sessions, unlike the start log).
-void logEvent(const std::wstring& line) {
-    std::wstring base = d1lw::envVar(L"LOCALAPPDATA");
-    if (base.empty()) base = d1lw::envVar(L"TEMP");
-    d1lw::makeDirs(base + L"\\d1reimagined");
-    HANDLE f = CreateFileW((base + L"\\d1reimagined\\destiny-launcher-events.log").c_str(), FILE_APPEND_DATA,
-                           FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (f == INVALID_HANDLE_VALUE) return;
-    SYSTEMTIME t;
-    GetLocalTime(&t);
-    wchar_t stamp[40];
-    swprintf(stamp, std::size(stamp), L"%04d-%02d-%02d %02d:%02d:%02d ", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
-    const std::string bytes = narrow(stamp + line + L"\r\n");
-    DWORD put = 0;
-    WriteFile(f, bytes.data(), static_cast<DWORD>(bytes.size()), &put, nullptr);
-    CloseHandle(f);
+// A line in %LOCALAPPDATA%\d1reimagined\destiny-launcher-events.log: the launcher's timeline, kept across sessions (unlike the start log),
+// one line per event with UTC milliseconds, rotated at 1 MB (event_log.h). The tester key and the server address are hidden in it.
+void logEvent(const std::wstring& line) { d1_events::write(line); }
+
+const wchar_t* phaseName(Phase p) {
+    switch (p) {
+    case Phase::Choose: return L"home";
+    case Phase::Checking: return L"checking";
+    case Phase::Starting: return L"starting";
+    case Phase::Playing: return L"playing";
+    case Phase::Waiting: return L"waiting";
+    }
+    return L"unknown";
 }
+
+// What the report's summary says of the last outcome (see d1l::SessionFacts).
+void setOutcome(const std::wstring& text) { d1_report::sessionFacts().lastOutcome = narrow(text); }
 
 // Puts the emulator's files back to their original bytes (checked by length and hash) after a session changed them.
 void restoreFiles() {
@@ -281,7 +324,119 @@ void restoreFiles() {
     }
 }
 
+struct ProcInfo {
+    std::wstring path;
+    ULONGLONG created = 0;  // FILETIME
+};
+// The full image path and the creation time of a process, from an open handle.
+bool queryProcess(HANDLE h, ProcInfo& out) {
+    std::wstring buf(32768, L'\0');
+    DWORD n = static_cast<DWORD>(buf.size());
+    if (!QueryFullProcessImageNameW(h, 0, buf.data(), &n)) return false;
+    buf.resize(n);
+    FILETIME c{}, e{}, k{}, u{};
+    if (!GetProcessTimes(h, &c, &e, &k, &u)) return false;
+    out.path = buf;
+    out.created = (static_cast<ULONGLONG>(c.dwHighDateTime) << 32) | c.dwLowDateTime;
+    return true;
+}
+
+std::wstring emulatorExe() { return app.emulatorDir.empty() ? std::wstring() : app.emulatorDir + L"\\shadPS4.exe"; }
+
+// A shadPS4.exe outside the session's job that is this session's emulator by path and start time (d1l::isSessionEmulator). The
+// process is adopted (kept with its creation time) so that stopEverything can stop exactly it.
+bool adoptOutsideJob(DWORD pid) {
+    HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    ProcInfo info;
+    const bool ok = h && queryProcess(h, info) && d1l::isSessionEmulator(false, info.path, emulatorExe(), info.created, app.startedFileTime);
+    if (h) CloseHandle(h);
+    // An id already adopted counts only while it is still the same process (same creation time): a reused id is dropped.
+    for (auto it = app.adopted.begin(); it != app.adopted.end(); ++it) {
+        if (it->first != pid) continue;
+        if (ok && it->second == info.created) return true;
+        app.adopted.erase(it);
+        break;
+    }
+    if (!ok) return false;
+    app.adopted.push_back({pid, info.created});
+    logEvent(L"the emulator (process " + std::to_wstring(pid) + L") was not in the session's job; recognised by its path and start time");
+    return true;
+}
+
+// Ends the adopted emulators: each is opened again and its path and creation time re-checked on that handle before it is ended.
+void stopAdopted() {
+    for (const auto& a : app.adopted) {
+        HANDLE h = OpenProcess(PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, a.first);
+        if (!h) {
+            // ERROR_INVALID_PARAMETER: the process is gone (nothing to stop). Anything else: it may still run.
+            const DWORD e = GetLastError();
+            if (e != ERROR_INVALID_PARAMETER) {
+                logEvent(L"the emulator (process " + std::to_wstring(a.first) + L") could not be stopped (Windows error " + std::to_wstring(e) +
+                         L"); the settings files may be overwritten when it closes");
+            }
+            continue;
+        }
+        ProcInfo info;
+        if (queryProcess(h, info) && info.created == a.second &&
+            d1l::isSessionEmulator(false, info.path, emulatorExe(), info.created, app.startedFileTime)) {
+            TerminateProcess(h, 1);
+            WaitForSingleObject(h, 30000);  // it rewrites config.json as it ends: before the files are put back
+        }
+        CloseHandle(h);
+    }
+    app.adopted.clear();
+}
+
+// Seeds the tracker with the script and every job member, then adds every process they (or an exited one of them) started.
+void trackSession() {
+    if (!app.tracker) return;
+    app.tracker->seed(app.scriptId);
+    for (const DWORD id : jobProcessIds()) app.tracker->seed(id);
+    app.tracker->grow();
+    // The timeline learns each process once (its own handle, so its exit code can be read after the tracker lets go).
+    for (const d1l::TrackedProcess& p : app.tracker->all()) {
+        if (!app.watch.knows(p.id)) app.watch.note(p.id, p.parentId, p.name, p.handle);
+    }
+}
+
+std::wstring processList(const std::vector<d1l::TrackedProcess>& list) {
+    std::wstring text;
+    for (const auto& p : list) text += (text.empty() ? L"" : L", ") + p.name + L" (" + std::to_wstring(p.id) + L")";
+    return text;
+}
+
+// Ends the tracked processes that are outside the job, by their handles: servers and helpers first, then the emulator (it rewrites
+// config.json as it ends, so it gets its long wait). One event-log line says which they were.
+void stopOutsideJob() {
+    if (!app.tracker) return;
+    app.tracker->grow();
+    const auto isEmulator = [](const d1l::TrackedProcess& p) {
+        ProcInfo info;
+        return queryProcess(p.handle, info) && d1l::isSessionEmulator(false, info.path, emulatorExe(), info.created, app.startedFileTime);
+    };
+    std::vector<d1l::TrackedProcess> stopped, still;
+    app.tracker->stopOutside(app.job, isEmulator, 10000, stopped, still);
+    app.tracker->stopOutside(app.job, {}, 30000, stopped, still);  // what is left: the emulator
+    still.erase(std::remove_if(still.begin(), still.end(), [](const d1l::TrackedProcess& p) { return !d1l::SessionTracker::running(p); }), still.end());
+    if (!stopped.empty()) {
+        logEvent(std::to_wstring(stopped.size()) + L" process(es) of this session were outside the job and were stopped: " + processList(stopped));
+    }
+    if (!still.empty()) logEvent(L"could not be stopped: " + processList(still));
+}
+
 void stopEverything() {
+    trackSession();
+    app.watch.poll(false);
+    // What is still running when the session is stopped (nothing: no line, so a second stop writes nothing).
+    {
+        std::wstring running;
+        if (app.tracker) {
+            for (const d1l::TrackedProcess& p : app.tracker->all()) {
+                if (d1l::SessionTracker::running(p)) running += (running.empty() ? L"" : L", ") + p.name + L" (" + std::to_wstring(p.id) + L")";
+            }
+        }
+        if (!running.empty()) logEvent(L"stopping the session; still running: " + running);
+    }
     if (app.job) {
         TerminateJobObject(app.job, 1);
         // The emulator rewrites config.json as it ends: wait until every process is gone (10 s, then up to 20 s
@@ -294,9 +449,13 @@ void stopEverything() {
             }
             Sleep(50);
         }
+        stopOutsideJob();  // a child started while the job ended is found by its parent's handle
         CloseHandle(app.job);
         app.job = nullptr;
     }
+    stopAdopted();
+    app.watch.poll(true);  // the end, and exit code, of everything that was just stopped
+    app.tracker.reset();  // closes the held handles; only now may an id be reused
     if (app.process) {
         CloseHandle(app.process);
         app.process = nullptr;
@@ -312,10 +471,12 @@ const wchar_t* describe(d1l::Session s) {
     }
 }
 
-// Everything that can be checked before anything is started. Empty = ready. Runs on a worker thread:
-// it starts PowerShell a few times (the lab's own path resolver, then the session's -DryRun, which
-// checks every input the scripts need).
-std::wstring preflight(d1l::Session s, std::wstring root, std::wstring pwsh) {
+// Script or relay output that a window shows: the secrets (the tester key, the relay address) hidden as in a bug report.
+std::string shown(const std::string& text) { return d1l::hideSecretsIn(text, d1_hosted::secretsForRedaction()); }
+
+// The checks that need no relay address: PowerShell, running leftovers, the folders, the emulator, the setup's own checks. Empty = ready.
+// Runs on a worker thread, before the address is asked for (so a broken game folder spends no request).
+std::wstring localChecks(std::wstring root, std::wstring pwsh) {
     // In tester mode a failure of the setup (not "already running") opens the setup window instead of an error dialog.
     app.setupNeeded = false;
     const bool tester = d1l_wizard::testerMode();
@@ -327,7 +488,7 @@ std::wstring preflight(d1l::Session s, std::wstring root, std::wstring pwsh) {
         return needsSetup(L"PowerShell 7 (pwsh.exe) was not found.\n\nInstall it (https://aka.ms/powershell) and start Destiny again.");
     }
     const auto all = allProcesses();
-    if (anyNamed(all, {L"shadPS4.exe", L"d1-responder.exe", L"shadnet-server.exe", L"d1-activity-host.exe"})) {
+    if (anyNamed(all, {L"shadPS4.exe", L"d1-responder.exe", L"shadnet-server.exe", L"d1-activity-host.exe", L"d1-relay.exe"})) {
         return L"Destiny or its local servers are already running.\n\nClose the game window, wait a few seconds and try again.";
     }
     std::string out;
@@ -338,7 +499,7 @@ std::wstring preflight(d1l::Session s, std::wstring root, std::wstring pwsh) {
         const std::string tail = d1l::lastLines(out, 6);
         return needsSetup(L"The D1 folders are not set up.\n\nSet the environment variable D1_ROOT to your lab folder, or create "
                L"%APPDATA%\\d1reimagined\\paths.json (see \"Local paths\" in ps4\\README.md and tools\\ps4_setup\\README.md).\n\n" +
-               widen(tail));
+               widen(shown(tail)));
     }
     std::wstring emulatorDir = widen(d1l::lastLines(out, 1));
     if (!exists(emulatorDir + L"\\shadPS4.exe")) {
@@ -346,6 +507,7 @@ std::wstring preflight(d1l::Session s, std::wstring root, std::wstring pwsh) {
                L".\nBuild or install the project's shadPS4 fork there (tools\\ps4_setup\\README.md) or set D1_SHADPS4.");
     }
     app.emulatorDir = emulatorDir;
+    d1_report::setEmulatorFolder(emulatorDir);  // the report adds the emulator's live log from here
     // Tester mode: the setup's own checks too (the network block for this emulator, the pinned manifest...). The
     // dry run below cannot see them, and the contained boot refuses a start without them after the servers are up.
     if (tester) {
@@ -354,12 +516,26 @@ std::wstring preflight(d1l::Session s, std::wstring root, std::wstring pwsh) {
             return needsSetup(L"The setup is not finished.\n\n" + setupProblems);
         }
     }
+    return {};
+}
+
+// The session's own -DryRun. On the hosted servers it needs the relay address in its environment (contract rule B), so it runs
+// only once the address is known.
+std::wstring dryRunChecks(d1l::Session s, std::wstring root, std::wstring pwsh) {
+    std::string out;
+    DWORD code = 0;
     // The session's own dry run lists every input it needs and says MISSING or NOT READY for the ones it lacks.
-    out.clear();
+    logEvent(L"dry run started");
     const d1l::Command dry = d1l::sessionCommand(s, narrow(pwsh), narrow(root + kScriptRel), nowName(),
                                                  exists(settingsFile()) ? narrow(settingsFile()) : std::string(), true);
-    if (!d1lw::runCapture(widen(dry.line()), root, 240000, out, code)) {
-        return L"Checking the files for this start did not finish in four minutes.\n\n" + widen(d1l::lastLines(out, 8));
+    // On the hosted servers the script's own dry run is given the address too (its environment alone), as the real start is.
+    std::wstring hostedEnv = app.hosted ? d1_hosted::childEnvironment(app.relayUrl) : std::wstring();
+    const bool dryFinished = d1lw::runCapture(widen(dry.line()), root, 240000, out, code, nullptr, app.hosted ? &hostedEnv : nullptr);
+    if (!hostedEnv.empty()) SecureZeroMemory(hostedEnv.data(), hostedEnv.size() * sizeof(wchar_t));
+    logEvent(dryFinished ? L"dry run finished: exit code " + std::to_wstring(code) : std::wstring(L"dry run did not finish in four minutes"));
+    if (!dryFinished) {
+        return L"Checking the files for this start did not finish in four minutes.\n\n" +
+               widen(d1l::windowProblemLines(d1l::lastLines(out, 8), app.hosted, d1_hosted::secretsForRedaction()));
     }
     std::string problems;
     size_t pos = 0;
@@ -375,10 +551,29 @@ std::wstring preflight(d1l::Session s, std::wstring root, std::wstring pwsh) {
     }
     if (code != 0 && problems.empty()) problems = d1l::lastLines(out, 10);
     if (!problems.empty()) {
-        return needsSetup(L"Something this start needs is missing.\n\n" + widen(d1l::lastLines(problems, 14)) +
-                          L"\n\nThe lab network is set up once with tools\\ps4_setup\\d1-lab-net.cmd (see docs\\full-game-test.md).");
+        // The setup's own checks have passed by now (localChecks), so the Setup screen would show nothing to fix: say what is missing
+        // here, and keep it for a bug report (the events log is in every report).
+        std::string flat = shown(d1l::lastLines(problems, 14));
+        for (char& c : flat) if (c == '\r' || c == '\n') c = ' ';
+        logEvent(L"the start was stopped, its own check found: " + widen(flat));
+        return L"Something this start needs is missing.\n\n" +
+               widen(d1l::windowProblemLines(d1l::lastLines(problems, 14), app.hosted, d1_hosted::secretsForRedaction())) +
+               (d1l_wizard::testerMode() ? L"\n\nPress Save bug report on the home screen and send it to us."
+                                         : L"\n\nThe lab network is set up once with tools\\ps4_setup\\d1-lab-net.cmd (see docs\\full-game-test.md).");
     }
     return {};
+}
+
+// Everything that can be checked before anything is started. Empty = ready. Runs on a worker thread. The local checks come first; on
+// the hosted servers the run then pauses (empty result, localChecked set) until the address is known, and the dry run follows.
+std::wstring preflight(d1l::Session s, std::wstring root, std::wstring pwsh) {
+    if (!app.localChecked) {
+        const std::wstring problem = localChecks(root, pwsh);
+        if (!problem.empty()) return problem;
+        app.localChecked = true;
+        if (app.hosted && app.relayUrl.empty()) return {};
+    }
+    return dryRunChecks(s, root, pwsh);
 }
 
 // What a session changes in the emulator's folder, all of it undone when the session ends (FileGuard): the render
@@ -452,15 +647,19 @@ void launch() {
         app.phase = Phase::Choose;
         showChoice(true);
         setStatus(L"Choose where to start");
-        fail(problem);
+        logEvent(L"the start was stopped before the script ran: " + problem);
+        setOutcome(L"the start was stopped before the script ran (the emulator's settings files)");
+        fail(problem, false, "session-files");
         return;
     }
     const auto giveUp = [&](const std::wstring& why) {
+        logEvent(L"the start script could not be run: " + why);
+        setOutcome(L"the start script could not be run");
         stopEverything();
         app.phase = Phase::Choose;
         showChoice(true);
         setStatus(L"Choose where to start");
-        fail(why);
+        fail(why, false, "launch-error");
     };
     const d1l::Command cmd = commandFor(app.session, false);
     std::wstring wide = widen(cmd.line());
@@ -473,6 +672,16 @@ void launch() {
         return giveUp(L"The job object could not be set to stop everything on close (Windows error " + std::to_wstring(GetLastError()) + L").");
     }
 
+    // Keep the last start log that named a run folder (one generation) before this start truncates it: a report made after a
+    // restart, or after a start that failed early, still finds the run before it. A copy, so the log stays if the copy fails.
+    {
+        FILETIME ft{};
+        GetSystemTimeAsFileTime(&ft);
+        app.startedFileTime = (static_cast<ULONGLONG>(ft.dwHighDateTime) << 32) | ft.dwLowDateTime;
+        app.adopted.clear();
+    }
+    if (d1l::keepAsPreviousLog(readFile(app.logPath))) CopyFileW(app.logPath.c_str(), d1_report::previousLogPath(app.logPath).c_str(), FALSE);
+
     SECURITY_ATTRIBUTES inherit{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
     HANDLE log = CreateFileW(app.logPath.c_str(), GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, &inherit,
                              CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
@@ -484,9 +693,13 @@ void launch() {
     si.hStdOutput = log;
     si.hStdError = log;
     PROCESS_INFORMATION pi{};
-    const BOOL ok = CreateProcessW(nullptr, wide.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr,
-                                   app.root.c_str(), &si, &pi);
+    // Hosted: this child's environment block carries the address (D1_LAUNCHER_RELAY_URL); this process' own environment is not changed.
+    std::wstring childEnv = app.hosted ? d1_hosted::childEnvironment(app.relayUrl) : std::wstring();
+    const BOOL ok = CreateProcessW(nullptr, wide.data(), nullptr, nullptr, TRUE,
+                                   CREATE_NO_WINDOW | CREATE_SUSPENDED | (app.hosted ? CREATE_UNICODE_ENVIRONMENT : 0),
+                                   app.hosted ? childEnv.data() : nullptr, app.root.c_str(), &si, &pi);
     const DWORD error = GetLastError();
+    if (!childEnv.empty()) SecureZeroMemory(childEnv.data(), childEnv.size() * sizeof(wchar_t));
     if (log != INVALID_HANDLE_VALUE) CloseHandle(log);
     if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
     if (!ok) return giveUp(L"The start script could not be run (Windows error " + std::to_wstring(error) + L").");
@@ -497,23 +710,110 @@ void launch() {
         CloseHandle(pi.hProcess);
         return giveUp(L"The start script could not be put in the job object, so it was not started (Windows error " + std::to_wstring(e) + L").");
     }
+    app.scriptId = pi.dwProcessId;
+    app.watch.clear();  // a new start: the timeline watches this one's processes
+    app.emulatorId = 0;
+    app.scriptEndLogged = false;
+    app.runFolderLogged.clear();
+    {
+        d1l::SessionFacts& facts = d1_report::sessionFacts();
+        facts = {};
+        facts.mode = app.hosted ? "our servers" : "This PC";
+        facts.session = d1l::sessionId(app.session);
+        facts.startedUtc = d1_events::nowUtcIso();
+        facts.lastOutcome = "the start is under way";
+        d1_upload::setTesterId(app.hosted ? app.testerId : std::string());  // This PC: no tester id in a report
+    }
+    logEvent(L"start script started: pid=" + std::to_wstring(pi.dwProcessId) + L", session " + widen(d1l::sessionId(app.session)) +
+             (app.hosted ? L", our servers" : L", This PC") + L", try " + std::to_wstring(app.retriesFull + app.retriesKey + 1));
+    app.tracker = std::make_unique<d1l::SessionTracker>(GetCurrentProcessId(), app.startedFileTime,
+                                                       [](const std::wstring& name, DWORD id, DWORD error) {
+                                                           logEvent(L"a process of this session could not be opened to be tracked: " + name + L" (" +
+                                                                    std::to_wstring(id) + L"), Windows error " + std::to_wstring(error));
+                                                       });
+    app.tracker->seed(app.scriptId);  // before it runs: its children are found by this handle
     ResumeThread(pi.hThread);
     CloseHandle(pi.hThread);
     app.process = pi.hProcess;
     app.phase = Phase::Starting;
     app.startedAt = GetTickCount64();
     app.gameSeen = false;
-    setStatus(L"Starting the local servers\x2026", app.notice.empty() ? std::wstring(describe(app.session)) : app.notice);
+    setStatus(app.hosted ? L"Connecting to our servers\x2026" : L"Starting the local servers\x2026",
+              app.notice.empty() ? std::wstring(describe(app.session)) : app.notice);
     SetTimer(app.window, kTimer, 500, nullptr);
 }
 
+void beginChecks(d1l::Session s);
+
 void start(d1l::Session s) {
     if (s == d1l::Session::Tower && d1l_wizard::testerMode()) {  // the release does not bring the Tower's setup yet
+        logEvent(L"Play pressed: the Tower; dialog shown: The Tower is coming later");
         d1ui::modalShow("The Tower is coming later", "The Tower needs extra setup that a tester release does not ship yet.", {{"OK", 1, true}});
         invalidate();
         return;
     }
-    if (app.phase != Phase::Choose || app.checking.exchange(true)) return;
+    if (app.phase != Phase::Choose || app.checking.load()) return;
+    app.hosted = d1l_wizard::testerMode() && d1_hosted::servers(true) == d1l::Servers::Hosted;
+    app.testerId.clear();  // a new Play: the id of an earlier one does not carry over
+    d1_upload::setTesterId(std::string());  // nor into a report about this Play when it fails before launch (This PC, or a refused hosted start)
+    logEvent(std::wstring(L"Play pressed: session ") + widen(d1l::sessionId(s)) + (app.hosted ? L", our servers" : L", This PC"));
+    if (app.hosted) {
+        // The tester key first: with none, the key box opens instead of a request.
+        std::string key = d1_hosted::loadKey();
+        if (key.empty()) {
+            app.hosted = false;
+            logEvent(L"no saved credential for our servers: Setup opened at its entry box");
+            d1l_wizard::open(app.window, app.root, app.pwsh, false, d1l::NextStep::EnterKey);
+            invalidate();
+            return;
+        }
+        d1_hosted::wipe(key);
+        app.retriesFull = app.retriesKey = 0;
+        app.retryKind = d1l::RetryKind::None;
+        app.relayUrl.clear();
+    }
+    // The checks that need no address run first (a broken game folder must not spend a request); the address follows (checked()).
+    app.localChecked = false;
+    beginChecks(s);
+}
+
+// Asks for the relay address, off the UI thread. A Cancel makes this request's answer count for nothing (the generation moves on).
+void requestAddress() {
+    std::string key = d1_hosted::loadKey();
+    if (key.empty()) {
+        app.hosted = false;
+        app.phase = Phase::Choose;
+        showChoice(true);
+        setStatus(kChoosePrompt);
+        d1l_wizard::open(app.window, app.root, app.pwsh, false, d1l::NextStep::EnterKey);
+        invalidate();
+        return;
+    }
+    app.relayStage = true;
+    app.phase = Phase::Checking;
+    logEvent(L"address request started (our servers)");
+    showChoice(false);
+    setStatus(L"Connecting to our servers\x2026", describe(app.session));
+    const unsigned gen = ++app.relayGen;
+    HWND window = app.window;
+    std::thread([gen, window, key = std::move(key)]() mutable {
+        d1l::RelayAnswer answer = d1_hosted::fetchRelay(key);
+        d1_hosted::wipe(key);
+        {
+            // One answer slot: an answer is stored only while its request is still the current one (same lock as the read).
+            std::lock_guard<std::mutex> g(app.relayLock);
+            if (gen != app.relayGen.load()) return;
+            app.relayAnswer = std::move(answer);
+            app.relayAnswerGen = gen;
+        }
+        PostMessageW(window, kMsgRelay, gen, 0);
+    }).detach();
+}
+
+// Everything that can be checked before anything is started, on a worker thread (the local servers' path, and the hosted one once the
+// address is known).
+void beginChecks(d1l::Session s) {
+    if (app.checking.exchange(true)) return;
     app.session = s;
     saveLastSession(s);
     app.phase = Phase::Checking;
@@ -526,10 +826,125 @@ void start(d1l::Session s) {
     }).detach();
 }
 
+void clearRelay() {
+    if (!app.relayUrl.empty()) SecureZeroMemory(app.relayUrl.data(), app.relayUrl.size());
+    app.relayUrl.clear();
+    d1_hosted::rememberRelayUrl({});
+    app.hosted = false;
+    app.relayStage = false;
+}
+
+// Back to the home screen, whatever was going on (a request, a countdown); an answer still on its way counts for nothing.
+void cancelToHome() {
+    logEvent(L"cancelled: back to the home screen");
+    ++app.relayGen;
+    KillTimer(app.window, kTimer);
+    stopEverything();
+    app.phase = Phase::Choose;
+    clearRelay();
+    showChoice(true);
+    setStatus(kChoosePrompt);
+}
+
+// A dialog for an answer or a refusal that has a button for the key box ("Enter key"), else only OK.
+void showKeyOrInfoDialog(const std::string& title, const std::string& text, bool openKeyBox) {
+    logEvent(L"dialog shown: " + widen(title));  // the title is fixed text; the body is not logged
+    app.crashOffered = false;
+    app.keyDialog = openKeyBox;
+    std::vector<d1ui::ModalButton> buttons;
+    if (openKeyBox) buttons.push_back({"Close", 1, false});
+    buttons.push_back(openKeyBox ? d1ui::ModalButton{"Enter key", 2, true} : d1ui::ModalButton{"OK", 1, true});
+    d1ui::modalShow(title, text, buttons, d1ui::ModalKind::Problem, false);
+    invalidate();
+}
+
+// The address request ended (kMsgRelay).
+void relayDone(unsigned gen) {
+    d1l::RelayAnswer answer;
+    {
+        std::lock_guard<std::mutex> g(app.relayLock);
+        if (app.relayAnswerGen != gen) return;
+        answer = std::move(app.relayAnswer);
+        app.relayAnswer = {};
+    }
+    if (gen != app.relayGen.load() || app.phase != Phase::Checking || !app.relayStage) return;  // cancelled meanwhile
+    app.relayStage = false;
+    {
+        // The outcome as a word and the HTTP status class only: never the address.
+        const wchar_t* word = answer.result == d1l::RelayResult::Ok            ? L"ok"
+                              : answer.result == d1l::RelayResult::KeyRefused  ? L"refused by the servers"
+                              : answer.result == d1l::RelayResult::TooMany     ? L"too many requests"
+                              : answer.result == d1l::RelayResult::Paused      ? L"servers paused"
+                              : answer.result == d1l::RelayResult::Unreachable ? L"servers not reachable"
+                                                                               : L"an answer that is not known";
+        logEvent(std::wstring(L"address request outcome: ") + word + L", HTTP " +
+                 (answer.status > 0 ? std::to_wstring(answer.status / 100) + L"xx" : std::wstring(L"no answer")));
+    }
+    if (answer.result == d1l::RelayResult::Ok) {
+        app.hosted = true;
+        app.relayUrl = std::move(answer.url);
+        app.testerId = std::move(answer.tester);
+        d1_hosted::rememberRelayUrl(app.relayUrl);  // only so that a report hides it
+        beginChecks(app.session);
+        return;
+    }
+    app.phase = Phase::Choose;
+    showChoice(true);
+    setStatus(kChoosePrompt);
+    clearRelay();
+    const d1l::RelayDialog d = d1l::relayDialog(answer);
+    showKeyOrInfoDialog(d.title, d.text, d.openKeyBox);
+}
+
+// The script ended with 75 or 76: nothing is left running; wait, then start it again with the same address.
+void beginWait(d1l::RetryKind kind) {
+    stopEverything();
+    int& done = kind == d1l::RetryKind::Full ? app.retriesFull : app.retriesKey;
+    const d1l::RetryStep step = d1l::nextRetry(kind, done);
+    if (!step.retry) {  // a new key still not known after three minutes
+        logEvent(L"gave up waiting: the servers still do not know the new key");
+        setOutcome(L"gave up waiting: the servers still do not know the new key");
+        KillTimer(app.window, kTimer);
+        app.phase = Phase::Choose;
+        showChoice(true);
+        setStatus(kChoosePrompt);
+        clearRelay();
+        showKeyOrInfoDialog("The servers do not know your key yet", d1l::keyNewGaveUpText(), true);
+        return;
+    }
+    ++done;
+    logEvent(std::wstring(L"waiting before another try: ") + (kind == d1l::RetryKind::Full ? L"the servers are full" : L"the servers do not know the new key yet") +
+             L", try " + std::to_wstring(done) + L", " + std::to_wstring(step.waitSeconds) + L" s");
+    setOutcome(kind == d1l::RetryKind::Full ? L"waiting: the servers were full" : L"waiting: the servers do not know the new key yet");
+    app.retryKind = kind;
+    app.waitSeconds = step.waitSeconds;
+    app.waitStart = GetTickCount64();
+    app.phase = Phase::Waiting;
+    setStatus(widen(d1l::retryTitle(kind)), widen(d1l::retryText(kind, step.waitSeconds)));
+    SetTimer(app.window, kTimer, 500, nullptr);
+}
+
+void tickWaiting() {
+    const int left = d1l::secondsLeft(app.waitSeconds, static_cast<long long>(GetTickCount64() - app.waitStart));
+    if (left <= 0) {
+        stopEverything();  // nothing of the failed attempt may be left before the next one
+        launch();
+        return;
+    }
+    setStatus(widen(d1l::retryTitle(app.retryKind)), widen(d1l::retryText(app.retryKind, left)));
+}
+
 void checked() {
     app.checking = false;
     if (app.phase != Phase::Checking) return;  // cancelled meanwhile
     if (!app.checkResult.empty()) {
+        std::string what = shown(narrow(app.checkResult));  // the secrets hidden; paths are hidden again in a report
+        for (char& c : what) {
+            if (c == '\r' || c == '\n') c = ' ';
+        }
+        if (what.size() > 400) what.resize(400);
+        logEvent(std::wstring(L"setup check before the start failed") + (app.setupNeeded ? L" (the Setup window opens)" : L"") + L": " + widen(what));
+        setOutcome(L"the checks before the start failed");
         app.phase = Phase::Choose;
         showChoice(true);
         setStatus(L"Choose where to start");
@@ -537,8 +952,12 @@ void checked() {
             setStatus(L"Setup is not finished", L"The Setup screen shows what to fix");
             d1l_wizard::open(app.window, app.root, app.pwsh, true);
         } else {
-            fail(app.checkResult);
+            fail(app.checkResult, false, "checks-failed");
         }
+        return;
+    }
+    if (app.hosted && app.relayUrl.empty()) {  // the local checks passed: now the address, then the dry run
+        requestAddress();
         return;
     }
     launch();
@@ -548,26 +967,54 @@ void checked() {
 std::wstring lastLogLine() {
     std::string text = readFile(app.logPath);
     if (text.size() > 8192) text.erase(0, text.size() - 8192);
-    std::wstring line = widen(d1l::lastLines(text, 1));
+    // Redacted like a bug report; on the hosted servers no script line is shown at all.
+    std::wstring line = widen(d1l::windowLogLine(d1l::lastLines(text, 1), app.hosted, d1_hosted::secretsForRedaction()));
+    if (line.empty() && app.hosted) line = describe(app.session);
     if (line.size() > 70) line = line.substr(0, 67) + L"...";
     return line;
 }
 
 void tick() {
+    if (app.phase == Phase::Waiting) {
+        tickWaiting();
+        return;
+    }
     if (!app.process) return;
     const bool scriptEnded = WaitForSingleObject(app.process, 0) == WAIT_OBJECT_0;
     const auto all = allProcesses();
     const auto inJob = jobProcessIds();
+    trackSession();
+    const auto tracked = [](DWORD id) { return app.tracker && app.tracker->isRunning(id); };  // started by the script, in the job or not
     std::vector<DWORD> emulators;
     for (const ProcessEntry& p : all) {
-        if (_wcsicmp(p.name.c_str(), L"shadPS4.exe") == 0 && std::find(inJob.begin(), inJob.end(), p.id) != inJob.end()) {
-            emulators.push_back(p.id);
-        }
+        if (_wcsicmp(p.name.c_str(), L"shadPS4.exe") != 0) continue;
+        if (std::find(inJob.begin(), inJob.end(), p.id) != inJob.end() || tracked(p.id) || adoptOutsideJob(p.id)) emulators.push_back(p.id);
+    }
+    // The timeline: the emulators of this session, every process's end with its exit code, the script's end, the run folder once named.
+    for (const DWORD id : emulators) {
+        app.emulatorId = id;
+        if (!app.watch.knows(id)) app.watch.note(id, 0, L"shadPS4.exe", nullptr);
+    }
+    app.watch.poll(false);
+    if (scriptEnded && !app.scriptEndLogged) {
+        DWORD ended = 0;
+        GetExitCodeProcess(app.process, &ended);
+        app.scriptEndLogged = true;
+        logEvent(L"start script ended: " + widen(d1l::exitCodeText(ended)));
+    }
+    if (app.runFolderLogged.empty() && !app.gameSeen) {
+        app.runFolderLogged = d1l::runFolderFromLog(readFile(app.logPath));
+        if (!app.runFolderLogged.empty()) logEvent(L"run folder: " + widen(app.runFolderLogged));
     }
     HWND game = gameWindow(emulators);
     if (game) {
         if (!app.gameSeen) {
             app.gameSeen = true;
+            const double sinceEmulator = app.watch.secondsAlive(app.emulatorId);
+            logEvent(L"emulator window seen: " + (sinceEmulator >= 0 ? std::to_wstring(static_cast<long long>(sinceEmulator + 0.5)) : std::wstring(L"?")) +
+                     L" s after the emulator started, " + std::to_wstring((GetTickCount64() - app.startedAt) / 1000) + L" s after the start script");
+            d1_report::sessionFacts().windowSeen = 1;
+            setOutcome(L"the game is running");
             app.phase = Phase::Playing;
             ShowWindow(app.window, SW_HIDE);
             SetForegroundWindow(game);
@@ -577,7 +1024,8 @@ void tick() {
         if (wcscmp(title, kTitle) != 0) SetWindowTextW(game, kTitle);
     } else if (!app.gameSeen) {
         const ULONGLONG seconds = (GetTickCount64() - app.startedAt) / 1000;
-        const std::wstring head = (emulators.empty() ? L"Starting the local servers\x2026  " : L"Starting the game\x2026  ") +
+        const std::wstring head = (emulators.empty() ? (app.hosted ? L"Connecting to our servers\x2026  " : L"Starting the local servers\x2026  ")
+                                                     : L"Starting the game\x2026  ") +
                                   std::to_wstring(seconds) + L" s";
         setStatus(head, app.notice.empty() ? lastLogLine() : app.notice);
     }
@@ -589,14 +1037,43 @@ void tick() {
     // (stopping it then would also lose its refusal message).
     bool bootAlive = false;
     for (const ProcessEntry& p : all) {
-        if (_wcsicmp(p.name.c_str(), L"pwsh.exe") == 0 && std::find(inJob.begin(), inJob.end(), p.id) != inJob.end()) bootAlive = true;
+        if (_wcsicmp(p.name.c_str(), L"pwsh.exe") == 0 && (std::find(inJob.begin(), inJob.end(), p.id) != inJob.end() || tracked(p.id))) bootAlive = true;
     }
-    const bool startFailed = !app.gameSeen && scriptEnded && inJob.size() <= 1 && emulators.empty() && !bootAlive;
+    // Processes of the session outside the job count like job members (none in the normal case).
+    const size_t outsideJob = app.tracker ? app.tracker->runningOutside(app.job).size() : 0;
+    const bool startFailed = !app.gameSeen && scriptEnded && inJob.size() <= 1 && outsideJob == 0 && emulators.empty() && !bootAlive;
     DWORD code = 0;
     if (scriptEnded) GetExitCodeProcess(app.process, &code);
     const bool scriptFailed = !app.gameSeen && scriptEnded && code != 0;
     if (!gameClosed && !startFailed && !scriptFailed) return;
 
+    // Hosted servers: exit 75 (full) and 76 (new key) are waits, not failures: no error dialog, no crash report offer.
+    if (app.hosted && !app.gameSeen && scriptEnded) {
+        if (const d1l::RetryKind kind = d1l::retryKindForExit(code); kind != d1l::RetryKind::None) {
+            beginWait(kind);
+            return;
+        }
+    }
+
+    if (gameClosed) {  // how it ended: by itself or by the player (the launcher has not stopped anything yet)
+        unsigned long emulatorCode = 0;
+        const bool haveCode = app.watch.exitOf(app.emulatorId, emulatorCode);
+        const double lived = app.watch.secondsAlive(app.emulatorId);
+        d1l::SessionFacts& facts = d1_report::sessionFacts();
+        facts.emulatorExitKnown = haveCode;
+        facts.emulatorExitCode = emulatorCode;
+        facts.secondsUntilEnd = lived;
+        logEvent(L"game closed: the emulator ended, " + (haveCode ? widen(d1l::exitCodeText(emulatorCode)) : std::wstring(L"its exit code could not be read")) +
+                 (lived >= 0 ? L", after " + std::to_wstring(static_cast<long long>(lived + 0.5)) + L" s" : std::wstring()) +
+                 L"; the launcher did not stop it (closed by the player or ended on its own)");
+        setOutcome(haveCode ? L"the game closed; the emulator ended with " + widen(d1l::exitCodeText(emulatorCode)) : std::wstring(L"the game closed"));
+    } else {
+        logEvent(L"the start did not work: no game window appeared; start script " +
+                 (scriptEnded ? widen(d1l::exitCodeText(code)) : std::wstring(L"had not ended")));
+        d1_report::sessionFacts().windowSeen = 2;
+        setOutcome(scriptEnded ? L"the start failed before a game window appeared; the start script ended with " + widen(d1l::exitCodeText(code))
+                               : std::wstring(L"the start failed before a game window appeared"));
+    }
     KillTimer(app.window, kTimer);
     stopEverything();  // the job: also ends every server and helper the script left behind
     if (!app.gameSeen) {
@@ -610,15 +1087,79 @@ void tick() {
             bootErr = readFile(runFolder + L"\\boot.err");
         }
         const bool tester = d1l_wizard::testerMode();
-        const std::string text = d1l::startFailureText(refused, bootErr, tail, narrow(app.logPath), tester);
+        // The emulator's log (once, here, on the thread that already reads the logs of a failure): a known fatal line explains the failure.
+        const std::string emulatorLog = d1_report::emulatorLogForFailure(runFolder, app.root, (GetTickCount64() - app.startedAt) / 1000 + 5);
+        const std::string text = d1l::windowFailureText(refused, bootErr, tail, narrow(app.logPath), tester, app.hosted, d1_hosted::secretsForRedaction(), emulatorLog);
+        if (!d1l::fatalExplanation(emulatorLog).empty()) logEvent(L"the emulator's log has a known fatal line: its explanation is shown");
         ShowWindow(app.window, SW_SHOW);
         app.exitCode = 1;
         app.phase = Phase::Choose;  // let the player fix the cause and try again
         showChoice(true);
         setStatus(L"Choose where to start");
         fail(widen(text), true);
-        if (tester && !(refused.empty() && bootErr.empty())) d1l_wizard::open(app.window, app.root, app.pwsh, true);
+        if (d1l::setupOpensAfterFailure(tester, refused, bootErr)) d1l_wizard::open(app.window, app.root, app.pwsh, true);
         return;
+    }
+    // On our servers, the game closed: did the servers end the session for good? (The run folder stays after stopEverything; the
+    // connection program's own end is in its two logs, beside relay-session.txt: the run folder named in the start log, or its boot\.)
+    if (app.hosted) {
+        const std::wstring runFolder = widen(d1l::runFolderFromLog(readFile(app.logPath)));
+        d1l::SessionEnd ended = d1l::SessionEnd::Normal;
+        for (const wchar_t* sub : {L"", L"\\boot"}) {
+            if (runFolder.empty()) break;
+            const std::string out = readFile(runFolder + sub + L"\\relay.log"), err = readFile(runFolder + sub + L"\\relay.err.log");
+            if (out.empty() && err.empty()) continue;
+            ended = d1l::sessionEndKind(out, err);
+            break;
+        }
+        if (ended != d1l::SessionEnd::Normal) {
+            logEvent(std::wstring(L"the servers ended the session: ") + widen(d1l::sessionEndWord(ended)));
+            setOutcome(L"the game closed after the servers ended the session: " + widen(d1l::sessionEndWord(ended)));
+            clearRelay();  // the next Play asks for a fresh address
+            app.gameSeen = false;
+            app.phase = Phase::Choose;  // as after a failed start: Play works at once; the exit code stays 0
+            ShowWindow(app.window, SW_SHOW);
+            showChoice(true);
+            setStatus(kChoosePrompt);
+            showKeyOrInfoDialog("Your session ended", d1l::sessionEndedText(ended), false);
+            return;
+        }
+    }
+    // The game window had opened and the game closed. Until now nothing was shown here. If its log has a SPECIFIC known fatal line (it
+    // closed itself), say why; the generic entry is not enough to tell it from the player closing the game, so it shows nothing.
+    {
+        const std::wstring runFolder = widen(d1l::runFolderFromLog(readFile(app.logPath)));
+        const std::string emulatorLog = d1_report::emulatorLogForFailure(runFolder, app.root, (GetTickCount64() - app.startedAt) / 1000 + 5);
+        const std::string why = d1l::fatalExplanation(emulatorLog, true);
+        if (why.empty()) {
+            // No specific line explains it. A non-zero exit code of the emulator (a normal close gives 0) still means it ended on its own.
+            const d1l::SessionFacts& facts = d1_report::sessionFacts();
+            const std::string unexpected = d1l::unexpectedCloseText(facts.emulatorExitKnown, facts.emulatorExitCode, facts.secondsUntilEnd, d1l::fatalExplanation(emulatorLog));
+            if (!unexpected.empty()) {
+                logEvent(L"the game closed on its own with a non-zero exit code: the unexpected-close dialog is shown");
+                setOutcome(L"the game closed unexpectedly; the emulator ended with " + widen(d1l::exitCodeText(facts.emulatorExitCode)));
+                app.exitCode = 1;
+                app.gameSeen = false;
+                app.phase = Phase::Choose;
+                ShowWindow(app.window, SW_SHOW);
+                showChoice(true);
+                setStatus(kChoosePrompt);
+                fail(widen(unexpected), true, "game-closed-unexpectedly", "The game closed unexpectedly");
+                return;
+            }
+        }
+        if (!why.empty()) {
+            logEvent(L"the game closed itself with a known fatal line: its explanation is shown");
+            setOutcome(L"the game closed itself with a known fatal line");
+            app.exitCode = 1;
+            app.gameSeen = false;
+            app.phase = Phase::Choose;
+            ShowWindow(app.window, SW_SHOW);
+            showChoice(true);
+            setStatus(kChoosePrompt);
+            fail(widen(why), true, "game-closed-itself", "The game closed");
+            return;
+        }
     }
     DestroyWindow(app.window);
 }
@@ -664,6 +1205,7 @@ void renderFrame() {
         // The device was lost and could not be rebuilt (hardware or software): say so once and end cleanly.
         if (!app.gfxReported) {
             app.gfxReported = true;
+            logEvent(L"dialog shown: Destiny stopped (the Direct3D 11 graphics device was lost and could not be rebuilt)");
             MessageBoxW(app.window,
                         L"Destiny lost its Direct3D 11 graphics device and could not create a new one.\n\n"
                         L"Close other graphics-heavy programs, update the graphics driver and start Destiny again.",
@@ -698,13 +1240,25 @@ void renderFrame() {
         if (app.statusLine != kChoosePrompt) model.note = narrow(app.statusLine + (app.detailLine.empty() ? L"" : L". " + app.detailLine));
         app.pending = d1ui::drawHome(app.home, model, size, io.DeltaTime, animating);
     } else {
-        if (d1ui::drawProgress(narrow(app.statusLine), narrow(app.detailLine), size)) PostMessageW(app.window, WM_CLOSE, 0, 0);  // Cancel
+        // Tester mode, while a session runs: "Save bug report" next to Cancel. It only writes the zip (the session goes on).
+        bool saveReport = false;
+        const bool offerReport = d1l_wizard::testerMode() && app.phase == Phase::Starting;
+        if (d1ui::drawProgress(narrow(app.statusLine), narrow(app.detailLine), size, offerReport ? &saveReport : nullptr)) {
+            // Cancel: while the address is asked for or a countdown runs it goes back to Home at once; otherwise it is the same stop as closing.
+            logEvent(std::wstring(L"Cancel pressed (screen: ") + phaseName(app.phase) + L")");
+            setOutcome(L"cancelled by the player");
+            if (app.phase == Phase::Waiting || (app.phase == Phase::Checking && app.relayStage)) cancelToHome();
+            else PostMessageW(app.window, WM_CLOSE, 0, 0);
+        }
+        if (saveReport) app.saveReportAsked = true;
         animating = true;  // the spinner
     }
     if (blocked) ImGui::EndDisabled();
     if (const int pressed = d1ui::modalDraw(size); pressed != 0) {
         if (pressed == 2 && app.crashOffered) app.openCrashReport = true;
+        if (pressed == 2 && app.keyDialog) app.openKeyBox = true;
         app.crashOffered = false;
+        app.keyDialog = false;
         invalidate();
     }
     ImGui::End();
@@ -722,6 +1276,18 @@ void runPending() {
     app.pending = {};
     bool did = d1l_wizard::afterFrame(app.window);
     if (did) invalidate();
+    if (app.saveReportAsked) {  // "Save bug report" on the Starting screen
+        app.saveReportAsked = false;
+        d1l_wizard::bugReport(app.window, app.root);
+        invalidate();
+    }
+    if (app.phase == Phase::Choose && !app.relayUrl.empty()) clearRelay();  // the address is kept only while a Play is under way
+    if (d1l_settings::takeKeyRequest()) app.openKeyBox = true;  // "Change key" on Settings' Servers tab
+    if (app.openKeyBox) {  // "Enter key" on the refused-key dialog: Setup, at the key box
+        app.openKeyBox = false;
+        d1l_wizard::open(app.window, app.root, app.pwsh, false, d1l::NextStep::EnterKey);
+        invalidate();
+    }
     if (app.openCrashReport) {  // "Send a crash report" on the failed-start dialog
         app.openCrashReport = false;
         d1l_wizard::sendReport(app.window, app.root, "crash");
@@ -759,7 +1325,9 @@ bool inputMessage(UINT msg) {
 
 LRESULT CALLBACK wndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     LRESULT handled = 0;
-    if (inputMessage(msg)) invalidate();
+    // A mouse button message asks for more frames: ImGui hands a press and its release to separate frames, and a click posted in one
+    // burst (move, move, down, up) must not be left waiting in its input queue for the next message to flush it.
+    if (inputMessage(msg)) invalidate(msg >= WM_LBUTTONDOWN && msg <= WM_MBUTTONDBLCLK ? 8 : 3);
     if (d1ui::gfxWndProc(w, msg, wp, lp, handled)) return handled;
     switch (msg) {
     case WM_COMMAND:  // the --orbit / --mission1 / --tower starts posted at launch
@@ -774,6 +1342,14 @@ LRESULT CALLBACK wndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         checked();
         invalidate();
         return 0;
+    case kMsgRelay:
+        relayDone(static_cast<unsigned>(wp));
+        invalidate();
+        return 0;
+    case d1l_wizard::kMsgReportSaved:
+        d1l_wizard::onReportSaved();
+        invalidate();
+        return 0;
     case d1l_wizard::kMsgDone:
         d1l_wizard::onWorkerDone();
         if (const std::wstring found = d1l_wizard::pwshPath(); !found.empty()) app.pwsh = found;  // installed while Setup was open
@@ -781,14 +1357,18 @@ LRESULT CALLBACK wndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case d1_upload::kMsgNotice:  // the quiet retry of saved reports dropped some: say so once
         if (const std::string note = d1_upload::takeNotice(); !note.empty()) {
+            logEvent(L"dialog shown: Saved reports (some saved reports were dropped)");
             d1ui::modalShow("Saved reports", note, {{"OK", 1, true}});
         }
         invalidate();
         return 0;
     case d1l_wizard::kMsgSummary:
         // The first start, with no usable game dump: open Setup and look for it, so the tester has one obvious next step.
-        if (app.phase == Phase::Choose && !d1l_wizard::isOpen() && d1l_wizard::testerMode() && d1l_wizard::takeFirstRunFind()) {
-            d1l_wizard::open(app.window, app.root, app.pwsh, false, d1l::NextStep::FindGame);
+        // Also when the game is fine but the hosted servers have no tester key yet. With game and key fine, Setup is not shown.
+        if (app.phase == Phase::Choose && !d1l_wizard::isOpen() && d1l_wizard::testerMode()) {
+            if (const d1l::NextStep step = d1l_wizard::takeFirstRunStep(); step != d1l::NextStep::None) {
+                d1l_wizard::open(app.window, app.root, app.pwsh, false, step);
+            }
         }
         invalidate();
         return 0;
@@ -835,6 +1415,10 @@ LRESULT CALLBACK wndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
             d1l_wizard::requestClose(w);
             invalidate();
             return 0;
+        }
+        logEvent(std::wstring(L"Close: the window was asked to close (screen: ") + phaseName(app.phase) + L")");
+        if (app.phase != Phase::Choose && d1_report::sessionFacts().lastOutcome != "cancelled by the player") {
+            setOutcome(L"the launcher was closed by the player while a session was under way");
         }
         KillTimer(w, kTimer);
         stopEverything();
@@ -940,8 +1524,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     std::vector<d1l::Session> picked;
     int autostart = 0;
     int argc = 0;
+    std::vector<std::string> rawArgs;  // for the timeline, through d1l::safeLaunchArgs (nothing unknown is copied)
+    std::wstring reportFile;           // --report <file>: write the bug report there and exit (starts nothing)
     if (LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc)) {
         for (int i = 1; i < argc; ++i) {
+            rawArgs.push_back(narrow(argv[i]));
+            if (_wcsicmp(argv[i], L"--report") == 0 && i + 1 < argc) reportFile = argv[i + 1];
             if (_wcsicmp(argv[i], L"--dry-run") == 0) wantDry = true;
             if (_wcsicmp(argv[i], L"--snapshot") == 0 && i + 1 < argc) { wantSnapshot = true; snapshot.outDir = argv[++i]; }
             if (_wcsicmp(argv[i], L"--size") == 0 && i + 1 < argc) badSnapshotArgs |= !d1snap::parseSizes(argv[++i], snapshot.sizes);
@@ -966,6 +1554,16 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         if (picked.empty()) picked = {d1l::Session::Orbit, d1l::Session::Mission1, d1l::Session::Tower};
         return dryRun(picked);
     }
+    if (!reportFile.empty()) {  // the same files as "Save bug report", to a file of the caller's choice; nothing is started or sent
+        if (app.root.empty()) {
+            emit("Destiny.exe --report: the repository was not found (Destiny.exe must sit inside it, or set D1_REPO).\n");
+            return 1;
+        }
+        d1l_wizard::setReleaseLabel(releaseLabel());
+        const std::wstring problem = d1l_wizard::bugReportTo(app.root, reportFile);
+        emit(problem.empty() ? "report written: " + narrow(reportFile) + "\n" : narrow(problem) + "\n");
+        return problem.empty() ? 0 : 1;
+    }
 
     // One launcher at a time.
     HANDLE once = CreateMutexW(nullptr, TRUE, L"Local\\D1ReimaginedDestinyLauncher");
@@ -981,6 +1579,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         return 1;
     }
     app.logPath = logFile();
+    logEvent(L"launcher start: version " + widen(D1L_VERSION) + L", repository " + app.root + L", arguments: " + widen(d1l::safeLaunchArgs(rawArgs)));
+    if (d1lw::bundledPwshPathFailed()) logEvent(L"the bundled PowerShell folder could not be put first on PATH; children may not find pwsh by name");
 
     WNDCLASSW wc{};
     wc.lpfnWndProc = wndProc;
@@ -1009,6 +1609,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);  // the folder pickers
     const d1ui::GfxInit gfx = d1ui::gfxInit(app.window);
     if (gfx != d1ui::GfxInit::Ok) {
+        logEvent(gfx == d1ui::GfxInit::NoFonts ? L"dialog shown: Destiny could not start (the built-in fonts could not be loaded)"
+                                               : L"dialog shown: Destiny could not start (Direct3D 11 could not be started on this PC)");
         MessageBoxW(nullptr,
                     gfx == d1ui::GfxInit::NoFonts ? L"Destiny could not load its built-in fonts. This copy of Destiny.exe is damaged: download the release again."
                                                   : L"Destiny needs Direct3D 11 to draw its window, and it could not be started on this PC (neither a graphics card nor the software renderer).",
@@ -1018,8 +1620,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     }
     app.releaseLabel = releaseLabel();
     d1l_wizard::setReleaseLabel(app.releaseLabel);
+    logEvent(L"release: " + widen(app.releaseLabel) + (d1l_wizard::testerMode() ? L" (tester release)" : L" (developer checkout)") + L", window ready, " +
+             (d1_hosted::servers(d1l_wizard::testerMode()) == d1l::Servers::Hosted ? L"servers: ours" : L"servers: This PC"));
     selectLastSessionTile();
     loadDiscordState();
+    d1l_wizard::reloadServers();  // launcher.env D1_SERVERS and the key file, once
     ShowWindow(app.window, SW_SHOW);
     d1_upload::startQuietRetry(app.window);  // reports the player chose to "Send later", tried again once per start
 
@@ -1046,6 +1651,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         const bool settingsOpen = d1l_settings::isOpen();
         if (app.wasSettingsOpen && !settingsOpen) {
             loadDiscordState();  // the Settings window may have changed D1_DISCORD
+            // ... or D1_SERVERS or the tester key: the list of checks differs between the two, so check again when it changed.
+            const bool wasHosted = d1l_wizard::hostedServers();
+            d1l_wizard::reloadServers();
+            if (d1l_wizard::testerMode() && wasHosted != d1l_wizard::hostedServers()) d1l_wizard::startBackgroundCheck(app.window, app.root, app.pwsh);
             invalidate();
         }
         app.wasSettingsOpen = settingsOpen;

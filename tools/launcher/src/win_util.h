@@ -9,6 +9,8 @@
 #include <string_view>
 #include <iterator>
 
+#include "d1l/pwsh_path.h"
+
 namespace d1lw {
 
 inline std::wstring widen(std::string_view s) {
@@ -56,8 +58,55 @@ inline std::wstring envVar(const wchar_t* name) {
     return n > 0 && n < std::size(buf) ? std::wstring(buf, n) : std::wstring();
 }
 
-// PowerShell 7 (the lab scripts start `pwsh` themselves), searched on PATH. "" when absent.
+// The folder Destiny.exe is in ("" when it cannot be read).
+inline std::wstring ownExeDir() {
+    wchar_t buf[MAX_PATH * 2];
+    const DWORD n = GetModuleFileNameW(nullptr, buf, static_cast<DWORD>(std::size(buf)));
+    if (n == 0 || n >= std::size(buf)) return {};
+    std::wstring p(buf, n);
+    const size_t slash = p.find_last_of(L"\\/");
+    return slash == std::wstring::npos ? std::wstring() : p.substr(0, slash);
+}
+
+// True when the bundled copy exists but its folder could not be put on PATH (children then find no `pwsh` by name; the
+// launcher has no logger here, so callers that can report it check this).
+inline bool& bundledPwshPathFailed() {
+    static bool failed = false;
+    return failed;
+}
+
+// The release's own PowerShell (<Destiny.exe folder>\bin\pwsh\pwsh.exe), or "" outside a release. When there is one its
+// folder goes first on this process' PATH, once, so every child the launcher starts finds `pwsh` by name. Only this
+// process' environment changes: nothing is written to the user's or the system's.
+inline std::wstring useBundledPwsh() {
+    static const std::wstring bundled = [] {
+        const std::wstring dir = ownExeDir();
+        const std::wstring exe = d1l::bundledPwshExe(dir);
+        if (exe.empty() || !exists(exe)) return std::wstring();
+        // PATH can be far longer than envVar()'s buffer, so read it at its real size; never write back a truncated value.
+        const DWORD need = GetEnvironmentVariableW(L"PATH", nullptr, 0);
+        std::wstring path(need > 0 ? need : 0, L'\0');
+        if (need > 0) {
+            const DWORD got = GetEnvironmentVariableW(L"PATH", path.data(), need);
+            if (got == 0 || got >= need) {  // changed under us: leave PATH alone
+                bundledPwshPathFailed() = true;
+                return exe;
+            }
+            path.resize(got);
+        }
+        if (!SetEnvironmentVariableW(L"PATH", d1l::pathWithFirst(path, d1l::bundledPwshDir(dir)).c_str())) {  // e.g. PATH would pass 32767 characters
+            bundledPwshPathFailed() = true;
+            OutputDebugStringW(L"Destiny: could not put bin\\pwsh first on PATH\n");
+        }
+        return exe;
+    }();
+    return bundled;
+}
+
+// PowerShell 7 (the lab scripts start `pwsh` themselves): the bundled copy first, then PATH, then where the installer
+// puts it. "" when absent.
 inline std::wstring findPwsh() {
+    if (const std::wstring bundled = useBundledPwsh(); !bundled.empty()) return bundled;
     wchar_t found[MAX_PATH * 2];
     if (SearchPathW(nullptr, L"pwsh.exe", nullptr, static_cast<DWORD>(std::size(found)), found, nullptr)) return found;
     // Just installed (winget, the MSI): this process's PATH predates it, so look where the installer puts it.
@@ -75,7 +124,7 @@ inline std::wstring findPwsh() {
 // False when it could not be started or did not end within `timeoutMs` (it is then terminated).
 // When `job` is given the process is put in that job object (kill-on-close, so it ends with the launcher).
 inline bool runCapture(const std::wstring& commandLine, const std::wstring& workDir, DWORD timeoutMs, std::string& output,
-                       DWORD& exitCode, HANDLE job = nullptr) {
+                       DWORD& exitCode, HANDLE job = nullptr, const std::wstring* environment = nullptr) {
     SECURITY_ATTRIBUTES inherit{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
     HANDLE readEnd = nullptr, writeEnd = nullptr;
     if (!CreatePipe(&readEnd, &writeEnd, &inherit, 0)) return false;
@@ -89,8 +138,10 @@ inline bool runCapture(const std::wstring& commandLine, const std::wstring& work
     si.hStdError = writeEnd;
     PROCESS_INFORMATION pi{};
     std::wstring mutableLine = commandLine;
-    const BOOL ok = CreateProcessW(nullptr, mutableLine.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW | (job ? CREATE_SUSPENDED : 0), nullptr,
-                                   workDir.empty() ? nullptr : workDir.c_str(), &si, &pi);
+    // `environment` (an environment block as for CreateProcess) is this child's alone; null: it inherits this process' environment.
+    const BOOL ok = CreateProcessW(nullptr, mutableLine.data(), nullptr, nullptr, TRUE,
+                                   CREATE_NO_WINDOW | (job ? CREATE_SUSPENDED : 0) | (environment ? CREATE_UNICODE_ENVIRONMENT : 0),
+                                   environment ? const_cast<wchar_t*>(environment->data()) : nullptr, workDir.empty() ? nullptr : workDir.c_str(), &si, &pi);
     CloseHandle(writeEnd);
     if (nul != INVALID_HANDLE_VALUE) CloseHandle(nul);
     if (!ok) {

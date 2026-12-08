@@ -6,7 +6,7 @@ SPDX-License-Identifier: GPL-2.0-or-later
 
 Carries the game's local TCP streams and UDP flows over ONE WebSocket to a hosted, per-tester server
 set, so testers play without running the servers. TLS inside the game's own streams stays end to end;
-the relay only moves bytes. Nothing here is wired into the launcher yet.
+the relay only moves bytes. The launcher starts this client for hosted sessions.
 
 ## Client
 
@@ -14,14 +14,21 @@ the relay only moves bytes. Nothing here is wired into the launcher yet.
 d1-relay client --url wss://HOST/relay/v1 (--key-file PATH | env D1_RELAY_KEY) \
     --install-id UUID --release STR --session orbit|mission1|tower \
     [--lab-addr 10.77.0.2] [--loop-addr 127.0.0.1] [--launcher-version V] \
-    [--ports allowlist.json] [--port-offset N]
+    [--ports allowlist.json] [--port-offset N] [--loop-ports 31313,31315]
 ```
 
-It binds every allowlisted listener first (failure: stderr `d1-relay: cannot bind <addr>:<port>: <err>`,
-exit 2), then connects. stdout lines:
+It binds its listeners before connecting. By default it binds every allowlisted listener.
+`--loop-ports` selects a subset of allowlisted TCP ports on the loopback address and disables
+UDP on that address. The lab address still carries the full set of game ports. The launcher
+uses this option with the contained emulator, which uses host loopback for shadnet and WebAPI.
+Bind failures print `d1-relay: cannot bind <addr>:<port>: <err>` to stderr and exit with code 2.
+
+Client stdout lines:
 
 - `d1-relay: ready session=<s> slot=<n>` once, after the first successful handshake
 - `d1-relay: refused: <error>` then exit 3
+- `d1-relay: ended: <text>` then exit 4: the server closed the session on purpose and the client does not
+  reconnect (see "Close codes")
 - `d1-relay: reconnecting` before each retry (backoff 1, 2, 4 ... 30 s; local streams are closed)
 
 `session busy` is treated as transient: the client prints `d1-relay: reconnecting` and retries with
@@ -39,7 +46,8 @@ d1-relay server --keys keys.json [--listen 127.0.0.1:7000] [--ports allowlist.js
     [--max-sets 4] [--max-conns 64] [--max-sessions-per-tester 2] [--busy-wait 15] \
     [--sentinel-addr 127.77.255.254] --launch-cmd CMD [--stop-cmd CMD] \
     [--store-root DIR] [--log-root DIR] [--ready-timeout 120] [--idle-stop 600] \
-    [--addr-template 127.77.{slot}.2] [--loop-template 127.77.{slot}.1] [--target-port-offset N]
+    [--addr-template 127.77.{slot}.2] [--loop-template 127.77.{slot}.1] [--target-port-offset N] \
+    [--admin-listen 127.0.0.1:7001 --admin-token-file PATH] [--session-map DIR]
 ```
 
 Run the server on a VPS behind a TLS-terminating reverse proxy; it listens on plain HTTP on `--listen`
@@ -65,7 +73,7 @@ Windows device name (`con`, `nul`, `com1` ...). An unreadable or invalid file ke
   control; if the local socket still has not drained, that stream is reset (CLOSE) and the rest of the
   session carries on. The other direction keeps flowing during the wait, so it cannot deadlock. A
   session holding more than 64 MiB inbound, or more than 16 MiB queued outgoing, is closed (WebSocket
-  code 1008). PING is answered at most 4 times a second.
+  code 4004). PING is answered at most 4 times a second.
 - A tester removed from the keys file has their live sessions ended within about 20 s (the 10 s key
   poll, plus up to 10 s while a stalled stream holds the session).
 - Ctrl-C (and SIGTERM on unix) stops the server: new sets are refused (`server stopping`), live
@@ -73,9 +81,9 @@ Windows device name (`con`, `nul`, `com1` ...). An unreadable or invalid file ke
   running set.
 - Timers (ping every 15 s, 45 s silence, UDP idle 120 s) are checked on a 5 s tick, so they fire up to
   5 s late. That is intended.
-- Logs carry tester id, session id, session name, install id (sanitised, 64 characters at most),
-  release, launcher version and connect/disconnect events. The peer address is never logged. That
-  holds at the default `RUST_LOG=info`; debug or trace output from hyper, tungstenite and axum is not
+- Logs carry tester id, session id, log session (see the session map), session name, install id
+  (sanitised, 64 characters at most), release, launcher version and connect/disconnect events. The
+  peer address is never logged. That holds at the default `RUST_LOG=info`; debug or trace output from hyper, tungstenite and axum is not
   audited and must not be enabled in production.
 
 ### Server sets (the launch hook)
@@ -105,6 +113,29 @@ On a valid handshake the server reuses the tester's running set or starts one in
 | `D1R_STORE_DIR` | `<store-root>/<tester>` (created) |
 | `D1R_LOG_DIR` | `<log-root>/<tester>/<session>` (created; the session that started the set) |
 
+### Session map (`--session-map DIR`)
+
+A set that is reused (the tester starts again within `--idle-stop`) keeps logging to the folder of the
+session that started it, so a later session id has no folder of its own. With `--session-map DIR` the
+server writes one file `DIR/<session id>` on every session start, before the Ack is sent:
+
+```
+{"tester":"<tester id>","log_session":"<session id>","slot":<n>}
+```
+
+`log_session` is the session whose `D1R_LOG_DIR` the set writes to: the session itself for a fresh set,
+the first session's id for a reused one (also after a chain of reuses), and the session that started
+the new set after a session switch, an idle stop, a dead-set restart or a staff end. The file holds
+no key, install id or address. It is one JSON line with a trailing newline, written under a temporary
+name (`.<session id>.tmp`) in the same folder and renamed, with the mode the umask gives.
+
+- Without the flag nothing is written.
+- The operator creates `DIR` and sets its permissions; the server never creates it. If it is missing
+  the server warns at start and once for every failed write. A failed write never refuses or delays a
+  session (a write is given 2 s at most).
+- Session ids are `[0-9a-f-]+`; nothing else is used as a file name.
+- The server never deletes these files; the operator's retention cleans `DIR` up.
+
 **Isolation: each set MUST bind only its own `D1R_LAB_ADDR` and `D1R_LOOP_ADDR`, never `0.0.0.0`**, or
 one tester's servers become reachable by another tester's relay session. The server refuses to start
 unless both address templates contain `{slot}`.
@@ -123,6 +154,87 @@ ready fails the handshake. Ready means `D1R_LAB_ADDR:443` accepts a TCP connecti
 on server shutdown: `--stop-cmd` runs, then a launch process still alive is killed. If a launch process
 that kept running exits with a failure status after the set was ready, the set is treated as gone and the next handshake
 restarts it.
+
+**The hooks run inside the relay's own sandbox.** `--launch-cmd` and `--stop-cmd` are children of the
+relay process, so any confinement on the relay's service also applies to them, even when they use
+`sudo`: with systemd, `ProtectSystem=strict`, `ReadOnlyPaths=`, `PrivateTmp=` and the like hold inside
+the hook too. Every path a hook writes, such as a per-slot runtime directory under `/run`, has to be
+listed in the relay unit's `ReadWritePaths=` (for example `ReadWritePaths=/run/d1set`). Otherwise the
+launch fails with "Read-only file system" and the handshake is refused.
+
+When the relay itself stops or crashes, sets it started keep running unless the service manager ties
+them to it. With systemd, give the set units `BindsTo=` and `After=` on the relay's unit, and add an
+`ExecStopPost=` on the relay that stops every set unit as a second line of defence.
+
+**Known limits.** The sentinel check covers the TCP ports only; UDP 3075 is not probed. Run one client per
+install: a client whose session is superseded (4001) stops (exit 4) instead of fighting the newer one.
+
+### Close codes
+
+The server closes a session with one of these WebSocket codes; the client acts on them:
+
+| Code | Meaning | Client |
+|---|---|---|
+| 4001 | A newer session from the same install replaced this one | stops, exit 4: "a newer session from this PC replaced this one" |
+| 4002 | The tester's server set stopped answering and was stopped | reconnects (a fresh set starts) |
+| 4003 | Staff ended the session (`/admin/end`) | stops, exit 4: "staff ended this session" |
+| 1008 | The tester's key was removed (an older server also sends it for queue overload) | reconnects; a removed key is then refused in the handshake (`refused: unknown key`, exit 3) |
+| 4004 | Too much data queued (a queue cap was exceeded) | reconnects |
+
+Any other code, and a dropped connection, reconnect with backoff. An older server that sends none of
+the new codes keeps working with the new client, and an older client simply reconnects after 4002 or
+4003.
+
+### Liveness of a running set
+
+The launch hook may be a detached starter, so the relay cannot see the servers die by watching a
+process. While a set started by `--launch-cmd` is running, one watcher per start probes it by TCP
+connect (2 s timeout): `D1R_LAB_ADDR:443` always, and `D1R_LAB_ADDR:4110` (the activity host) only once
+it has answered at least once since this start. A check passes when every expected port answers; it
+runs every 15 s, and after a failure it is repeated 3 s later. Three failed checks in a row mark the
+set as dying (no new session can use it; a handshake that meets it waits, then gets `session busy`
+after `--busy-wait`), end all of that tester's sessions with 4002 and wait for them to go (at most
+10 s), then run `--stop-cmd` and free the slot. One warning is logged with the tester and the port.
+The watcher only ever acts on the start it was created for: the start is re-checked after every
+probe and again before stopping. No checks run while a set is starting, switching or stopping. The
+watcher is the only judge of a set with open sessions. A handshake for a running set with no open
+session probes it once; if that fails the set is stopped and started again within the same handshake.
+Sets without `--launch-cmd` are never probed.
+
+### Staff end (`--admin-listen`, `--admin-token-file`)
+
+`--admin-listen ADDR:PORT` (off by default) opens a separate HTTP listener for staff, together with
+`--admin-token-file PATH`; giving only one of the two is a startup error. The address must be loopback
+(127.0.0.1 or ::1), otherwise the server refuses to start. The public listener never serves `/admin`.
+The token file holds one line (trimmed, at least 32 characters; a shorter one is a startup error that
+does not print it). It is read once at start, so changing it needs a restart. Every `/admin` request
+needs `Authorization: Bearer <token>`, compared in constant time and checked before the body is read;
+without it, or with a wrong or empty token, the answer is 401 `{"error":"unauthorized"}`. The token
+is never logged. A web page or another local user without the token can do nothing, so keep the file
+readable only by the account that runs the relay and the one that calls it. A request that is dropped
+halfway still finishes.
+
+```
+POST /admin/end
+Authorization: Bearer <token>
+Content-Type: application/json
+{"tester": "<id, 1 to 64 characters>", "reason": "<optional, up to 200 characters>"}
+```
+
+It marks the tester's set as dying, ends all of that tester's sessions with 4003, waits for them to go
+(at most 10 s), stops the set and frees the slot, so no new session can slip in between. It does not
+revoke the key, so the tester can press Play again; an old client does not know 4003 and reconnects,
+so the set may start again after an admin end. Revoke the key to keep someone out.
+
+| Status | Body |
+|---|---|
+| 200 | `{"sessions": <n ended>, "set_stopped": <bool>}` |
+| 401 | `{"error":"unauthorized"}` |
+| 404 | `{"error":"no session or set"}` (the tester has neither) |
+| 400 / 415 / 413 | bad JSON, a missing, empty or over-long `tester`, a reason over 200 characters, wrong content type, or a body over 4 KiB |
+
+Example: `curl -s -X POST http://127.0.0.1:7001/admin/end -H "Authorization: Bearer $(cat TOKEN_FILE)" -H 'Content-Type: application/json' -d '{"tester":"alice","reason":"stuck"}'`.
+The reason is logged after sanitising (printable ASCII, 64 characters).
 
 ## Wire protocol (v1)
 

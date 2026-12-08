@@ -15,6 +15,7 @@
 #include <string>
 #include <vector>
 
+#include "d1l/hosted.h"
 #include "destiny_settings.h"
 #include "home_ui.h"
 #include "setup_wizard.h"
@@ -80,6 +81,32 @@ d1l_wizard::Summary summaryFor(const std::vector<d1l::CheckResult>& checks, bool
         if (c.ok && c.id == "param_sfo") s.dumpTitleId = d1l::titleIdFromParamSfoDetail(c.detail);
     }
     s.state = d1l::allChecksPassed(checks, 0) ? d1l_wizard::Summary::State::Complete : d1l_wizard::Summary::State::Needed;
+    return s;
+}
+
+// The hosted servers' list (rule E): pwsh, game, eboot_pin, param_sfo, packages, emulator, emulator_config, relay. Made-up details.
+std::vector<d1l::CheckResult> hostedList() {
+    std::vector<d1l::CheckResult> c;
+    for (const d1l::CheckResult& r : allPassing()) {
+        if (r.id != "manifest" && r.id != "eboot_elf" && r.id != "servers" && r.id != "network") c.push_back(r);
+    }
+    c.push_back(chk("relay", true, "<Release>\\bin\\servers\\d1-relay.exe"));
+    return c;
+}
+
+d1l_wizard::Summary hostedSummary(const std::vector<d1l::CheckResult>& checks, bool keyOk) {
+    d1l_wizard::Summary s;
+    s.hosted = true;
+    s.next = d1l::nextStepFor(checks, true, !keyOk);
+    const d1l::CheckCount n = d1l::countChecks(checks, true, keyOk);
+    s.total = n.total;
+    s.passed = n.passed;
+    for (const d1l::CheckResult& c : checks) {
+        if (!c.ok) s.failed.push_back(d1l::plainCheckLabel(c.id));
+        if (c.ok && c.id == "param_sfo") s.dumpTitleId = d1l::titleIdFromParamSfoDetail(c.detail);
+    }
+    if (!keyOk) s.failed.push_back(d1l::plainCheckLabel(d1l::kKeyCheckId));
+    s.state = d1l::allChecksPassed(checks, 0) && keyOk ? d1l_wizard::Summary::State::Complete : d1l_wizard::Summary::State::Needed;
     return s;
 }
 
@@ -172,6 +199,12 @@ std::vector<Shot> screens() {
     p.status = "Everything is ready. Taking you to Play\xE2\x80\xA6";
     setup("setup-done", p);
     p.celebrate = false;
+    p.checks = ok;
+    p.checks.insert(p.checks.begin() + 5, chk("sku_config", false, "<Downloads>\\CUSA00219\\sku_config.txt has 2 line-feed byte(s), each after a carriage return",
+                                              "sku_config.txt looks changed by a text-mode copy (FTP programs do this to .txt files). If the game closes right after it starts, copy sku_config.txt again with the transfer type set to Binary."));
+    p.status = "You can play, but sku_config.txt looks damaged. Read the note next to it, or press Go to Play.";
+    setup("setup-sku-warning", p);
+    home("home-setup-complete-warning", 0, true, summaryFor(p.checks));
     p = {};
     p.game = "";
     p.data = "<LocalAppData>\\D1Reimagined";
@@ -217,8 +250,60 @@ std::vector<Shot> screens() {
     p.status = "Setup stopped because a step did not finish. Read the message above, then press Set up everything to try again.";
     setup("setup-stopped", p);
 
+    // The hosted servers: made-up key and details only.
+    home("home-hosted-nokey", 0, true, hostedSummary(hostedList(), false));
+    home("home-hosted-ready", 0, true, hostedSummary(hostedList(), true));
+    {
+        d1l_wizard::Preview h;
+        h.hosted = true;
+        h.game = "<Downloads>\\CUSA00219";
+        h.data = "<LocalAppData>\\D1Reimagined";
+        h.checks = hostedList();
+        h.keyState = 0;
+        h.needStep = 4;
+        h.status = "Your game is ready. Now paste your tester key in the box.";
+        setup("setup-hosted-nokey", h);
+        h.keyState = 1;
+        h.needStep = -1;
+        h.keyMasked = d1l::maskKey("d1t_ABCDEFGHJKMNPQRSTVWXYZ0123456789");
+        h.status = "Your key is saved.";
+        setup("setup-hosted-keysaved", h);
+        h.keyState = 0;
+        h.keyMasked.clear();
+        h.status = d1l::keyProblemText(d1l::KeyProblem::TooShort);
+        setup("setup-hosted-badkey", h);
+        h.checks = {};
+        h.dumpUsable = false;
+        h.game = "";
+        h.status = "Choose your game dump folder, then press Check again.";
+        setup("setup-hosted-nogame", h);
+    }
+    list.push_back({"modal-key-refused", [](ImVec2 size) {  // a refused key: the server's own words, the main button opens the key box
+                        bool animating = false;
+                        d1ui::HomeState st;
+                        for (int i = 0; i < 4; ++i) st.grow[i] = i == 0 ? 1.0f : 0.0f;
+                        ImGui::BeginDisabled();
+                        d1ui::drawHome(st, homeModel(true, hostedSummary(hostedList(), true)), size, 0.016f, animating);
+                        ImGui::EndDisabled();
+                        d1l::RelayAnswer a;
+                        a.result = d1l::RelayResult::KeyRefused;
+                        a.message = "This key is not active. Ask for a new one with /tester-key in the Discord.";
+                        const d1l::RelayDialog d = d1l::relayDialog(a);
+                        d1ui::modalShow(d.title, d.text, {{"Close", 1, false}, {"Enter key", 2, true}}, d1ui::ModalKind::Problem, false);
+                        d1ui::modalDraw(size);
+                    }});
+    list.push_back({"starting-servers-full", [](ImVec2 size) {
+                        d1ui::drawProgress(d1l::retryTitle(d1l::RetryKind::Full), d1l::retryText(d1l::RetryKind::Full, 27), size);
+                    }});
+    list.push_back({"starting-key-new", [](ImVec2 size) {
+                        d1ui::drawProgress(d1l::retryTitle(d1l::RetryKind::KeyNew), d1l::retryText(d1l::RetryKind::KeyNew, 12), size);
+                    }});
     list.push_back({"starting", [](ImVec2 size) {
                         d1ui::drawProgress("Starting the local servers\xE2\x80\xA6  12 s", "Orbit, with the Director open", size);
+                    }});
+    list.push_back({"starting-tester", [](ImVec2 size) {  // tester mode: Save bug report beside Cancel
+                        bool save = false;
+                        d1ui::drawProgress("Starting the game\xE2\x80\xA6  120 s", "Orbit, with the Director open", size, &save);
                     }});
     list.push_back({"checking", [](ImVec2 size) { d1ui::drawProgress("Checking your files\xE2\x80\xA6", "Orbit, with the Director open", size); }});
 
@@ -232,6 +317,7 @@ std::vector<Shot> screens() {
     settings("settings-controls", 1, -1);
     settings("settings-keys", 2, -1);
     settings("settings-keys-capture", 2, 3);
+    settings("settings-servers", 3, -1);
 
     // The message dialog, over the home screen as it appears in the real window.
     const auto modal = [&list, ok](const std::string& name, const std::string& title, const std::string& body, d1ui::ModalKind kind, bool copy) {

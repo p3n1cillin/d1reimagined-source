@@ -30,6 +30,28 @@ knobs. Its profiles are in `ps4/profiles` (`full-game.env`, and `baseline.env` w
 It checks every input, builds stale servers, and writes a run folder with a manifest of the knobs in
 effect. `-DryRun` prints all of it and starts nothing. See [docs/full-game-test.md](../../docs/full-game-test.md).
 
+## Hosted servers on the emulator's contained network
+
+With hosted servers (`D1_SERVERS=hosted` in the launcher's `launcher.env`; without that line, hosted in tester mode and local in the
+lab) `Start-D1ContainedBoot.ps1 -Hosted` starts `d1-relay client` instead of the servers. When the emulator exe carries its own
+contained network (the ASCII string `D1_NET_CONTAINED` is in the exe, read once in 4 MB blocks) the boot checks no lab adapter,
+firewall block or hosts entry. It sets `D1_NET_CONTAINED=127.77.0.2`, `D1_NET_HOSTS=<tools/ps4_setup/d1-hosts.txt>` and the guest
+address `D1_GUEST_IP=10.77.0.2`, gives the relay `--lab-addr 127.77.0.2`, accepts relay listeners on `127.77.0.2` and `127.0.0.1` only,
+and waits up to 30 s for the emulator's log line `D1 contained network: 10.77.0.2 -> 127.77.0.2`: without it the emulator is stopped by
+its process id and the start fails (the emulator never runs with neither the firewall block nor that line). An older emulator, and every
+local run, keep the lab network gates and addresses.
+
+The relay's address reaches the boot in the environment variable `D1_LAUNCHER_RELAY_URL` (set by the launcher for
+`tools/launcher/Start-D1Session.ps1` only) and is on no argument, profile, receipt, log or error text; only `d1-relay.exe`'s own
+command line (`--url`) carries it, and the boot removes it from the environment before the emulator starts. Dry runs show `(hidden)`.
+`Start-D1Session.ps1` ends with 75 when the relay answered exactly `refused: server full` and 76 for `refused: unknown key` (the boot
+reports them through a status file named in `D1_LAUNCHER_STATUS_FILE`); any other failure keeps its code and text.
+`d1-tester-setup.ps1 -Json` starts with `{"servers":"hosted"|"local"}`; the hosted checks are pwsh, game, eboot_pin, param_sfo,
+packages, emulator, emulator_config and relay (plus network with an older emulator).
+A `sku_config` row (ok false, a warning that never blocks a start) is added after `packages` only when the dump's `sku_config.txt`
+(the update folder's if it has one) is 64 KB or less, has at least one LF byte and every LF byte follows a CR: the mark of a
+text-mode FTP copy. A missing, good or large file adds no row.
+
 ## The whole mission, unattended
 
 `lab/tower-route/ending-run.ps1 -Name <unique-name>` plays A Guardian Rises from boot to Tower North

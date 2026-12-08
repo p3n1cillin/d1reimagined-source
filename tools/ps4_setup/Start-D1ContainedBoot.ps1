@@ -68,14 +68,127 @@ param(
     [switch]$NoEmulator,
     # With -LabIp: start the emulator only, against servers already listening on <LabIp>:443
     # (for example from a -NoEmulator run). Containment is checked as for a full boot.
-    [switch]$NoServers
+    [switch]$NoServers,
+    # With -LabIp: hosted servers. Start d1-relay client (from -ServerBin) instead of the servers; it carries the game's
+    # traffic to the hosted servers at -RelayUrl. The tester key is read by the relay from -RelayKeyFile (never
+    # passed, printed or logged here). Set by d1-full-game.ps1 from the launcher's D1_SERVERS=hosted.
+    # The relay's address is not a parameter: it is read from the environment variable D1_LAUNCHER_RELAY_URL (and removed from it at
+    # once), so it is on no command line but d1-relay's own, and in no log or receipt.
+    [switch]$Hosted,
+    [string]$RelayKeyFile = '',
+    [string]$RelayInstallId = '',
+    [string]$RelayRelease = '',
+    # The session (orbit, mission1 or tower): the relay's --session, the same value as Start-D1Session.ps1's -Session.
+    [ValidateSet('', 'orbit', 'mission1', 'tower')][string]$RelaySession = '',
+    # How long the emulator has to write its "D1 contained network: ..." line (hosted servers with a contained-network emulator). Tests shorten it.
+    [ValidateRange(1, 600)][int]$ContainedLineSeconds = 30,
+    # An emulator that is alive but has opened no window after this long is not stopped: one line says so in launcher.log and on the console.
+    [ValidateRange(1, 86400)][int]$NoWindowSeconds = 120,
+    # The hosts file the redirect check reads (default: Windows' own). Tests point it at a stand-in.
+    [string]$SystemHosts = "$env:SystemRoot\System32\drivers\etc\hosts"
 )
 $ErrorActionPreference = 'Stop'
+# Hosted servers: the relay's address comes in the environment (D1_LAUNCHER_RELAY_URL, set by tools/launcher/Start-D1Session.ps1) and is
+# taken out of it here, before anything is started, so neither the relay (it gets --url), the servers nor the emulator inherit it.
+# D1_LAUNCHER_STATUS_FILE is the session script's wait for the outcome of this start: ready, a refusal's status word below, or failed (first write wins).
+$RelayUrl = ''
+if ($Hosted) { $RelayUrl = [string]$env:D1_LAUNCHER_RELAY_URL }
+Remove-Item -Path env:D1_LAUNCHER_RELAY_URL -ErrorAction SilentlyContinue
+$statusFile = [string]$env:D1_LAUNCHER_STATUS_FILE
+Remove-Item -Path env:D1_LAUNCHER_STATUS_FILE -ErrorAction SilentlyContinue
+# Exact message -> status word (case-sensitive match through the table's own comparer).
+$D1RefusalStatus = New-Object 'Collections.Generic.Dictionary[string,string]' ([StringComparer]::Ordinal)
+$D1RefusalStatus['Hosted servers: d1-relay: refused: server full'] = 'server-full'
+$D1RefusalStatus['Hosted servers: d1-relay: refused: unknown key'] = 'unknown-key'
+function Write-D1Status([string]$Text) {
+    if (-not $statusFile) { return }
+    try {
+        if (Test-Path -LiteralPath $statusFile) { return }
+        $tmp = "$statusFile.$PID.tmp"
+        [IO.File]::WriteAllText($tmp, $Text + "`n")
+        Move-Item -LiteralPath $tmp -Destination $statusFile -ErrorAction Stop
+    } catch { Remove-Item -LiteralPath "$statusFile.$PID.tmp" -Force -ErrorAction SilentlyContinue }
+}
+# What happened to the emulator, in the run's boot folder as emulator-exit.log: line 1 "started <UTC time> pid=<n>" right after the start,
+# line 2 "exited <UTC time> pid=<n> after=<s>s code=<decimal> hex=0x<8 hex digits> window=<yes|no> meaning=<text or ->" as soon as it ended
+# (also when this script stopped it: meaning=stopped by the session). code=? hex=? when the code could not be read
+# (meaning=the exit code could not be read: never 0 or "closed normally").
+# The text of an exit code is the Windows status the loader or the runtime reports; any code not in the table has no text ('-').
+function Get-D1ExitHex([int]$Code) { '{0:X8}' -f [BitConverter]::ToUInt32([BitConverter]::GetBytes($Code), 0) }
+function Get-D1EmulatorExitMeaning([int]$Code) {
+    switch (Get-D1ExitHex $Code) {
+        'C0000135' { 'a DLL is missing' }
+        'C000007B' { 'a damaged or wrong-architecture DLL' }
+        'C0000142' { 'a DLL failed to start' }
+        'C0000005' { 'crashed (access violation)' }
+        'C000001D' { 'the game ended itself after a fatal error, or the processor lacks an instruction the emulator needs' }
+        'C0000409' { 'stopped itself after an internal error' }
+        'C0000374' { 'crashed (heap corruption)' }
+        '40010004' { 'ended by Windows or another program' }
+        'C000013A' { 'closed from the console' }
+        '00000000' { 'closed normally' }
+        '00000001' { 'ended with an error' }
+        default { '-' }
+    }
+}
+# $Code is $null when the exit code could not be read.
+function Format-D1EmulatorExitLine([int]$ProcessId, [DateTime]$StartedUtc, [DateTime]$EndedUtc, [object]$Code, [bool]$Window, [bool]$ByTheSession) {
+    $after = [int][Math]::Max(0, [Math]::Round(($EndedUtc - $StartedUtc).TotalSeconds))
+    $known = $null -ne $Code
+    $meaning = if ($ByTheSession) { 'stopped by the session' } elseif (-not $known) { 'the exit code could not be read' } else { Get-D1EmulatorExitMeaning ([int]$Code) }
+    "exited $($EndedUtc.ToUniversalTime().ToString('o')) pid=$ProcessId after=${after}s code=$(if ($known) { [int]$Code } else { '?' }) hex=$(if ($known) { '0x' + (Get-D1ExitHex ([int]$Code)) } else { '?' }) window=$(if ($Window) { 'yes' } else { 'no' }) meaning=$meaning"
+}
+# The refusal's text for an emulator that ended before it opened a window (it is the first line of boot-refused.txt; d1-agr-run.ps1
+# recognises it by its first words, "The game's emulator ").
+function Get-D1EmulatorEndedText([int]$Seconds, [object]$Code) {
+    if ($null -eq $Code) { return "The game's emulator closed $Seconds s after it started (its exit code could not be read). It did not open a window." }
+    $m = Get-D1EmulatorExitMeaning ([int]$Code)
+    "The game's emulator closed $Seconds s after it started (exit code 0x$(Get-D1ExitHex ([int]$Code))$(if ($m -ne '-') { ": $m" })). It did not open a window."
+}
+$script:EmuExitLog = $null; $script:EmuStartedUtc = $null; $script:EmuWindowSeen = $false
+$script:EmuExitWritten = $false; $script:EmuStoppedByUs = $false; $script:EmuExitInfo = $null
+# Notes whether the emulator has a window yet (a polled fact: a window that opens and closes between two polls is not seen).
+function Update-D1EmulatorWindow {
+    if ($script:EmuWindowSeen -or -not $emu) { return }
+    try { if (-not $emu.HasExited) { $emu.Refresh(); if ($emu.MainWindowHandle -ne [IntPtr]::Zero) { $script:EmuWindowSeen = $true } } } catch { }
+}
+# Writes line 2 once, when the emulator has ended; does nothing while it runs or before it started.
+function Write-D1EmulatorExit {
+    if ($script:EmuExitWritten -or -not $emu -or -not $script:EmuExitLog) { return }
+    try {
+        if (-not $emu.HasExited) { return }
+        $script:EmuExitWritten = $true
+        $ended = try { $emu.ExitTime.ToUniversalTime() } catch { [DateTime]::UtcNow }
+        # Its own try: an exit code that cannot be read is said so, never taken for 0.
+        $code = $null
+        # (A failing property read can also come back as $null with an error record, and [int]$null is 0: test for it.)
+        try { $raw = $emu.ExitCode; $code = $(if ($null -eq $raw) { $null } else { [int]$raw }) } catch { $code = $null }
+        [IO.File]::AppendAllText($script:EmuExitLog, (Format-D1EmulatorExitLine $emu.Id $script:EmuStartedUtc $ended $code $script:EmuWindowSeen $script:EmuStoppedByUs) + "`n")
+        $script:EmuExitInfo = [ordered]@{ seconds = [int][Math]::Max(0, [Math]::Round(($ended - $script:EmuStartedUtc).TotalSeconds)); code = $code
+            hex = $(if ($null -ne $code) { "0x$(Get-D1ExitHex $code)" } else { '?' }); windowSeen = $script:EmuWindowSeen; stoppedByTheSession = $script:EmuStoppedByUs
+            meaning = $(if ($script:EmuStoppedByUs) { 'stopped by the session' } elseif ($null -eq $code) { 'the exit code could not be read' } else { Get-D1EmulatorExitMeaning $code }) }
+    } catch { }
+}
 # Every refusal (a "Refusing ..." throw, a missing input, a failed setup step) is also written, as plain text, to
 # boot-refused.txt beside the run's boot\ folder (the run folder d1-full-game.ps1 makes; the output folder itself
 # when -OutDir is not given). The launcher reads that file, because boot.err can stay empty when this process is
 # stopped early. `break` keeps the error and the exit code exactly as they were.
 trap {
+    # Whatever this script started is stopped by its exact process id on every failure path, before the outcome is reported (the
+    # Microsoft Store PowerShell starts programs outside the launcher's job, so nobody else will): the emulator, then the relay or servers.
+    # Only for hosted starts: local and lab runs keep the trap they always had.
+    $stopped = @()
+    try { if ($Hosted -and $emu -and -not $emu.HasExited) { $script:EmuStoppedByUs = $true; Stop-Process -Id $emu.Id -Force -ErrorAction SilentlyContinue; $emu.WaitForExit(15000) | Out-Null; $stopped += $emu.Id } } catch { }
+    try { Write-D1EmulatorExit } catch { }   # an emulator that ended before this script did (stopped just above or on its own) is recorded on every failure path
+    try {
+        foreach ($sp in @($winServers)) { if ($Hosted -and $sp -and -not $sp.HasExited) { Stop-Process -Id $sp.Id -Force -ErrorAction SilentlyContinue; $sp.WaitForExit(10000) | Out-Null; $stopped += $sp.Id } }
+        if ($stopped.Count -and $out -and (Test-Path -LiteralPath $out -PathType Container) -and -not (Test-Path -LiteralPath (Join-Path $out 'servers-stopped.txt'))) {
+            "stopped $([DateTime]::UtcNow.ToString('o')): $($stopped -join ' ') alive= how=stopped by its pid after a failure" | Set-Content -LiteralPath (Join-Path $out 'servers-stopped.txt')
+        }
+    } catch { }
+    # The relay's exact refusals that have an exit code of their own (the table below; Start-D1Session.ps1 maps each status word to its
+    # code: server-full 75, unknown-key 76). Any other failure is 'failed' and keeps its code and text.
+    try { $st = $D1RefusalStatus[$_.Exception.Message]; Write-D1Status $(if ($st) { $st } else { 'failed' }) } catch { }
     try {
         $refusedDir = if ($OutDir) { Split-Path $OutDir -Parent } elseif ($out -and (Test-Path -LiteralPath $out -PathType Container)) { $out } else { $null }
         if ($refusedDir -and (Test-Path -LiteralPath $refusedDir -PathType Container)) {
@@ -85,6 +198,9 @@ trap {
     break
 }
 if ($NoEmulator -and $NoServers) { throw '-NoEmulator and -NoServers exclude each other' }
+if ($Hosted -and -not $LabIp) { throw '-Hosted needs -LabIp (the relay listens on the lab address)' }
+if ($Hosted -and -not $RelayUrl) { throw 'Hosted servers: no relay address set.' }
+if ($Hosted -and ($NoServers -or -not $RelayKeyFile -or -not $RelayInstallId -or -not $RelaySession)) { throw '-Hosted needs -RelayKeyFile, -RelayInstallId and -RelaySession, and excludes -NoServers' }
 if (($NoEmulator -or $NoServers -or $ServerBin) -and -not $LabIp) { throw '-NoEmulator, -NoServers and -ServerBin need -LabIp (the Windows servers)' }
 if ($ServerEnvFile) {
     $fromFile = @(Get-Content -LiteralPath $ServerEnvFile | Where-Object { $_.Trim() -and -not $_.TrimStart().StartsWith('#') })
@@ -117,6 +233,7 @@ $StartGraceSeconds = $resolved.Value; if ($resolved.Note) { $envNotes += $resolv
 
 . "$PSScriptRoot\D1Paths.ps1"
 . "$PSScriptRoot\D1Sfo.ps1"
+. "$PSScriptRoot\D1ClientPatch.ps1"
 $Tester = (-not $Repo) -and (Test-D1TesterMode)
 if (-not $Repo -and -not $Tester) { $Repo = Get-D1Path Workspace }
 # Prebuilt servers (D1_SERVER_BIN) are used unless -ServerBin names a folder.
@@ -173,15 +290,36 @@ if (Test-Path -LiteralPath $out) { throw "Refusing existing output: $out" }
 New-Item -ItemType Directory -Path $out | Out-Null
 $checks = [ordered]@{}
 function Check([string]$label, [bool]$ok, $detail) { $checks[$label] = [ordered]@{ pass = $ok; detail = $detail } }
+# One line per step before the emulator starts, so a start that stops early shows where. Never throws; no paths, keys or addresses in the text.
+function Write-D1BootProgress([string]$step) {
+    try { Add-Content -LiteralPath (Join-Path $out 'boot-progress.log') -Value "$([DateTime]::UtcNow.ToString('o')) $step" -ErrorAction Stop } catch { }
+}
 
 # -- containment ----------------------------------------------------------------------------------
+$exe = (Get-Item -LiteralPath $Emulator).FullName
+# Hosted servers and an emulator that carries its own contained network (the ASCII string D1_NET_CONTAINED is in the exe): the
+# emulator's network is the contained one (guest 10.77.0.2, host side 127.77.0.2, only the names of the hosts list resolve, everything
+# else is refused inside the emulator), so there is no lab adapter, firewall block or hosts redirect to check. The emulator must then
+# confirm that network in its log within $ContainedLineSeconds seconds, or it is stopped by its pid below. An older emulator, and every
+# local run, take the gates and addresses below as they always did.
+$Contained = [bool]($Hosted -and (Test-D1ContainedCapable $exe))
+$ContainedHost = '127.77.0.2'
+# The emulator reads D1_NET_HOSTS as a narrow string: it needs a path of ASCII characters only (the path, or its 8.3 name).
+if ($Contained) {
+    $HostsFull = (Get-Item -LiteralPath $HostsList).FullName
+    $HostsEnv = Get-D1AsciiPath $HostsFull
+    if (-not $HostsEnv) { throw "Refusing: the contained network reads its hosts list ($HostsFull) through the emulator's narrow environment string, and that path has characters outside ASCII and no ASCII short name on this disk. Put the release in a folder with an ASCII-only path (or turn on 8.3 names for the drive)." }
+}
+# Where Windows reaches the servers: the contained host address, the lab address, or loopback.
+$target = if ($Contained) { $ContainedHost } else { $(if ($LabIp) { $LabIp } else { '127.0.0.1' }) }
+if ($Contained) {
+    Check 'contained network: the emulator carries it (D1_NET_CONTAINED); no lab adapter, firewall block or hosts redirect is used' $true "guest $LabIp, host $ContainedHost"
+} else {
 $profiles = Get-NetFirewallProfile
 Check 'all firewall profiles enabled' (@($profiles | Where-Object { -not $_.Enabled }).Count -eq 0) (@($profiles | ForEach-Object { "$($_.Name)=$($_.Enabled)" }) -join ' ')
-$exe = (Get-Item -LiteralPath $Emulator).FullName
 $blocks = @(Get-NetFirewallRule -PolicyStore ActiveStore -Direction Outbound -Action Block -Enabled True -ErrorAction SilentlyContinue |
     Where-Object { $_.Profile -eq 'Any' -and (($_ | Get-NetFirewallApplicationFilter).Program -eq $exe) })
 Check 'enabled outbound block for the exact emulator, all profiles' ($blocks.Count -ge 1) (@($blocks.DisplayName) -join '; ')
-$target = if ($LabIp) { $LabIp } else { '127.0.0.1' }
 if ($LabIp) {
     $labAddr = Get-NetIPAddress -IPAddress $LabIp -AddressFamily IPv4 -ErrorAction SilentlyContinue
     $nic = if ($labAddr) { Get-NetAdapter -InterfaceIndex $labAddr.InterfaceIndex -IncludeHidden } else { $null }
@@ -192,13 +330,14 @@ if ($LabIp) {
     $expectedRanges = @('0.0.0.0-10.76.255.255', '10.78.0.0-255.255.255.255', '::-ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff') | Sort-Object
     Check 'emulator block covers everything except 10.77.0.0/24' ((@($blockRanges) -join ',') -eq ($expectedRanges -join ',')) $blockRanges
 }
-$hostsText = Get-Content -LiteralPath "$env:SystemRoot\System32\drivers\etc\hosts"
+$hostsText = Get-Content -LiteralPath $SystemHosts
 $wanted = @(Get-Content -LiteralPath $HostsList | Where-Object { $_ -match '^\s*127\.0\.0\.1\s+(\S+)' } | ForEach-Object { ($_ -split '\s+')[1] })
 $missing = @($wanted | Where-Object { $n = $_; -not ($hostsText | Where-Object { $_ -match "^\s*$([regex]::Escape($target))\s+$([regex]::Escape($n))\s*$" }) })
 Check 'hosts redirects applied' ($missing.Count -eq 0 -or $AllowUnredirected) ([ordered]@{ wanted = $wanted.Count; missing = $missing; allowedBecauseFirewallBlocks = [bool]$AllowUnredirected })
 foreach ($hostName in $wanted | Where-Object { $missing -notcontains $_ }) {
     $resolved = @(try { [Net.Dns]::GetHostAddresses($hostName) | ForEach-Object { $_.ToString() } } catch { 'UNRESOLVED' })
     if (@($resolved | Where-Object { $_ -ne $target -and $_ -ne '::1' }).Count) { Check "resolves to ${target}: $hostName" $false $resolved }
+}
 }
 # shadPS4 0.19's -i also drops an explicit -p patch, so with -ClientPatch the emulator's automatic
 # patch folder must be empty instead.
@@ -212,13 +351,29 @@ if ($Tester -and $dumpInfo.Kind -eq 'update-only') { Check 'base folder found fo
 if ($Tester -and $dumpInfo.Kind -eq 'split' -and -not $dumpInfo.Conventional) { Check 'update folder named for the emulator' $false "$($dumpInfo.Note). $($dumpInfo.Fix)" }
 $launchItem = Get-Item -LiteralPath $pinEboot
 $launchSha = (Get-FileHash -LiteralPath $pinEboot).Hash.ToLowerInvariant()
-Check "launch executable is build $Build" (($launchItem.Length -eq $entry.launch_bytes -and $launchSha -eq $entry.launch_sha256) -or ($Tester -and $entry.eboot_sha256 -and $launchItem.Length -eq $entry.eboot_bytes -and $launchSha -eq $entry.eboot_sha256)) "$($launchItem.Length) $launchSha"
+$pinOk = (($launchItem.Length -eq $entry.launch_bytes -and $launchSha -eq $entry.launch_sha256) -or ($Tester -and $entry.eboot_sha256 -and $launchItem.Length -eq $entry.eboot_bytes -and $launchSha -eq $entry.eboot_sha256))
+Check "launch executable is build $Build" $pinOk "$($launchItem.Length) $launchSha"
 $sfo = Join-Path $pinDir 'sce_sys\param.sfo'
 Check 'param.sfo beside the executable' (Test-Path -LiteralPath $sfo) $sfo
-$manifestItem = Get-Item -LiteralPath $Manifest -ErrorAction SilentlyContinue
-$manifestSha = if ($manifestItem) { (Get-FileHash -LiteralPath $Manifest).Hash.ToLowerInvariant() } else { $null }
-$manifestPinned = $entry.manifest_sha256 -and $manifestSha -eq $entry.manifest_sha256 -and $manifestItem.Length -eq $entry.manifest_bytes
-Check 'served manifest matches the recorded build pin' $manifestPinned ([ordered]@{ path = $Manifest; sha256 = $manifestSha })
+# The emulator skips a patch's byte lines when its AppVer differs from the loaded param.sfo's APP_VER (the update's,
+# for a split dump). On the supported build only, pass a copy whose "01.00" entries carry the game's APP_VER (D1ClientPatch.ps1).
+$clientPatchAppVer = $null
+if ($ClientPatch -and $pinOk) {
+    $adj = Resolve-D1ClientPatch $ClientPatch $sfo $out
+    Check 'client patch prepared for the game APP_VER' $adj.Ok $adj.Error
+    if ($adj.Ok) {
+        Write-Host $adj.Message
+        $clientPatchAppVer = [ordered]@{ appVer = $adj.AppVer; rewritten = $adj.Rewritten; entriesChanged = $adj.Changed }
+        $ClientPatch = $adj.Path
+    }
+}
+# Only servers on this PC read the manifest; hosted servers have their own.
+if (-not $Hosted) {
+    $manifestItem = Get-Item -LiteralPath $Manifest -ErrorAction SilentlyContinue
+    $manifestSha = if ($manifestItem) { (Get-FileHash -LiteralPath $Manifest).Hash.ToLowerInvariant() } else { $null }
+    $manifestPinned = $entry.manifest_sha256 -and $manifestSha -eq $entry.manifest_sha256 -and $manifestItem.Length -eq $entry.manifest_bytes
+    Check 'served manifest matches the recorded build pin' $manifestPinned ([ordered]@{ path = $Manifest; sha256 = $manifestSha })
+}
 
 $receipt = [ordered]@{
     name = $Name; labIp = $(if ($LabIp) { $LabIp } else { $null }); build = $Build; build_label = $entry.build_label; addresses_valid = $entry.addresses_valid
@@ -227,10 +382,13 @@ $receipt = [ordered]@{
     launch = $launch; autoPatchesDisabled = (-not $ClientPatch); autoPatchFolderEmpty = ($autoPatches.Count -eq 0)
     clientPatch = if ($ClientPatch) { [ordered]@{ path = (Get-Item -LiteralPath $ClientPatch).FullName
         sha256 = (Get-FileHash -LiteralPath $ClientPatch).Hash.ToLowerInvariant(); synthetic = $true } } else { $null }
+    clientPatchAppVer = $clientPatchAppVer
     input = if ($OperatorInput) { 'operator' } else { "virtual key $TitleKey x$TitleTaps after ${TitleDelaySeconds}s; up to $WizardTaps wizard taps every ${WizardIntervalSeconds}s while in profile_setup; up to $CharacterTaps character taps every ${TapIntervalSeconds}s once character:signin has lasted ${CharacterGraceSeconds}s; up to $StartTaps start taps every ${TapIntervalSeconds}s once bootflow:start has lasted ${StartGraceSeconds}s" }
     checks = $checks
     mode = if ($NoEmulator) { 'servers only' } elseif ($NoServers) { 'emulator only' } else { 'servers and emulator' }
 }
+# Hosted servers: which network the emulator runs on (the contained one when its exe carries it, else the lab adapter's).
+if ($Hosted) { $receipt.network = if ($Contained) { [ordered]@{ kind = 'contained'; guest = $LabIp; host = $ContainedHost } } else { [ordered]@{ kind = 'lab adapter'; guest = $LabIp } } }
 $failed = @($checks.Keys | Where-Object { -not $checks[$_].pass })
 if ($failed.Count) {
     $receipt.refused = $failed
@@ -249,11 +407,99 @@ function Stop-WinServers {
     "stopped $([DateTime]::UtcNow.ToString('o')): $(@($winServers.Id) -join ' ') alive=$($alive -join ' ')" |
         Set-Content -LiteralPath (Join-Path $out 'servers-stopped.txt')
 }
+# Hosted servers: starts d1-relay client and waits for its ready line. Returns the relay's process and session id.
+# On a refusal, a bind failure, an early exit or the timeout it stops the relay by its exact PID and throws the
+# reason line from the relay's log (the relay never prints the tester key; only its own refusal lines are shown).
+# Local servers check their ports before starting. For the hosted relay, its socket binds check
+# for collisions on the addresses it uses, and the same listener scope check runs after startup.
+function Assert-D1ServerPortsFree {
+    $busy = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalPort -in 80,443,8080,8788,3075,31313,31315,32556 })
+    if ($busy.Count) { throw "Refusing: server ports already in use: $(@($busy | ForEach-Object { "$($_.LocalAddress):$($_.LocalPort)" }) -join ' ')" }
+}
+function Get-D1ListenerScope([int[]]$ProcessIds, [string]$LabAddress, $Listen = $null) {
+    if ($null -eq $Listen) { $Listen = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -in $ProcessIds }) }
+    $udp = @(Get-NetUDPEndpoint -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -in $ProcessIds })
+    [pscustomobject]@{
+        Lines = @($Listen | ForEach-Object { "tcp $($_.LocalAddress):$($_.LocalPort)" }) + @($udp | ForEach-Object { "udp $($_.LocalAddress):$($_.LocalPort)" })
+        Outside = @($Listen + $udp | Where-Object { $_.LocalAddress -notin @('127.0.0.1', $LabAddress) })
+    }
+}
+function Start-D1Relay([string]$Exe, [string]$Url, [string]$KeyFile, [string]$InstallId, [string]$Release, [string]$Session, [string]$RunDir, [int]$TimeoutSeconds = 60, [string]$LabAddr = '') {
+    function Format-RelayArg([string]$v) { ConvertTo-D1ProcessArg $v }   # one quoting rule (D1Paths.ps1)
+    # The address $Url is on this command line and nowhere else. $LabAddr (the contained network's host side) is given only when the emulator has one.
+    $relayWords = @('client', '--url', $Url, '--key-file', $KeyFile, '--install-id', $InstallId, '--release', $Release, '--session', $Session)
+    if ($LabAddr) {
+        # The contained game talks to the lab address. Only shadPS4's shadnet and WebAPI use host loopback.
+        $relayWords += @('--lab-addr', $LabAddr, '--loop-ports', '31313,31315')
+    }
+    $relayArgs = $relayWords | ForEach-Object { Format-RelayArg $_ }
+    $outLog = Join-Path $RunDir 'relay.log'; $errLog = Join-Path $RunDir 'relay.err.log'
+    $p = Start-Process -FilePath $Exe -ArgumentList ($relayArgs -join ' ') -PassThru -WindowStyle Hidden `
+        -RedirectStandardOutput $outLog -RedirectStandardError $errLog
+    $p.Id | Set-Content -LiteralPath (Join-Path $RunDir 'relay.pid')
+    function Read-RelayLines { @(foreach ($f in $outLog, $errLog) { if (Test-Path -LiteralPath $f) { Get-Content -LiteralPath $f -ErrorAction SilentlyContinue } }) }
+    function Stop-Relay { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; $p.WaitForExit(10000) | Out-Null } }
+    $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
+    $reason = $null
+    do {
+        $lines = Read-RelayLines
+        $ready = @($lines | Where-Object { $_ -match '^d1-relay: ready session=(\S+) slot=\d+\s*$' }) | Select-Object -First 1
+        if ($ready) {
+            $null = $ready -match '^d1-relay: ready session=(\S+)'
+            $relaySessionId = $Matches[1]
+            [IO.File]::WriteAllText((Join-Path $RunDir 'relay-session.txt'), $relaySessionId + "`n")
+            return [pscustomobject]@{ Process = $p; Session = $relaySessionId }
+        }
+        $bad = @($lines | Where-Object { $_ -match '^d1-relay: (refused: |cannot bind )' }) | Select-Object -First 1
+        if ($bad) { $reason = $bad.Trim(); break }
+        if ($p.HasExited) {
+            $lines = Read-RelayLines   # whatever it wrote last
+            $bad = @($lines | Where-Object { $_ -match '^d1-relay: (refused: |cannot bind )' }) | Select-Object -First 1
+            $reason = if ($bad) { $bad.Trim() } else { "d1-relay exited with code $($p.ExitCode) before it was ready" }
+            break
+        }
+        if ((Get-Date) -gt $deadline) { $reason = "d1-relay was not ready after $TimeoutSeconds s"; break }
+        Start-Sleep -Milliseconds 200
+    } while ($true)
+    Stop-Relay
+    # The same record a local stop leaves (Stop-WinServers): what was stopped, and how.
+    "stopped $([DateTime]::UtcNow.ToString('o')): $($p.Id) alive=$(@(if (-not $p.HasExited) { $p.Id }) -join ' ') how=stopped by its pid after: $reason" |
+        Set-Content -LiteralPath (Join-Path $RunDir 'servers-stopped.txt')
+    throw "Hosted servers: $reason"
+}
 if ($NoServers) {
     # Emulator only: the servers of an earlier -NoEmulator run must already be listening.
     $up = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalAddress -eq $LabIp -and $_.LocalPort -eq 443 })
     if (-not $up.Count) { throw "Refusing: -NoServers but nothing listens on ${LabIp}:443 (start the servers first)" }
     $receipt.serverPids = @($up.OwningProcess | Sort-Object -Unique)
+} elseif ($Hosted) {
+    # Hosted servers: no local server starts here; the relay
+    # listens on the lab address and on loopback for the emulator and carries the traffic to the hosted servers.
+    $bin = if ($ServerBin) { (Get-Item -LiteralPath $ServerBin).FullName } elseif ($Repo) { Join-Path $Repo 'd1-server\target\release' } else { throw 'Refusing: tester mode has no relay to start. Set D1_SERVER_BIN (or "server_bin" in paths.json) to the folder of the prebuilt servers, or pass -ServerBin.' }
+    $relayExe = Join-Path $bin 'd1-relay.exe'
+    if (-not (Test-Path -LiteralPath $relayExe -PathType Leaf)) { throw 'Hosted servers: this release has no d1-relay.exe' }
+    # The relay's inbound allow rule for this exact program (made by d1-lab-net.ps1, checked as d1-tester-setup.ps1 checks the
+    # servers'): a setup from before the relay existed has none, and the first connection would wait on a Windows prompt.
+    # The contained network listens on 127.77.0.2, which needs no inbound rule: the check is for the lab adapter's address only.
+    if (-not $Contained) {
+        . (Join-Path $PSScriptRoot 'd1-lab-net.ps1')
+        if (@(Get-D1ServerFirewallProblems @(Get-D1ServerFirewallRules @((Get-Item -LiteralPath $relayExe).FullName)) @((Get-Item -LiteralPath $relayExe).FullName) $LabIp).Count) {
+            throw 'Hosted servers: re-run setup (the relay has no firewall rule yet).'
+        }
+    }
+    $receipt.serverBin = $bin
+    # The relay's address is never written down (it is on d1-relay's own command line only).
+    $receipt.hosted = [ordered]@{ relayUrl = '(hidden)'; release = $RelayRelease; session = $RelaySession }
+    $relayRun = Start-D1Relay $relayExe $RelayUrl $RelayKeyFile $RelayInstallId $RelayRelease $RelaySession $out 300 $(if ($Contained) { $ContainedHost } else { '' })
+    $winServers += $relayRun.Process
+    $receipt.hosted.relaySession = $relayRun.Session
+    # Only loopback and the lab address (the contained network's host address) may be listened on, as for the local servers; a relay
+    # outside that is stopped by its pid.
+    $scope = Get-D1ListenerScope @($relayRun.Process.Id) $(if ($Contained) { $ContainedHost } else { $LabIp })
+    $scope.Lines | Set-Content -LiteralPath (Join-Path $out 'listeners.txt')
+    if ($scope.Outside.Count) { Stop-WinServers; throw "Refusing: a server listener is outside loopback/lab: $(@($scope.Outside | ForEach-Object { "$($_.LocalAddress):$($_.LocalPort)" }) -join ' ')" }
+    Set-Content -LiteralPath (Join-Path $out 'servers.ready') -Value 'ready'
+    Write-D1BootProgress 'servers ready (hosted)'
 } elseif ($LabIp) {
     if (-not $ServerBin -and -not $Repo) { throw 'Refusing: tester mode has no servers to start. Set D1_SERVER_BIN (or "server_bin" in paths.json) to the folder of the prebuilt servers, or pass -ServerBin.' }
     $bin = if ($ServerBin) { (Get-Item -LiteralPath $ServerBin).FullName } else { Join-Path $Repo 'd1-server\target\release' }
@@ -269,8 +515,7 @@ if ($NoServers) {
         }
     }
     if (-not (Test-Path -LiteralPath (Join-Path $out 'tls.key'))) { throw 'Lab certificate generation failed (pwsh 7.3 or newer writes it itself; older needs Git openssl)' }
-    $busy = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalPort -in 80,443,8080,8788,3075,31313,31315,32556 })
-    if ($busy.Count) { throw "Refusing: server ports already in use: $(@($busy | ForEach-Object { "$($_.LocalAddress):$($_.LocalPort)" }) -join ' ')" }
+    Assert-D1ServerPortsFree
     # The canonical responder knobs (same as wsl-servers-loopback.sh), transport pointed at the lab.
     $serverEnv = [ordered]@{
         # Binaries may have been built in another checkout. Do not let their compiled-in
@@ -305,7 +550,8 @@ if ($NoServers) {
         else { Set-Item -Path "env:$k" -Value $serverEnv[$k] }
     }
     $serverEnv.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" } | Set-Content -LiteralPath (Join-Path $out 'server-environment.txt')
-    $cert = @('--cert', (Join-Path $out 'tls.crt'), '--key', (Join-Path $out 'tls.key'))
+    # Quoted: Start-Process joins an argument list with blanks, and the run folder can have one (a user folder, no 8.3 name).
+    $cert = @('--cert', (ConvertTo-D1ProcessArg (Join-Path $out 'tls.crt')), '--key', (ConvertTo-D1ProcessArg (Join-Path $out 'tls.key')))
     $winServers += Start-Process -FilePath (Join-Path $bin 'shadnet-server.exe') -ArgumentList @('--bind', '127.0.0.1:31313') -PassThru -WindowStyle Hidden `
         -RedirectStandardOutput (Join-Path $out 'shadnet.log') -RedirectStandardError (Join-Path $out 'shadnet.err.log')
     $winServers += Start-Process -FilePath (Join-Path $bin 'd1-responder.exe') -ArgumentList (@('--bind', $LabIp) + $cert) -PassThru -WindowStyle Hidden `
@@ -313,7 +559,7 @@ if ($NoServers) {
     $ahProc = $null
     if ($ActivityHost) {
         $ahArgs = @('serve', '--bind', "${LabIp}:4110")
-        if ($Activity) { $ahArgs += @('--activity', $Activity) }
+        if ($Activity) { $ahArgs += @('--activity', (ConvertTo-D1ProcessArg $Activity)) }
         $ahProc = Start-Process -FilePath (Join-Path $bin 'd1-activity-host.exe') -ArgumentList $ahArgs -PassThru -WindowStyle Hidden `
             -RedirectStandardOutput (Join-Path $out 'activity-host.log') -RedirectStandardError (Join-Path $out 'activity-host.err.log')
         $winServers += $ahProc
@@ -375,12 +621,12 @@ if ($NoServers) {
             throw 'Windows servers did not become ready'
         }
     } until ($ready)
-    $udp = @(Get-NetUDPEndpoint -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -in $winServers.Id })
-    $listeners = @($listen | ForEach-Object { "tcp $($_.LocalAddress):$($_.LocalPort)" }) + @($udp | ForEach-Object { "udp $($_.LocalAddress):$($_.LocalPort)" })
-    $listeners | Set-Content -LiteralPath (Join-Path $out 'listeners.txt')
-    $outside = @($listen + $udp | Where-Object { $_.LocalAddress -notin @('127.0.0.1', $LabIp) })
+    $scope = Get-D1ListenerScope @($winServers.Id) $LabIp $listen
+    $scope.Lines | Set-Content -LiteralPath (Join-Path $out 'listeners.txt')
+    $outside = $scope.Outside
     if ($outside.Count) { Stop-WinServers; throw "Refusing: a server listener is outside loopback/lab: $(@($outside | ForEach-Object { "$($_.LocalAddress):$($_.LocalPort)" }) -join ' ')" }
     'ready' | Set-Content -LiteralPath (Join-Path $out 'servers.ready')
+    Write-D1BootProgress 'servers ready (local)'
 } else {
 $linuxOut = Linux $out
 $serverLog = Join-Path $out 'wsl-servers.console.log'
@@ -395,9 +641,18 @@ while (-not (Test-Path -LiteralPath (Join-Path $out 'servers.ready'))) {
     }
     Start-Sleep -Milliseconds 250
 }
+Write-D1BootProgress 'servers ready (wsl)'
 }
-$tcp = Test-NetConnection -ComputerName $target -Port 443 -WarningAction SilentlyContinue
-$receipt.windowsReaches443 = [ordered]@{ address = $target; ok = $tcp.TcpTestSucceeded }
+# Informational only: a bounded connect (5 s at most), never a reason to refuse or fail the start.
+Write-D1BootProgress 'reachability probe start'
+$reach443 = $false
+$probe = $null
+try {
+    $probe = New-Object Net.Sockets.TcpClient
+    $reach443 = [bool]($probe.ConnectAsync($target, 443).Wait(5000) -and $probe.Connected)
+} catch { $reach443 = $false } finally { if ($probe) { try { $probe.Dispose() } catch { } } }
+$receipt.windowsReaches443 = [ordered]@{ address = $target; ok = $reach443 }
+Write-D1BootProgress 'reachability probe done'
 if ($NoEmulator) {
     # Servers only: hold them until `stop` appears in the output folder or the time is up.
     $receipt.serverPids = @($winServers.Id)
@@ -415,6 +670,7 @@ if ($NoEmulator) {
 }
 
 # -- emulator -------------------------------------------------------------------------------------
+Write-D1BootProgress 'add-type win start'
 Add-Type -Namespace D1 -Name Win -MemberDefinition @'
 [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
 [DllImport("user32.dll")] public static extern uint MapVirtualKey(uint code, uint type);
@@ -425,7 +681,9 @@ Add-Type -Namespace D1 -Name Win -MemberDefinition @'
 [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
 [StructLayout(LayoutKind.Sequential)] public struct RECT { public int Left, Top, Right, Bottom; }
 '@
+Write-D1BootProgress 'add-type win done'
 Add-Type -AssemblyName System.Drawing
+Write-D1BootProgress 'add-type drawing done'
 function Snap([IntPtr]$h, [string]$file) {
     $r = New-Object D1.Win+RECT
     if (-not [D1.Win]::GetWindowRect($h, [ref]$r)) { return }
@@ -479,27 +737,104 @@ function Get-D1BootState([string]$text, [hashtable]$state) {
     $new
 }
 Add-Type -AssemblyName System.Windows.Forms
+Write-D1BootProgress 'add-type forms done'
 $userDir = Join-Path (Split-Path $exe) 'user'
 # The D1 shadPS4 build (shadps4-0.19.0-local-ip.patch) reports this as the guest's own address;
 # a stock build ignores it and falls back to its blocked 1.1.1.1 probe.
 if ($LabIp) { $env:D1_GUEST_IP = $LabIp } else { Remove-Item env:D1_GUEST_IP -ErrorAction SilentlyContinue }
 $receipt.guestIpOverride = $env:D1_GUEST_IP
+# The contained network (hosted servers, an emulator that carries it): the host side address and the names that resolve to the guest
+# address. The emulator fails closed on a bad value, and is stopped below when it does not say it has the network.
+if ($Contained) { $env:D1_NET_CONTAINED = $ContainedHost; $env:D1_NET_HOSTS = $HostsEnv }
+else { Remove-Item -Path env:D1_NET_CONTAINED, env:D1_NET_HOSTS -ErrorAction SilentlyContinue }   # an emulator that is not confirmed contained never inherits them
 # Tester mode only: a fresh shadPS4 has the network and the local shadNet off, so it could not reach these servers.
 # Only the settings in shadps4-config.d1.json are set; every other key stays. Lab mode never touches config.json.
 # (The launcher saves config.json before this and restores it after the session, so these keys are set again each start.)
+if ($Tester -and -not $NoEmulator) { Write-D1BootProgress 'emulator config start' }   # before the block: tests read its first line
 if ($Tester -and -not $NoEmulator) {
     $receipt.emulatorConfig = Update-D1EmulatorConfig (Join-Path $userDir 'config.json')
+    Write-D1BootProgress 'emulator config done'
     # users.json: user 1000 signs in to the local shadNet (a fresh emulator has it off). Lab mode never touches it.
+    Write-D1BootProgress 'emulator users start'
     $receipt.emulatorUsers = Update-D1EmulatorUsers (Join-Path $userDir 'users.json')
+    Write-D1BootProgress 'emulator users done'
     # A fresh emulator otherwise stops at a modal "Save Migration" question before the game starts (D1Paths.ps1).
+    Write-D1BootProgress 'emulator home start'
     $receipt.emulatorHome = Initialize-D1EmulatorHome $userDir
+    Write-D1BootProgress 'emulator home done'
 }
-$started = Get-Date
-$emu = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru `
-    -ArgumentList ($(if ($ClientPatch) { @('-p', "`"$((Get-Item -LiteralPath $ClientPatch).FullName)`"") } else { @('-i') }) + @('-g', "`"$launch`""))
-$receipt.emulatorPid = $emu.Id
-$taps = 0; $nextSnap = $started.AddSeconds(15); $shot = 0
 $shadLog = Join-Path $userDir 'log\shad_log.txt'
+# The contained network is confirmed from this start's log only: an old log (the lab scripts remove it too) must not confirm it.
+if ($Contained) { Remove-Item -LiteralPath $shadLog -Force -ErrorAction SilentlyContinue }
+$started = Get-Date
+$emu = $null
+$emuStartError = $null
+Write-D1BootProgress 'emulator start'
+try {
+    $emu = Start-Process -FilePath $exe -WorkingDirectory (Split-Path $exe) -PassThru `
+        -ArgumentList ($(if ($ClientPatch) { @('-p', "`"$((Get-Item -LiteralPath $ClientPatch).FullName)`"") } else { @('-i') }) + @('-g', "`"$launch`""))
+} catch { $emuStartError = $_.Exception.Message }
+# Keeping the handle makes ExitCode readable once the emulator has ended; a failure here is not a failed start.
+if ($emu) { try { $null = $emu.Handle } catch { } }
+if (-not $emu) {
+    Write-D1BootProgress 'emulator start failed'
+    # Windows would not start the program at all: the servers started above must not outlive this failed start.
+    $receipt.emulatorExitedByItself = $false
+    $receipt.refused = @('the emulator did not start')
+    $receipt.endedUtc = [DateTime]::UtcNow.ToString('o')
+    if ($LabIp) { Stop-WinServers } else { New-Item -ItemType File -Path (Join-Path $out 'stop') -Force | Out-Null; $server.WaitForExit(30000) | Out-Null }
+    $receipt | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $out 'receipt.json') -Encoding utf8
+    throw "The game's emulator did not start ($emuStartError)."
+}
+Write-D1BootProgress 'emulator started'
+$script:EmuStartedUtc = [DateTime]::UtcNow
+$script:EmuExitLog = Join-Path $out 'emulator-exit.log'
+[IO.File]::WriteAllText($script:EmuExitLog, "started $($script:EmuStartedUtc.ToString('o')) pid=$($emu.Id)`n")
+$receipt.emulatorPid = $emu.Id
+# Hosted: the session script is told 'ready' only when the emulator runs on a network that is checked: after its confirmation line
+# in the contained network (below), at once when the lab network's gates were passed above.
+if ($Hosted -and -not $Contained) { Write-D1Status 'ready' }
+if ($Contained) {
+    # The emulator must run with the firewall block OR this line, never neither: the block was not checked, so the line is the gate.
+    # Within $ContainedLineSeconds seconds its log must say it has the contained network; otherwise it is stopped by its pid, the
+    # servers are stopped and the start fails.
+    $wantLine = '^.*D1 contained network: 10\.77\.0\.2 -> 127\.77\.0\.2(?!\d).*$'
+    $confirmed = $null
+    $lineDeadline = $started.AddSeconds($ContainedLineSeconds)
+    while (-not $confirmed -and (Get-Date) -lt $lineDeadline -and -not $emu.HasExited) {
+        Update-D1EmulatorWindow
+        if (Test-Path -LiteralPath $shadLog -PathType Leaf) {
+            try {
+                $fs = [IO.File]::Open($shadLog, 'Open', 'Read', 'ReadWrite, Delete')
+                try { $logText = (New-Object IO.StreamReader($fs)).ReadToEnd() } finally { $fs.Dispose() }
+                $m = [regex]::Match($logText, $wantLine, 'Multiline')
+                if ($m.Success) { $confirmed = $m.Value.Trim() }
+            } catch { }
+        }
+        if (-not $confirmed) { Start-Sleep -Milliseconds 250 }
+    }
+    if (-not $confirmed) {
+        $why = if ($emu.HasExited) { "the emulator exited (code $($emu.ExitCode)) before it said so" } else { "none in $ContainedLineSeconds s" }
+        $endedByItself = $emu.HasExited
+        if (-not $emu.HasExited) { $script:EmuStoppedByUs = $true; Stop-Process -Id $emu.Id -Force -ErrorAction SilentlyContinue; $emu.WaitForExit(15000) | Out-Null }
+        Write-D1EmulatorExit
+        $receipt.emulatorExitedByItself = $endedByItself
+        $receipt.containedNetworkConfirmed = $false
+        $receipt.refused = @('emulator log line: D1 contained network: 10.77.0.2 -> 127.77.0.2')
+        $receipt.emulatorWindowSeen = $script:EmuWindowSeen
+        if ($script:EmuExitInfo) { $receipt.emulatorExit = $script:EmuExitInfo; $receipt.emulatorExitCode = $script:EmuExitInfo.code }
+        $receipt.endedUtc = [DateTime]::UtcNow.ToString('o')
+        Stop-WinServers
+        $receipt | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $out 'receipt.json') -Encoding utf8
+        # It ended on its own before it opened a window: say that, with the code, instead of the missing line.
+        if ($endedByItself -and -not $script:EmuWindowSeen -and $script:EmuExitInfo) { throw (Get-D1EmulatorEndedText $script:EmuExitInfo.seconds $script:EmuExitInfo.code) }
+        throw "Refusing: the emulator did not confirm the contained network ($why); it was stopped by its process id $($emu.Id)."
+    }
+    $receipt.containedNetworkConfirmed = $true
+    Write-D1Status 'ready'
+    $receipt.containedNetworkLine = $confirmed
+}
+$taps = 0; $nextSnap = $started.AddSeconds(15); $shot = 0
 $logPos = 0L; $inWizard = $false; $wizardTapCount = 0; $nextWizardTap = Get-Date; $nextLogRead = Get-Date
 $atTitle = $false; $titleStateTaps = 0; $nextTitleStateTap = Get-Date
 $atStart = $false; $startSince = $null; $startTapCount = 0; $nextStartTap = Get-Date
@@ -507,12 +842,23 @@ $atCharacter = $false; $characterSince = $null; $characterTapCount = 0; $nextCha
 $end = $started.AddMinutes($Minutes)
 # A stuck run can end early and cleanly: create OUT\stop (as with -ServersOnly); the evidence still runs.
 $stopFile = Join-Path $out 'stop'
+$noWindowSaid = $false; $noWindowLine = $null
 foreach ($note in $envNotes) { Add-Content -LiteralPath (Join-Path $out 'input.log') "$([DateTime]::UtcNow.ToString('o')) $note" }
 while (-not $emu.HasExited -and (Get-Date) -lt $end -and -not (Test-Path -LiteralPath $stopFile)) {
     Start-Sleep -Milliseconds 500
     $emu.Refresh()
     $h = $emu.MainWindowHandle
-    if ($h -eq [IntPtr]::Zero) { continue }
+    if ($h -eq [IntPtr]::Zero) {
+        # Alive but no window yet: leave it running (a cold start can compile shaders for minutes) and say so once.
+        if (-not $script:EmuWindowSeen -and -not $noWindowSaid -and -not $emu.HasExited -and (Get-Date) -ge $started.AddSeconds($NoWindowSeconds)) {
+            $noWindowSaid = $true
+            $noWindowLine = "no window after $NoWindowSeconds s, still running"
+            Write-Host $noWindowLine
+            try { Add-Content -LiteralPath (Join-Path $out 'launcher.log') $noWindowLine } catch { }
+        }
+        continue
+    }
+    $script:EmuWindowSeen = $true
     if ((Get-Date) -ge $nextSnap) {
         $shot++; Snap $h (Join-Path $out ('frame-{0:D3}.png' -f $shot)); $nextSnap = (Get-Date).AddSeconds(15)
     }
@@ -570,8 +916,11 @@ $receipt.wizardTaps = $wizardTapCount
 $receipt.characterTaps = $characterTapCount
 $receipt.startTaps = $startTapCount
 $receipt.emulatorExitedByItself = $emu.HasExited
-if (-not $emu.HasExited) { Stop-Process -Id $emu.Id; $emu.WaitForExit(15000) | Out-Null }
-$receipt.emulatorExitCode = if ($emu.HasExited) { $emu.ExitCode } else { $null }
+if (-not $emu.HasExited) { $script:EmuStoppedByUs = $true; Stop-Process -Id $emu.Id; $emu.WaitForExit(15000) | Out-Null }
+$receipt.emulatorExitCode = if ($emu.HasExited) { try { $emu.ExitCode } catch { $null } } else { $null }
+Write-D1EmulatorExit
+$receipt.emulatorWindowSeen = $script:EmuWindowSeen
+if ($script:EmuExitInfo) { $receipt.emulatorExit = $script:EmuExitInfo }
 $receipt.endedUtc = [DateTime]::UtcNow.ToString('o')
 
 # -- evidence -------------------------------------------------------------------------------------
@@ -585,6 +934,13 @@ $receipt.serversStopped = Test-Path -LiteralPath (Join-Path $out 'servers-stoppe
 # shad_log.txt is the emulator's full log; shadps4.log holds only the launcher lines.
 Copy-Item -LiteralPath (Join-Path $userDir 'log\shad_log.txt') -Destination (Join-Path $out 'emulator.log') -ErrorAction SilentlyContinue
 Copy-Item -LiteralPath (Join-Path $userDir 'log\shadps4.log') -Destination (Join-Path $out 'launcher.log') -ErrorAction SilentlyContinue
+# The copy above replaces the file the line was first written to while the emulator ran: put the line back when it is gone.
+if ($noWindowLine) {
+    try {
+        $launcherLog = Join-Path $out 'launcher.log'
+        if (-not ((Test-Path -LiteralPath $launcherLog) -and (Select-String -LiteralPath $launcherLog -SimpleMatch $noWindowLine -Quiet))) { Add-Content -LiteralPath $launcherLog $noWindowLine }
+    } catch { }
+}
 $receipt.emulatorFault = @(Select-String -LiteralPath (Join-Path $out 'emulator.log') -Pattern 'Unhandled Exception code' -ErrorAction SilentlyContinue | ForEach-Object { $_.Line })
 $guest = Join-Path $out 'guest-files'
 foreach ($sub in 'temp', 'data', 'home') {
@@ -600,3 +956,8 @@ $receipt.guestCrashReport = @(Get-ChildItem -LiteralPath $guest -Recurse -Filter
 $receipt.nativeBootAccepted = $false
 $receipt | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath (Join-Path $out 'receipt.json') -Encoding utf8
 "Run evidence: $out"
+# The emulator ended on its own before it ever had a window (nothing here stopped it): that start failed. The servers are stopped and the
+# receipt and both emulator files are written; the trap above writes boot-refused.txt and the status, as for every refusal.
+if ($receipt.emulatorExitedByItself -and -not $script:EmuWindowSeen -and $script:EmuExitInfo) {
+    throw (Get-D1EmulatorEndedText $script:EmuExitInfo.seconds $script:EmuExitInfo.code)
+}

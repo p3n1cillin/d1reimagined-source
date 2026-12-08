@@ -76,6 +76,9 @@ struct CheckResult {
 bool parseCheckLine(std::string_view line, CheckResult& out);
 // Every check line of the script's stdout, in order; other lines are skipped.
 std::vector<CheckResult> parseCheckOutput(std::string_view text);
+// The first line of the script's output is {"servers":"hosted"} or {"servers":"local"} (rule E). Returns "hosted", "local" or "" (no such
+// line: an older script; the caller then uses the launcher's own rule A). Any other value is "".
+std::string serversFromCheckOutput(std::string_view text);
 // Exit code 0, at least one check, and every check ok.
 bool allChecksPassed(const std::vector<CheckResult>& checks, unsigned long exitCode);
 // True when the check with this id is present and failed.
@@ -88,8 +91,13 @@ std::string toCrlf(std::string_view text);
 std::string describeCheck(const CheckResult& c);
 
 // The failed checks that must stop a start, one describeCheck row each ("" when none): every failed check except
-// emulator_config, which a session start writes itself (the script reports it ok while the file is absent).
+// emulator_config, which a session start writes itself (the script reports it ok while the file is absent), and
+// sku_config, a warning about a text-mode copy of sku_config.txt (shown, never a stop).
 std::string blockingChecksText(const std::vector<CheckResult>& checks);
+
+// True when a failed row never blocks but the player must read it before going on (sku_config only; emulator_config is
+// written by a session start and is not one). Setup then stays open instead of saying "ready" and leaving.
+bool hasWarning(const std::vector<CheckResult>& checks);
 
 // The Setup screen's plain-words name for a check id ("game" -> "Game dump"); an unknown id is returned as is.
 std::string plainCheckLabel(std::string_view id);
@@ -141,8 +149,11 @@ std::vector<GameCandidate> supportedCandidates(const FindResult& r);
 
 // What the tester should do next, from the failed checks, in this order: PowerShell, the dump, the game data, the
 // network, anything else (the release's own files), then Play. `Unknown` when there are no results yet.
-enum class NextStep { Unknown, InstallPowerShell, FindGame, PrepareData, SetupNetwork, FixRelease, Play, None };
+enum class NextStep { Unknown, InstallPowerShell, FindGame, PrepareData, SetupNetwork, FixRelease, Play, None, EnterKey };
 NextStep nextStepFor(const std::vector<CheckResult>& checks, bool pwshFound);
+// The same on the hosted servers, where the tester key is a step of its own: with `keyMissing` the key comes right after PowerShell and
+// the game (whatever else is left waits behind it) and before Play. Which checks there are is the script's list: nothing is added here.
+NextStep nextStepFor(const std::vector<CheckResult>& checks, bool pwshFound, bool keyMissing);
 // The button text: "Find your game", "Prepare game data", "Set up the network (needs admin once)", "Play", ...
 std::string nextStepLabel(NextStep s);
 // One short sentence under it.
@@ -178,13 +189,68 @@ struct GuidedProgress {
     bool renameTried = false;  // the update folder rename ran (it is never run twice in one guided run)
     bool failed = false;  // the last step ended with a failure note (timeout, no results, declined, error): stop, do not retry
 };
-enum class GuidedDo { Find, Check, Prepare, Network, RenameUpdate, Done, NeedsPowerShell, NeedsGame, NeedsData, NeedsNetwork, NeedsRelease, StepFailed };
-GuidedDo guidedNext(const std::vector<CheckResult>& checks, bool pwshFound, bool dumpUsable, const GuidedProgress& tried);
+enum class GuidedDo { Find, Check, Prepare, Network, RenameUpdate, Done, NeedsPowerShell, NeedsGame, NeedsData, NeedsNetwork, NeedsRelease, StepFailed, NeedsKey };
+// `keyMissing` (hosted servers only): the run stops with NeedsKey where Play would otherwise be next.
+GuidedDo guidedNext(const std::vector<CheckResult>& checks, bool pwshFound, bool dumpUsable, const GuidedProgress& tried, bool keyMissing = false);
+
+// --- the hosted servers' Setup -------------------------------------------------------------------------------------------
+
+// The id and label of the tester key as a row of the checks list (the key is the launcher's own step, not a line of the script).
+constexpr const char* kKeyCheckId = "tester_key";
+// The three steps of the hosted Setup screen, in order ("Find your game", "Your tester key", "Check everything") with whether each is done.
+struct StepMark {
+    std::string name;
+    bool done = false;
+};
+std::vector<StepMark> hostedSteps(const std::vector<CheckResult>& checks, bool keyOk);
+// True when the script's list has a check with this id (present, passed or not).
+bool hasCheck(const std::vector<CheckResult>& checks, std::string_view id);
+// Which one-step buttons the Setup screen offers beyond "Find my game" and "Check again": only for a check that needs them being in the
+// list the script returned (rule E: no data preparation or network step on the hosted servers unless the list says so).
+struct ExtraButtons {
+    bool prepareData = false;  // manifest or eboot_elf is in the list
+    bool network = false;      // network is in the list
+};
+ExtraButtons extraButtonsFor(const std::vector<CheckResult>& checks);
+// The count shown for a set of results: `total` is the number of checks returned, plus one for the key on the hosted servers.
+struct CheckCount {
+    int passed = 0, total = 0;
+};
+CheckCount countChecks(const std::vector<CheckResult>& checks, bool hosted, bool keyOk);
 
 // --- before Prepare game data ---------------------------------------------------------------------------------
 
 constexpr unsigned long long kLowDiskBytes = 1ull << 30;  // 1 GiB
 // "" when `freeBytes` is enough, else a warning naming the drive ("D:") and the need (the ELF and manifest are ~30 MB, run folders more).
 std::string lowDiskWarning(unsigned long long freeBytes, std::string_view drive);
+
+// --- after the network setup (d1-lab-net.ps1, run elevated) ended --------------------------------------------------
+
+// The step the network setup names in its log ("The network setup failed in this step: <step>") and the reason line after it; both ""
+// when the log has no such line. `log` is the setup's own log (UTF-8, with or without a byte order mark; each line starts with a
+// time stamp the script adds). The last such lines count.
+struct NetworkFailure {
+    std::string step, reason;
+};
+NetworkFailure parseNetworkSetupLog(std::string_view log);
+// What the Setup window says when the network setup ended with `exitCode` (not 0): plain words for 1, 2, 3 and 4, with the step and the
+// reason for 3 when the log was written by this setup run (`logIsFromThisSetup`) and names one, always ending with the exit code in
+// brackets. Any other code: "The network setup ended with exit code N." The buttons it names are on the Setup screen.
+std::string networkSetupNote(unsigned long exitCode, std::string_view log, bool logIsFromThisSetup);
+
+// Where d1-lab-net.ps1 may have written its logs. D1Paths.ps1 resolves Staging as D1_STAGING, the "staging" key of paths.json,
+// <workspace>\cfw-staging (workspace: D1_WORKSPACE, the "workspace" key, else <root>\d1preservation-main), or, with a game folder set
+// and no workspace, <folder of paths.json>\staging; the script uses it only if the folder exists, else %TEMP%. Which of these is in
+// force depends on settings the launcher cannot see in full, so every candidate is listed and the caller takes the newest file.
+// Empty = unset. Values must already have %VAR% and a leading ~ expanded.
+struct StagingInputs {
+    std::string envStaging, envWorkspace, envRoot;  // D1_STAGING, D1_WORKSPACE, D1_ROOT
+    std::string cfgStaging, cfgWorkspace, cfgRoot;  // the same keys of paths.json
+    std::string pathsJsonFolder;                    // the folder holding paths.json (D1_PATHS_CONFIG decides which file)
+    std::string defaultRoot;                        // the launcher's data folder: a root when none is set
+    std::string tempFolder;                         // %TEMP%
+};
+// Every candidate folder, without duplicates, the temp folder last.
+std::vector<std::string> networkSetupLogFolders(const StagingInputs& in);
 
 }  // namespace d1l

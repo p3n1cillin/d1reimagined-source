@@ -131,6 +131,65 @@ function Test-D1PathSet {
 # the prebuilt servers stand in for the lab workspace. The lab layout (no D1_GAME) is unchanged.
 function Test-D1TesterMode { Test-D1PathSet Game }
 
+# Do these scripts run from a tester release? The release script writes RELEASE.txt at the release's root (beside Destiny.exe),
+# which a source checkout does not have. A fresh release with no game chosen yet is hosted already.
+function Test-D1Release { Test-Path -LiteralPath (Join-Path $script:D1RepoRoot 'RELEASE.txt') -PathType Leaf }
+
+# Where the servers run (rule A of the hosted-servers setup, the same on the launcher's side): $Setting is launcher.env's
+# D1_SERVERS ('' when absent or empty). local or hosted if it says so; otherwise hosted when tester mode is on and local when
+# it is off and the scripts do not run from a release. An ambient D1_SERVERS in the environment is never read here: the caller passes the settings file's value.
+function Resolve-D1ServersMode([string]$Setting = '') {
+    $s = if ($Setting) { $Setting.Trim().ToLowerInvariant() } else { '' }
+    if ($s -eq '') { return $(if ((Test-D1TesterMode) -or (Test-D1Release)) { 'hosted' } else { 'local' }) }
+    if ($s -in 'local', 'hosted') { return $s }
+    throw "D1_SERVERS must be local or hosted (launcher.env says '$Setting')."
+}
+# D1_SERVERS from a launcher.env file ('' when the file or the line is missing; the last line wins), read as tolerantly
+# as Start-D1Session.ps1 reads it (a BOM, blanks around the key and the value).
+function Read-D1LauncherServers([string]$File) {
+    if (-not $File -or -not (Test-Path -LiteralPath $File -PathType Leaf)) { return '' }
+    $value = ''
+    foreach ($raw in ([IO.File]::ReadAllText($File).TrimStart([char]0xFEFF) -split "`r?`n")) {
+        if ($raw.Trim() -match '^D1_SERVERS\s*=\s*(.*?)\s*$') { $value = $Matches[1] }
+    }
+    $value
+}
+
+# A form of $Path that is ASCII only, or $null. The emulator reads D1_NET_HOSTS through the narrow getenv (the ANSI code page), which
+# cannot carry every character of a path (a Cyrillic folder name on a Western Windows): the path itself when it is ASCII, else the
+# file's 8.3 short name when that is ASCII, else $null.
+function Get-D1AsciiPath([string]$Path) {
+    if ($Path -cnotmatch '[^\x00-\x7F]') { return $Path }
+    try {
+        $fso = New-Object -ComObject Scripting.FileSystemObject
+        $short = $fso.GetFile($Path).ShortPath
+        if ($short -and $short -cnotmatch '[^\x00-\x7F]') { return $short }
+    } catch { }
+    $null
+}
+
+# Does the emulator exe support the contained network (the emulator's D1_NET_CONTAINED)? True when the ASCII string
+# D1_NET_CONTAINED is in the exe's bytes. The exe is about 100 MB: it is streamed in 4 MB blocks (each decoded as Latin-1, one
+# char per byte, and searched natively); the last 15 bytes of a block are kept so a name across a block edge is found.
+function Test-D1ContainedCapable([string]$ExePath) {
+    $needle = 'D1_NET_CONTAINED'
+    $keep = $needle.Length - 1
+    $block = 4MB
+    $fs = [IO.File]::Open($ExePath, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+    try {
+        $buf = New-Object byte[] ($block + $keep)
+        $latin1 = [Text.Encoding]::GetEncoding(28591)
+        $have = 0
+        while (($n = $fs.Read($buf, $have, $block)) -gt 0) {
+            $total = $have + $n
+            if ($latin1.GetString($buf, 0, $total).Contains($needle)) { return $true }
+            $have = [Math]::Min($keep, $total)
+            [Buffer]::BlockCopy($buf, $total - $have, $buf, 0, $have)
+        }
+    } finally { $fs.Dispose() }
+    $false
+}
+
 # The build registry: { Path; Registry }. Lab: WORKSPACE\capture-rig\builds.json. Tester mode (or a lab without
 # one): this repository's ps4\capture-rig\builds.json; D1_BUILDS names another file in tester mode only.
 function Get-D1BuildRegistry {
@@ -274,6 +333,18 @@ function Initialize-D1EmulatorHome([string]$UserDir) {
         }
     }
     'created'
+}
+
+# One argument for a Start-Process -ArgumentList (or any command line built from strings): Start-Process joins the list with
+# blanks and adds no quotes, so a path with a blank would arrive as several arguments. Quotes by the CommandLineToArgvW rules:
+# backslashes before an embedded quote are doubled and the quote escaped, and so are trailing backslashes (they sit before the
+# closing quote). An argument with no blank, tab or quote is returned unchanged; an empty one becomes "".
+function ConvertTo-D1ProcessArg([string]$Arg) {
+    if ($Arg -eq '') { return '""' }
+    if ($Arg -notmatch '[\s"]') { return $Arg }
+    $q = [regex]::Replace($Arg, '(\\*)"', '$1$1\"')
+    $q = [regex]::Replace($q, '(\\+)$', '$1$1')
+    '"' + $q + '"'
 }
 
 # Called (not dot-sourced) with a name: print that location, e.g. & D1Paths.ps1 Staging 'x.txt'.

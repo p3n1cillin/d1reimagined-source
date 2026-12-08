@@ -340,6 +340,28 @@ bool parseCheckLine(std::string_view line, CheckResult& out) {
     return true;
 }
 
+std::string serversFromCheckOutput(std::string_view text) {
+    size_t pos = 0;
+    while (pos <= text.size()) {
+        size_t end = text.find('\n', pos);
+        if (end == std::string_view::npos) end = text.size();
+        std::string_view line = text.substr(pos, end - pos);
+        pos = end + 1;
+        if (line.substr(0, 3) == "\xEF\xBB\xBF") line.remove_prefix(3);
+        while (!line.empty() && (line.front() == ' ' || line.front() == '\t')) line.remove_prefix(1);
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) line.remove_suffix(1);
+        if (line.empty() || line.front() != '{') continue;
+        Json j;
+        std::string err;
+        if (!Json::parse(line, j, err) || !j.isObject() || j.find("check")) continue;
+        const Json* s = j.find("servers");
+        if (!s || !s->isString()) continue;
+        if (s->asString() == "hosted" || s->asString() == "local") return s->asString();
+        return {};
+    }
+    return {};
+}
+
 std::vector<CheckResult> parseCheckOutput(std::string_view text) {
     std::vector<CheckResult> all;
     size_t pos = 0;
@@ -354,7 +376,8 @@ std::vector<CheckResult> parseCheckOutput(std::string_view text) {
 }
 
 bool allChecksPassed(const std::vector<CheckResult>& checks, unsigned long exitCode) {
-    return exitCode == 0 && !checks.empty() && std::all_of(checks.begin(), checks.end(), [](const CheckResult& c) { return c.ok; });
+    // sku_config is a warning: it is shown as a failed row but never keeps the setup from being ready.
+    return exitCode == 0 && !checks.empty() && std::all_of(checks.begin(), checks.end(), [](const CheckResult& c) { return c.ok || c.id == "sku_config"; });
 }
 
 bool checkFailed(const std::vector<CheckResult>& checks, std::string_view id) {
@@ -393,12 +416,15 @@ std::string plainCheckLabel(std::string_view id) {
                    {"eboot_pin", "Game executable"},
                    {"param_sfo", "Game info (param.sfo)"},
                    {"packages", "Game packages"},
+                   {"sku_config", "Game file sku_config.txt"},
                    {"manifest", "Served manifest"},
                    {"eboot_elf", "Server executable image"},
                    {"emulator", "Emulator"},
                    {"emulator_config", "Emulator settings"},
                    {"servers", "Servers"},
-                   {"network", "Network"}};
+                   {"network", "Network"},
+                   {"relay", "Server connection program"},
+                   {kKeyCheckId, "Your tester key"}};
     for (const auto& l : kLabels) {
         if (l.id == id) return std::string(l.label);
     }
@@ -414,11 +440,15 @@ std::size_t passedCount(const std::vector<CheckResult>& checks) {
 std::string blockingChecksText(const std::vector<CheckResult>& checks) {
     std::string out;
     for (const CheckResult& c : checks) {
-        if (c.ok || c.id == "emulator_config") continue;
+        if (c.ok || c.id == "emulator_config" || c.id == "sku_config") continue;
         if (!out.empty()) out += "\n";
         out += describeCheck(c);
     }
     return out;
+}
+
+bool hasWarning(const std::vector<CheckResult>& checks) {
+    return std::any_of(checks.begin(), checks.end(), [](const CheckResult& c) { return !c.ok && c.id == "sku_config"; });
 }
 
 Offers offersFor(const std::vector<CheckResult>& checks, bool pwshFound) {
@@ -520,13 +550,32 @@ NextStep nextStepFor(const std::vector<CheckResult>& checks, bool pwshFound) {
     // emulator_config is written by a session start, so it never blocks; the emulator and servers come with the release.
     if (checkFailed(checks, "emulator") || checkFailed(checks, "servers")) return NextStep::FixRelease;
     for (const CheckResult& c : checks) {
-        if (!c.ok && c.id != "emulator_config") return NextStep::FixRelease;
+        // sku_config is a warning (a text-mode copy of the file looks the same as a valid one by chance): it shows, it never blocks.
+        if (!c.ok && c.id != "emulator_config" && c.id != "sku_config") return NextStep::FixRelease;
     }
     return NextStep::Play;
 }
 
+NextStep nextStepFor(const std::vector<CheckResult>& checks, bool pwshFound, bool keyMissing) {
+    const NextStep base = nextStepFor(checks, pwshFound);
+    if (!keyMissing) return base;
+    switch (base) {
+    case NextStep::Unknown:
+    case NextStep::InstallPowerShell:
+    case NextStep::FindGame:
+    case NextStep::None:
+    case NextStep::EnterKey: return base;
+    case NextStep::PrepareData:
+    case NextStep::SetupNetwork:
+    case NextStep::FixRelease:
+    case NextStep::Play: break;
+    }
+    return NextStep::EnterKey;
+}
+
 std::string nextStepLabel(NextStep s) {
     switch (s) {
+    case NextStep::EnterKey: return "Add your tester key";
     case NextStep::InstallPowerShell: return "Install PowerShell 7";
     case NextStep::FindGame: return "Find your game";
     case NextStep::PrepareData: return "Prepare game data";
@@ -541,6 +590,7 @@ std::string nextStepLabel(NextStep s) {
 
 std::string nextStepHint(NextStep s) {
     switch (s) {
+    case NextStep::EnterKey: return "Paste the key from our Discord once. Destiny keeps it for next time.";
     case NextStep::InstallPowerShell: return "Destiny needs PowerShell 7 to run its checks. A message shows how to install it.";
     case NextStep::FindGame: return "The launcher looks for your own dump of Destiny (update 01.33; US or a region whose executable matches) on this PC.";
     case NextStep::PrepareData: return "Makes the files the local servers read from your dump. It runs once, on this PC.";
@@ -584,12 +634,15 @@ std::string plainProblem(std::string_view id) {
         {"eboot_pin", "This copy of the game is not the supported version (update 01.33)."},
         {"param_sfo", "The folder you chose does not look like a Destiny dump."},
         {"packages", "The dump has no packages folder with the game files."},
+        {"sku_config", "sku_config.txt looks changed by a text-mode copy (FTP programs do this to .txt files). If the game closes right after it starts, copy sku_config.txt again with the transfer type set to Binary."},
         {"manifest", "The game data has not been prepared yet."},
         {"eboot_elf", "The game's executable has not been prepared yet."},
         {"emulator", "The emulator that comes with this release is missing."},
         {"emulator_config", "The emulator's settings file is not ready."},
         {"servers", "The local game servers that come with this release are missing."},
-        {"network", "The private game network is not set up yet."}};
+        {"network", "The private game network is not set up yet."},
+        {"relay", "The program that connects Destiny to our servers is missing from this release."},
+        {kKeyCheckId, "Destiny needs your tester key to connect to our servers."}};
     for (const auto& s : kSentences) {
         if (s.id == id) return std::string(s.sentence);
     }
@@ -632,7 +685,7 @@ bool guidedStepDone(const std::vector<CheckResult>& checks, GuidedStep step) {
     return false;
 }
 
-GuidedDo guidedNext(const std::vector<CheckResult>& checks, bool pwshFound, bool dumpUsable, const GuidedProgress& tried) {
+GuidedDo guidedNext(const std::vector<CheckResult>& checks, bool pwshFound, bool dumpUsable, const GuidedProgress& tried, bool keyMissing) {
     if (!pwshFound) return GuidedDo::NeedsPowerShell;
     if (!dumpUsable) return tried.findTried ? GuidedDo::NeedsGame : GuidedDo::Find;
     if (tried.failed) return GuidedDo::StepFailed;                   // a step ended with a failure note: stop, never retry (or re-ask for UAC)
@@ -642,7 +695,8 @@ GuidedDo guidedNext(const std::vector<CheckResult>& checks, bool pwshFound, bool
         // The update folder's name: rename it once; a still-failing row after that stops the run (never a second rename or a loop).
         if (needsUpdateRename(c)) return tried.renameTried ? GuidedDo::StepFailed : GuidedDo::RenameUpdate;
     }
-    switch (nextStepFor(checks, true)) {
+    switch (nextStepFor(checks, true, keyMissing)) {
+    case NextStep::EnterKey: return GuidedDo::NeedsKey;
     case NextStep::InstallPowerShell: return GuidedDo::NeedsPowerShell;
     case NextStep::FindGame: return GuidedDo::NeedsGame;
     case NextStep::PrepareData: return tried.prepareTried ? GuidedDo::NeedsData : GuidedDo::Prepare;
@@ -655,12 +709,146 @@ GuidedDo guidedNext(const std::vector<CheckResult>& checks, bool pwshFound, bool
     return GuidedDo::StepFailed;  // nothing known to do: stop rather than re-check forever
 }
 
+bool hasCheck(const std::vector<CheckResult>& checks, std::string_view id) {
+    return std::any_of(checks.begin(), checks.end(), [&](const CheckResult& c) { return c.id == id; });
+}
+
+std::vector<StepMark> hostedSteps(const std::vector<CheckResult>& checks, bool keyOk) {
+    std::vector<StepMark> steps;
+    steps.push_back({"Find your game", guidedStepDone(checks, GuidedStep::FindGame)});
+    steps.push_back({"Your tester key", keyOk});
+    steps.push_back({"Check everything", keyOk && nextStepFor(checks, true) == NextStep::Play});
+    return steps;
+}
+
+ExtraButtons extraButtonsFor(const std::vector<CheckResult>& checks) {
+    ExtraButtons b;
+    b.prepareData = hasCheck(checks, "manifest") || hasCheck(checks, "eboot_elf");
+    b.network = hasCheck(checks, "network");
+    return b;
+}
+
+CheckCount countChecks(const std::vector<CheckResult>& checks, bool hosted, bool keyOk) {
+    CheckCount n;
+    if (checks.empty()) return n;
+    n.passed = static_cast<int>(passedCount(checks));
+    n.total = static_cast<int>(checks.size());
+    if (hosted) {
+        n.total += 1;
+        n.passed += keyOk ? 1 : 0;
+    }
+    return n;
+}
+
 std::string lowDiskWarning(unsigned long long freeBytes, std::string_view drive) {
     if (freeBytes >= kLowDiskBytes) return {};
     const unsigned long long mb = freeBytes / (1024ull * 1024ull);
     std::string d = drive.empty() ? std::string("the data folder's drive") : std::string(drive);
     return "Only " + std::to_string(mb) + " MB is free on " + d +
            ". Preparing the game data needs about 30 MB, and each run folder more. Free some space or choose another data folder.";
+}
+
+// --- after the network setup ended ----------------------------------------------------------------------------------
+
+namespace {
+
+// A line of the setup's log without the time stamp ("2026-12-07T09:05:03 ") the script puts in front of it.
+std::string_view withoutStamp(std::string_view line) {
+    if (line.size() > 20 && line[4] == '-' && line[7] == '-' && line[10] == 'T' && line[13] == ':' && line[16] == ':' && line[19] == ' ') return line.substr(20);
+    return line;
+}
+
+bool beginsWith(std::string_view s, std::string_view p) { return s.size() >= p.size() && s.compare(0, p.size(), p) == 0; }
+
+// One line of text for a window: no control characters, at most `max` bytes (not cut inside a UTF-8 character).
+std::string oneLine(std::string_view s, size_t max) {
+    std::string out;
+    for (const char c : s) out.push_back(static_cast<unsigned char>(c) < 0x20 ? ' ' : c);
+    while (!out.empty() && out.back() == ' ') out.pop_back();
+    if (out.size() > max) {
+        size_t cut = max;
+        while (cut > 0 && (static_cast<unsigned char>(out[cut]) & 0xC0) == 0x80) --cut;
+        out.resize(cut);
+    }
+    return out;
+}
+
+}  // namespace
+
+NetworkFailure parseNetworkSetupLog(std::string_view log) {
+    constexpr std::string_view kStep = "The network setup failed in this step: ", kReason = "Reason: ";
+    if (beginsWith(log, "\xEF\xBB\xBF")) log.remove_prefix(3);
+    NetworkFailure found;
+    size_t pos = 0;
+    while (pos < log.size()) {
+        size_t end = log.find('\n', pos);
+        if (end == std::string_view::npos) end = log.size();
+        std::string_view line = log.substr(pos, end - pos);
+        pos = end + 1;
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) line.remove_suffix(1);
+        line = withoutStamp(line);
+        if (beginsWith(line, kStep)) {
+            found.step = oneLine(line.substr(kStep.size()), 120);
+            found.reason.clear();  // a reason belongs to the step line before it
+        } else if (beginsWith(line, kReason) && !found.step.empty()) {
+            found.reason = oneLine(line.substr(kReason.size()), 300);
+        }
+    }
+    return found;
+}
+
+std::string networkSetupNote(unsigned long exitCode, std::string_view log, bool logIsFromThisSetup) {
+    const std::string code = " [exit code " + std::to_string(exitCode) + "]";
+    const std::string again = "Press \"Set up network\" to try again. If it fails again, press \"Save bug report\" and send us the file.";
+    switch (exitCode) {
+    case 1:
+        return "The network setup could not start, or it was not run as administrator. Press \"Set up network\" again and say yes to the Windows prompt." + code;
+    case 2: {
+        if (logIsFromThisSetup && log.find("Could not add the adapter automatically") != std::string_view::npos) {
+            return "The network setup could not add the virtual network adapter by itself. Follow the numbered steps in its window to add it by hand, "
+                   "then press \"Set up network\" again." + code;
+        }
+        return "The network setup needs the PC to restart, or the virtual network adapter has to be added by hand. Restart the PC and press "
+               "\"Set up network\" again. If its window shows numbered steps, follow them first." + code;
+    }
+    case 4:
+        return "The network setup made the address, but some firewall rules could not be made. Press \"Set up network\" again. If it fails the same way "
+               "again, press \"Save bug report\" and send us the file." + code;
+    case 3: {
+        const NetworkFailure failure = logIsFromThisSetup ? parseNetworkSetupLog(log) : NetworkFailure{};
+        if (failure.step.empty()) return "A step of the network setup did not work. " + again + code;
+        std::string text = "The network setup stopped at: " + failure.step + ".";
+        if (!failure.reason.empty()) text += "\nReason: " + failure.reason;
+        if (failure.step == "write the hosts redirects") text += "\nAn antivirus may be protecting the Windows hosts file.";
+        return text + "\n" + again + code;
+    }
+    default: return "The network setup ended with exit code " + std::to_string(exitCode) + ".";
+    }
+}
+
+std::vector<std::string> networkSetupLogFolders(const StagingInputs& in) {
+    std::vector<std::string> out;
+    const auto add = [&out](std::string folder) {
+        while (folder.size() > 3 && (folder.back() == '\\' || folder.back() == '/')) folder.pop_back();
+        if (!folder.empty() && std::find(out.begin(), out.end(), folder) == out.end()) out.push_back(folder);
+    };
+    const auto below = [&add](std::string base, const char* tail) {
+        while (base.size() > 3 && (base.back() == '\\' || base.back() == '/')) base.pop_back();
+        add(base + tail);
+    };
+    // Every place the script could have resolved Staging to, whichever of the settings are really in force (the order only decides
+    // ties; the caller takes the newest file of each name over all of them).
+    add(in.envStaging);
+    add(in.cfgStaging);
+    for (const std::string* w : {&in.envWorkspace, &in.cfgWorkspace}) {
+        if (!w->empty()) below(*w, "\\cfw-staging");
+    }
+    for (const std::string* r : {&in.envRoot, &in.cfgRoot, &in.defaultRoot}) {
+        if (!r->empty()) below(*r, "\\d1preservation-main\\cfw-staging");
+    }
+    if (!in.pathsJsonFolder.empty()) below(in.pathsJsonFolder, "\\staging");  // tester mode (a game folder and no workspace)
+    add(in.tempFolder);
+    return out;
 }
 
 }  // namespace d1l

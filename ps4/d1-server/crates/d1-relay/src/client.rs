@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //! Client mode: bind the game's local ports, then carry everything over one WebSocket.
 
-use crate::mux::{out_queue, Mux, Side};
+use crate::mux::{out_queue, End, Mux, Side};
 use crate::ports::Allowlist;
 use crate::ws::{pump, Ack, BoxSink, BoxStream, Hello, WsIn, WsOut, MAX_MESSAGE, SUBPROTOCOL};
 use futures_util::{SinkExt, StreamExt};
@@ -39,6 +39,18 @@ pub struct ClientConfig {
     pub ports: Arc<Allowlist>,
     /// Added to every local listen port (tests only; the wire carries the canonical port).
     pub port_offset: u16,
+    /// None: every role 1 port is bound on `loop_addr` (TCP and UDP). Some: only these TCP ports, no UDP.
+    pub loop_ports: Option<Vec<u16>>,
+}
+
+/// Every port of `--loop-ports` must be a role 1 TCP port of the allowlist.
+fn check_loop_ports(ports: &[u16], allow: &Allowlist) -> Result<(), String> {
+    for &p in ports {
+        if !allow.tcp_allowed(1, p) {
+            return Err(format!("--loop-ports: {p} is not a loopback TCP port the relay carries"));
+        }
+    }
+    Ok(())
 }
 
 #[derive(Debug)]
@@ -51,6 +63,10 @@ pub enum ClientEvent {
 pub enum ClientError {
     Bind { addr: IpAddr, port: u16, err: std::io::Error },
     Refused(String),
+    /// A bad option, found before anything was bound.
+    Config(String),
+    /// The server ended this session on purpose; the client does not reconnect.
+    Ended(String),
 }
 
 impl fmt::Display for ClientError {
@@ -60,6 +76,8 @@ impl fmt::Display for ClientError {
                 write!(f, "d1-relay: cannot bind {addr}:{port}: {err}")
             }
             ClientError::Refused(e) => write!(f, "d1-relay: refused: {e}"),
+            ClientError::Ended(e) => write!(f, "d1-relay: ended: {e}"),
+            ClientError::Config(e) => write!(f, "d1-relay: {e}"),
         }
     }
 }
@@ -69,8 +87,9 @@ impl std::error::Error for ClientError {}
 impl ClientError {
     pub fn exit_code(&self) -> i32 {
         match self {
-            ClientError::Bind { .. } => 2,
+            ClientError::Bind { .. } | ClientError::Config(_) => 2,
             ClientError::Refused(_) => 3,
+            ClientError::Ended(_) => 4,
         }
     }
 }
@@ -88,12 +107,16 @@ impl Drop for Guard {
 type Current = watch::Receiver<Option<Arc<Mux>>>;
 
 fn bind_all(cfg: &ClientConfig, cur: &Current) -> Result<Guard, ClientError> {
-    let mut handles = Vec::new();
+    let mut guard = Guard(Vec::new());
+    if let Some(lp) = &cfg.loop_ports {
+        check_loop_ports(lp, &cfg.ports).map_err(ClientError::Config)?;
+    }
     for (role, addr, rp) in [
         (0u8, cfg.lab_addr, &cfg.ports.role0),
         (1u8, cfg.loop_addr, &cfg.ports.role1),
     ] {
-        for &port in &rp.tcp {
+        let only = if role == 1 { cfg.loop_ports.as_ref() } else { None };
+        for &port in rp.tcp.iter().filter(|p| only.is_none_or(|o| o.contains(p))) {
             let lport = port.saturating_add(cfg.port_offset);
             let std_l = std::net::TcpListener::bind(SocketAddr::new(addr, lport))
                 .and_then(|l| l.set_nonblocking(true).map(|_| l))
@@ -101,7 +124,7 @@ fn bind_all(cfg: &ClientConfig, cur: &Current) -> Result<Guard, ClientError> {
             let l = TcpListener::from_std(std_l)
                 .map_err(|err| ClientError::Bind { addr, port: lport, err })?;
             let cur = cur.clone();
-            handles.push(
+            guard.0.push(
                 tokio::spawn(async move {
                     loop {
                         match l.accept().await {
@@ -118,7 +141,7 @@ fn bind_all(cfg: &ClientConfig, cur: &Current) -> Result<Guard, ClientError> {
                 .abort_handle(),
             );
         }
-        for &port in &rp.udp {
+        for &port in rp.udp.iter().filter(|_| only.is_none()) {
             let lport = port.saturating_add(cfg.port_offset);
             let std_s = std::net::UdpSocket::bind(SocketAddr::new(addr, lport))
                 .and_then(|s| s.set_nonblocking(true).map(|_| s))
@@ -127,7 +150,7 @@ fn bind_all(cfg: &ClientConfig, cur: &Current) -> Result<Guard, ClientError> {
                 UdpSocket::from_std(std_s).map_err(|err| ClientError::Bind { addr, port: lport, err })?,
             );
             let cur = cur.clone();
-            handles.push(
+            guard.0.push(
                 tokio::spawn(async move {
                     let mut buf = vec![0u8; 65536];
                     loop {
@@ -147,7 +170,7 @@ fn bind_all(cfg: &ClientConfig, cur: &Current) -> Result<Guard, ClientError> {
             );
         }
     }
-    Ok(Guard(handles))
+    Ok(guard)
 }
 
 fn tls_config() -> Arc<rustls::ClientConfig> {
@@ -188,7 +211,7 @@ async fn connect(url: &str) -> Result<(BoxSink, BoxStream), String> {
         r.map_err(|e| e.to_string()).map(|m| match m {
             Message::Text(t) => WsIn::Text(t.to_string()),
             Message::Binary(b) => WsIn::Binary(b.to_vec()),
-            Message::Close(_) => WsIn::Close,
+            Message::Close(cf) => WsIn::Close(cf.map(|c| u16::from(c.code))),
             _ => WsIn::Other,
         })
     }));
@@ -242,8 +265,20 @@ async fn handshake(cfg: &ClientConfig, sink: &mut BoxSink, stream: &mut BoxStrea
     }
 }
 
+/// Close codes after which reconnecting would be wrong: 4001 (a newer session from this PC took
+/// over, so reconnecting would fight it) and 4003 (staff ended it). Everything else reconnects: 4002
+/// (the set stopped), 4004 (overload), any other code and a dropped connection. A revoked key (1008)
+/// reconnects too and is then refused in the handshake, which ends the client with exit 3.
+fn terminal(end: &End) -> Option<&'static str> {
+    match end {
+        End::PeerClose(4001) => Some("a newer session from this PC replaced this one"),
+        End::PeerClose(4003) => Some("staff ended this session"),
+        _ => None,
+    }
+}
+
 /// Bind every listener, then keep a session up. Returns only on a bind failure (exit 2) or a
-/// refused handshake (exit 3); a dropped connection is retried with backoff 1, 2, 4 ... 30 s.
+/// refused handshake (exit 3), or a close that must not be retried (exit 4); a dropped connection is retried with backoff 1, 2, 4 ... 30 s.
 /// Dropping the future releases the listeners.
 pub async fn run(cfg: ClientConfig, events: mpsc::UnboundedSender<ClientEvent>) -> ClientError {
     let (cur_tx, cur_rx) = watch::channel::<Option<Arc<Mux>>>(None);
@@ -272,16 +307,20 @@ pub async fn run(cfg: ClientConfig, events: mpsc::UnboundedSender<ClientEvent>) 
                 backoff = 1;
                 busy_since = None;
                 tracing::info!(%session, slot, "relay session up");
+                let (out, out_rx) = out_queue();
+                let mux = Mux::new(Side::Client, out, cfg.ports.clone(), session.clone());
+                // install the session before announcing it: a connection accepted after Ready must find it
+                let _ = cur_tx.send(Some(mux.clone()));
                 if !announced {
                     announced = true;
                     let _ = events.send(ClientEvent::Ready { session: session.clone(), slot });
                 }
-                let (out, out_rx) = out_queue();
-                let mux = Mux::new(Side::Client, out, cfg.ports.clone(), session.clone());
-                let _ = cur_tx.send(Some(mux.clone()));
                 let end = pump(mux, stream, sink, out_rx, None).await;
                 let _ = cur_tx.send(None);
                 tracing::warn!(%session, ?end, "relay session ended");
+                if let Some(why) = terminal(&end) {
+                    return ClientError::Ended(why.into());
+                }
             }
             Attempt::Refused(r) if r == "session busy" => {
                 // the server is still tearing down this tester's previous session: wait it out

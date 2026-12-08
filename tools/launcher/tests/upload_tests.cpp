@@ -7,6 +7,7 @@
 #include <string>
 
 #include "d1l/json.h"
+#include "d1l/tester_id.h"
 #include "d1l/upload.h"
 
 namespace {
@@ -175,6 +176,37 @@ int main() {
         EXPECT(parseReportId("{\"id\":\"a\\nb\\u0001c\"}") == "abc");
         EXPECT(parseReportId("{\"id\":\"" + std::string(100, 'z') + "\"}") == std::string(64, 'z'));
         EXPECT(outcomeFromStatus(301) == SendOutcome::Other && outcomeFromStatus(302) == SendOutcome::Other && !outcomeRetryable(SendOutcome::Other));
+    }
+
+    // --- the tester id: the check, the line the report shows, and the last "tester" key of the meta (omitted, never null or empty).
+    {
+        EXPECT(testerIdOk("t0abc1234") && testerIdOk("tzzzzzzzz") && testerIdOk("t00000000"));
+        for (const char* bad : {"", "t", "t0abc123", "t0abc12345", "T0abc1234", "t0ABC1234", "x0abc1234", "t0abc 234", "t0abc-234", "t0abc123\n", " t0abc1234",
+                                "t0abc1234 ", "d1t_secretkey", "t0abc12\xC3\xA9"})
+            EXPECT(!testerIdOk(bad));
+        EXPECT(!testerIdOk(std::string("t0abc12\0" "4", 9)));
+        EXPECT(testerIdLine("t0abc1234") == "tester id: t0abc1234");
+        EXPECT(testerIdLine("").empty() && testerIdLine("T0abc1234").empty());
+
+        ReportMeta m;
+        m.release = "0.1.7";
+        const std::string without = buildMetaJson(m);
+        EXPECT(without.find("tester") == std::string::npos);
+        EXPECT(without.size() > 22 && without.substr(without.size() - 22) == ",\"relay_session\":null}");
+        m.tester = "t0abc1234";
+        const std::string with = buildMetaJson(m);
+        EXPECT(with == without.substr(0, without.size() - 1) + ",\"tester\":\"t0abc1234\"}");  // the last key, after relay_session
+        Json parsed;
+        std::string err;
+        EXPECT(Json::parse(with, parsed, err) && parsed.find("tester") && parsed.find("tester")->asString() == "t0abc1234");
+        // an invalid value is left out: the site would refuse the whole report
+        for (const char* bad : {"", "T0ABC1234", "t0abc12", "d1t_secretkey", "t0abc1234\n"}) {
+            m.tester = bad;
+            EXPECT(buildMetaJson(m) == without);
+        }
+        // redaction keeps a valid id as it is
+        m.tester = "t0abc1234";
+        EXPECT(redactMeta(m, Redaction::forProfile("C:\\Us" "ers\\Jane Doe")).tester == "t0abc1234");
     }
 
     // --- the meta is redacted: the typed text and every free-text field, like the logs.

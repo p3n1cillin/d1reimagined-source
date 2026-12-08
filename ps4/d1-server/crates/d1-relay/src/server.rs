@@ -6,16 +6,16 @@
 use crate::keys::KeyStore;
 use crate::mux::{out_queue, End, Mux, Side};
 use crate::ports::Allowlist;
-use crate::sets::Sets;
+use crate::sets::{SessionEnder, Sets};
 use crate::ws::{
     pump, Ack, BoxSink, BoxStream, Hello, WsIn, WsOut, MAX_HANDSHAKE, MAX_MESSAGE, PATH, SESSIONS, SUBPROTOCOL,
 };
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
-use axum::extract::State;
-use axum::Extension;
+use axum::extract::{DefaultBodyLimit, State};
+use axum::{Extension, Json};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::Router;
 use futures_util::{SinkExt, StreamExt};
 use hyper::server::conn::http1;
@@ -57,11 +57,64 @@ pub struct ServerState {
     sessions: Arc<Registry>,
     shutdown: watch::Sender<bool>,
     active: AtomicUsize,
+    /// Folder for the session map files (`--session-map`); nothing is written when unset.
+    session_map: Option<std::path::PathBuf>,
+}
+
+/// One session map file: which log session's folder a session's set writes to.
+#[derive(serde::Serialize)]
+struct SessionMapEntry<'a> {
+    tester: &'a str,
+    log_session: &'a str,
+    slot: u32,
+}
+
+/// How long a session map write may hold up the Ack.
+const SESSION_MAP_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// Session ids are `[0-9a-f-]+`; nothing else becomes a file name.
+fn safe_session_name(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b) || b == b'-')
 }
 
 impl ServerState {
+    /// Record, for every session start, which log session's folder it belongs to, as one file per
+    /// session in `dir`. The folder is not created here (a missing one only costs a warning).
+    pub fn with_session_map(mut self, dir: std::path::PathBuf) -> Self {
+        self.session_map = Some(dir);
+        self
+    }
+
+    /// Write `<dir>/<session>`; a failure is logged and never fails the session.
+    async fn write_session_map(&self, tester: &str, session: &str, log_session: &str, slot: u32) {
+        let Some(dir) = &self.session_map else { return };
+        if !safe_session_name(session) || !safe_session_name(log_session) {
+            tracing::warn!(%tester, "session map not written: unsafe session id");
+            return;
+        }
+        let mut line = serde_json::to_string(&SessionMapEntry { tester, log_session, slot }).unwrap_or_default();
+        line.push('\n');
+        let tmp = dir.join(format!(".{session}.tmp"));
+        let dest = dir.join(session);
+        let write = async {
+            tokio::fs::write(&tmp, line.as_bytes()).await?;
+            tokio::fs::rename(&tmp, &dest).await
+        };
+        let r = match tokio::time::timeout(SESSION_MAP_TIMEOUT, write).await {
+            Ok(r) => r,
+            Err(_) => Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "timed out")),
+        };
+        if let Err(e) = r {
+            let _ = tokio::fs::remove_file(&tmp).await;
+            tracing::warn!(%tester, session, "session map not written: {}", e.kind());
+        }
+    }
+
     pub fn new(keys: KeyStore, ports: Arc<Allowlist>, sets: Sets, limits: ServerLimits) -> Self {
         let sessions = Arc::new(Registry::new(limits.max_sessions_per_tester));
+        if let Sets::Managed(m) = &sets {
+            m.set_ender(sessions.clone());
+        }
         ServerState {
             keys,
             ports,
@@ -70,6 +123,7 @@ impl ServerState {
             sessions,
             shutdown: watch::channel(false).0,
             active: AtomicUsize::new(0),
+            session_map: None,
         }
     }
 }
@@ -182,6 +236,27 @@ impl Registry {
     }
 }
 
+impl SessionEnder for Registry {
+    fn end(&self, tester: &str, why: End) -> Vec<u64> {
+        let mut g = self.live.lock().unwrap();
+        let mut ids = Vec::new();
+        if let Some(v) = g.get_mut(tester) {
+            for e in v.iter_mut() {
+                ids.push(e.id);
+                if let Some(k) = e.kill.take() {
+                    let _ = k.send(why.clone());
+                }
+            }
+        }
+        ids
+    }
+
+    fn live(&self, tester: &str, ids: &[u64]) -> usize {
+        let g = self.live.lock().unwrap();
+        g.get(tester).map_or(0, |v| v.iter().filter(|e| ids.contains(&e.id)).count())
+    }
+}
+
 static SESSION_SEQ: AtomicU64 = AtomicU64::new(1);
 
 fn new_session_id() -> String {
@@ -205,6 +280,138 @@ pub fn router(state: Arc<ServerState>) -> Router {
         .route("/healthz", get(|| async { "ok" }))
         .route(PATH, get(relay))
         .with_state(state)
+}
+
+/// Largest accepted admin request body.
+const ADMIN_BODY_LIMIT: usize = 4096;
+const ADMIN_REASON_MAX: usize = 200;
+const ADMIN_TESTER_MAX: usize = 64;
+/// Shortest accepted admin token.
+pub const ADMIN_TOKEN_MIN: usize = 32;
+
+/// The admin listener must be loopback, and it is also protected by a bearer token.
+pub fn check_admin_addr(addr: std::net::SocketAddr) -> Result<(), String> {
+    if addr.ip().is_loopback() {
+        Ok(())
+    } else {
+        Err(format!("--admin-listen must be a loopback address (127.0.0.1 or ::1), not {}", addr.ip()))
+    }
+}
+
+/// Read the admin token (one line, trimmed, at least `ADMIN_TOKEN_MIN` characters). The errors never
+/// contain the token.
+pub fn read_admin_token(path: &std::path::Path) -> Result<String, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("cannot read the admin token file: {}", e.kind()))?;
+    let t = text.trim().to_string();
+    if t.chars().count() < ADMIN_TOKEN_MIN {
+        return Err(format!("the admin token must be at least {ADMIN_TOKEN_MIN} characters"));
+    }
+    if t.contains(['\r', '\n']) {
+        return Err("the admin token file must hold one line".into());
+    }
+    Ok(t)
+}
+
+#[derive(serde::Deserialize)]
+struct EndRequest {
+    tester: String,
+    #[serde(default)]
+    reason: Option<String>,
+}
+
+#[derive(Clone)]
+struct AdminState {
+    s: Arc<ServerState>,
+    /// sha256 of the token: both sides are hashed so the comparison below has a fixed length.
+    token_hash: [u8; 32],
+}
+
+fn sha256(b: &[u8]) -> [u8; 32] {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(b).into()
+}
+
+/// Compares without an early exit.
+fn ct_eq(a: &[u8; 32], b: &[u8; 32]) -> bool {
+    a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+async fn admin_auth(
+    State(a): State<AdminState>,
+    req: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let given = req
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .unwrap_or("");
+    // an empty or missing token never matches, whatever the configured one is
+    if given.is_empty() || !ct_eq(&sha256(given.as_bytes()), &a.token_hash) {
+        return (StatusCode::UNAUTHORIZED, Json(serde_json::json!({"error": "unauthorized"}))).into_response();
+    }
+    next.run(req).await
+}
+
+/// Routes for the separate admin listener (never merged into `router`). Every request needs
+/// `Authorization: Bearer <token>`; that is checked before the body is read.
+pub fn admin_router(state: Arc<ServerState>, token: &str) -> Router {
+    let a = AdminState { s: state, token_hash: sha256(token.as_bytes()) };
+    Router::new()
+        .route("/admin/end", post(admin_end))
+        .layer(DefaultBodyLimit::max(ADMIN_BODY_LIMIT))
+        .layer(axum::middleware::from_fn_with_state(a.clone(), admin_auth))
+        .with_state(a)
+}
+
+/// Serve the admin routes on `listener` (loopback only) until `shutdown` completes.
+pub async fn serve_admin(
+    listener: tokio::net::TcpListener,
+    state: Arc<ServerState>,
+    token: String,
+    shutdown: impl Future<Output = ()> + Send + 'static,
+) -> std::io::Result<()> {
+    check_admin_addr(listener.local_addr()?).map_err(std::io::Error::other)?;
+    axum::serve(listener, admin_router(state, &token)).with_graceful_shutdown(shutdown).await
+}
+
+fn bad(msg: &str) -> Response {
+    (StatusCode::BAD_REQUEST, Json(serde_json::json!({"error": msg}))).into_response()
+}
+
+async fn admin_end(
+    State(a): State<AdminState>,
+    body: Result<Json<EndRequest>, axum::extract::rejection::JsonRejection>,
+) -> Response {
+    let req = match body {
+        Ok(Json(r)) => r,
+        Err(rej) => {
+            // a missing field is the client's bad request, not "unprocessable"
+            let st = if rej.status() == StatusCode::UNPROCESSABLE_ENTITY { StatusCode::BAD_REQUEST } else { rej.status() };
+            return (st, Json(serde_json::json!({"error": "bad request body"}))).into_response();
+        }
+    };
+    let s = a.s;
+    if req.tester.is_empty() || req.tester.chars().count() > ADMIN_TESTER_MAX {
+        return bad("bad tester");
+    }
+    let reason = req.reason.unwrap_or_default();
+    if reason.chars().count() > ADMIN_REASON_MAX {
+        return bad("reason too long");
+    }
+    // In its own task: a request that is dropped halfway (the caller gave up) must not leave the set
+    // marked dying with nobody to stop it.
+    let (st, tester) = (s.clone(), req.tester.clone());
+    let end = tokio::spawn(async move { st.sets.end_tester(&tester, st.sessions.as_ref(), End::Staff).await });
+    let Ok((sessions, set_stopped)) = end.await else {
+        return (StatusCode::INTERNAL_SERVER_ERROR, Json(serde_json::json!({"error": "end failed"}))).into_response();
+    };
+    if sessions == 0 && !set_stopped {
+        return (StatusCode::NOT_FOUND, Json(serde_json::json!({"error": "no session or set"}))).into_response();
+    }
+    tracing::info!(tester = %clean(&req.tester), sessions, set_stopped, reason = %clean(&reason), "staff ended tester");
+    Json(serde_json::json!({"sessions": sessions, "set_stopped": set_stopped})).into_response()
 }
 
 /// Serve until `shutdown` completes, then stop every running server set.
@@ -311,7 +518,7 @@ fn adapt(sock: WebSocket) -> (BoxSink, BoxStream) {
         r.map_err(|e| e.to_string()).map(|m| match m {
             Message::Text(t) => WsIn::Text(t.to_string()),
             Message::Binary(b) => WsIn::Binary(b.to_vec()),
-            Message::Close(_) => WsIn::Close,
+            Message::Close(cf) => WsIn::Close(cf.map(|c| c.code)),
             _ => WsIn::Other,
         })
     }));
@@ -382,10 +589,12 @@ async fn session(s: Arc<ServerState>, sock: WebSocket) {
         }
     };
     tracing::info!(
-        %tester, session = %session_id, name = %hello.session, slot = lease.slot, %install,
+        %tester, session = %session_id, log_session = %lease.log_session, name = %hello.session,
+        slot = lease.slot, %install,
         release = %clean(&hello.release), launcher = %clean(&hello.launcher_version),
         "session start"
     );
+    s.write_session_map(&tester, &session_id, &lease.log_session, lease.slot).await;
     reply(
         &mut sink,
         &Ack { ok: true, session: Some(session_id.clone()), slot: Some(lease.slot), error: None },

@@ -57,7 +57,10 @@ std::vector<Tile> tilesFor(const HomeModel& m) {
             body = "Checking your setup...";
         } else if (s.state != d1l_wizard::Summary::State::Unknown) {
             tag = std::to_string(s.passed) + " of " + std::to_string(s.total) + " checks";
-            if (s.state == d1l_wizard::Summary::State::Complete) {
+            if (s.state == d1l_wizard::Summary::State::Complete && !s.failed.empty()) {
+                // Ready, with a warning that never blocks (a text-mode copy of sku_config.txt): say so instead of "all passed".
+                body = "You can play, but " + s.failed[0] + " needs a look. Open Setup to read the note.";
+            } else if (s.state == d1l_wizard::Summary::State::Complete) {
                 body = "All " + std::to_string(s.total) + " checks passed. You are ready to play.";
             } else {
                 body = std::to_string(s.passed) + " of " + std::to_string(s.total) + " checks passed.";
@@ -160,7 +163,7 @@ HomeAct drawHome(HomeState& st, const HomeModel& m, ImVec2 size, float dt, bool&
         Icon icon = Icon::Bang;
         PillLook look = pill::neutral();
         if (s.state == d1l_wizard::Summary::State::Complete) {
-            label = "Setup complete";
+            label = s.hosted ? "Ready: our servers" : "Setup complete";
             icon = Icon::Check;
             look = pill::success();
         } else if (s.state == d1l_wizard::Summary::State::Needed) {
@@ -308,6 +311,11 @@ HomeAct drawHome(HomeState& st, const HomeModel& m, ImVec2 size, float dt, bool&
                               (detectedRegion ? m.setup.dumpTitleId : std::string("CUSA00219")) + " \xC2\xB7 update 01.33";
     drawTextMid(dl, fonts.inter400, ds::caption, fx, footCy, colour::muted2, build.c_str());
     fx += textWidth(fonts.inter400, ds::caption, build.c_str()) + S(24);
+    if (m.tester) {  // where the servers are, in plain words
+        const char* where = m.setup.hosted ? "Playing on our servers" : "Servers on this PC";
+        drawTextMid(dl, fonts.inter400, ds::caption, fx, footCy, colour::muted2, where);
+        fx += textWidth(fonts.inter400, ds::caption, where) + S(24);
+    }
     dl->AddCircleFilled(ImVec2(fx + S(3), footCy), S(3), m.discordOn ? colour::successText : colour::muted2);
     drawTextMid(dl, fonts.inter400, ds::caption, fx + S(14), footCy, colour::muted2, m.discordOn ? "Discord status on" : "Discord status off");
     // Right side: the keys, laid out from the right edge so nothing depends on guessing their widths.
@@ -336,7 +344,7 @@ HomeAct drawHome(HomeState& st, const HomeModel& m, ImVec2 size, float dt, bool&
     return act;
 }
 
-bool drawProgress(const std::string& title, const std::string& detail, ImVec2 size) {
+bool drawProgress(const std::string& title, const std::string& detail, ImVec2 size, bool* saveReport) {
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float cx = size.x * 0.5f;
     const float wrap = std::min(S(640), size.x - S(96));
@@ -355,7 +363,11 @@ bool drawProgress(const std::string& title, const std::string& detail, ImVec2 si
     drawSpinner(dl, ImVec2(cx, y + spinner * 0.5f), S(13), colour::gold, S(2.4f));
     y += spinner + S(36);
     const float bw = S(160);
-    return button("Cancel", ImVec2(cx - bw * 0.5f, y), ImVec2(bw, btnH), "Cancel", ButtonKind::Outline, true).pressed;
+    if (!saveReport) return button("Cancel", ImVec2(cx - bw * 0.5f, y), ImVec2(bw, btnH), "Cancel", ButtonKind::Outline, true).pressed;
+    const float rw = S(200), gap = S(12), x0 = cx - (bw + gap + rw) * 0.5f;
+    const bool cancel = button("Cancel", ImVec2(x0, y), ImVec2(bw, btnH), "Cancel", ButtonKind::Outline, true).pressed;
+    if (button("Save bug report", ImVec2(x0 + bw + gap, y), ImVec2(rw, btnH), "Save bug report", ButtonKind::Outline, true).pressed) *saveReport = true;
+    return cancel;
 }
 
 }  // namespace d1ui

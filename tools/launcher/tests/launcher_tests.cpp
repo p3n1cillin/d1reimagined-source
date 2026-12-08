@@ -8,6 +8,7 @@
 
 #include "d1l/bindings.h"
 #include "d1l/json.h"
+#include "d1l/pwsh_path.h"
 #include "d1l/session.h"
 
 namespace {
@@ -44,6 +45,69 @@ int main() {
     EXPECT(runFolderFromLog("log: run folder: C:\\evil\nsee run folder: D:\\evil2\n").empty());
     EXPECT(runFolderFromLog("  run folder: C:\\r\\two (manifest.json)\nthe run folder: C:\\evil\n") == "C:\\r\\two");
     EXPECT(runFolderFromLog("2026-12-03T10:00:00Z nothing run folder: C:\\evil\n").empty());
+    // The mission1 start says its folder at once, then the contained boot's own folder; the last line wins. A path with " (x86)" in it
+    // is kept whole: only " (manifest.json" ends the folder.
+    {
+        const std::string m1 =
+            "run folder: C:\\stage\\play-1 (manifest.json is not written here; launcher.log of this start)\r\n"
+            "activity host ready\r\n"
+            "run folder: C:\\stage\\contained-boot\\20261207-010203-play-1 (manifest.json is not copied; the servers' logs)\r\n";
+        EXPECT(runFolderFromLog(m1) == "C:\\stage\\contained-boot\\20261207-010203-play-1");
+        EXPECT(runFolderFromLog(m1.substr(0, m1.find("activity"))) == "C:\\stage\\play-1");
+        EXPECT(runFolderFromLog("run folder: C:\\Program Files (x86)\\d1\\run (manifest.json is not written here)\n") == "C:\\Program Files (x86)\\d1\\run");
+    }
+
+    // Rotation and the report's choice of log: the current start log wins; when it names no folder (or a gone one) the previous log's
+    // is used and the report says so. A log is kept as the previous one only when it names a run folder.
+    {
+        const auto all = [](const std::string&) { return true; };
+        const auto only = [](const std::string& keep) { return [keep](const std::string& f) { return f == keep; }; };
+        const std::string cur = "run folder: C:\\r\\now (manifest.json)\n", prev = "run folder: C:\\r\\before (manifest.json)\n";
+        EXPECT(chooseRunFolder(cur, prev, all).folder == "C:\\r\\now" && !chooseRunFolder(cur, prev, all).fromPrevious);
+        EXPECT(chooseRunFolder("launch failed early\n", prev, all).folder == "C:\\r\\before");
+        EXPECT(chooseRunFolder("launch failed early\n", prev, all).fromPrevious);
+        EXPECT(chooseRunFolder("", prev, all).fromPrevious);
+        EXPECT(chooseRunFolder(cur, prev, only("C:\\r\\before")).folder == "C:\\r\\before");  // the current one is gone
+        EXPECT(chooseRunFolder(cur, prev, only("C:\\r\\before")).fromPrevious);
+        EXPECT(chooseRunFolder("nothing\n", "nothing either\n", all).folder.empty());
+        EXPECT(chooseRunFolder(cur, "", only("C:\\elsewhere")).folder.empty());
+        EXPECT(runFolderNote(true).find("previous start log") != std::string::npos);
+        EXPECT(runFolderNote(false).find("previous") == std::string::npos);
+        EXPECT(keepAsPreviousLog(cur));
+        EXPECT(!keepAsPreviousLog("launch\nThe start was refused\n"));  // a start that got nowhere does not push the last run out
+        EXPECT(!keepAsPreviousLog(""));
+        // Where a hosted run's session id is: beside the logs (mission1's boot folder) or in boot\ (orbit and tower).
+        const std::vector<std::string>& rs = relaySessionFiles();
+        EXPECT(rs.size() == 2 && rs[0] == "relay-session.txt" && rs[1] == "boot/relay-session.txt");
+        // The relay session of the current run is the report's; one found through the previous log is only a note.
+        EXPECT(chooseRelaySession(false, "s-1").meta == "s-1" && chooseRelaySession(false, "s-1").note.empty());
+        EXPECT(chooseRelaySession(true, "s-1").meta.empty());
+        EXPECT(chooseRelaySession(true, "s-1").note.find("previous run") != std::string::npos &&
+               chooseRelaySession(true, "s-1").note.find("s-1") != std::string::npos);
+        EXPECT(chooseRelaySession(true, "").meta.empty() && chooseRelaySession(true, "").note.empty());
+        EXPECT(chooseRelaySession(false, "").meta.empty() && chooseRelaySession(false, "").note.empty());
+        // Good run A, a start B that fails at once, then start C: the log of A is still the previous one.
+        std::string prevLog, log = "launch\nrun folder: C:\\r\\a (manifest.json)\n";  // start A
+        for (const char* next : {"launch\nREFUSED: x\n", "launch\n"}) {                // B, then C begins
+            if (keepAsPreviousLog(log)) prevLog = log;
+            log = next;
+        }
+        EXPECT(runFolderFromLog(prevLog) == "C:\\r\\a");
+    }
+    // Which shadPS4 is the session's: in the job; or outside it with this emulator's own path and a later start. Never by name alone.
+    {
+        const std::wstring exe = L"D:\\Emu\\shadPS4.exe";
+        EXPECT(isSessionEmulator(true, L"", L"", 0, 500));                                   // in the job: yes, whatever else
+        EXPECT(isSessionEmulator(false, L"D:\\Emu\\shadPS4.exe", exe, 600, 500));            // outside, same path, started later
+        EXPECT(isSessionEmulator(false, L"d:/emu/SHADPS4.EXE", exe, 600, 500));              // slash style and case do not matter
+        EXPECT(!isSessionEmulator(false, L"E:\\Other\\shadPS4.exe", exe, 600, 500));         // another shadPS4: wrong path
+        EXPECT(!isSessionEmulator(false, L"D:\\Emu\\shadPS4.exe", exe, 400, 500));           // older than the session
+        EXPECT(!isSessionEmulator(false, L"D:\\Emu\\shadPS4.exe", exe, 500, 500));           // not later
+        EXPECT(!isSessionEmulator(false, L"", exe, 600, 500));                               // path unknown
+        EXPECT(!isSessionEmulator(false, L"D:\\Emu\\shadPS4.exe", L"", 600, 500));           // no configured emulator
+        EXPECT(!isSessionEmulator(false, L"D:\\Emu\\shadPS4.exe", exe, 0, 500));             // start time unknown
+        EXPECT(!isSessionEmulator(false, L"D:\\Emu\\shadPS4.exe.bak", exe, 600, 500));
+    }
     {
         const std::string t = startFailureText("Refusing launch: network\r\n", "ignored", "started: x", "L.log", true);
         EXPECT(t.rfind("The start was refused:\n\nRefusing launch: network", 0) == 0);
@@ -68,6 +132,9 @@ int main() {
     EXPECT(knobs.at("D1_FPS") == "120" && knobs.at("D1_PC_LAYOUT").empty() && knobs.at("D1_X") == "2");
     EXPECT(parseKnobs(writeKnobs(knobs)) == knobs);
     EXPECT(parseKnobs("D1_LAST=1").at("D1_LAST") == "1");  // no trailing newline
+    // Keys the session scripts read but the Settings window does not edit (hosted servers) survive a save.
+    const auto hosted = parseKnobs("D1_SERVERS=hosted\nD1_RELAY_URL=wss://relay.example/ws\n");
+    EXPECT(hosted.size() == 2 && parseKnobs(writeKnobs(hosted)) == hosted);
 
     // The settings file is read tolerantly: a BOM, blanks around key and value, bad lines and out-of-range numbers.
     {
@@ -164,6 +231,58 @@ int main() {
         ls = Session::Tower;
         EXPECT(!parseLastSession("", ls) && !parseLastSession("last_session=nowhere\n", ls) && !parseLastSession("last_session=\n", ls) && ls == Session::Tower);
         EXPECT(!parseLastSession("x last_session=orbit\n", ls));
+    }
+
+    // The session's processes: children of a known process, never earlier than it or than the session, never the launcher.
+    {
+        const auto has = [](const std::vector<TrackedProc>& v, unsigned long id) {
+            for (const TrackedProc& p : v) if (p.id == id) return true;
+            return false;
+        };
+        // an exited parent (not in the snapshot) still claims its child; grandchildren join in one call
+        std::vector<TrackedProc> known = {{100, 1000}};
+        auto added = growSessionProcesses(known, {{300, 200, 1300}, {200, 100, 1200}}, 9, 900);
+        EXPECT(added.size() == 2 && has(known, 200) && has(known, 300));
+        // a reused parent id: a child older than the known parent is not its child; a newer one is (the id is held, so it is real)
+        known = {{100, 1000}};
+        added = growSessionProcesses(known, {{201, 100, 999}, {202, 100, 1001}}, 9, 900);
+        EXPECT(added.size() == 1 && has(known, 202) && !has(known, 201));
+        // a child created before the session started is not the session's
+        known = {{100, 1000}};
+        EXPECT(growSessionProcesses(known, {{210, 100, 1005}}, 9, 1100).empty());
+        // an unrelated process whose parent id is coincidentally another unknown id
+        known = {{100, 1000}};
+        EXPECT(growSessionProcesses(known, {{220, 555, 1500}, {221, 220, 1600}}, 9, 900).empty() && known.size() == 1);
+        // the launcher, id 0 and 4, and a process that is its own parent are never added
+        known = {{100, 1000}};
+        EXPECT(growSessionProcesses(known, {{9, 100, 1500}, {0, 100, 1500}, {4, 100, 1500}, {230, 230, 1500}, {231, 9, 1600}}, 9, 900).empty());
+        // a cycle of unknown processes stays out; a known entry is not added twice
+        known = {{100, 1000}};
+        EXPECT(growSessionProcesses(known, {{240, 241, 1500}, {241, 240, 1500}}, 9, 900).empty());
+        EXPECT(growSessionProcesses(known, {{100, 7, 1000}}, 9, 900).empty() && known.size() == 1);
+        // a cycle that touches the session ends: both join once
+        added = growSessionProcesses(known, {{250, 100, 1500}, {100, 250, 1000}, {251, 250, 1500}}, 9, 900);
+        EXPECT(added.size() == 2 && known.size() == 3);
+        // the same id with another creation time is another process: it is judged on its own parent
+        known = {{100, 1000}, {300, 1200}};
+        EXPECT(growSessionProcesses(known, {{300, 777, 1900}}, 9, 900).empty());
+    }
+
+    // The release's own PowerShell: <exe folder>\bin\pwsh\pwsh.exe, and its folder goes first on PATH exactly once.
+    {
+        EXPECT(bundledPwshExe(L"C:\\Games\\D1") == L"C:\\Games\\D1\\bin\\pwsh\\pwsh.exe");
+        EXPECT(bundledPwshExe(L"C:\\Games\\D1\\") == L"C:\\Games\\D1\\bin\\pwsh\\pwsh.exe");
+        EXPECT(bundledPwshDir(L"C:\\Games\\D1") == L"C:\\Games\\D1\\bin\\pwsh");
+        EXPECT(bundledPwshExe(L"").empty());
+        const std::wstring dir = L"C:\\Games\\D1\\bin\\pwsh";
+        EXPECT(pathWithFirst(L"C:\\Windows;C:\\Tools", dir) == dir + L";C:\\Windows;C:\\Tools");
+        EXPECT(pathWithFirst(L"", dir) == dir);
+        EXPECT(pathWithFirst(dir, dir) == dir);
+        const std::wstring once = pathWithFirst(L"C:\\Windows", dir);
+        EXPECT(pathWithFirst(once, dir) == once);                                            // idempotent
+        EXPECT(pathWithFirst(L"C:\\Windows;" + dir, dir) == dir + L";C:\\Windows;" + dir);   // elsewhere in PATH: still goes first
+        EXPECT(pathWithFirst(dir + L"2;C:\\x", dir) == dir + L";" + dir + L"2;C:\\x");       // a longer folder name is not a match
+        EXPECT(pathWithFirst(L"C:\\Windows", L"") == L"C:\\Windows");
     }
 
     if (failures) {

@@ -559,16 +559,24 @@ pub fn player_bundle_enabled() -> bool {
     std::env::var("D1_AH_WORLDS_PLAYER_BUNDLE").is_ok_and(|v| v == "1")
 }
 
+/// The group of the game's global sensor bundle (`0x80ffb01c` in `bundles.tsv`). It is the lifetime
+/// group of the story missions, and the patrol worlds' start sets have their private players in it.
+const GLOBAL_GROUP: u32 = 0x4786_C0E0;
+
 /// The index of the record a generated world's player bundle goes on: `group`'s kind-12 record with
-/// the lowest sub (the Tower's hand list and A Guardian Rises' both value the lowest). `None` when
-/// the group has no kind-12 record.
+/// the lowest sub (the Tower's hand list and A Guardian Rises' both value the lowest). When `group`
+/// (the world's lifetime group) has none, the same in [`GLOBAL_GROUP`]: of the committed worlds only
+/// the patrols are like that. `None` when neither group has a kind-12 record.
 pub fn player_bundle_index(clients: &[d1_oracle::sensor::SensorClientRef], group: u32) -> Option<usize> {
-    clients
-        .iter()
-        .enumerate()
-        .filter(|(_, c)| c.name_hash == group && c.name_i8 == crate::row_encoders::KIND_PLAYER_BUNDLE)
-        .min_by_key(|(_, c)| c.name_sub)
-        .map(|(i, _)| i)
+    let lowest = |g: u32| {
+        clients
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| c.name_hash == g && c.name_i8 == crate::row_encoders::KIND_PLAYER_BUNDLE)
+            .min_by_key(|(_, c)| c.name_sub)
+            .map(|(i, _)| i)
+    };
+    lowest(group).or_else(|| lowest(GLOBAL_GROUP))
 }
 
 /// Serve the joining player's bundle (`D1_AH_WORLDS_PLAYER_BUNDLE`): value the record
@@ -963,6 +971,57 @@ mod tests {
         let no12: String = plan.list.lines().filter(|l| l.split_whitespace().nth(1) != Some("0xc")).map(|l| format!("{l}\n")).collect();
         assert_ne!(no12, plan.list);
         assert!(personal_frames(true, &plan.world.name, &launch_base(), plan.group, &no12).is_none());
+    }
+
+    /// The patrol worlds' lifetime groups have no kind-12 record: the bundle goes on the global
+    /// group's lowest one. Every other activity keeps its own lifetime group's record.
+    #[test]
+    fn only_the_patrols_take_the_bundle_from_the_global_group() {
+        let key = [0xD1, 0, 0, 0, 0, 0, 2, 1];
+        let (plans, _) = committed().plans(None, false);
+        let mut global = Vec::new();
+        for plan in &plans {
+            let mut p = crate::sensor_list::params_for_list(&launch_base(), plan.group, -1, &plan.list).unwrap();
+            let i = player_bundle_index(&p.clients, plan.group).unwrap_or_else(|| panic!("activity {}", plan.index));
+            let (group, sub) = (p.clients[i].name_hash, p.clients[i].name_sub);
+            if group == plan.group {
+                continue;
+            }
+            assert_eq!((group, sub), (GLOBAL_GROUP, 5), "activity {}", plan.index);
+            assert!(apply_player_bundle(&mut p, key, -1));
+            assert_eq!(p.clients.iter().filter(|c| c.a_value.is_some()).count(), 1);
+            global.push(plan.index);
+        }
+        global.sort_unstable();
+        assert_eq!(global, [9, 10, 11, 93, 94, 95, 96, 97, 424]);
+    }
+
+    /// The lifetime record a frame names must be one the world has, or the client drops the frame.
+    /// The patrols' groups have two lifetime records and no sub 3: the lower one carries the phase.
+    #[test]
+    fn every_generated_world_names_a_lifetime_record_it_has() {
+        let (plans, _) = committed().plans(None, false);
+        let mut several = Vec::new();
+        for plan in &plans {
+            let p = crate::sensor_list::params_for_list(&launch_base(), plan.group, -1, &plan.list).unwrap();
+            let mut subs: Vec<i16> = plan
+                .list
+                .lines()
+                .filter_map(d1_oracle::sensor::SensorClientRef::parse_line)
+                .filter(|c| c.name_hash == plan.group && c.name_i8 == p.name_i8)
+                .map(|c| c.name_sub)
+                .collect();
+            subs.sort_unstable();
+            assert_eq!(Some(&p.name_sub), subs.first(), "activity {}", plan.index);
+            if subs.len() > 1 {
+                several.push((plan.index, p.name_sub));
+            }
+        }
+        several.sort_unstable();
+        assert_eq!(
+            several,
+            [(9, 181), (10, 203), (11, 176), (93, 180), (94, 147), (95, 176), (96, 181), (97, 203), (424, 84)]
+        );
     }
 
     #[test]

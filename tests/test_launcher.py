@@ -73,6 +73,26 @@ class LauncherFiles(unittest.TestCase):
             rule = banned_in_wizard if p.relative_to(LAUNCHER).as_posix() == "src/setup_wizard.cpp" else banned
             self.assertIsNone(rule.search(p.read_text(encoding="utf-8")), p.name)
 
+    def test_the_bundled_powershell_is_looked_up_first_and_only_this_process_path_changes(self):
+        text = (LAUNCHER / "src" / "win_util.h").read_text(encoding="utf-8")
+        body = text[text.index("inline std::wstring findPwsh()"):]
+        body = body[:body.index("\n}\n")]
+        self.assertLess(body.index("useBundledPwsh()"), body.index("SearchPathW"), "the bundled copy comes before PATH")
+        self.assertLess(body.index("SearchPathW"), body.index("PowerShell\\\\7"), "today's order is kept after it")
+        bundled = text[text.index("inline std::wstring useBundledPwsh()"):text.index("inline std::wstring findPwsh()")]
+        self.assertIn("static const std::wstring bundled", bundled, "applied once")
+        self.assertIn("bundledPwshExe(", bundled)
+        self.assertRegex(bundled, r"if \(exe\.empty\(\) \|\| !exists\(exe\)\) return std::wstring\(\);", "outside a release nothing changes")
+        self.assertIn('SetEnvironmentVariableW(L"PATH"', bundled)
+        self.assertIn("pathWithFirst(", bundled)
+        # Nothing reaches the user's or the system's environment.
+        for p in (LAUNCHER / "src").glob("*"):
+            if p.suffix in {".cpp", ".h"}:
+                src = p.read_text(encoding="utf-8")
+                self.assertNotRegex(src, r"(?i)setx\b|HKEY_(CURRENT_USER|LOCAL_MACHINE)[^\n]*Environment|RegSetValue|WM_SETTINGCHANGE", p.name)
+        header = (LAUNCHER / "include" / "d1l" / "pwsh_path.h").read_text(encoding="utf-8")
+        self.assertIn(r"\\bin\\pwsh", header)
+
     def test_the_knobs_the_script_defaults_to_exist_in_the_profiles(self):
         # The orbit profile is lab-base.env plus optional PC-client knobs, each with a comment line above it.
         text = (LAUNCHER / "session-base.env").read_text(encoding="utf-8").splitlines()
@@ -82,6 +102,32 @@ class LauncherFiles(unittest.TestCase):
             if re.match(r"^\??D1_[A-Z0-9_]+=", line):
                 self.assertTrue(line.startswith("?"), f"{line}: a launcher knob must be optional (?)")
                 self.assertTrue(text[i - 1].startswith("# "), f"{line}: needs a comment line above")
+
+
+class SessionTracking(unittest.TestCase):
+    """The launcher ends every process of its session, also the ones outside the job object (source-level checks)."""
+
+    def setUp(self):
+        self.main = (LAUNCHER / "src" / "destiny_main.cpp").read_text(encoding="utf-8")
+
+    def test_stop_everything_ends_the_tracked_processes_by_handle_after_the_job(self):
+        body = self.main[self.main.index("void stopEverything()"):]
+        body = body[:body.index("\n}\n")]
+        self.assertIn("trackSession();", body)  # grow before the job ends
+        self.assertLess(body.index("TerminateJobObject"), body.index("stopOutsideJob();"))
+        self.assertLess(body.index("stopOutsideJob();"), body.index("restoreFiles();"))  # files back only after everything is gone
+        self.assertLess(body.index("app.tracker.reset();"), body.index("restoreFiles();"))
+
+    def test_nothing_is_stopped_by_name(self):
+        track = (LAUNCHER / "src" / "session_track.cpp").read_text(encoding="utf-8")
+        self.assertNotIn("_wcsicmp", track)
+        self.assertNotIn("taskkill", self.main.lower())
+        self.assertIn("TerminateProcess(p->handle", track)
+
+    def test_every_session_end_goes_through_stop_everything(self):
+        # the game closing / a failed start (tick), WM_CLOSE (window close and Cancel), WM_ENDSESSION, the launch giveUp, exit
+        self.assertGreaterEqual(self.main.count("stopEverything();"), 5)
+        self.assertTrue((LAUNCHER / "tests" / "track_tests.cpp").is_file())
 
 
 @unittest.skipUnless(PWSH, "pwsh is not installed: the session script is not parsed or run")
@@ -118,6 +164,7 @@ class SessionScript(unittest.TestCase):
         self.assertIn("D1_MOUSE_LOOK_SENS         0.7", text)
         self.assertNotIn("D1_LAUNCHER", text)  # launcher-only keys are not emulator knobs
         self.assertIn("-Name t-mission1", text)
+        self.assertRegex(text, r"D1_AH_SENSOR_CACHE=[^,]+,D1_RSAT_NATIVE=1,")   # else the first start encodes for minutes
 
     @unittest.skipUnless(os.name == "nt", "the lab scripts' dry runs are Windows paths")
     def test_every_session_turns_the_discord_presence_on_with_its_state(self):

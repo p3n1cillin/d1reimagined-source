@@ -6,6 +6,7 @@
 // helpers are theirs; the session commands and the settings-to-knob mapping are written for this repository.
 #pragma once
 
+#include <functional>
 #include <map>
 #include <string>
 #include <string_view>
@@ -23,6 +24,53 @@ std::string lastLines(std::string_view text, std::size_t count);
 // The run folder d1-full-game.ps1 reports in the start log ("run folder: <path> (manifest.json, ...)"; the last
 // such line wins; a timestamp in front of it is fine). "" when the log has no such line.
 std::string runFolderFromLog(std::string_view log);
+
+// Which start log a report takes its run folder from. The launcher keeps the last start log that named a run folder as
+// destiny-launcher.prev.log (one generation) before it truncates the log for a new start. The current log wins; when it names no
+// folder (or one that is gone, per `exists`), the previous log's is used and `fromPrevious` says so. `folder` is "" when neither names one.
+struct RunPick {
+    std::string folder;
+    bool fromPrevious = false;
+};
+RunPick chooseRunFolder(std::string_view currentLog, std::string_view previousLog, const std::function<bool(const std::string&)>& exists);
+// The line in report.txt that says which log the run folder came from.
+std::string runFolderNote(bool fromPrevious);
+// What a report does with the relay session id found in the run folder. From the current start log's folder it is the report's
+// relay_session (`meta`). From the previous log's folder it belongs to an earlier run: it is not sent as the current one, and
+// `note` (a line for report.txt) names it as the previous run's. Empty id: both empty.
+struct RelayChoice {
+    std::string meta, note;
+};
+RelayChoice chooseRelaySession(bool fromPrevious, std::string_view sessionOfRun);
+// True when a start log is worth keeping as the previous one: it names a run folder. A start that failed before it got that far
+// must not push out the log of the run before it.
+bool keepAsPreviousLog(std::string_view log);
+// Where a hosted run writes its relay session id, relative to the run folder named in the log, in the order tried: beside the logs
+// (the folder of a contained boot, named by the mission1 start) and in boot\ (the orbit and tower starts name the folder above it).
+const std::vector<std::string>& relaySessionFiles();
+
+// Whether a shadPS4.exe process is this session's emulator. In the session's job: yes. Outside it (it was left out of the job for a
+// reason not known): only when its full image path equals the configured emulator's shadPS4.exe (slash style and case ignored) AND it
+// was created after the session started (FILETIME values), never by name alone, so another shadPS4 on the PC is not taken.
+bool isSessionEmulator(bool inJob, std::wstring_view imagePath, std::wstring_view emulatorExe, unsigned long long createdAt,
+                       unsigned long long sessionStart);
+
+// The processes of a session that may sit outside its job (Windows lets a Microsoft Store PowerShell's children leave the job).
+// `known` are processes the launcher already holds (id and FILETIME creation time); `snapshot` is every process with its parent id.
+// A snapshot process joins `known` when its parent is a known entry with that id, it was created no earlier than that parent and no
+// earlier than `sessionStart`; repeated until nothing joins. Never added: ids 0 and 4, `launcherId` (the launcher), a process that
+// is its own parent. A known entry stays known after it exited, so an exited parent still claims its children. Returns the added
+// entries (also appended to `known`). The caller must hold a handle to every known process so that its id cannot be reused.
+struct TrackedProc {
+    unsigned long id = 0;
+    unsigned long long created = 0;
+};
+struct SnapshotProc {
+    unsigned long id = 0, parentId = 0;
+    unsigned long long created = 0;
+};
+std::vector<TrackedProc> growSessionProcesses(std::vector<TrackedProc>& known, const std::vector<SnapshotProc>& snapshot,
+                                              unsigned long launcherId, unsigned long long sessionStart);
 
 // The text of the "game did not start" dialog. A refusal of the contained boot comes first: the lines of
 // boot-refused.txt (`refused`), else the last lines of boot.err (`bootErr`); then, in tester mode, the Setup

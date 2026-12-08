@@ -12,8 +12,9 @@ before you start.
 ## What you need
 
 - Windows 10 or 11, 64-bit, with a GPU that runs Vulkan.
-- PowerShell 7.3 or newer. You do not have to install it first: if it is missing, the Setup window shows an
-  **Install PowerShell 7** button (see below). To install it yourself, run:
+- PowerShell 7: **included in the release** (`bin\pwsh`, the official portable build); there is nothing to install,
+  and nothing changes on your PC. If you run from the source tree instead, you need PowerShell 7.3 or newer: if it is
+  missing, the Setup window shows an **Install PowerShell 7** button (see below). To install it yourself, run:
 
   ```
   winget install --id Microsoft.PowerShell
@@ -33,11 +34,49 @@ before you start.
   If the update folder has another name, the Game info check fails and names the exact rename; the **Rename update folder**
   button (or `d1-tester-setup.ps1 -RenameUpdate`) renames it to `<base folder name>-UPDATE` beside the base. Nothing is
   renamed unless you press it (or run Set up everything, which presses it once).
-- Plenty of free disk space: the dump, plus the prepared game data the Setup window writes.
-- Administrator rights, once, for the network setup. Windows asks you with its own permission prompt (UAC); the
-  launcher never asks a second time in the same run.
+- A tester key from our Discord: type `/tester-key` there. You paste it into the launcher once.
+- Only for "This PC" (the section after this one): plenty of free disk space for the prepared game data, and administrator
+  rights, once, for the network setup. Windows asks you with its own permission prompt (UAC); the launcher never asks a
+  second time in the same run.
 
 ## Step by step
+
+By default the game connects to our servers over the internet. There is no network setup, no game-data preparation, no
+PowerShell to install and no settings file to edit. (Playing on your own PC's servers is the separate section "Playing on
+This PC" below.)
+
+1. Download `D1Reimagined-tester-<version>.zip` from the GitHub release and unzip it to a folder with a short path, on a
+   normal drive (not a network or WSL path). `RELEASE.txt` inside lists the exact source and emulator commits and a SHA-256
+   for every program. `SHA256SUMS.txt` lets you check them.
+2. Run `Destiny.exe`. The home screen shows **Play** when your game and your key are already fine. The first time, the Setup
+   window opens by itself ("Let's get your game ready") and shows three steps: **Find your game**, **Your tester key** and
+   **Check everything**.
+3. **Find your game.** Press **Set up everything**: Destiny looks for your dump (see "Finding your dump" below). One
+   supported dump is filled in for you. If several are found, pick one from **Games found** (**Use this**). If it finds none,
+   press **Browse...** and choose the dump folder yourself.
+4. **Your tester key.** In Discord, type `/tester-key` in our server and copy the key it gives you. In Setup, press **Paste**
+   (or click the box and press Ctrl+V). Spaces, quotes and capital letters do not matter. A text that is not a key is refused at
+   once, and nothing is sent. The key is kept on this PC, for your Windows user only, and shown with all but its last four
+   characters hidden; **Change key** replaces it (also in **Settings**, on the **Servers** tab). Never post your key.
+5. **Check everything.** Setup lists the checks it ran (the list can differ between releases; each row says what it found), and
+   the count includes your key. When all pass, Setup shows "Everything is ready. Taking you to Play..." and opens the home
+   screen with **Play** selected.
+6. Press **Play** on **Orbit** or **Mission 1**. Destiny asks our servers for a place (**Cancel** goes back to the home
+   screen), then starts the game. If the servers are full it says so and tries again every 30 seconds until you press
+   **Cancel**. If your key is new, it waits up to three minutes for the servers to learn it, then asks you to check the key. If
+   our servers refuse your key, are paused, or you are offline, a message says so in plain words. Leave the launcher open while
+   you play. Close the game, then the launcher, when you are done.
+7. When the game shows **PRESS X TO PLAY**, press **Enter** with the default PC controls, **Cross** on a PlayStation
+   controller, or **A** on an Xbox controller. With the legacy keyboard layout, press **Numpad 2**.
+
+**Settings** (the gear at the top right, or **Options**) has four tabs: Display, Controls, Keys and **Servers**. On Servers you
+choose **Our servers (recommended)** or **This PC**, and change your key. **Save** keeps your changes and **Cancel** leaves
+without saving.
+
+## Playing on This PC
+
+Choose **This PC** under Settings, Servers, to run the game's servers on your own PC instead of using ours. It needs the
+one-time network setup (below) and prepared game data. Everything in this section only applies then.
 
 1. Download `D1Reimagined-tester-<version>.zip` from the GitHub release and unzip it to a folder with a
    short path, on a normal drive (not a network or WSL path). `RELEASE.txt` inside lists the exact source
@@ -93,7 +132,7 @@ before you start.
    the emulator for you, so the title screen never reaches a host that is not up yet. Leave the launcher open
    while you play. Close the game, then the launcher, when you are done.
 
-**Settings** (the gear at the top right, or **Options**) is a screen inside the launcher with three tabs: Display,
+**Settings** (the gear at the top right, or **Options**) is a screen inside the launcher; besides Servers it has three tabs: Display,
 Controls and Keys. **Save** keeps your changes and **Cancel** leaves without saving.
 
 ## What the network setup changes
@@ -124,6 +163,7 @@ four things:
   (enabled, inbound, named like the program, no group, for exactly one of the three programs); a Block rule
   beats an Allow rule. Every rule it deletes is printed and logged in `d1-lab-net-removed-rules.log` (in the
   staging folder, or your temp folder if that is not set). A Block rule you made yourself is never touched.
+  If the setup ends with an error, the launcher shows the step it stopped at and the reason (from `d1-lab-net.log`), and a bug report includes both logs as `setup/<name>`.
   Run the setup again after moving the release: it creates the new rules first, then replaces the old group rules.
 - **Hosts entries.** A block in `C:\Windows\System32\drivers\etc\hosts`. It begins with a line starting
   `# >>> D1 local redirects (` and ends with `# <<< D1 local redirects`. It points the game's old server
@@ -132,6 +172,13 @@ four things:
   hosts file first, as another `hosts.d1-backup-<date>` in the same folder.
 
 Nothing is sent to the internet by this setup.
+
+If a step of the setup fails, the window names the step and the reason, says where the log is, and waits for Enter.
+The same text is saved in `d1-lab-net.log` (in the staging folder, or the temp folder if that is not set; each run
+overwrites it). When Windows asks for the administrator's own account, that is the administrator's temp folder, which can differ from yours: the window always prints the path. A log file or folder that is a link (junction or symbolic link) is never written to; the window says so. Exit codes: 0 done, 1 not run as administrator, 2 the adapter needs a restart or manual steps, 3 an
+error in a step, 4 the server firewall rules had problems (the emulator block and the lab address are in place).
+When it replaces the emulator's block rule it creates the new rule first and removes the old one after, so a failure
+never leaves the emulator unblocked.
 
 If you start a session before running the setup, Windows may show an "allow public and private networks to
 access d1-responder.exe" prompt for a server. Choose **Cancel** (a cancelled prompt leaves a Block rule, which
@@ -193,12 +240,13 @@ For the current state see [STATUS.md](STATUS.md) and the [roadmap](../ps4/status
 - **The Tower** needs extra setup and is greyed out in this release.
 - Nothing else is playable yet. There is no matchmaking and no other players.
 
-This route has been tested end to end once: a release zip built by `tools/release/New-TesterRelease.ps1`,
-with a dump checked against the pins and the prebuilt servers, reached orbit on the project's own PC (run
-e2e1, 3 December 2026), using that PC's emulator folder and network setup. Not tested yet: a fresh PC with
-nothing of ours installed, the Setup window itself (its buttons were not pressed; the new **Set up everything**
-flow has not yet been clicked through by a human on a fresh PC), and Mission 1 started from a release. The status page's other runs used scripts, not this launcher. Expect setup problems as
-well as game problems, and report both.
+The short list of known problems in the current build is [KNOWN-ISSUES.md](KNOWN-ISSUES.md).
+
+Every release zip is checked on the project's own PC before it is published: unzipped to a new folder with a
+never-run emulator, the setup checks pass, **Orbit** reaches orbit and **Mission 1** reaches its first area (build
+0.1.6, 7 December 2026, US dump, on our servers, in a folder without any network setup). That PC still has the network
+setup of older builds, so a PC with nothing of ours installed is tested only by testers. The status page's other runs used scripts, not this launcher. Expect setup problems as well
+as game problems, and report both.
 
 Crashes, stalls and wrong pictures are expected. That is what the report is for.
 
@@ -228,12 +276,26 @@ fixed or removable drive (network and CD drives are never touched). It skips Win
 A base folder and its update folder are listed as one dump (the base). Each dump found is listed with its title id, update and region, and whether it is the supported build. Dumps whose executable is not the supported build,
 or of another update, are listed with the reason ([docs/REGIONS.md](REGIONS.md) says how to find out if yours could work).
 
+**Copying your dump from the console.** If you copy it by FTP, set the transfer type to **Binary**. Many FTP programs send `.txt`
+files in text mode, which adds a byte to each line break. `sku_config.txt` is a small signed binary file despite its name, and
+with one extra byte the game ends itself right after it starts. Other text-like files can be changed the same way. Setup
+shows a `sku_config` warning (it never stops **Play**) when that file looks changed; copy it again in Binary mode.
+
 ## Reporting a problem
 
 **Save bug report** (on the home screen and in the Setup window) writes `D1Reimagined-report-<time>.zip` to your Desktop and
 opens the folder. It holds the launcher version and `RELEASE.txt` (with the commit), the results of the setup checks, and the
-server and launcher logs of your last run (error logs first). It never holds your dump, the manifest or ELF, frames or
+server and launcher logs of your last run (error logs first). `report.txt` opens with a summary (what the launcher did last,
+how the emulator ended and, when the emulator's log has one, a plain explanation of a known fatal line, with that log line).
+`system.txt` has this PC's facts (Windows, CPU, memory, graphics card and driver, display, folder facts, launcher settings),
+`windows-events.txt` has Windows' crash and error records for Destiny's own programs, and the report also holds the launcher's
+timeline (`destiny-launcher-events.log`), the two runs before the last one (small files and the end of their emulator log) and
+the emulator's live log (`user\log\shad_log.txt`). It never holds your dump, the manifest or ELF, frames or
 screenshots, `config.json`, `paths.json` or keys, and your home folder shows as `%USERPROFILE%`. Look through it, then attach it.
+The files are read as text before anything is hidden: a UTF-16 log is converted to UTF-8, a file read from its end drops its partial
+first line, a URL to a server other than ours is replaced by `(hidden)`, and so are the names of folders and of your PC written in
+the encoded forms a URL uses. A file Windows keeps only online (OneDrive and the like) is never opened; the report says it was not
+read. The window keeps drawing while the report is gathered.
 **Logs folder** and **Data folder** (Setup window) open the last run's folder and your data folder.
 **Send report…** (home screen) sends the same report to the project, but only after you read it and press **Send**: it shows the files that go, lets you open the zip first, and gives you a report id to quote if you want it deleted (reports are kept for 90 days). After a start that failed, the error dialog offers **Send a crash report…** the same way. If the network is down, **Send later** keeps it and Destiny tries again at its next start (3 tries, then it is deleted).
 

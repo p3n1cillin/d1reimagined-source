@@ -14,8 +14,16 @@ ps4/capture-rig/builds.json, or the file D1_BUILDS names.
 The network check also needs, for d1-responder, d1-activity-host and shadnet-server in ServerBin, an enabled
 inbound Allow rule covering 10.77.0.2 (made by d1-lab-net.ps1) and no enabled inbound Block rule for them.
 
-One check per line; -Json prints each as {"check","ok","detail","fix"}. Exit 0 when all eleven pass, else 1.
-The checks are: pwsh, game, eboot_pin, param_sfo, packages, manifest, eboot_elf, emulator, emulator_config, servers, network.
+One check per line; -Json prints each as {"check","ok","detail","fix"}, after one first line {"servers":"hosted"|"local"}. Exit 0 when
+all checks pass, else 1.
+Where the servers run (rule A, the same as the launcher's): launcher.env's D1_SERVERS (-Settings; default
+%APPDATA%\d1reimagined\launcher.env) if it says local or hosted, otherwise hosted in tester mode and local in the lab.
+Local: the eleven checks pwsh, game, eboot_pin, param_sfo, packages, manifest, eboot_elf, emulator, emulator_config, servers, network.
+Hosted servers need no prepared game data, no local servers and (with an emulator that carries its own contained network: the exe holds
+the string D1_NET_CONTAINED) no network setup. Their checks are pwsh, game, eboot_pin, param_sfo, packages, emulator, emulator_config
+and relay (d1-relay.exe in the server folder); with an older emulator, network as well.
+One more row, sku_config, appears (ok false, a warning that never blocks a start) only when the dump's sku_config.txt looks changed by a
+text-mode FTP copy: at most 64 KB, at least one LF byte, every LF byte directly after a CR byte.
 Nothing on the system is changed, except by -MakeManifest, which writes the manifest file and the ELF, and by
 -RenameUpdate, which renames a split dump's update folder.
 
@@ -48,7 +56,9 @@ param(
     # Looks for the game dump instead of checking (d1-find-game.ps1; with -Json prints its one JSON object).
     [switch]$FindGame,
     # The d1-pkg to run for -MakeManifest (default: ServerBin\d1-pkg.exe).
-    [string]$PkgExe = ''
+    [string]$PkgExe = '',
+    # launcher.env, the launcher's settings file: its D1_SERVERS (local or hosted) decides which checks are made.
+    [string]$Settings = $(if ($env:APPDATA) { Join-Path $env:APPDATA 'd1reimagined\launcher.env' } else { '' })
 )
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)   # piped -Json output is UTF-8
@@ -60,6 +70,9 @@ $IsWin = ($PSVersionTable.PSEdition -eq 'Desktop') -or $IsWindows
 $Exe = if ($IsWin) { '.exe' } else { '' }
 $ServerNames = @('d1-responder', 'd1-activity-host', 'shadnet-server', 'd1-oracle', 'd1-pkg')
 $LabIp = '10.77.0.2'
+# Where the servers run (rule A). A launcher.env that says something else is read as the launcher's own default for it.
+$serversMode = try { Resolve-D1ServersMode (Read-D1LauncherServers $Settings) } catch { Resolve-D1ServersMode '' }
+$Hosted = $serversMode -eq 'hosted'
 
 $results = [Collections.Generic.List[object]]::new()
 function Add-Check([string]$Id, [bool]$Ok, [string]$Detail, [string]$Fix = '') {
@@ -280,7 +293,42 @@ $updPkgs = @(if ($updPkgDir -and (Test-Path -LiteralPath $updPkgDir -PathType Co
 Add-Check 'packages' (($pkgs.Count + $updPkgs.Count) -gt 0) $(if ($updPkgDir -and ($pkgs.Count -or $updPkgs.Count)) { "$($pkgs.Count) in base + $($updPkgs.Count) in update (split dump; $pkgDir$(if ($updPkgs.Count) { " and $updPkgDir" }))" } elseif ($pkgs.Count) { "$($pkgs.Count) package file(s) in $pkgDir" } elseif ($pkgDir) { "no .pkg files in $pkgDir" } else { 'no D1_GAME folder' }) `
     'The dump must include its packages folder (the game''s .pkg content files) beside eboot.bin.'
 
+# sku_config.txt is a small signed binary file despite its name. A text-mode (ASCII) FTP copy turns every LF byte into CR LF,
+# one extra byte per LF, and the game then ends itself at its signature check. A warning only: a valid file can match by chance
+# (about 1 in 256 with a single LF), so this row never blocks a start. No row when the file is absent, unreadable, over 64 KB, or fine.
+# The copy the game uses: the update folder's when it has one, else the base folder's. Bytes are read, never text.
+function Test-D1TextModeCopy([string]$Path) {
+    $bytes = [IO.File]::ReadAllBytes($Path)
+    $lf = 0
+    for ($i = 0; $i -lt $bytes.Length; $i++) {
+        if ($bytes[$i] -eq 0x0A) {
+            if ($i -eq 0 -or $bytes[$i - 1] -ne 0x0D) { return 0 }
+            $lf++
+        }
+    }
+    $lf
+}
+if ($haveGame) {
+    $skuPath = $null
+    foreach ($dir in @($(if ($dump -and $dump.Kind -eq 'split' -and $dump.Update) { $dump.Update }), $baseDir)) {
+        if ($dir -and (Test-Path -LiteralPath (Join-Path $dir 'sku_config.txt') -PathType Leaf)) { $skuPath = Join-Path $dir 'sku_config.txt'; break }
+    }
+    if ($skuPath) {
+        try {
+            if ((Get-Item -LiteralPath $skuPath).Length -le 65536) {
+                $skuLf = Test-D1TextModeCopy $skuPath
+                if ($skuLf -gt 0) {
+                    Add-Check 'sku_config' $false "$skuPath has $skuLf line-feed byte(s), each after a carriage return" `
+                        'sku_config.txt looks changed by a text-mode copy (FTP programs do this to .txt files). If the game closes right after it starts, copy sku_config.txt again with the transfer type set to Binary.'
+                }
+            }
+        } catch { }
+    }
+}
+
 # -- the served manifest ----------------------------------------------------------------------------
+# Hosted servers need neither the served manifest nor the plain ELF: the hosted servers hold their own game data.
+if (-not $Hosted) {
 $mfix = 'Run tools\ps4_setup\d1-tester-setup.ps1 -MakeManifest (needs D1_SERVER_BIN and your dump) to generate it from your own packages.'
 if (-not $entry -or -not $entry.manifest_sha256) { Add-Check 'manifest' $false 'no manifest pin in the build registry' 'Use the repository as released.' }
 elseif (-not $manifestPath) { Add-Check 'manifest' $false 'D1_MANIFEST is not set and there is no D1_ROOT to default below' 'Set D1_MANIFEST to where the manifest file should live, then run -MakeManifest.' }
@@ -301,6 +349,7 @@ else {
     $sha = Get-Sha $elfPath
     $ok = $sha -eq $entry.eboot_sha256 -and $len -eq $entry.eboot_bytes
     Add-Check 'eboot_elf' $ok $(if ($ok) { "$elfPath, pin ok ($len bytes)" } else { "$elfPath is not the pinned ELF ($len bytes, sha256 $sha)" }) $efix
+}
 }
 
 # -- the emulator and the servers ---------------------------------------------------------------------
@@ -324,7 +373,15 @@ else {
     }
 }
 
-if (-not $serverBin) { Add-Check 'servers' $false 'D1_SERVER_BIN is not set' 'Unpack the release''s server folder and set D1_SERVER_BIN (or "server_bin" in paths.json) to it.' }
+# Hosted servers: no local servers run, only d1-relay.exe, which carries the game's traffic to the hosted servers.
+if ($Hosted) {
+    $relayExe = if ($serverBin) { Join-Path $serverBin "d1-relay$Exe" } else { $null }
+    $relayFix = 'Use the release folder unchanged: its server folder holds d1-relay.exe (set D1_SERVER_BIN, or "server_bin" in paths.json, to it).'
+    if (-not $serverBin) { Add-Check 'relay' $false 'D1_SERVER_BIN is not set' $relayFix }
+    elseif (-not (Test-Path -LiteralPath $relayExe -PathType Leaf)) { Add-Check 'relay' $false "missing $relayExe" $relayFix }
+    else { Add-Check 'relay' $true $relayExe }
+}
+elseif (-not $serverBin) { Add-Check 'servers' $false 'D1_SERVER_BIN is not set' 'Unpack the release''s server folder and set D1_SERVER_BIN (or "server_bin" in paths.json) to it.' }
 else {
     $missingBins = @($ServerNames | Where-Object { -not (Test-Path -LiteralPath (Join-Path $serverBin "$_$Exe") -PathType Leaf) })
     Add-Check 'servers' ($missingBins.Count -eq 0) $(if ($missingBins.Count) { "missing in ${serverBin}: $(($missingBins | ForEach-Object { "$_$Exe" }) -join ', ')" } else { "all $($ServerNames.Count) servers in $serverBin" }) `
@@ -355,7 +412,9 @@ function Get-NetworkProblems {
     }
     # The release's servers: an enabled inbound Allow rule covering the lab address for each, and no Block rule.
     if ($serverBin -and (Test-Path -LiteralPath $serverBin -PathType Container)) {
-        $programs = @($D1ServerExes | ForEach-Object { Join-Path (Get-Item -LiteralPath $serverBin).FullName $_ } | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
+        # d1-relay.exe is checked only when the folder has it (the lab's folder and releases before the hosted mode do not).
+        # Hosted servers: only the relay runs, so only its rule is wanted.
+        $programs = @(Get-D1ServerExesIn $serverBin | Where-Object { -not $Hosted -or $_ -eq 'd1-relay.exe' } | ForEach-Object { Join-Path (Get-Item -LiteralPath $serverBin).FullName $_ } | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf })
         foreach ($m in @(Get-D1ServerFirewallProblems @(Get-D1ServerFirewallRules $programs) $programs $LabIp)) { $p.Add($m) }
     }
     $hostsFile = Join-Path $PSScriptRoot 'd1-hosts.txt'
@@ -366,20 +425,32 @@ function Get-NetworkProblems {
     $p
 }
 $netFix = 'Run tools\ps4_setup\d1-lab-net.cmd as administrator (the launcher''s Set up network (administrator) button) again: it adds the lab adapter, the emulator''s firewall block, the hosts redirects and, when this release''s bin\servers folder exists, the allow rules for its servers (and removes the block rules Windows made when its prompt for them was cancelled). A Block rule you made yourself for a server must be removed by hand.'
-try {
-    $netProblems = @(Get-NetworkProblems)
-    Add-Check 'network' ($netProblems.Count -eq 0) $(if ($netProblems.Count) { "failing: $($netProblems -join '; ')" } else { "lab network ready ($LabIp, firewall block, hosts)" }) $netFix
-} catch { Add-Check 'network' $false "could not check: $($_.Exception.Message)" $netFix }
+# Hosted servers with an emulator that carries its own contained network (its exe holds D1_NET_CONTAINED): no network setup is needed, so
+# no network check. An older emulator (and the local servers, always) still need the lab network. The exe is read once.
+$needNetwork = -not $Hosted
+if ($Hosted -and $emuExe -and (Test-Path -LiteralPath $emuExe -PathType Leaf)) {
+    $needNetwork = try { -not (Test-D1ContainedCapable $emuExe) } catch { $true }
+}
+if ($needNetwork) {
+    try {
+        $netProblems = @(Get-NetworkProblems)
+        Add-Check 'network' ($netProblems.Count -eq 0) $(if ($netProblems.Count) { "failing: $($netProblems -join '; ')" } else { "lab network ready ($LabIp, firewall block, hosts)" }) $netFix
+    } catch { Add-Check 'network' $false "could not check: $($_.Exception.Message)" $netFix }
+}
 
 # -- report ---------------------------------------------------------------------------------------------
+# -Json: first a line with where the servers run (hosted or local); the launcher shows the checks it is given after it.
+if ($Json) { [ordered]@{ servers = $serversMode } | ConvertTo-Json -Compress }
+elseif ($Hosted) { 'servers: hosted (the checks of the hosted servers)' }
 foreach ($r in $results) {
     if ($Json) { $r | ConvertTo-Json -Compress }
     else {
-        '{0,-4} {1,-10} {2}' -f $(if ($r.ok) { 'ok' } else { 'FAIL' }), $r.check, $r.detail
+        '{0,-4} {1,-10} {2}' -f $(if ($r.ok) { 'ok' } elseif ($r.check -eq 'sku_config') { 'WARN' } else { 'FAIL' }), $r.check, $r.detail
         if ($r.fix) { '     fix: ' + $r.fix }
     }
 }
 # -MakeManifest's exit code is its own job's (it only reaches here with the ELF and manifest written and
 # pinned; refusals exit 2 and missing prerequisites exit 1 above): the summary may still show other failing
 # checks (the network, say), which the Prepare step is not about.
-exit $(if ($MakeManifest) { 0 } elseif (@($results | Where-Object { -not $_.ok }).Count) { 1 } else { 0 })
+# sku_config is a warning (a damaged-looking file can be valid by chance), so it alone never makes the exit code 1.
+exit $(if ($MakeManifest) { 0 } elseif (@($results | Where-Object { -not $_.ok -and $_.check -ne 'sku_config' }).Count) { 1 } else { 0 })

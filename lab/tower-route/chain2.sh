@@ -8,7 +8,10 @@ RUN=$1                                         # fight() and go() have their own
 ev() { sed 's/\x1b\[[0-9;]*m//g' $H | grep -q "$1"; }
 # The client left the mission (the Tower, or a reload): stop walking its route. sense115 walked the
 # hangar route into a Tower wall for 20 minutes.
-left() { ev "the client launched activity hash .* = index 165" || ev "closed by the client"; }
+# Only a connection that said something counts: d1-relay checks the port every 15 s with one that opens and closes.
+closed() { awk 'match($0, /\[[0-9.]+:[0-9]+\]/) { spoke[substr($0, RSTART + 1, RLENGTH - 2)] = 1 }
+  / closed by the client/ { for (i = 1; i <= NF; i++) if ($i in spoke) { found = 1; exit } } END { exit !found }'; }
+left() { ev "the client launched activity hash .* = index 165" || sed 's/\x1b\[[0-9;]*m//g' $H | closed; }
 rel() { python $S/release.py; }                # every tool ends with no key held (a kill mid-press leaves it down)
 fight() { timeout $(( $1 + 60 )) python -u $S/combat2.py --seconds $1 ${2:+--squads $2} ${COVER:+--cover $COVER} --log $C/$RUN/chain2-combat.jsonl 2>&1 | grep -E "lock|bursts|stopped" | tail -1 | sed 's/^/    fight: /'; rel; }
 # Where the Guardian stood before a walk: the fights after it back off there (combat2 --cover), not

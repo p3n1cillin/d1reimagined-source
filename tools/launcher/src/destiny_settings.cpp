@@ -13,8 +13,11 @@
 #include <vector>
 
 #include "d1l/bindings.h"
+#include "d1l/hosted.h"
 #include "d1l/json.h"
 #include "d1l/session.h"
+#include "hosted_win.h"
+#include "setup_wizard.h"
 #include "ui_controls.h"
 #include "ui_draw.h"
 #include "win_util.h"
@@ -47,7 +50,11 @@ constexpr size_t kField = 32;
 struct State {
     bool open = false;
     bool preview = false;
-    int tab = 0;  // 0 Display, 1 Controls, 2 Keys
+    int tab = 0;  // 0 Display, 1 Controls, 2 Keys, 3 Servers (tester release only)
+    bool tester = false;       // a tester release: the Servers tab shows
+    int servers = 0;           // 0 our servers (D1_SERVERS=hosted), 1 this PC (local)
+    bool keyRequest = false;   // "Change key" was pressed: Setup opens at the key box when this screen closes
+    std::string keyMasked;     // the saved key as shown ("" when none)
     int resolution = 0, mode = 0, rate = 0, guard = 0;
     char floorFps[kField] = "", lookSens[kField] = "", aimSens[kField] = "";
     bool showFps = false, towerNpcs = false, pcLayout = false, prompts = false, invertY = false;
@@ -133,6 +140,12 @@ void load() {
     applyValues(d1l::settingsFromKnobs(s.knobs));
     s.keys = d1l::parseBindings(inputDir().empty() ? std::string() : d1lw::readFile(bindingsPath()));
     s.pcInfo = describePc();
+    s.tester = d1l_wizard::testerMode();
+    if (s.tester) {
+        const auto it = s.knobs.find(d1l::kKnobServers);
+        s.servers = d1l::serversFor(it == s.knobs.end() ? std::string_view() : std::string_view(it->second), true) == d1l::Servers::Hosted ? 0 : 1;
+        s.keyMasked = d1_hosted::keyState().masked;
+    }
 }
 
 // Writes the settings and the bindings. "" on success, else what to tell the player.
@@ -171,6 +184,8 @@ std::string save() {
     for (const auto& [k, val] : d1l::settingsToKnobs(v)) knobs[k] = val;
     // "Default" frame rate writes no D1_FPS line: an empty one would unset the session profile's own default (60).
     if (v.fps < 0) knobs.erase("D1_FPS");
+    // Which servers (a tester release only): written whichever is chosen, so the choice stays when a later release changes the default.
+    if (s.tester) knobs[d1l::kKnobServers] = d1l::serversKnobValue(s.servers == 0 ? d1l::Servers::Hosted : d1l::Servers::Local);
     const std::wstring file = settingsPath();
     bool ok = !file.empty();
     if (ok) {
@@ -324,7 +339,35 @@ void keysPage(ImDrawList* dl, ImVec2 min, ImVec2 max) {
     }
 }
 
+// Servers (a tester release only): where the game's servers are, and the tester key.
+void serversPage(ImDrawList* dl, ImVec2 min, ImVec2) {
+    const float pad = S(28), x = min.x + pad;
+    float y = min.y + S(12);
+    chipRow("##servers", dl, x, y, "Servers", {"Our servers (recommended)", "This PC"}, s.servers);
+    y += S(kRowH) + S(8);
+    drawTextMid(dl, fonts.inter400, ds::caption, x + S(kLabelW), y, colour::muted, "\"This PC\" needs the one-time network setup and prepared game data.");
+    y += S(44);
+    // The key: its masked text, and the button that opens the key box.
+    const float h = S(kRowH), cy = y + h * 0.5f;
+    drawTextMid(dl, fonts.inter600, ds::body - 1, x, cy, colour::text, "Tester key");
+    const std::string shown = s.keyMasked.empty() ? std::string("No key saved yet") : s.keyMasked;
+    const float fx = x + S(kLabelW), fw = S(420);
+    char box[128];
+    std::snprintf(box, sizeof box, "%s", shown.c_str());
+    textField("##keyshown", ImVec2(fx, cy - S(ds::medium) * 0.5f), fw, box, sizeof box, true, true);
+    if (button("##changekey", ImVec2(fx + fw + S(12), cy - S(ds::medium) * 0.5f), ImVec2(S(140), S(ds::medium)), s.keyMasked.empty() ? "Add key" : "Change key",
+               ButtonKind::Outline).pressed && !s.preview) {
+        s.keyRequest = true;
+    }
+}
+
 }  // namespace
+
+bool takeKeyRequest() {
+    const bool asked = s.keyRequest;
+    s.keyRequest = false;
+    return asked;
+}
 
 bool isOpen() { return s.open; }
 
@@ -344,6 +387,10 @@ void preview(int tab, int capturing) {
     s.hint = kKeysHint;
     applyValues(d1l::LauncherSettings{});
     s.keys = d1l::parseBindings("");
+    if (tab == 3) {  // the Servers tab, with a made-up key
+        s.tester = true;
+        s.keyMasked = d1l::maskKey("d1t_ABCDEFGHJKMNPQRSTVWXYZ0123456789");
+    }
     s.pcInfo = "Sample CPU, 8 cores\nSample graphics card\nDisplay: 1920 \xC3\x97 1080 at 60 Hz";
     s.capturing = capturing;
     if (capturing >= 0) s.hint = "Press the key for this action. Esc cancels.";
@@ -386,9 +433,9 @@ bool draw(ImVec2 size) {
     y += S(36);
 
     // Tabs.
-    static const char* const kTabs[3] = {"Display", "Controls", "Keys"};
+    static const char* const kTabs[4] = {"Display", "Controls", "Keys", "Servers"};
     float tx = x0;
-    for (int i = 0; i < 3; ++i) {
+    for (int i = 0; i < (s.tester ? 4 : 3); ++i) {
         const float tw = std::max(S(104), textWidth(fonts.inter600, ds::bodySm, kTabs[i]) + S(44));
         if (chip((std::string("##tab") + std::to_string(i)).c_str(), ImVec2(tx, y), ImVec2(tw, S(ds::compact)), kTabs[i], s.tab == i)) {
             s.tab = i;
@@ -405,6 +452,7 @@ bool draw(ImVec2 size) {
     drawPanel(dl, pmin, pmax, S(ds::rPanel));
     if (s.tab == 0) displayPage(dl, pmin, pmax);
     else if (s.tab == 1) controlsPage(dl, pmin, pmax);
+    else if (s.tab == 3 && s.tester) serversPage(dl, pmin, pmax);
     else keysPage(dl, pmin, pmax);
 
     // The bar: Reset keys at the left of the Keys tab, Cancel and Save at the right.

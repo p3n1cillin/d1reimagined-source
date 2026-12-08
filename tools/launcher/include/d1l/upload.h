@@ -35,10 +35,11 @@ struct ReportMeta {
     std::string description;              // truncated to kDescriptionMax characters when built
     std::optional<std::string> contact;   // null when the player gave none
     std::optional<std::string> relaySession;  // null (a hosted-server mode comes later)
+    std::string tester;                       // the tester id (d1l/tester_id.h); sent as the last key only when valid, else left out
 };
 // `text` cut to `maxChars` code points, never inside a UTF-8 sequence.
 std::string truncateChars(std::string_view text, std::size_t maxChars);
-// The meta JSON, compact, keys in the contract's order, "schema":1. An unknown kind is sent as "bug".
+// The meta JSON, compact, keys in the contract's order, "schema":1; "tester" comes last and only when it is a valid id. An unknown kind is sent as "bug".
 std::string buildMetaJson(const ReportMeta& meta);
 // `meta` with every free-text field (version, release, emulator rev, os, cpu, gpu, activity, description, contact, relay session) passed
 // through redactUserPaths, so what is sent hides user folders and the PC name as the dialog says.

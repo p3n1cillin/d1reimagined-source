@@ -41,6 +41,7 @@ struct HomeAct {
 HomeAct drawHome(HomeState& state, const HomeModel& model, ImVec2 size, float dt, bool& animating);
 
 // The screen shown while the files are checked and the game starts: a title, a line of detail and Cancel. True when Cancel was pressed.
-bool drawProgress(const std::string& title, const std::string& detail, ImVec2 size);
+// With `saveReport` (tester mode, while a session runs), "Save bug report" sits next to Cancel and sets *saveReport when pressed; it stops nothing.
+bool drawProgress(const std::string& title, const std::string& detail, ImVec2 size, bool* saveReport = nullptr);
 
 }  // namespace d1ui

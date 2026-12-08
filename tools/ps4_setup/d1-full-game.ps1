@@ -204,6 +204,10 @@ foreach ($k in @($knobs.Keys)) {
     if ($e.section -ne 'launch') { $e.value = Tidy (Expand $e.raw $k) }
 }
 function L([string]$k, [string]$default = '') { if ($launch.Contains($k)) { $launch[$k] } else { $default } }
+# Hosted servers (-Set launch:HOSTED=1, from tools/launcher/Start-D1Session.ps1 with D1_SERVERS=hosted): the boot starts
+# d1-relay client instead of the servers, so d1-relay is one more program the run needs. Local runs never reach this.
+$Hosted = (L 'HOSTED') -eq '1'
+if ($Hosted) { $Servers += 'd1-relay' }
 $LabIp = L 'LAB_IP' '10.77.0.2'
 $Minutes = [int](L 'MINUTES' '240')
 
@@ -406,11 +410,14 @@ if ($registry) {
         $regionNote = if ($Tester -and (Test-Path -LiteralPath $sfo -PathType Leaf)) { Get-D1RegionNote $sfo $entry } else { $null }
         Need 'eboot' $eboot ($ok -and $pin) $(if (-not $ok) { "build $buildId" } elseif (-not $pin) { "not build $buildId's pinned image$(if ($dumpMismatch) { "; $($dumpMismatch.Hint)" } elseif ($regionNote) { "; $regionNote" })" } else { "build $buildId ($($entry.build_label)), pin ok" })
         Need 'content (param.sfo beside the eboot)' $sfo (Test-Path -LiteralPath $sfo -PathType Leaf)
-        $man = if ($Tester) { Get-D1ManifestPath } else { Join-Path $loc.WORKSPACE $entry.manifest }
-        $mok = Test-Path -LiteralPath $man -PathType Leaf
-        $mpin = $mok -and (-not $entry.manifest_sha256 -or (Get-FileHash -LiteralPath $man).Hash.ToLowerInvariant() -eq $entry.manifest_sha256)
-        Need 'served manifest' $man ($mok -and $mpin) $(if ($mok -and -not $mpin) { 'not the pinned manifest' } else { '' })
-        if ($Tester) {
+        # The manifest and the plain ELF are the servers' own inputs: hosted servers have theirs, so this PC needs neither.
+        if (-not $Hosted) {
+            $man = if ($Tester) { Get-D1ManifestPath } else { Join-Path $loc.WORKSPACE $entry.manifest }
+            $mok = Test-Path -LiteralPath $man -PathType Leaf
+            $mpin = $mok -and (-not $entry.manifest_sha256 -or (Get-FileHash -LiteralPath $man).Hash.ToLowerInvariant() -eq $entry.manifest_sha256)
+            Need 'served manifest' $man ($mok -and $mpin) $(if ($mok -and -not $mpin) { 'not the pinned manifest' } else { '' })
+        }
+        if ($Tester -and -not $Hosted) {
             # The plain ELF the servers read (D1_EBOOT; d1-tester-setup.ps1 -MakeManifest writes it from the dump).
             $elf = Get-D1Path Elf
             $eok = Test-Path -LiteralPath $elf -PathType Leaf
@@ -504,7 +511,8 @@ foreach ($k in @($knobs.Keys)) {
 
 # Variables inherited from this shell that the profile does not set reach the servers and emulator.
 $pathVars = @('D1_GAME', 'D1_SERVER_BIN', 'D1_MANIFEST', 'D1_EBOOT', 'D1_ROOT', 'D1_TOOLS', 'D1_SHADPS4', 'D1_LIBORBISPKG', 'D1_WORKSPACE', 'D1_STAGING', 'D1_PKG_DIR', 'D1_FIXTURES', 'D1_PATHS_CONFIG')
-$inherited = @(Get-ChildItem env: | Where-Object { $_.Name -like 'D1_*' -and -not ($knobs.Values | Where-Object key -eq $_.Name) -and $pathVars -notcontains $_.Name } | ForEach-Object { "$($_.Name)=$($_.Value)" })
+# D1_LAUNCHER_* are the session script's own (the hosted relay's address, the status file): never listed, never passed on.
+$inherited = @(Get-ChildItem env: | Where-Object { $_.Name -like 'D1_*' -and $_.Name -notlike 'D1_LAUNCHER_*' -and -not ($knobs.Values | Where-Object key -eq $_.Name) -and $pathVars -notcontains $_.Name } | ForEach-Object { "$($_.Name)=$($_.Value)" })
 foreach ($i in $inherited) { Warn "inherited from this shell, not in the profile: $i" }
 
 # -- git ------------------------------------------------------------------------------------------
@@ -515,7 +523,14 @@ $dirty = try { [bool](git -C $Repo status --porcelain 2>$null) } catch { $null }
 function Q([string]$s) { if ($s -match '[\s"]') { '"' + $s.Replace('"', '\"') + '"' } else { $s } }
 $boot = Join-Path $PSScriptRoot 'Start-D1ContainedBoot.ps1'
 $bootArgs = @('-NoProfile', '-File', $boot, '-Name', $Name, '-LabIp', $LabIp, '-Minutes', "$Minutes", '-OutDir', (Join-Path $loc.RUN 'boot'))
-if ($Only -ne 'emulator') {
+if ($Only -ne 'emulator' -and $Hosted) {
+    # The relay's settings are paths and ids; the tester key itself is read by the relay from its file.
+    # The relay's address is not here: the boot reads it from the environment (D1_LAUNCHER_RELAY_URL, set by Start-D1Session.ps1).
+    $bootArgs += @('-Hosted', '-ServerBin', $loc.BIN, '-RelayKeyFile', (L 'RELAY_KEY_FILE'),
+        '-RelayInstallId', (L 'RELAY_INSTALL_ID'), '-RelaySession', (L 'RELAY_SESSION'))
+    if (L 'RELAY_RELEASE') { $bootArgs += @('-RelayRelease', (L 'RELAY_RELEASE')) }   # empty (a developer checkout): the boot's default, ""
+}
+elseif ($Only -ne 'emulator') {
     $bootArgs += @('-ActivityHost', '-ServerBin', $loc.BIN, '-ServerEnvFile', (Join-Path $loc.RUN 'server.env'))
     if (L 'ACTIVITY') { $bootArgs += @('-Activity', (L 'ACTIVITY')) }
 }
