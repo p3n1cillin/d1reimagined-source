@@ -258,6 +258,61 @@ class PythonPaths(unittest.TestCase):
         self.assertEqual(d1paths.resolve('game')[1], 'config')
         self.assertEqual(norm(d1paths.staging()), norm(cfg.parent / 'staging'))
 
+    def test_release_layout_prefers_bundled_binaries_over_stale_paths_json(self):
+        rel = Path(self.tmp.name) / 'rel-0.1.8'
+        (rel / 'tools' / 'ps4_setup').mkdir(parents=True)
+        shutil.copy(SETUP / 'd1paths.py', rel / 'tools' / 'ps4_setup' / 'd1paths.py')
+        (rel / 'RELEASE.txt').write_text('D1 Reimagined tester release 0.1.8\n', encoding='utf-8')
+        bundled_emu = rel / 'bin' / 'shadPS4'
+        bundled_srv = rel / 'bin' / 'servers'
+        bundled_emu.mkdir(parents=True)
+        bundled_srv.mkdir(parents=True)
+        (bundled_emu / ('shadPS4' + EXE)).write_bytes(b'emu')
+        old_emu = Path(self.tmp.name) / 'rel-0.1.7' / 'bin' / 'shadPS4'
+        old_srv = Path(self.tmp.name) / 'rel-0.1.7' / 'bin' / 'servers'
+        old_emu.mkdir(parents=True)
+        old_srv.mkdir(parents=True)
+        cfg = Path(self.tmp.name) / 'cfg' / 'paths.json'
+        cfg.parent.mkdir(parents=True, exist_ok=True)
+        cfg.write_text(json.dumps({'shadps4': str(old_emu), 'server_bin': str(old_srv)}), encoding='utf-8')
+        env = {k: v for k, v in os.environ.items() if not k.startswith('D1_')}
+        env['D1_PATHS_CONFIG'] = str(cfg)
+
+        # RELEASE.txt present: bundled binaries win over stale paths.json.
+        py_code = (
+            f"import sys; sys.path.insert(0, {str(rel / 'tools' / 'ps4_setup')!r}); "
+            "import d1paths; "
+            "print(*d1paths.resolve('shadps4'), sep='|'); "
+            "print(*d1paths.resolve('server_bin'), sep='|')"
+        )
+        r = subprocess.run([sys.executable, '-c', py_code], capture_output=True, text=True, env=env)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        lines = [line.split('|') for line in r.stdout.strip().splitlines()]
+        self.assertEqual(lines[0][1], 'release')
+        self.assertEqual(norm(lines[0][0]), norm(bundled_emu))
+        self.assertEqual(lines[1][1], 'release')
+        self.assertEqual(norm(lines[1][0]), norm(bundled_srv))
+
+        # Explicit env vars still override release paths.
+        r_env = subprocess.run([sys.executable, '-c', py_code], capture_output=True, text=True,
+                               env={**env, 'D1_SHADPS4': str(old_emu), 'D1_SERVER_BIN': str(old_srv)})
+        self.assertEqual(r_env.returncode, 0, r_env.stderr)
+        lines_env = [line.split('|') for line in r_env.stdout.strip().splitlines()]
+        self.assertEqual(lines_env[0][1], 'env')
+        self.assertEqual(norm(lines_env[0][0]), norm(old_emu))
+        self.assertEqual(lines_env[1][1], 'env')
+        self.assertEqual(norm(lines_env[1][0]), norm(old_srv))
+
+        # Without RELEASE.txt (source checkout): paths.json still wins.
+        (rel / 'RELEASE.txt').unlink()
+        r_cfg = subprocess.run([sys.executable, '-c', py_code], capture_output=True, text=True, env=env)
+        self.assertEqual(r_cfg.returncode, 0, r_cfg.stderr)
+        lines_cfg = [line.split('|') for line in r_cfg.stdout.strip().splitlines()]
+        self.assertEqual(lines_cfg[0][1], 'config')
+        self.assertEqual(norm(lines_cfg[0][0]), norm(old_emu))
+        self.assertEqual(lines_cfg[1][1], 'config')
+        self.assertEqual(norm(lines_cfg[1][0]), norm(old_srv))
+
 
 @unittest.skipUnless(PWSH, 'pwsh is not installed')
 class PowerShellPaths(unittest.TestCase):
@@ -281,6 +336,55 @@ class PowerShellPaths(unittest.TestCase):
             del env['D1_GAME']
             r = pwsh(['-Command', ". '%s'; Test-D1TesterMode; (Test-D1PathSet ServerBin)" % (SETUP / 'D1Paths.ps1')], env)
             self.assertEqual(r.stdout.split(), ['False', 'True'])
+
+    def test_release_layout_prefers_bundled_binaries_over_stale_paths_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            t = Path(tmp)
+            rel = t / 'rel-0.1.8'
+            (rel / 'tools' / 'ps4_setup').mkdir(parents=True)
+            shutil.copy(SETUP / 'D1Paths.ps1', rel / 'tools' / 'ps4_setup' / 'D1Paths.ps1')
+            (rel / 'RELEASE.txt').write_text('D1 Reimagined tester release 0.1.8\n', encoding='utf-8')
+            bundled_emu = rel / 'bin' / 'shadPS4'
+            bundled_srv = rel / 'bin' / 'servers'
+            bundled_emu.mkdir(parents=True)
+            bundled_srv.mkdir(parents=True)
+            (bundled_emu / ('shadPS4' + EXE)).write_bytes(b'emu')
+            old_emu = t / 'rel-0.1.7' / 'bin' / 'shadPS4'
+            old_srv = t / 'rel-0.1.7' / 'bin' / 'servers'
+            old_emu.mkdir(parents=True)
+            old_srv.mkdir(parents=True)
+            cfg = t / 'cfg' / 'paths.json'
+            cfg.parent.mkdir(parents=True, exist_ok=True)
+            cfg.write_text(json.dumps({'shadps4': str(old_emu), 'server_bin': str(old_srv)}), encoding='utf-8')
+            env = {k: v for k, v in os.environ.items() if not k.startswith('D1_')}
+            env['D1_PATHS_CONFIG'] = str(cfg)
+            ps_script = rel / 'tools' / 'ps4_setup' / 'D1Paths.ps1'
+            code = f". '{ps_script}'; $a = Resolve-D1Path ShadPS4; $b = Resolve-D1Path ServerBin; \"$($a.Source)|$($a.Path)\"; \"$($b.Source)|$($b.Path)\""
+
+            r = pwsh(['-Command', code], env)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            lines = [line.split('|', 1) for line in r.stdout.strip().splitlines()]
+            self.assertEqual(lines[0][0], 'release')
+            self.assertEqual(norm(lines[0][1]), norm(bundled_emu))
+            self.assertEqual(lines[1][0], 'release')
+            self.assertEqual(norm(lines[1][1]), norm(bundled_srv))
+
+            r_env = pwsh(['-Command', code], {**env, 'D1_SHADPS4': str(old_emu), 'D1_SERVER_BIN': str(old_srv)})
+            self.assertEqual(r_env.returncode, 0, r_env.stderr)
+            lines_env = [line.split('|', 1) for line in r_env.stdout.strip().splitlines()]
+            self.assertEqual(lines_env[0][0], 'env')
+            self.assertEqual(norm(lines_env[0][1]), norm(old_emu))
+            self.assertEqual(lines_env[1][0], 'env')
+            self.assertEqual(norm(lines_env[1][1]), norm(old_srv))
+
+            (rel / 'RELEASE.txt').unlink()
+            r_cfg = pwsh(['-Command', code], env)
+            self.assertEqual(r_cfg.returncode, 0, r_cfg.stderr)
+            lines_cfg = [line.split('|', 1) for line in r_cfg.stdout.strip().splitlines()]
+            self.assertEqual(lines_cfg[0][0], 'config')
+            self.assertEqual(norm(lines_cfg[0][1]), norm(old_emu))
+            self.assertEqual(lines_cfg[1][0], 'config')
+            self.assertEqual(norm(lines_cfg[1][1]), norm(old_srv))
 
 
 @unittest.skipUnless(PWSH, 'pwsh is not installed')

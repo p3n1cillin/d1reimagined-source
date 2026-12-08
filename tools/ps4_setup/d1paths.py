@@ -4,10 +4,12 @@
 Every location resolves lazily, so importing this module never fails. Sources, first match wins:
 
   1. an environment variable (D1_ROOT, D1_TOOLS, ...);
-  2. the same name, lowercase without the D1_ prefix ("root", "tools", ...), in the per-user
+  2. for a packaged tester release (RELEASE.txt at root), the release's own bundled
+     bin/shadPS4 and bin/servers;
+  3. the same name, lowercase without the D1_ prefix ("root", "tools", ...), in the per-user
      config file: %APPDATA%\\d1reimagined\\paths.json on Windows,
      ${XDG_CONFIG_HOME:-~/.config}/d1reimagined/paths.json elsewhere (D1_PATHS_CONFIG overrides);
-  3. the default, relative to another location (below).
+  4. the default, relative to another location (below).
 
   root         D1_ROOT         (required unless every location you use is set directly)
   tools        D1_TOOLS        root/tools
@@ -97,12 +99,24 @@ def _clean(value):
 
 
 def resolve(name):
-    """Return (Path, source) for a location; source is 'env', 'config' or 'default'."""
+    """Return (Path, source) for a location; source is 'env', 'release', 'config' or 'default'."""
     if name not in LOCATIONS:
         raise KeyError(f'unknown D1 location {name!r} (known: {", ".join(LOCATIONS)})')
     value = os.environ.get(env_name(name))
     if value:
         return _clean(value), 'env'
+    # A packaged tester release (RELEASE.txt at root) carries its own bundled emulator and servers;
+    # prefer them over stale paths recorded in paths.json by an earlier release.
+    if (REPO / 'RELEASE.txt').is_file():
+        if name == 'shadps4':
+            cand = REPO / 'bin' / 'shadPS4'
+            exe = 'shadPS4.exe' if os.name == 'nt' else 'shadPS4'
+            if (cand / exe).is_file():
+                return cand, 'release'
+        if name == 'server_bin':
+            cand = REPO / 'bin' / 'servers'
+            if cand.is_dir():
+                return cand, 'release'
     value = _config().get(name)
     if value:
         return _clean(value), 'config'
