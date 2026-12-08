@@ -81,7 +81,11 @@ param(
     # The session (orbit, mission1 or tower): the relay's --session, the same value as Start-D1Session.ps1's -Session.
     [ValidateSet('', 'orbit', 'mission1', 'tower')][string]$RelaySession = '',
     # How long the emulator has to write its "D1 contained network: ..." line (hosted servers with a contained-network emulator). Tests shorten it.
-    [ValidateRange(1, 600)][int]$ContainedLineSeconds = 30,
+    # Not 30: the emulator writes its log in 4 KiB blocks and flushes it only when a block fills, and the line is logged while
+    # libSceNet registers, before any game code runs. A start with a warm pipeline cache can keep it in memory past 30 s (two
+    # 0.1.6 reports, each log exactly 20480 bytes when the boot stopped the emulator). Waiting longer lets no traffic out: until the
+    # line, the game has not run.
+    [ValidateRange(1, 600)][int]$ContainedLineSeconds = 120,
     # An emulator that is alive but has opened no window after this long is not stopped: one line says so in launcher.log and on the console.
     [ValidateRange(1, 86400)][int]$NoWindowSeconds = 120,
     # The hosts file the redirect check reads (default: Windows' own). Tests point it at a stand-in.

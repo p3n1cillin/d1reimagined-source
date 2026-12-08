@@ -691,6 +691,12 @@ class Structure(unittest.TestCase):
         # the block gates are skipped only when the line is the gate
         self.assertIn('$Contained = [bool]($Hosted -and (Test-D1ContainedCapable $exe))', text)
 
+    def test_the_line_has_time_to_reach_the_log_file(self):
+        # The emulator flushes its log only when a 4 KiB block fills; 30 s stopped warm-cache starts whose line was still in memory.
+        m = re.search(r'\[int\]\$ContainedLineSeconds = (\d+)', BOOT.read_text(encoding='utf-8'))
+        self.assertIsNotNone(m)
+        self.assertGreaterEqual(int(m.group(1)), 90)
+
 
 @unittest.skipUnless(PWSH and WINDOWS, 'pwsh on Windows')
 class TesterSetupLists(unittest.TestCase):
