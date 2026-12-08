@@ -421,7 +421,7 @@ function Get-D1ListenerScope([int[]]$ProcessIds, [string]$LabAddress, $Listen = 
     }
 }
 function Start-D1Relay([string]$Exe, [string]$Url, [string]$KeyFile, [string]$InstallId, [string]$Release, [string]$Session, [string]$RunDir, [int]$TimeoutSeconds = 60, [string]$LabAddr = '') {
-    function Format-RelayArg([string]$v) { if ($v -eq '') { '""' } elseif ($v -match '[\s"]') { '"' + $v.Replace('"', '\"') + '"' } else { $v } }
+    function Format-RelayArg([string]$v) { ConvertTo-D1ProcessArg $v }   # one quoting rule (D1Paths.ps1)
     # The address $Url is on this command line and nowhere else. $LabAddr (the contained network's host side) is given only when the emulator has one.
     $relayWords = @('client', '--url', $Url, '--key-file', $KeyFile, '--install-id', $InstallId, '--release', $Release, '--session', $Session)
     if ($LabAddr) {
@@ -545,7 +545,8 @@ if ($NoServers) {
         else { Set-Item -Path "env:$k" -Value $serverEnv[$k] }
     }
     $serverEnv.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" } | Set-Content -LiteralPath (Join-Path $out 'server-environment.txt')
-    $cert = @('--cert', (Join-Path $out 'tls.crt'), '--key', (Join-Path $out 'tls.key'))
+    # Quoted: Start-Process joins an argument list with blanks, and the run folder can have one (a user folder, no 8.3 name).
+    $cert = @('--cert', (ConvertTo-D1ProcessArg (Join-Path $out 'tls.crt')), '--key', (ConvertTo-D1ProcessArg (Join-Path $out 'tls.key')))
     $winServers += Start-Process -FilePath (Join-Path $bin 'shadnet-server.exe') -ArgumentList @('--bind', '127.0.0.1:31313') -PassThru -WindowStyle Hidden `
         -RedirectStandardOutput (Join-Path $out 'shadnet.log') -RedirectStandardError (Join-Path $out 'shadnet.err.log')
     $winServers += Start-Process -FilePath (Join-Path $bin 'd1-responder.exe') -ArgumentList (@('--bind', $LabIp) + $cert) -PassThru -WindowStyle Hidden `
@@ -553,7 +554,7 @@ if ($NoServers) {
     $ahProc = $null
     if ($ActivityHost) {
         $ahArgs = @('serve', '--bind', "${LabIp}:4110")
-        if ($Activity) { $ahArgs += @('--activity', $Activity) }
+        if ($Activity) { $ahArgs += @('--activity', (ConvertTo-D1ProcessArg $Activity)) }
         $ahProc = Start-Process -FilePath (Join-Path $bin 'd1-activity-host.exe') -ArgumentList $ahArgs -PassThru -WindowStyle Hidden `
             -RedirectStandardOutput (Join-Path $out 'activity-host.log') -RedirectStandardError (Join-Path $out 'activity-host.err.log')
         $winServers += $ahProc
