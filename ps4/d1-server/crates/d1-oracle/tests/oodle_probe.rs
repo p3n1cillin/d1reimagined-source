@@ -28,7 +28,7 @@ use std::io::Write;
 use std::process::Command;
 
 use d1_oracle::oodle::{
-    default_pkgdir, Content, PIN_BLOCK, PIN_BLOCK_PLAIN_LEN, PIN_BLOCK_PLAIN_SHA1, PIN_PACKAGE,
+    Content, PIN_BLOCK, PIN_BLOCK_PLAIN_LEN, PIN_BLOCK_PLAIN_SHA1, PIN_PACKAGE,
 };
 
 /// No `sha1` dependency in `d1-oracle`, and this is the only place that needs one. Shell out to
