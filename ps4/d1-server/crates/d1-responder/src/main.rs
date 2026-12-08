@@ -121,6 +121,9 @@ struct Args {
     /// advertising it would point the client at its own socket and we would capture nothing.
     #[arg(long, default_value_t = 3075)]
     bap_port: u16,
+    /// Print the environment knob reference as Markdown and exit.
+    #[arg(long)]
+    knobs: bool,
     /// `controls` - run the offline controls and exit. **Exit 2 = a control FAILED; the run's
     /// output may not be cited.** Everything else binds sockets and serves.
     ///
@@ -2423,6 +2426,35 @@ const KNOBS: &[(&str, &str, &str)] = &[
     ("D1_ACTIVITY_REWARDS", "<repo table>", "override ps4/fixtures/56578/progression/activity-rewards.tsv (what completing an activity gives)"),
 ];
 
+fn escape_md_cell(s: &str) -> String {
+    s.replace('|', "\\|")
+}
+
+/// Render [`KNOBS`] and [`rewards::KNOBS`] as a deterministic Markdown reference table.
+fn render_knobs_markdown() -> String {
+    let mut out = String::from(
+        "# d1-responder environment knobs\n\n\
+         Generated from `KNOBS` and `rewards::KNOBS` in `d1-responder`. Regenerate with:\n\n\
+         ```sh\n\
+         cargo run --manifest-path ps4/d1-server/Cargo.toml --bin d1-responder -- --knobs\n\
+         ```\n\n\
+         | Knob | Default | Meaning |\n\
+         |---|---|---|\n",
+    );
+    for (name, default, meaning) in KNOBS.iter().chain(rewards::KNOBS) {
+        out.push_str(&format!(
+            "| `{}` | `{}` | {} |\n",
+            escape_md_cell(name),
+            escape_md_cell(default),
+            escape_md_cell(meaning),
+        ));
+    }
+    out.push_str(
+        "\nPer-message escape hatches `D1_INV_BODY_<id>` are open-ended and reported at startup when set.\n",
+    );
+    out
+}
+
 /// Print [`KNOBS`] with each knob's effective value.
 fn print_knobs() {
     info!("=== d1-responder environment (⭐ = new for the rung 28-30 activity-host lane) ===");
@@ -2992,6 +3024,11 @@ async fn main() -> Result<()> {
     }
 
     let args = Args::parse();
+
+    if args.knobs {
+        print!("{}", render_knobs_markdown());
+        return Ok(());
+    }
 
     // ⭐ `d1-responder controls` - offline, binds nothing, exits 2 on failure. It runs BEFORE
     // `print_knobs` so that a control run is not mistaken for a server that started and stopped.
@@ -5645,6 +5682,19 @@ mod tests {
         // Positive control on the same scan: it does find things.
         assert!(src.contains("\"D1_BAP_FIFO\""), "the scan must be looking at this file");
         assert!(KNOBS.len() > 40, "the table should cover the whole surface, not a sample");
+    }
+
+    #[test]
+    fn responder_knobs_reference_matches_table() {
+        let doc_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../RESPONDER-KNOBS.md");
+        let on_disk = std::fs::read_to_string(&doc_path)
+            .unwrap_or_else(|e| panic!("failed to read {}: {e}", doc_path.display()))
+            .replace("\r\n", "\n");
+        let expected = render_knobs_markdown();
+        assert_eq!(
+            on_disk, expected,
+            "ps4/d1-server/RESPONDER-KNOBS.md drifted from KNOBS; regenerate with `cargo run --manifest-path ps4/d1-server/Cargo.toml --bin d1-responder -- --knobs`"
+        );
     }
 
     /// The engine-config delta is fixed32-framed, not varint - the trap that made an earlier doc say
