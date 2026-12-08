@@ -178,7 +178,14 @@ function Write-D1EmulatorExit {
 # when -OutDir is not given). The launcher reads that file, because boot.err can stay empty when this process is
 # stopped early. `break` keeps the error and the exit code exactly as they were.
 trap {
-    # Whatever this script started is stopped by its exact process id on every failure path, before the outcome is reported (the
+    # Record the refusal before cleanup, which can block waiting for the emulator or a server to stop.
+    try {
+        $refusedDir = if ($OutDir) { Split-Path $OutDir -Parent } elseif ($out -and (Test-Path -LiteralPath $out -PathType Container)) { $out } else { $null }
+        if ($refusedDir -and (Test-Path -LiteralPath $refusedDir -PathType Container)) {
+            [IO.File]::AppendAllText((Join-Path $refusedDir 'boot-refused.txt'), "$($_.Exception.Message)`r`n")
+        }
+    } catch { }
+    # Whatever this script started is stopped by its exact process id on every failure path, before the status is written (the
     # Microsoft Store PowerShell starts programs outside the launcher's job, so nobody else will): the emulator, then the relay or servers.
     # Only for hosted starts: local and lab runs keep the trap they always had.
     $stopped = @()
@@ -193,12 +200,6 @@ trap {
     # The relay's exact refusals that have an exit code of their own (the table below; Start-D1Session.ps1 maps each status word to its
     # code: server-full 75, unknown-key 76). Any other failure is 'failed' and keeps its code and text.
     try { $st = $D1RefusalStatus[$_.Exception.Message]; Write-D1Status $(if ($st) { $st } else { 'failed' }) } catch { }
-    try {
-        $refusedDir = if ($OutDir) { Split-Path $OutDir -Parent } elseif ($out -and (Test-Path -LiteralPath $out -PathType Container)) { $out } else { $null }
-        if ($refusedDir -and (Test-Path -LiteralPath $refusedDir -PathType Container)) {
-            [IO.File]::AppendAllText((Join-Path $refusedDir 'boot-refused.txt'), "$($_.Exception.Message)`r`n")
-        }
-    } catch { }
     break
 }
 if ($NoEmulator -and $NoServers) { throw '-NoEmulator and -NoServers exclude each other' }

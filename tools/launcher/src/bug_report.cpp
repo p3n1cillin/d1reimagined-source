@@ -254,10 +254,11 @@ std::wstring gameFolderFromPathsJson() {
     return g && g->isString() ? widen(g->asString()) : std::wstring();
 }
 
-unsigned long long createdOf(const fs::path& p) {
+unsigned long long fileTimeOf(const fs::path& p, bool creationTime) {
     WIN32_FILE_ATTRIBUTE_DATA info{};
     if (!GetFileAttributesExW(p.c_str(), GetFileExInfoStandard, &info)) return 0;
-    return (static_cast<unsigned long long>(info.ftCreationTime.dwHighDateTime) << 32) | info.ftCreationTime.dwLowDateTime;
+    const FILETIME& time = creationTime ? info.ftCreationTime : info.ftLastWriteTime;
+    return (static_cast<unsigned long long>(time.dwHighDateTime) << 32) | time.dwLowDateTime;
 }
 
 // A folder that looks like a run's: it has boot\, or one of the files a run writes.
@@ -325,11 +326,12 @@ std::wstring previousLogPath(const std::wstring& launcherLog) {
     return p.replace_extension(L".prev.log").wstring();
 }
 
-std::wstring lastRunFolder(const std::wstring& launcherLog, bool* fromPrevious) {
-    const d1l::RunPick pick = d1l::chooseRunFolder(readLocal(launcherLog), readLocal(previousLogPath(launcherLog)), [](const std::string& folder) {
-        std::error_code ec;
-        return fs::is_directory(fs::path(widen(folder)), ec);
-    });
+std::wstring lastRunFolder(const std::wstring& launcherLog, bool* fromPrevious, unsigned long long startedFileTime) {
+    const d1l::RunPick pick = d1l::chooseRunFolder(
+        readLocal(launcherLog), startedFileTime ? std::string() : readLocal(previousLogPath(launcherLog)), [&](const std::string& folder) {
+            const fs::path candidate(widen(folder));
+            return isPlainFolder(candidate) && (!startedFileTime || fileTimeOf(candidate, true) >= startedFileTime);
+        });
     if (fromPrevious) *fromPrevious = pick.fromPrevious;
     return widen(pick.folder);
 }
@@ -448,9 +450,9 @@ std::wstring collect(const std::wstring& root, const std::string& releaseLabel, 
 
     std::vector<Source> sources;
     bool fromPrevious = false;
-    const std::wstring run = lastRunFolder(launcherLog, &fromPrevious);
+    const std::wstring run = lastRunFolder(launcherLog, &fromPrevious, sf.startedFileTime);
     if (run.empty()) {
-        notes.push_back("no run folder is named in the start log or in the previous one: only the launcher's own logs are included");
+        notes.push_back(sf.startedFileTime ? "no run folder for this start" : "no run folder is named in the start log or in the previous one");
     } else {
         const auto insideRoots = [&](const fs::path& p) {
             for (const std::wstring& r : runRoots) {
@@ -490,7 +492,7 @@ std::wstring collect(const std::wstring& root, const std::string& releaseLabel, 
             size_t looked = 0;
             for (fs::directory_iterator it(parent, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end && ++looked <= 2000; it.increment(ec)) {
                 const std::string name = narrow(it->path().filename().wstring());
-                if (isPlainFolder(it->path()) && (name == runName || looksLikeRun(it->path()))) dirs.push_back({name, createdOf(it->path())});
+                if (isPlainFolder(it->path()) && (name == runName || looksLikeRun(it->path()))) dirs.push_back({name, fileTimeOf(it->path(), true)});
             }
             const std::vector<std::string> previous = d1l::pickPreviousRuns(dirs, runName, 2);
             for (size_t i = 0; i < previous.size(); ++i) addPreviousRun(parent / widen(previous[i]), static_cast<int>(i) + 1, sources);
@@ -507,10 +509,11 @@ std::wstring collect(const std::wstring& root, const std::string& releaseLabel, 
             const fs::path live = liveEmulatorLog(emulatorDir, why);
             if (live.empty()) {
                 notes.push_back(why);
+            } else if (sf.startedFileTime && fileTimeOf(live, false) < sf.startedFileTime) {
+                notes.push_back("the emulator's live log predates this start");
             } else {
                 sources.push_back({d1l::kLiveEmulatorLogName, live, kEmulatorLogMax});
-                notes.push_back("the run folder has no emulator.log yet, so the tail of the emulator's live log is included (emulator/shad_log.txt); "
-                                "it may be from an earlier start if the game did not run this time");
+                notes.push_back("the run folder has no emulator.log yet, so the tail of the emulator's live log is included (emulator/shad_log.txt)");
             }
         }
     }
@@ -552,8 +555,8 @@ std::wstring collect(const std::wstring& root, const std::string& releaseLabel, 
             continue;
         }
         total += bytes.size();
-        if (s.name.size() >= 17 && s.name.compare(0, 4, "run/") == 0 && s.name.compare(s.name.size() - 17, 17, "emulator-exit.log") == 0 && exitLogText.empty()) exitLogText = bytes;
-        if ((s.name == "run/emulator.log" || s.name == d1l::kLiveEmulatorLogName) && emulatorLogText.empty()) emulatorLogText = bytes;
+        if (!fromPrevious && s.name.size() >= 17 && s.name.compare(0, 4, "run/") == 0 && s.name.compare(s.name.size() - 17, 17, "emulator-exit.log") == 0 && exitLogText.empty()) exitLogText = bytes;
+        if (!fromPrevious && (s.name == "run/emulator.log" || s.name == d1l::kLiveEmulatorLogName) && emulatorLogText.empty()) emulatorLogText = bytes;
         logs.push_back({d1l::redactUserPaths(s.name, hide), d1l::redactUserPaths(bytes, hide)});  // the entry's name is redacted like its text
     }
     d1l::orderReportFiles(logs);

@@ -45,7 +45,8 @@ d1l::Redaction thisPcRedaction();
 
 // The last run folder named by the start log ("run folder: ..."), else by the previous start log (destiny-launcher.prev.log, beside
 // it); "" when neither names one that exists. `fromPrevious` (when given) says which log it came from.
-std::wstring lastRunFolder(const std::wstring& launcherLog, bool* fromPrevious = nullptr);
+// With a Play time, only the current log and folders created during this attempt qualify.
+std::wstring lastRunFolder(const std::wstring& launcherLog, bool* fromPrevious = nullptr, unsigned long long startedFileTime = 0);
 
 // The relay session id of a hosted run: the first line of relay-session.txt in the run folder or in its boot\ folder; "" when none.
 std::string relaySessionOf(const std::wstring& runFolder);
