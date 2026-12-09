@@ -99,7 +99,7 @@ impl ClientIndex for ExportedIndex {
 
 pub const ELEMENT_BYTES: usize = 0xB8;
 const NONE16: u16 = 0xFFFF;
-const NODE_STATE_COUNT: usize = 36;
+use crate::investment::snapshot::element::{NODE_STATES, NODE_STATE_COUNT};
 const ELEMENT_TAG: u32 = 0x8080_1732;
 
 /// Write `inst` into a copy of `template` (a decoded `0x80801732` element). Returns the element
@@ -200,7 +200,7 @@ pub fn fill_absent_grid(element: &mut [u8], index: &dyn ClientIndex) -> Result<O
     }
     open.retain(|f| *f != "node states (+0x5A, +0x7E)");
     for i in active {
-        e[0x5A + i] = 1;
+        e[NODE_STATES + i] = 1;
     }
     if def.nodes.iter().any(|n| n.is_random && inst.grid.as_ref().is_some_and(|g| g.nodes.get(n.index as usize).is_some_and(|s| s.active))) {
         open.push("random node steps (+0x7E)");
@@ -502,6 +502,7 @@ mod tests {
         let after = d1_rsat::decode(ELEMENT_TAG, &filled).unwrap().object;
         let grid_hash = tables().items[&0x1CBA_8A98].talent_grid;
         assert_eq!(u16::from_le_bytes([after[0x58], after[0x59]]), ExportedIndex.grid_index(grid_hash).unwrap());
+        // 279: the Khvostov grid's position in the exported 56578 grid index (the same value content.rs checks).
         assert_eq!(u16::from_le_bytes([after[0x58], after[0x59]]), 279);
         assert_eq!(u32::from_le_bytes(after[0x38..0x3C].try_into().unwrap()), 0);
         assert_eq!(u16::from_le_bytes([after[0x24], after[0x25]]), u16::from_le_bytes([before[0x24], before[0x25]]));
