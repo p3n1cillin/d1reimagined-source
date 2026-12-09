@@ -174,6 +174,11 @@ $hostedTower = $Hosted -and $Session -eq 'tower' -and (Test-D1TesterMode)   # th
 if (-not $Profile) { $Profile = $env:D1_LAUNCHER_PROFILE }
 if (-not $Profile) { $Profile = Join-Path $PSScriptRoot $(if ($Session -eq 'tower' -and -not $hostedTower) { 'session-tower.env' } else { 'session-base.env' }) }
 $profilePath = Resolve-Profile $Profile
+$statusFilePath = if ($knobs.Contains('D1_DISCORD_STATUS_FILE')) {
+    $knobs['D1_DISCORD_STATUS_FILE']
+} else {
+    Join-Path (Get-Loc Staging) "$Name\discord-status.json"
+}
 
 $pwsh = (Get-Process -Id $PID).Path
 
@@ -278,6 +283,7 @@ function Exit-Session([int]$Code, [int]$WaitSeconds = 0) {
 if ($Session -in 'orbit', 'tower' -and -not $hostedTower) {
     $stage = Join-Path (Get-Loc Staging) 'launcher'
     $set = @()
+    if ($statusFilePath) { $set += "server:D1_DISCORD_STATUS_FILE=$statusFilePath" }
     if ($Hosted) {
         $set += @('launch:HOSTED=1', "launch:RELAY_KEY_FILE=$($relay.KeyFile)",
             "launch:RELAY_INSTALL_ID=$($relay.InstallId)", "launch:RELAY_RELEASE=$($relay.Release)", "launch:RELAY_SESSION=$($relay.Session)")
@@ -444,10 +450,9 @@ $extra = @(
     # #317 The activity host encodes the mission's 36 step lists before the game can start. Through the client's own codec that is
     # about 12 s each, so the first start (no cache yet) took 7 minutes and more. The native encoder writes the same 78 frames in
     # seconds. The host's other messages go through it too, as they already do for orbit and tower (full-game.env).
-    'D1_RSAT_NATIVE=1',
-    # #474 Discord presence: the servers write the player's status into the run folder (d1-agr-run.ps1's: staging\<Name>).
-    "D1_DISCORD_STATUS_FILE=$S\$Name\discord-status.json"
+    'D1_RSAT_NATIVE=1'
 )
+if ($statusFilePath) { $extra += "D1_DISCORD_STATUS_FILE=$statusFilePath" }
 if (Test-Path -LiteralPath $oracle) {
     $extra += @("D1_ACCOUNT_FILE=$V\account-currencies.bin", "D1_ACCOUNT_PUSH_FILE=$S\account-push.bin",
         "D1_VENDOR_SALES=$V\vendor-sales.tsv", "D1_VENDOR_PROFILE_OBJ=$V\vendor-profile.obj",
@@ -467,8 +472,8 @@ $watch = @($pwsh, '-NoProfile', '-File', (Join-Path $SetupRun 'd1-agr-postgame-w
 # The emulator's knobs: the profile's, then the settings' (an empty value unsets).
 $env_ = [ordered]@{}
 foreach ($e in $profileKnobs.GetEnumerator()) { $env_[$e.Key] = $e.Value }
-# #474 Discord presence: the emulator reads the file the servers write (the profile's ${RUN} value is skipped above).
-$env_['D1_DISCORD_STATUS_FILE'] = "$S\$Name\discord-status.json"
+# #474 Discord presence: the emulator and servers use the same default or settings override (an empty value disables the file).
+$env_['D1_DISCORD_STATUS_FILE'] = $statusFilePath
 foreach ($e in $knobs.GetEnumerator()) { $env_[$e.Key] = $e.Value }
 
 if ($DryRun) {
