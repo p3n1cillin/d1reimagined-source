@@ -791,6 +791,35 @@ where
         .unwrap_or(default)
 }
 
+/// What `D1_PUSH_AFTER_206` says about an echo-triggered push.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PushGate {
+    /// Push as before.
+    Fire,
+    /// Hold the push: the client's 206 fetch_family has not been answered yet.
+    Defer,
+    /// `max_echoes` echoes passed with no 206: push anyway.
+    Fallback,
+}
+
+/// Decide whether an echo-triggered push may fire. `echoes_seen` counts the current echo.
+/// Knob off, or a trigger other than echo, is always `Fire` (today's behaviour).
+fn push_after_206_gate(
+    enabled: bool,
+    trigger_is_echo: bool,
+    sent_206: bool,
+    echoes_seen: u32,
+    max_echoes: u32,
+) -> PushGate {
+    if !enabled || !trigger_is_echo || sent_206 {
+        PushGate::Fire
+    } else if echoes_seen >= max_echoes {
+        PushGate::Fallback
+    } else {
+        PushGate::Defer
+    }
+}
+
 /// Where a request's **body** starts, given its message id.
 ///
 /// ⚠ **Not always 6.** The inner-header length is per *header class*: classes 0/1/4 are 6 bytes,
@@ -2364,6 +2393,8 @@ const KNOBS: &[(&str, &str, &str)] = &[
     ("D1_ORBIT_DESTINATION", "2468353467", "last_orbited_destination; 0 = unset"),
     ("D1_PUSH_CHARACTER", "1", "push the character family at the trigger"),
     ("D1_PUSH_AT", "relay", "push trigger: relay | investment | echo"),
+    ("D1_PUSH_AFTER_206", "0", "1 = with D1_PUSH_AT=echo, hold the push until the client's 206 fetch_family has been answered on the primary connection (an echo that beats the 206 otherwise gets baselines the client rejects). 0 = off, push on the first echo"),
+    ("D1_PUSH_AFTER_206_MAX_ECHOES", "4", "D1_PUSH_AFTER_206 fallback: after this many primary-connection echoes with no 206, push anyway (warns once)"),
     ("D1_PUSH_FAMILY", "3", "families to push, in order (4 then 3 is the subscribe order)"),
     ("D1_QUEUEZ_PROBE", "<unset>", "empty = family header with 0 objects"),
     ("D1_FAMILY4_INVALIDATE", "ping", "⭐⭐ re-deliver family 4 as a DELTA on the first echo after the baseline, so 0x574440(4) clears the availability cache and 0x25FF40 rebuilds the plane. ping = 0 objects (purge-free) | objects = verbatim re-stamp | 0 = off"),
@@ -3204,6 +3235,10 @@ async fn main() -> Result<()> {
                                     // answering login_character (501) -
                                     // `historicaldocs/design/rsat-character-object.md`.
                                     let mut pushed_character = false;
+                                    // D1_PUSH_AFTER_206: has a 206 reply been built on this connection,
+                                    // and how many echoes has the primary connection seen.
+                                    let mut sent_206 = false;
+                                    let mut echoes_seen: u32 = 0;
                                     // Sequence for messages *we* originate; the client's own
                                     // sequences are echoed and are a separate space.
                                     let mut server_seq: u32 = 0;
@@ -4104,6 +4139,7 @@ async fn main() -> Result<()> {
                                                                         Some(d1_bap::investment_message_response_with_body(
                                                                             i.sequence, id, st, &body))
                                                                     } else if id == d1_bap::INVESTMENT_MESSAGE_ID_206 {
+                                                                        sent_206 = true;
                                                                         // Native encoder 0x261be0 over response schema
                                                                         // 0x80801869 emits body 0x10 for a zero-valued
                                                                         // response object; native decode + re-encode is
@@ -5038,10 +5074,37 @@ async fn main() -> Result<()> {
                                                                 }
                                                             }
 
+                                                            let echo_gate = if want_push
+                                                                && players::is_primary(conn_index, PRIMARY_BAP_CONNECTION.load(Ordering::SeqCst))
+                                                                && !pushed_character
+                                                                && inner_type == Some(d1_bap::TYPE_ECHO_REQUEST)
+                                                            {
+                                                                echoes_seen += 1;
+                                                                let max = env_num("D1_PUSH_AFTER_206_MAX_ECHOES", 4u32);
+                                                                let g = push_after_206_gate(
+                                                                    env_flag("D1_PUSH_AFTER_206", false),
+                                                                    trigger == Some(d1_bap::TYPE_ECHO_REQUEST),
+                                                                    sent_206,
+                                                                    echoes_seen,
+                                                                    max,
+                                                                );
+                                                                match g {
+                                                                    PushGate::Defer if echoes_seen == 1 => warn!(
+                                                                        "      D1_PUSH_AFTER_206: echo push deferred - the client's 206 fetch_family has not been answered yet"),
+                                                                    PushGate::Fallback => warn!(
+                                                                        "      D1_PUSH_AFTER_206: no 206 after {echoes_seen} echoes: pushing anyway"),
+                                                                    _ => {}
+                                                                }
+                                                                g
+                                                            } else {
+                                                                PushGate::Fire
+                                                            };
+
                                                             if want_push
                                                                 && players::is_primary(conn_index, PRIMARY_BAP_CONNECTION.load(Ordering::SeqCst))
                                                                 && !pushed_character
                                                                 && inner_type == trigger
+                                                                && echo_gate != PushGate::Defer
                                                             {
                                                                 let acct = env_soid("D1_ACCOUNT_SOID", 0xD100_0000_0000_0001);
                                                                 let chr = env_soid("D1_CHARACTER_SOID", 0xD100_0000_0000_0101);
@@ -5328,6 +5391,22 @@ impl Drop for SaveOnClose {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn push_after_206_gate_decisions() {
+        use super::{push_after_206_gate as g, PushGate::*};
+        // knob off or non-echo trigger: always today's behaviour
+        assert_eq!(g(false, true, false, 1, 4), Fire);
+        assert_eq!(g(true, false, false, 1, 4), Fire);
+        // echo before the 206: defer
+        assert_eq!(g(true, true, false, 1, 4), Defer);
+        assert_eq!(g(true, true, false, 3, 4), Defer);
+        // 206 answered: fire
+        assert_eq!(g(true, true, true, 2, 4), Fire);
+        // never a 206: fall back after N echoes
+        assert_eq!(g(true, true, false, 4, 4), Fallback);
+        assert_eq!(g(true, true, false, 9, 4), Fallback);
+    }
+
     use super::*;
 
     /// 505 (signout), a closing connection and the shutdown each save what waits in the store.
