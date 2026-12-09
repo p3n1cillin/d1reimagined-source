@@ -61,6 +61,14 @@ class UpdateUsers(unittest.TestCase):
         expect['Users']['user'][0].update(WANT)
         self.assertEqual(got, expect)
 
+    def test_a_case_only_rename_is_written(self):
+        self.path.parent.mkdir(parents=True)
+        doc = {'Users': {'commit_hash': '', 'user': [dict(WANT, user_id=1000, shadnet_npid='Foo'), {'user_id': 1001, 'shadnet_enabled': False}]}}
+        self.path.write_text(json.dumps(doc), encoding='utf-8')
+        r = run(self.path, 'foo')
+        self.assertNotEqual(r.stdout.strip(), 'unchanged', r.stderr)
+        self.assertEqual(self.user()['shadnet_npid'], 'foo')
+
     def test_dates_stay_date_only_strings(self):
         # PowerShell 7.0-7.4 parse "1994-01-01" as a DateTime; the fork wants exactly YYYY-MM-DD back.
         self.path.parent.mkdir(parents=True)
