@@ -1783,12 +1783,16 @@ async fn a_session_arriving_while_a_set_is_dying_gets_a_fresh_set() {
     .unwrap();
     let ender = Arc::new(FakeEnder { ended: AtomicBool::new(false), gone: AtomicBool::new(false) });
     mgr.set_ender(ender.clone());
-    let l1 = mgr.acquire("alice", "s1", "orbit").await.unwrap();
+    let l1 = mgr.acquire("alice", None, "s1", "orbit").await.unwrap();
     ready.set(false).await;
     // the watcher judged the set dead and is waiting for the old session to go
     assert!(wait_until(60, || ender.ended.load(Ordering::SeqCst)).await, "watcher never ended the sessions");
     let m2 = mgr.clone();
-    let second = tokio::spawn(async move { m2.acquire("alice", "s2", "orbit").await.map(|l| l.slot) });
+    let second = tokio::spawn(async move {
+        m2.acquire("alice", None, "s2", "orbit")
+            .await
+            .map(|l| l.slot)
+    });
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(!second.is_finished(), "a new session was handed the dying set");
     assert_eq!(hook_lines(&log), ["start-orbit-1"]);
@@ -2137,4 +2141,77 @@ fn binary_refuses_a_loop_port_outside_the_allowlist() {
         .unwrap();
     assert_eq!(out.status.code(), Some(2));
     assert!(String::from_utf8_lossy(&out.stderr).contains("--loop-ports: 9 "));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_changed_account_restarts_the_set_once_it_is_free() {
+    use d1_relay::keys::Account;
+    let ready = Switch::new(true).await;
+    let host = Switch::new(false).await;
+    let log = std::env::temp_dir().join(format!("d1relay-acct-{}.txt", std::process::id()));
+    let _ = std::fs::remove_file(&log);
+    let (launch, stop) = hook_cmds(&log);
+    let mgr = Manager::new(SetConfig {
+        max_sets: 2,
+        launch_cmd: Some(launch),
+        stop_cmd: Some(stop),
+        store_root: std::env::temp_dir().join("d1relay-store-acct"),
+        log_root: std::env::temp_dir().join("d1relay-log-acct"),
+        ready_timeout: Duration::from_secs(30),
+        idle_stop: Duration::from_secs(600),
+        lab_template: TARGET_LAB.into(),
+        loop_template: TARGET_LOOP.into(),
+        ready_port: ready.port,
+        target_port_offset: 0,
+        busy_wait: Duration::from_millis(300),
+        exposure: None,
+        host_port: host.port,
+        check_interval: Duration::from_secs(600),
+        check_gap: Duration::from_millis(20),
+        check_failures: 1,
+        check_fail_delay: Duration::ZERO,
+    })
+    .unwrap();
+    let acct = |id: &str| Account {
+        account: id.into(),
+        name: "abc".into(),
+        start: Some("fresh".into()),
+    };
+    let (a, b) = (acct("a00000000000a"), acct("a00000000000b"));
+    let l1 = mgr.acquire("alice", Some(&a), "s1", "orbit").await.unwrap();
+    // the same account while the set is open reuses it
+    let l2 = mgr.acquire("alice", Some(&a), "s2", "orbit").await.unwrap();
+    assert_eq!(wait_for_lines(&log, 1).await, ["start-orbit-1"]);
+    // a different account (or none) while sessions are open is busy, like a session switch
+    assert_eq!(
+        mgr.acquire("alice", Some(&b), "s3", "orbit")
+            .await
+            .err()
+            .as_deref(),
+        Some("session busy")
+    );
+    assert_eq!(
+        mgr.acquire("alice", None, "s3", "orbit")
+            .await
+            .err()
+            .as_deref(),
+        Some("session busy")
+    );
+    drop((l1, l2));
+    // once free the set restarts with the new account, and again for None
+    let l3 = mgr.acquire("alice", Some(&b), "s4", "orbit").await.unwrap();
+    drop(l3);
+    let l4 = mgr.acquire("alice", None, "s5", "orbit").await.unwrap();
+    assert_eq!(
+        wait_for_lines(&log, 5).await,
+        [
+            "start-orbit-1",
+            "stop-orbit",
+            "start-orbit-1",
+            "stop-orbit",
+            "start-orbit-1"
+        ]
+    );
+    drop(l4);
+    let _ = std::fs::remove_file(&log);
 }
