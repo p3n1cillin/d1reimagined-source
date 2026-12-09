@@ -567,7 +567,7 @@ if ($NoServers) {
         # encoder's minimal profile (SOID + orbit destination) with their own instance checksum.
         D1_CHARACTER_LIFECYCLE = '1'
         D1_PROFILE_FILE = $(if ($Repo -and $Build -eq $registry.reference) { Join-Path $Repo 'capture-rig\profiles\profile-old-russia.bin' } else { '' })
-        D1_PUSH_CHARACTER = '1'; D1_PUSH_FAMILY = '4,3'; D1_PUSH_AT = 'echo'; D1_ACTIVITY_HOST = '0'
+        D1_PUSH_CHARACTER = '1'; D1_PUSH_FAMILY = '4,3'; D1_PUSH_AT = 'echo'; D1_PUSH_AFTER_206 = '1'; D1_ACTIVITY_HOST = '0'
         D1_IP = $LabIp; D1_BAP_IP = $LabIp; D1_CLIENT_IP = $LabIp; D1_MANIFEST_FILE = $Manifest
         D1_UPLOAD_DIR = (Join-Path $out 'uploads'); D1_CHARACTER_TRANSCRIPT_DIR = (Join-Path $out 'character-transcripts')
     }
