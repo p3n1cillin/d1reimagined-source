@@ -18,8 +18,9 @@ PWSH = shutil.which('pwsh') or shutil.which('powershell')
 WANT = {'shadnet_enabled': True, 'shadnet_npid': 'D1Guardian', 'shadnet_password': 'd1-local'}
 
 
-def run(path):
-    code = ". '%s'; Update-D1EmulatorUsers '%s'" % (SETUP / 'D1Paths.ps1', path)
+def run(path, npid=None):
+    extra = '' if npid is None else " -Npid '%s'" % npid.replace("'", "''")
+    code = ". '%s'; Update-D1EmulatorUsers '%s'%s" % (SETUP / 'D1Paths.ps1', path, extra)
     return subprocess.run([PWSH, '-NoProfile', '-NonInteractive', '-Command', code],
                           capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL)
 
@@ -79,6 +80,35 @@ class UpdateUsers(unittest.TestCase):
         self.assertEqual(r.stdout.strip(), 'unchanged', r.stderr)
         self.assertEqual(self.path.read_bytes(), before)
 
+    def test_npid_defaults_to_d1guardian(self):
+        self.assertEqual(run(self.path).stdout.strip(), 'created')
+        self.assertEqual(self.user()['shadnet_npid'], 'D1Guardian')
+        self.assertEqual(self.user()['shadnet_password'], 'd1-local')
+
+    def test_custom_npid_signs_user_1000_in_under_that_name(self):
+        for name in ('Ana', 'a-b_c-9', 'ABCDEFGHIJKLMNOP'):
+            r = run(self.path, name)
+            self.assertIn(r.stdout.strip(), ('created', 'updated'), r.stderr)
+            self.assertEqual(self.user()['shadnet_npid'], name)
+            self.assertEqual(self.user()['shadnet_password'], 'd1-local')
+            self.assertTrue(self.user()['shadnet_enabled'])
+        # The same name again changes nothing; going back to the default is a change.
+        self.assertEqual(run(self.path, 'ABCDEFGHIJKLMNOP').stdout.strip(), 'unchanged')
+        self.assertEqual(run(self.path).stdout.strip(), 'updated')
+        self.assertEqual(self.user()['shadnet_npid'], 'D1Guardian')
+
+    def test_invalid_npid_is_refused_and_nothing_is_written(self):
+        for name in ('ab', 'ABCDEFGHIJKLMNOPQ', 'has space', 'dot.name', "a'b-c", 'abc;x', 'ab/cd'):
+            r = run(self.path, name)
+            self.assertNotEqual(r.returncode, 0, name)
+            self.assertIn('Guardian name', r.stderr + r.stdout)
+            self.assertFalse(self.path.exists(), name)
+        # An existing file keeps its name when the new one is refused.
+        run(self.path, 'Ana')
+        before = self.path.read_bytes()
+        self.assertNotEqual(run(self.path, 'no way').returncode, 0)
+        self.assertEqual(self.path.read_bytes(), before)
+
     def test_invalid_json_throws_and_changes_nothing(self):
         self.path.parent.mkdir(parents=True)
         self.path.write_text('{"Users": ', encoding='utf-8')
@@ -123,13 +153,18 @@ class EmulatorHome(unittest.TestCase):
 class BootCall(unittest.TestCase):
     def test_home_folders_made_in_tester_mode_after_users(self):
         text = BOOT.read_text(encoding='utf-8')
-        self.assertRegex(text, r"\$receipt\.emulatorUsers = Update-D1EmulatorUsers \(Join-Path \$userDir 'users\.json'\)\r?\n(?:\s*(?:#|Write-D1BootProgress )[^\n]*\n)*\s*\$receipt\.emulatorHome = Initialize-D1EmulatorHome \$userDir\r?\n(?:\s*(?:#|Write-D1BootProgress )[^\n]*\n)*\s*\}")
+        self.assertRegex(text, r"\$receipt\.emulatorUsers = Update-D1EmulatorUsers \(Join-Path \$userDir 'users\.json'\)(?: -Npid \$npid)?\r?\n(?:\s*(?:#|Write-D1BootProgress )[^\n]*\n)*\s*\$receipt\.emulatorHome = Initialize-D1EmulatorHome \$userDir\r?\n(?:\s*(?:#|Write-D1BootProgress )[^\n]*\n)*\s*\}")
         self.assertEqual(text.count('Initialize-D1EmulatorHome'), 1)
 
     def test_called_only_in_tester_mode_with_emulator_after_config(self):
         text = BOOT.read_text(encoding='utf-8')
-        self.assertRegex(text, r"if \(\$Tester -and -not \$NoEmulator\) \{(?:\s*(?:#|Write-D1BootProgress )[^\n]*\n)*\s*\$receipt\.emulatorConfig = Update-D1EmulatorConfig[^\n]*\n(?:\s*(?:#|Write-D1BootProgress )[^\n]*\n)*\s*\$receipt\.emulatorUsers = Update-D1EmulatorUsers \(Join-Path \$userDir 'users\.json'\)")
+        self.assertRegex(text, r"if \(\$Tester -and -not \$NoEmulator\) \{(?:\s*(?:#|Write-D1BootProgress )[^\n]*\n)*\s*\$receipt\.emulatorConfig = Update-D1EmulatorConfig[^\n]*\n(?:\s*(?:#|Write-D1BootProgress )[^\n]*\n)*\s*\$receipt\.emulatorUsers = Update-D1EmulatorUsers \(Join-Path \$userDir 'users\.json'\)(?: -Npid \$npid)?")
         self.assertEqual(text.count('Update-D1EmulatorUsers'), 1)
+
+    def test_boot_passes_the_launcher_name_only_when_it_is_valid(self):
+        text = BOOT.read_text(encoding='utf-8')
+        self.assertIn(r"$npid = if ($env:D1_PLAYER_NAME -cmatch '^[A-Za-z0-9_-]{3,16}\z') { $env:D1_PLAYER_NAME } else { 'D1Guardian' }", text)
+        self.assertIn("Update-D1EmulatorUsers (Join-Path $userDir 'users.json') -Npid $npid", text)
 
 
 if __name__ == '__main__':

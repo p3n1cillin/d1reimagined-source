@@ -308,7 +308,6 @@ std::string cleanServerMessage(std::string_view raw) {
     return out;
 }
 
-namespace {
 int retryAfterMinutesOf(std::string_view header) {
     header = trimBlanks(header);
     if (header.empty() || header.size() > 7) return 0;
@@ -319,7 +318,6 @@ int retryAfterMinutesOf(std::string_view header) {
     }
     return static_cast<int>(std::max<long long>(1, (seconds + 59) / 60));
 }
-}  // namespace
 
 RelayAnswer parseRelayAnswer(int status, std::string_view body, std::string_view retryAfter) {
     RelayAnswer a;

@@ -41,11 +41,13 @@
 #include <memory>
 #include <mutex>
 
+#include "d1l/account.h"
 #include "d1l/diag.h"
 #include "d1l/file_guard.h"
 #include "d1l/session.h"
 #include "d1l/session_track.h"
 #include "d1l/upload.h"
+#include "account_ui.h"
 #include "bug_report.h"
 #include "event_log.h"
 #include "d1l/hosted.h"
@@ -78,6 +80,7 @@ constexpr int kIdOrbit = 101, kIdMission = 102, kIdTower = 105;  // WM_COMMAND i
 constexpr UINT_PTR kTimer = 1;
 constexpr UINT kMsgChecked = WM_APP + 1;  // the file check finished
 constexpr UINT kMsgRelay = WM_APP + 2;    // the request for the servers' address finished (wParam: which request)
+constexpr UINT kMsgAccount = WM_APP + 3;  // the request for the account (GET, or the PUT of the Guardian dialog) finished (wParam: which, lParam: 1 for a PUT)
 
 // Waiting: the servers said "full" (exit 75) or "new key" (exit 76): a countdown, then the script is started again.
 enum class Phase { Choose, Checking, Starting, Playing, Waiting, Updating };
@@ -137,6 +140,13 @@ struct App {
     std::mutex relayLock;
     d1l::RelayAnswer relayAnswer;  // the answer of request relayAnswerGen (relayLock)
     unsigned relayAnswerGen = 0;
+    // The tester's account on our servers (the Guardian name). The name goes to the session as D1_PLAYER_NAME; a log never holds it.
+    d1l::Account account;          // this Play's account; name "" when there is none (the session signs in as D1Guardian)
+    bool accountStage = false;     // Checking: the account is being asked for, or its dialog is up (Cancel goes back to Home)
+    bool accountForPlay = false;   // the Guardian dialog on screen belongs to a Play (Cancel: no Play); false: Settings' rename
+    std::atomic<unsigned> accountGen{0};  // which account request counts
+    d1l::AccountAnswer accountAnswer;     // the answer of request accountAnswerGen (relayLock)
+    unsigned accountAnswerGen = 0;
     bool keyDialog = false;        // the dialog on screen has "Enter key" as button 2
     bool openKeyBox = false;       // that button was pressed: open Setup at the key box after the frame
     d1l::RetryKind retryKind = d1l::RetryKind::None;
@@ -559,7 +569,7 @@ std::wstring dryRunChecks(d1l::Session s, std::wstring root, std::wstring pwsh) 
     const d1l::Command dry = d1l::sessionCommand(s, narrow(pwsh), narrow(root + kScriptRel), nowName(),
                                                  exists(settingsFile()) ? narrow(settingsFile()) : std::string(), true);
     // On the hosted servers the script's own dry run is given the address too (its environment alone), as the real start is.
-    std::wstring hostedEnv = app.hosted ? d1_hosted::childEnvironment(app.relayUrl) : std::wstring();
+    std::wstring hostedEnv = app.hosted ? d1_hosted::childEnvironment(app.relayUrl, app.account.name) : std::wstring();
     const bool dryFinished = d1lw::runCapture(widen(dry.line()), root, 240000, out, code, nullptr, app.hosted ? &hostedEnv : nullptr);
     if (!hostedEnv.empty()) SecureZeroMemory(hostedEnv.data(), hostedEnv.size() * sizeof(wchar_t));
     logEvent(dryFinished ? L"dry run finished: exit code " + std::to_wstring(code) : std::wstring(L"dry run did not finish in four minutes"));
@@ -726,7 +736,7 @@ void launch() {
     si.hStdError = log;
     PROCESS_INFORMATION pi{};
     // Hosted: this child's environment block carries the address (D1_LAUNCHER_RELAY_URL); this process' own environment is not changed.
-    std::wstring childEnv = app.hosted ? d1_hosted::childEnvironment(app.relayUrl) : std::wstring();
+    std::wstring childEnv = app.hosted ? d1_hosted::childEnvironment(app.relayUrl, app.account.name) : std::wstring();
     const BOOL ok = CreateProcessW(nullptr, wide.data(), nullptr, nullptr, TRUE,
                                    CREATE_NO_WINDOW | CREATE_SUSPENDED | (app.hosted ? CREATE_UNICODE_ENVIRONMENT : 0),
                                    app.hosted ? childEnv.data() : nullptr, app.root.c_str(), &si, &pi);
@@ -793,6 +803,8 @@ void start(d1l::Session s) {
     facts.mode = app.hosted ? "our servers" : "This PC";
     facts.session = d1l::sessionId(s);
     facts.lastOutcome = "the start was requested";
+    app.account = {};      // nor the account: this Play asks for it again (a failed answer leaves it empty: D1Guardian)
+    app.accountStage = false;
     app.testerId.clear();  // a new Play: the id of an earlier one does not carry over
     app.autoReportSent = false;
     d1_upload::setTesterId(std::string());  // nor into a report about this Play when it fails before launch (This PC, or a refused hosted start)
@@ -850,6 +862,147 @@ void requestAddress() {
     }).detach();
 }
 
+// --- the account (Guardian name) -----------------------------------------------------------------------------------------------
+
+void showKeyOrInfoDialog(const std::string& title, const std::string& text, bool openKeyBox);
+void clearRelay();
+
+// The account of this Play is known: kept in memory and in account.json (display only), and the name is added to what a report hides.
+void setAccount(const d1l::Account& a) {
+    app.account = a;
+    d1_hosted::saveAccountCache(a);
+    d1_hosted::rememberAccountName(a.name);
+    logEvent(widen(d1l::accountLogLine(a)));  // the account id only
+}
+
+// One request about the account on a worker thread: GET (`put` false), or the PUT of the dialog's choice.
+void accountRequest(bool put, std::string name, std::string start) {
+    std::string key = d1_hosted::loadKey();
+    if (key.empty()) {  // the key was removed meanwhile: the dialog says so; a Play goes on without a name
+        if (put) d1l_account::setError("Add your tester key first (Settings, Servers).");
+        return;
+    }
+    const unsigned gen = ++app.accountGen;
+    HWND window = app.window;
+    std::thread([gen, window, put, name = std::move(name), start = std::move(start), key = std::move(key)]() mutable {
+        d1l::AccountAnswer answer = put ? d1_hosted::putAccount(key, name, start) : d1_hosted::fetchAccount(key);
+        d1_hosted::wipe(key);
+        {
+            std::lock_guard<std::mutex> g(app.relayLock);
+            if (gen != app.accountGen.load()) return;
+            app.accountAnswer = std::move(answer);
+            app.accountAnswerGen = gen;
+        }
+        PostMessageW(window, kMsgAccount, gen, put ? 1 : 0);
+    }).detach();
+}
+
+void requestAddress();
+
+// Before the address: who is this? On the hosted servers the Play first asks for the account; a failed answer never blocks the Play.
+void requestAccount() {
+    if (d1_hosted::loadKey().empty()) {  // requestAddress opens the key box
+        requestAddress();
+        return;
+    }
+    app.accountStage = true;
+    app.phase = Phase::Checking;
+    logEvent(L"account request started (our servers)");
+    showChoice(false);
+    setStatus(L"Connecting to our servers\x2026", describe(app.session));
+    accountRequest(false, {}, {});
+}
+
+void accountDone(unsigned gen, bool put) {
+    d1l::AccountAnswer answer;
+    {
+        std::lock_guard<std::mutex> g(app.relayLock);
+        if (app.accountAnswerGen != gen) return;
+        answer = std::move(app.accountAnswer);
+        app.accountAnswer = {};
+    }
+    if (gen != app.accountGen.load()) return;  // cancelled or replaced meanwhile
+    {
+        // The outcome as a word and the HTTP status class only: never the name.
+        using R = d1l::AccountResult;
+        const wchar_t* word = answer.result == R::Ok            ? L"ok"
+                              : answer.result == R::NoAccount   ? L"no account yet"
+                              : answer.result == R::KeyRefused  ? L"refused by the servers"
+                              : answer.result == R::Rejected    ? L"the choice was refused"
+                              : answer.result == R::TooMany     ? L"too many requests"
+                              : answer.result == R::Paused      ? L"servers paused"
+                              : answer.result == R::Unreachable ? L"servers not reachable"
+                                                                : L"an answer that is not known";
+        logEvent(std::wstring(put ? L"account change outcome: " : L"account request outcome: ") + word + L", HTTP " +
+                 (answer.status > 0 ? std::to_wstring(answer.status / 100) + L"xx" : std::wstring(L"no answer")));
+    }
+    d1l::RelayAnswer refused;  // the existing "Your key was not accepted" dialog
+    refused.result = d1l::RelayResult::KeyRefused;
+    refused.status = 401;
+    if (put) {
+        if (!d1l_account::isOpen()) return;
+        switch (answer.result) {
+        case d1l::AccountResult::Ok:
+            setAccount(answer.account);
+            d1l_account::close();
+            if (app.accountForPlay) {
+                app.accountForPlay = false;
+                app.accountStage = false;
+                requestAddress();
+            } else {
+                d1l_settings::refreshAccount();
+            }
+            return;
+        case d1l::AccountResult::Rejected: d1l_account::setError(answer.message); return;  // the server's words; the dialog stays
+        case d1l::AccountResult::KeyRefused: {
+            d1l_account::close();
+            if (app.accountForPlay) {
+                app.accountForPlay = false;
+                app.accountStage = false;
+                app.phase = Phase::Choose;
+                showChoice(true);
+                setStatus(kChoosePrompt);
+                clearRelay();
+            }
+            const d1l::RelayDialog d = d1l::relayDialog(refused);
+            showKeyOrInfoDialog(d.title, d.text, d.openKeyBox);
+            return;
+        }
+        default: d1l_account::setError(d1l::accountFailedText(answer)); return;
+        }
+    }
+    // The GET before a hosted Play.
+    if (!app.accountStage || app.phase != Phase::Checking) return;
+    switch (answer.result) {
+    case d1l::AccountResult::Ok:
+        setAccount(answer.account);
+        app.accountStage = false;
+        requestAddress();
+        return;
+    case d1l::AccountResult::NoAccount:  // "Create your Guardian": the Play goes on when it is done
+        app.accountForPlay = true;
+        d1l_account::open(d1l_account::Mode::Create);
+        logEvent(L"dialog shown: Create your Guardian");
+        return;
+    case d1l::AccountResult::KeyRefused: {
+        app.accountStage = false;
+        app.phase = Phase::Choose;
+        showChoice(true);
+        setStatus(kChoosePrompt);
+        clearRelay();
+        const d1l::RelayDialog d = d1l::relayDialog(refused);
+        showKeyOrInfoDialog(d.title, d.text, d.openKeyBox);
+        return;
+    }
+    default:  // too many requests, paused, no connection, an answer not understood: play as today, without a name
+        logEvent(L"account not known: the Play goes on without a name");
+        app.account = {};
+        app.accountStage = false;
+        requestAddress();
+        return;
+    }
+}
+
 // Everything that can be checked before anything is started, on a worker thread (the local servers' path, and the hosted one once the
 // address is known).
 void beginChecks(d1l::Session s) {
@@ -878,6 +1031,10 @@ void clearRelay() {
 void cancelToHome() {
     logEvent(L"cancelled: back to the home screen");
     ++app.relayGen;
+    ++app.accountGen;  // an account answer on its way counts for nothing
+    app.accountStage = false;
+    app.accountForPlay = false;
+    if (d1l_account::isOpen()) d1l_account::close();
     KillTimer(app.window, kTimer);
     stopEverything();
     app.phase = Phase::Choose;
@@ -996,8 +1153,8 @@ void checked() {
         }
         return;
     }
-    if (app.hosted && app.relayUrl.empty()) {  // the local checks passed: now the address, then the dry run
-        requestAddress();
+    if (app.hosted && app.relayUrl.empty()) {  // the local checks passed: now the account, then the address, then the dry run
+        requestAccount();
         return;
     }
     launch();
@@ -1260,7 +1417,7 @@ void renderFrame() {
     if (size.x < 1 || size.y < 1) return;
     d1ui::beginLayout(size);
     ImGuiIO& io = ImGui::GetIO();
-    io.ConfigFlags = d1l_wizard::isOpen() || d1l_settings::isOpen() || d1_upload::isOpen() ? ImGuiConfigFlags_NavEnableKeyboard : ImGuiConfigFlags_None;
+    io.ConfigFlags = d1l_wizard::isOpen() || d1l_settings::isOpen() || d1_upload::isOpen() || d1l_account::isOpen() ? ImGuiConfigFlags_NavEnableKeyboard : ImGuiConfigFlags_None;
     if (!d1ui::gfxBegin()) {
         // The device was lost and could not be rebuilt (hardware or software): say so once and end cleanly.
         if (!app.gfxReported) {
@@ -1357,13 +1514,14 @@ void renderFrame() {
             // Cancel: while the address is asked for or a countdown runs it goes back to Home at once; otherwise it is the same stop as closing.
             logEvent(std::wstring(L"Cancel pressed (screen: ") + phaseName(app.phase) + L")");
             setOutcome(L"cancelled by the player");
-            if (app.phase == Phase::Waiting || (app.phase == Phase::Checking && app.relayStage)) cancelToHome();
+            if (app.phase == Phase::Waiting || (app.phase == Phase::Checking && (app.relayStage || app.accountStage))) cancelToHome();
             else PostMessageW(app.window, WM_CLOSE, 0, 0);
         }
         if (saveReport) app.saveReportAsked = true;
         animating = true;  // the spinner
     }
     if (blocked) ImGui::EndDisabled();
+    if (d1l_account::isOpen()) animating = d1l_account::draw(size) || animating;  // over the screen, under any message
     if (const int pressed = d1ui::modalDraw(size); pressed != 0) {
         if (pressed == 2 && app.crashOffered) app.openCrashReport = true;
         if (pressed == 2 && app.keyDialog) app.openKeyBox = true;
@@ -1397,6 +1555,20 @@ void runPending() {
         invalidate();
     }
     if (app.phase == Phase::Choose && !app.relayUrl.empty()) clearRelay();  // the address is kept only while a Play is under way
+    if (d1l_settings::takeRenameRequest() && !d1l_account::isOpen()) {  // "Change name..." on Settings' Servers tab
+        app.accountForPlay = false;
+        d1l_account::open(d1l_account::Mode::Rename, d1l_settings::guardianName());
+        logEvent(L"dialog shown: Change your Guardian name");
+        invalidate();
+    }
+    if (d1l_account::Submit sub; d1l_account::takeSubmit(sub)) {  // Create / Save name was pressed: the request is made off the UI thread
+        accountRequest(true, sub.name, sub.start);
+        invalidate();
+    }
+    if (d1l_account::takeCancel()) {
+        if (app.accountForPlay) cancelToHome();  // no Play
+        invalidate();
+    }
     if (d1l_settings::takeKeyRequest()) app.openKeyBox = true;  // "Change key" on Settings' Servers tab
     if (app.openKeyBox) {  // "Enter key" on the refused-key dialog: Setup, at the key box
         app.openKeyBox = false;
@@ -1459,6 +1631,10 @@ LRESULT CALLBACK wndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case kMsgRelay:
         relayDone(static_cast<unsigned>(wp));
+        invalidate();
+        return 0;
+    case kMsgAccount:
+        accountDone(static_cast<unsigned>(wp), lp != 0);
         invalidate();
         return 0;
     case d1l_wizard::kMsgReportSaved:
