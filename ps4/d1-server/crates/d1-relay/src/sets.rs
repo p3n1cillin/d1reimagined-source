@@ -18,6 +18,7 @@
 //! session (the watcher judges sets with open sessions); a set being stopped is marked `dying` and
 //! waited for.
 
+use crate::keys::Account;
 use crate::mux::{End, Targets};
 use crate::ports::Allowlist;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -129,7 +130,13 @@ pub enum Sets {
 }
 
 impl Sets {
-    pub async fn acquire(&self, tester: &str, session: &str, set_session: &str) -> Result<Lease, String> {
+    pub async fn acquire(
+        &self,
+        tester: &str,
+        account: Option<&Account>,
+        session: &str,
+        set_session: &str,
+    ) -> Result<Lease, String> {
         match self {
             Sets::Static { slot, targets } => Ok(Lease {
                 slot: *slot,
@@ -137,7 +144,7 @@ impl Sets {
                 log_session: session.to_string(),
                 release: None,
             }),
-            Sets::Managed(m) => m.acquire(tester, session, set_session).await,
+            Sets::Managed(m) => m.acquire(tester, account, session, set_session).await,
         }
     }
 
@@ -146,10 +153,16 @@ impl Sets {
     pub fn acquire_detached(
         &self,
         tester: &str,
+        account: Option<&Account>,
         session: &str,
         set_session: &str,
     ) -> tokio::task::JoinHandle<Result<Lease, String>> {
-        let (tester, session, set_session) = (tester.to_string(), session.to_string(), set_session.to_string());
+        let (tester, session, set_session) = (
+            tester.to_string(),
+            session.to_string(),
+            set_session.to_string(),
+        );
+        let account = account.cloned();
         match self {
             Sets::Static { slot, targets } => {
                 let l = Lease {
@@ -162,7 +175,10 @@ impl Sets {
             }
             Sets::Managed(m) => {
                 let m = m.clone();
-                tokio::spawn(async move { m.acquire(&tester, &session, &set_session).await })
+                tokio::spawn(async move {
+                    m.acquire(&tester, account.as_ref(), &session, &set_session)
+                        .await
+                })
             }
         }
     }
@@ -254,6 +270,9 @@ struct RunState {
     child: Option<Child>,
     /// The session name the running set was started for (D1R_SESSION).
     set_session: String,
+    /// The account the running set was started for, as `account|name|start` (D1R_ACCOUNT, D1R_NPID,
+    /// D1R_START), so a rename or a new start also restarts it; None without an account.
+    set_account: Option<String>,
     /// The session id whose folder the running set logs to (the session that started it).
     log_session: String,
 }
@@ -311,10 +330,19 @@ impl Manager {
     pub async fn acquire(
         self: &Arc<Self>,
         tester: &str,
+        account: Option<&Account>,
         session: &str,
         set_session: &str,
     ) -> Result<Lease, String> {
         let busy_deadline = tokio::time::Instant::now() + self.cfg.busy_wait;
+        let want_account = account.map(|a| {
+            format!(
+                "{}|{}|{}",
+                a.account,
+                a.name,
+                a.start.as_deref().unwrap_or("")
+            )
+        });
         loop {
             let ts = {
                 let mut g = self.inner.lock().unwrap();
@@ -345,6 +373,7 @@ impl Manager {
                             env: Vec::new(),
                             child: None,
                             set_session: String::new(),
+                            set_account: None,
                             log_session: String::new(),
                         }),
                     });
@@ -393,8 +422,8 @@ impl Manager {
                     }
                 }
             }
-            if st.running && st.set_session != set_session {
-                // the tester switched session: the old set goes, a new one starts in the same slot
+            if st.running && (st.set_session != set_session || st.set_account != want_account) {
+                // the tester switched session or account: the old set goes, a new one starts in the same slot
                 if st.refs > 0 {
                     // the old sessions may still be closing: wait, without holding the lock they need
                     if tokio::time::Instant::now() >= busy_deadline {
@@ -404,32 +433,23 @@ impl Manager {
                     tokio::time::sleep(Duration::from_millis(50)).await;
                     continue;
                 }
-                tracing::info!(tester = %ts.tester, slot = ts.slot, from = %st.set_session, to = %set_session, "session changed; restarting set");
+                tracing::info!(tester = %ts.tester, slot = ts.slot, from = %st.set_session, to = %set_session, "session or account changed; restarting set");
                 self.stop_only(&mut st).await;
             }
             if !st.running {
-                let env = vec![
-                    ("D1R_SESSION".to_string(), set_session.to_string()),
-                    ("D1R_SLOT".to_string(), ts.slot.to_string()),
-                    ("D1R_TESTER".to_string(), ts.tester.clone()),
-                    ("D1R_LAB_ADDR".to_string(), lab.to_string()),
-                    ("D1R_LOOP_ADDR".to_string(), lp.to_string()),
-                    (
-                        "D1R_STORE_DIR".to_string(),
-                        self.cfg.store_root.join(&ts.tester).to_string_lossy().into_owned(),
-                    ),
-                    (
-                        "D1R_LOG_DIR".to_string(),
-                        self.cfg
-                            .log_root
-                            .join(&ts.tester)
-                            .join(session)
-                            .to_string_lossy()
-                            .into_owned(),
-                    ),
-                ];
+                let env = hook_env(
+                    &self.cfg,
+                    &ts.tester,
+                    account,
+                    ts.slot,
+                    set_session,
+                    session,
+                    lab,
+                    lp,
+                );
                 st.env = env;
                 st.set_session = set_session.to_string();
+                st.set_account = want_account.clone();
                 st.log_session = session.to_string();
                 tracing::info!(tester = %ts.tester, slot = ts.slot, "starting server set");
                 match self.start(&mut st, lab).await {
@@ -707,5 +727,107 @@ impl Manager {
                 self.remove(&ts);
             }
         }
+    }
+}
+
+/// The hook environment for a set start. A key with an account adds `D1R_NPID`, `D1R_ACCOUNT` and
+/// `D1R_START` (empty for the lab account) and keys the store by account; without one those three
+/// are absent and the store is keyed by tester.
+#[allow(clippy::too_many_arguments)]
+fn hook_env(
+    cfg: &SetConfig,
+    tester: &str,
+    account: Option<&Account>,
+    slot: u32,
+    set_session: &str,
+    log_session: &str,
+    lab: IpAddr,
+    lp: IpAddr,
+) -> Vec<(String, String)> {
+    let mut env = vec![
+        ("D1R_SESSION".to_string(), set_session.to_string()),
+        ("D1R_SLOT".to_string(), slot.to_string()),
+        ("D1R_TESTER".to_string(), tester.to_string()),
+        ("D1R_LAB_ADDR".to_string(), lab.to_string()),
+        ("D1R_LOOP_ADDR".to_string(), lp.to_string()),
+    ];
+    if let Some(a) = account {
+        env.push(("D1R_NPID".to_string(), a.name.clone()));
+        env.push(("D1R_ACCOUNT".to_string(), a.account.clone()));
+        env.push(("D1R_START".to_string(), a.start.clone().unwrap_or_default()));
+    }
+    let store_leaf = account.map_or(tester, |a| a.account.as_str());
+    env.push((
+        "D1R_STORE_DIR".to_string(),
+        cfg.store_root
+            .join(store_leaf)
+            .to_string_lossy()
+            .into_owned(),
+    ));
+    env.push((
+        "D1R_LOG_DIR".to_string(),
+        cfg.log_root
+            .join(tester)
+            .join(log_session)
+            .to_string_lossy()
+            .into_owned(),
+    ));
+    env
+}
+
+#[cfg(test)]
+mod env_tests {
+    use super::*;
+
+    fn get<'a>(env: &'a [(String, String)], k: &str) -> Option<&'a str> {
+        env.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str())
+    }
+
+    fn cfg() -> SetConfig {
+        SetConfig {
+            store_root: PathBuf::from("store"),
+            ..SetConfig::default()
+        }
+    }
+
+    #[test]
+    fn env_for_account_key() {
+        let a = Account {
+            account: "a8c1925cfb72e".into(),
+            name: "Some_Name".into(),
+            start: Some("geared".into()),
+        };
+        let ip: IpAddr = "127.0.0.2".parse().unwrap();
+        let env = hook_env(&cfg(), "alice", Some(&a), 3, "orbit", "s1", ip, ip);
+        assert_eq!(get(&env, "D1R_NPID"), Some("Some_Name"));
+        assert_eq!(get(&env, "D1R_ACCOUNT"), Some("a8c1925cfb72e"));
+        assert_eq!(get(&env, "D1R_START"), Some("geared"));
+        assert_eq!(get(&env, "D1R_TESTER"), Some("alice"));
+        assert_eq!(
+            get(&env, "D1R_STORE_DIR").map(PathBuf::from),
+            Some(PathBuf::from("store").join("a8c1925cfb72e"))
+        );
+        let lab = Account {
+            account: "a00000000d1ab".into(),
+            name: "D1Lab".into(),
+            start: None,
+        };
+        let env = hook_env(&cfg(), "lab", Some(&lab), 1, "orbit", "s1", ip, ip);
+        assert_eq!(get(&env, "D1R_START"), Some(""));
+    }
+
+    #[test]
+    fn env_for_account_less_key_unchanged() {
+        let ip: IpAddr = "127.0.0.2".parse().unwrap();
+        let env = hook_env(&cfg(), "alice", None, 3, "orbit", "s1", ip, ip);
+        for k in ["D1R_NPID", "D1R_ACCOUNT", "D1R_START"] {
+            assert_eq!(get(&env, k), None, "{k}");
+        }
+        assert_eq!(get(&env, "D1R_TESTER"), Some("alice"));
+        assert_eq!(
+            get(&env, "D1R_STORE_DIR").map(PathBuf::from),
+            Some(PathBuf::from("store").join("alice"))
+        );
+        assert_eq!(get(&env, "D1R_SLOT"), Some("3"));
     }
 }
