@@ -44,6 +44,8 @@ pub struct ClientConfig {
     pub low_port_offset: u16,
     /// None: every role 1 port is bound on `loop_addr` (TCP and UDP). Some: only these TCP ports, no UDP.
     pub loop_ports: Option<Vec<u16>>,
+    /// An activity index to ask the server for (only with the `mission1` session).
+    pub activity: Option<u16>,
 }
 
 /// First port the system may reserve for privileged programs.
@@ -275,12 +277,18 @@ async fn handshake(cfg: &ClientConfig, sink: &mut BoxSink, stream: &mut BoxStrea
         install_id: cfg.install_id.clone(),
         launcher_version: cfg.launcher_version.clone(),
         release: cfg.release.clone(),
+        activity: cfg.activity,
     };
     if sink.send(WsOut::Text(serde_json::to_string(&hello).unwrap())).await.is_err() {
         return Handshake::Failed("send failed".into());
     }
     match tokio::time::timeout(HANDSHAKE_TIMEOUT, stream.next()).await {
         Ok(Some(Ok(WsIn::Text(t)))) => match serde_json::from_str::<Ack>(&t) {
+            // An older server ignores the activity and serves its default: refuse rather than
+            // play something the tester did not pick.
+            Ok(Ack { ok: true, activity, .. }) if activity != cfg.activity => {
+                Handshake::Refused("the server did not take the chosen activity (it may be older)".into())
+            }
             Ok(Ack { ok: true, session: Some(session), slot: Some(slot), .. }) => {
                 Handshake::Ok { session, slot }
             }

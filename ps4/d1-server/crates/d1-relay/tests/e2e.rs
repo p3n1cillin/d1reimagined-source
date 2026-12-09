@@ -243,6 +243,7 @@ fn client_cfg(r: &Rig, key: &str) -> ClientConfig {
         port_offset: 0,
         low_port_offset: 0,
         loop_ports: None,
+        activity: None,
     }
 }
 
@@ -1199,6 +1200,7 @@ async fn other_install_gets_session_busy_after_the_wait_and_the_client_gives_up(
         port_offset: 0,
         low_port_offset: 0,
         loop_ports: None,
+        activity: None,
     };
     let (tx, mut rx) = mpsc::unbounded_channel();
     let err = tokio::time::timeout(Duration::from_secs(30), client::run(cfg, tx)).await.unwrap();
@@ -1621,6 +1623,7 @@ fn plain_client_cfg(url: &str, port: u16) -> ClientConfig {
         port_offset: 0,
         low_port_offset: 0,
         loop_ports: None,
+        activity: None,
     }
 }
 
@@ -1786,13 +1789,13 @@ async fn a_session_arriving_while_a_set_is_dying_gets_a_fresh_set() {
     .unwrap();
     let ender = Arc::new(FakeEnder { ended: AtomicBool::new(false), gone: AtomicBool::new(false) });
     mgr.set_ender(ender.clone());
-    let l1 = mgr.acquire("alice", None, "s1", "orbit").await.unwrap();
+    let l1 = mgr.acquire("alice", None, "s1", "orbit", None).await.unwrap();
     ready.set(false).await;
     // the watcher judged the set dead and is waiting for the old session to go
     assert!(wait_until(60, || ender.ended.load(Ordering::SeqCst)).await, "watcher never ended the sessions");
     let m2 = mgr.clone();
     let second = tokio::spawn(async move {
-        m2.acquire("alice", None, "s2", "orbit")
+        m2.acquire("alice", None, "s2", "orbit", None)
             .await
             .map(|l| l.slot)
     });
@@ -2181,20 +2184,20 @@ async fn a_changed_account_restarts_the_set_once_it_is_free() {
         start: Some("fresh".into()),
     };
     let (a, b) = (acct("a00000000000a"), acct("a00000000000b"));
-    let l1 = mgr.acquire("alice", Some(&a), "s1", "orbit").await.unwrap();
+    let l1 = mgr.acquire("alice", Some(&a), "s1", "orbit", None).await.unwrap();
     // the same account while the set is open reuses it
-    let l2 = mgr.acquire("alice", Some(&a), "s2", "orbit").await.unwrap();
+    let l2 = mgr.acquire("alice", Some(&a), "s2", "orbit", None).await.unwrap();
     assert_eq!(wait_for_lines(&log, 1).await, ["start-orbit-1"]);
     // a different account (or none) while sessions are open is busy, like a session switch
     assert_eq!(
-        mgr.acquire("alice", Some(&b), "s3", "orbit")
+        mgr.acquire("alice", Some(&b), "s3", "orbit", None)
             .await
             .err()
             .as_deref(),
         Some("session busy")
     );
     assert_eq!(
-        mgr.acquire("alice", None, "s3", "orbit")
+        mgr.acquire("alice", None, "s3", "orbit", None)
             .await
             .err()
             .as_deref(),
@@ -2202,9 +2205,9 @@ async fn a_changed_account_restarts_the_set_once_it_is_free() {
     );
     drop((l1, l2));
     // once free the set restarts with the new account, and again for None
-    let l3 = mgr.acquire("alice", Some(&b), "s4", "orbit").await.unwrap();
+    let l3 = mgr.acquire("alice", Some(&b), "s4", "orbit", None).await.unwrap();
     drop(l3);
-    let l4 = mgr.acquire("alice", None, "s5", "orbit").await.unwrap();
+    let l4 = mgr.acquire("alice", None, "s5", "orbit", None).await.unwrap();
     assert_eq!(
         wait_for_lines(&log, 5).await,
         [
@@ -2353,4 +2356,163 @@ async fn low_port_offset_that_overflows_is_a_config_error_before_any_bind() {
         .unwrap();
     assert_eq!(e.exit_code(), 2);
     assert!(e.to_string().contains("--low-port-offset: 64513"), "{e}");
+}
+
+// ---- chosen activity (D1R_ACTIVITY) ----
+
+/// A static-set server offering `offered` (None: no activities file).
+async fn activity_server(offered: Option<&str>) -> String {
+    let keys = write_keys(&[(KEY, "alice")]);
+    let mut state = ServerState::new(
+        KeyStore::open(keys).unwrap(),
+        Arc::new(Allowlist::standard()),
+        Sets::Static {
+            slot: 1,
+            targets: Targets { lab: ip(TARGET_LAB), loopback: ip(TARGET_LOOP), port_offset: 0 },
+        },
+        ServerLimits::default(),
+    );
+    if let Some(text) = offered {
+        state = state.with_activities(server::parse_activities(text).unwrap());
+    }
+    let state = Arc::new(state);
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = server::serve(listener, state, std::future::pending::<()>()).await;
+    });
+    format!("ws://{addr}/relay/v1")
+}
+
+async fn hello_activity(url: &str, session: &str, activity: Option<u16>) -> serde_json::Value {
+    let (mut sink, mut stream) = raw_connect(url).await;
+    let mut hello = serde_json::json!({"session":session,"v":1,"tester_key":KEY,"install_id":"i","launcher_version":"0","release":"r"});
+    if let Some(a) = activity {
+        hello["activity"] = a.into();
+    }
+    sink.send(Message::Text(hello.to_string().into())).await.unwrap();
+    match tokio::time::timeout(Duration::from_secs(10), stream.next()).await.unwrap().unwrap().unwrap() {
+        Message::Text(t) => serde_json::from_str(t.as_str()).unwrap(),
+        other => panic!("expected text ack, got {other:?}"),
+    }
+}
+
+#[test]
+fn activities_file_parses_index_comments_and_blank_lines() {
+    let set = server::parse_activities("# header\n\n164 Mission 1  # first\n\t7\r\n65535\n").unwrap();
+    let mut v: Vec<u16> = set.into_iter().collect();
+    v.sort();
+    assert_eq!(v, [7, 164, 65535]);
+    assert!(server::parse_activities("").unwrap().is_empty());
+    let bom: Vec<u16> = server::parse_activities("\u{feff}12\n").unwrap().into_iter().collect();
+    assert_eq!(bom, [12], "a byte-order mark from Notepad is not part of the first line");
+    for bad in ["12\nabc\n", "65536\n", "-1\n", "1x\n"] {
+        let e = server::parse_activities(bad).unwrap_err();
+        assert!(e.contains("line"), "{e}");
+    }
+    assert!(server::parse_activities("1\n2\nzzz\n").unwrap_err().contains("line 3"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn offered_activity_is_accepted_and_echoed_and_others_are_refused() {
+    let url = activity_server(Some("164 mission one\n# x\n300\n")).await;
+    let a = hello_activity(&url, "mission1", Some(300)).await;
+    assert_eq!(a["ok"], true, "{a}");
+    assert_eq!(a["activity"], 300);
+    let a = hello_activity(&url, "mission1", Some(301)).await;
+    assert_eq!((a["ok"].clone(), a["error"].clone()), (false.into(), "activity not offered".into()));
+    let a = hello_activity(&url, "orbit", Some(300)).await;
+    assert_eq!(a["error"], "activity needs the mission1 session");
+    // an old client without the field is unchanged: no activity in the Ack
+    let a = hello_activity(&url, "mission1", None).await;
+    assert_eq!(a["ok"], true);
+    assert!(a.get("activity").is_none(), "{a}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn no_activities_file_refuses_every_activity() {
+    let url = activity_server(None).await;
+    let a = hello_activity(&url, "mission1", Some(164)).await;
+    assert_eq!(a["error"], "activity not offered");
+    let a = hello_activity(&url, "mission1", None).await;
+    assert_eq!(a["ok"], true);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn client_sends_its_activity_in_the_hello() {
+    let url = activity_server(Some("164\n")).await;
+    let free = {
+        let l = TcpListener::bind((ip(CLIENT_LAB), 0)).await.unwrap();
+        l.local_addr().unwrap().port()
+    };
+    let free2 = {
+        let l = TcpListener::bind((ip(CLIENT_LAB), 0)).await.unwrap();
+        l.local_addr().unwrap().port()
+    };
+    let mut cfg = plain_client_cfg(&url, free);
+    cfg.key = KEY.into();
+    cfg.session_name = "mission1".into();
+    cfg.activity = Some(164);
+    let (h, _session, _slot) = start_client_with_config(cfg.clone()).await;
+    h.abort();
+    // an activity the server does not offer ends the client with a refusal
+    cfg.activity = Some(5);
+    cfg.ports = plain_client_cfg(&url, free2).ports;
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let end = client::run(cfg, tx).await;
+    assert_eq!(end.exit_code(), 3, "{end}");
+    assert!(end.to_string().contains("activity not offered"), "{end}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_changed_activity_restarts_the_set_once_it_is_free() {
+    let ready = Switch::new(true).await;
+    let host = Switch::new(false).await;
+    let log = std::env::temp_dir().join(format!("d1relay-act-{}.txt", std::process::id()));
+    let _ = std::fs::remove_file(&log);
+    let (launch, stop) = hook_cmds(&log);
+    let mgr = Manager::new(SetConfig {
+        max_sets: 2,
+        launch_cmd: Some(launch),
+        stop_cmd: Some(stop),
+        store_root: std::env::temp_dir().join("d1relay-store-act"),
+        log_root: std::env::temp_dir().join("d1relay-log-act"),
+        ready_timeout: Duration::from_secs(30),
+        idle_stop: Duration::from_secs(600),
+        lab_template: TARGET_LAB.into(),
+        loop_template: TARGET_LOOP.into(),
+        ready_port: ready.port,
+        target_port_offset: 0,
+        busy_wait: Duration::from_millis(300),
+        exposure: None,
+        host_port: host.port,
+        check_interval: Duration::from_secs(600),
+        check_gap: Duration::from_millis(20),
+        check_failures: 1,
+        check_fail_delay: Duration::ZERO,
+    })
+    .unwrap();
+    let l1 = mgr.acquire("alice", None, "s1", "mission1", Some(164)).await.unwrap();
+    // the same activity while open reuses the set
+    let l2 = mgr.acquire("alice", None, "s2", "mission1", Some(164)).await.unwrap();
+    assert_eq!(wait_for_lines(&log, 1).await, ["start-mission1-1"]);
+    // a different activity (or none) while sessions are open is busy, like a session switch
+    assert_eq!(
+        mgr.acquire("alice", None, "s3", "mission1", Some(300)).await.err().as_deref(),
+        Some("session busy")
+    );
+    assert_eq!(
+        mgr.acquire("alice", None, "s3", "mission1", None).await.err().as_deref(),
+        Some("session busy")
+    );
+    drop((l1, l2));
+    let l3 = mgr.acquire("alice", None, "s4", "mission1", Some(300)).await.unwrap();
+    drop(l3);
+    let l4 = mgr.acquire("alice", None, "s5", "mission1", None).await.unwrap();
+    assert_eq!(
+        wait_for_lines(&log, 5).await,
+        ["start-mission1-1", "stop-mission1", "start-mission1-1", "stop-mission1", "start-mission1-1"]
+    );
+    drop(l4);
+    let _ = std::fs::remove_file(&log);
 }

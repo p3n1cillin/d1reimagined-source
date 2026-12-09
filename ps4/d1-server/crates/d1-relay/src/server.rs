@@ -59,6 +59,28 @@ pub struct ServerState {
     active: AtomicUsize,
     /// Folder for the session map files (`--session-map`); nothing is written when unset.
     session_map: Option<std::path::PathBuf>,
+    /// The activity indexes a tester may ask for (`D1R_ACTIVITIES`); None offers none.
+    activities: Option<HashSet<u16>>,
+}
+
+/// Parse an activities file: one activity per line, the first whitespace-separated field the decimal
+/// index; `#` starts a comment; blank lines are ignored. A bad line is an error naming it.
+pub fn parse_activities(text: &str) -> Result<HashSet<u16>, String> {
+    let mut out = HashSet::new();
+    // A file saved from Notepad may start with a byte-order mark.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    for (i, line) in text.lines().enumerate() {
+        let line = line.split('#').next().unwrap_or("");
+        let Some(field) = line.split_whitespace().next() else { continue };
+        let ok = field.bytes().all(|b| b.is_ascii_digit());
+        match field.parse::<u16>() {
+            Ok(n) if ok => {
+                out.insert(n);
+            }
+            _ => return Err(format!("activities file line {}: {field:?} is not an activity index (0-65535)", i + 1)),
+        }
+    }
+    Ok(out)
 }
 
 /// One session map file: which log session's folder a session's set writes to.
@@ -82,6 +104,12 @@ impl ServerState {
     /// session in `dir`. The folder is not created here (a missing one only costs a warning).
     pub fn with_session_map(mut self, dir: std::path::PathBuf) -> Self {
         self.session_map = Some(dir);
+        self
+    }
+
+    /// Offer these activity indexes to testers on the `mission1` session.
+    pub fn with_activities(mut self, set: HashSet<u16>) -> Self {
+        self.activities = Some(set);
         self
     }
 
@@ -124,6 +152,7 @@ impl ServerState {
             shutdown: watch::channel(false).0,
             active: AtomicUsize::new(0),
             session_map: None,
+            activities: None,
         }
     }
 }
@@ -537,7 +566,7 @@ async fn reply(sink: &mut BoxSink, ack: &Ack) {
 }
 
 async fn refuse(sink: &mut BoxSink, error: &str) {
-    reply(sink, &Ack { ok: false, session: None, slot: None, error: Some(error.into()) }).await;
+    reply(sink, &Ack { ok: false, session: None, slot: None, activity: None, error: Some(error.into()) }).await;
     let _ = sink.send(WsOut::Close(1000)).await;
 }
 
@@ -571,6 +600,14 @@ async fn session(s: Arc<ServerState>, sock: WebSocket) {
     if !SESSIONS.contains(&hello.session.as_str()) {
         return refuse(&mut sink, "unknown session").await;
     }
+    if let Some(a) = hello.activity {
+        if hello.session != "mission1" {
+            return refuse(&mut sink, "activity needs the mission1 session").await;
+        }
+        if !s.activities.as_ref().is_some_and(|set| set.contains(&a)) {
+            return refuse(&mut sink, "activity not offered").await;
+        }
+    }
     // A newer session from the same install replaces its older ones, and waits for them to go.
     for w in s.sessions.supersede(&tester, &hello.install_id) {
         let _ = tokio::time::timeout(SUPERSEDE_WAIT, w).await;
@@ -583,7 +620,7 @@ async fn session(s: Arc<ServerState>, sock: WebSocket) {
     // Detached, so a shutdown cannot abandon a half-started set.
     let lease = match s
         .sets
-        .acquire_detached(&tester, account.as_ref(), &session_id, &hello.session)
+        .acquire_detached(&tester, account.as_ref(), &session_id, &hello.session, hello.activity)
         .await
     {
         Ok(Ok(l)) => l,
@@ -602,7 +639,7 @@ async fn session(s: Arc<ServerState>, sock: WebSocket) {
     s.write_session_map(&tester, &session_id, &lease.log_session, lease.slot).await;
     reply(
         &mut sink,
-        &Ack { ok: true, session: Some(session_id.clone()), slot: Some(lease.slot), error: None },
+        &Ack { ok: true, session: Some(session_id.clone()), slot: Some(lease.slot), activity: hello.activity, error: None },
     )
     .await;
     let (out, out_rx) = out_queue();

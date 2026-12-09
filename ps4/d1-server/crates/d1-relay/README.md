@@ -14,7 +14,8 @@ the relay only moves bytes. The launcher starts this client for hosted sessions.
 d1-relay client --url wss://HOST/relay/v1 (--key-file PATH | env D1_RELAY_KEY) \
     --install-id UUID --release STR --session orbit|mission1|tower \
     [--lab-addr 10.77.0.2] [--loop-addr 127.0.0.1] [--launcher-version V] \
-    [--ports allowlist.json] [--port-offset N] [--low-port-offset N] [--loop-ports 31313,31315]
+    [--ports allowlist.json] [--port-offset N] [--low-port-offset N] [--loop-ports 31313,31315] \
+    [--activity N]
 ```
 
 It binds its listeners before connecting. By default it binds every allowlisted listener.
@@ -51,7 +52,7 @@ d1-relay server --keys keys.json [--listen 127.0.0.1:7000] [--ports allowlist.js
     [--sentinel-addr 127.77.255.254] --launch-cmd CMD [--stop-cmd CMD] \
     [--store-root DIR] [--log-root DIR] [--ready-timeout 120] [--idle-stop 600] \
     [--addr-template 127.77.{slot}.2] [--loop-template 127.77.{slot}.1] [--target-port-offset N] \
-    [--admin-listen 127.0.0.1:7001 --admin-token-file PATH] [--session-map DIR]
+    [--admin-listen 127.0.0.1:7001 --admin-token-file PATH] [--session-map DIR] [--activities FILE]
 ```
 
 Run the server on a VPS behind a TLS-terminating reverse proxy; it listens on plain HTTP on `--listen`
@@ -113,10 +114,25 @@ On a valid handshake the server reuses the tester's running set or starts one in
 | `D1R_SLOT` | slot number |
 | `D1R_TESTER` | tester id |
 | `D1R_SESSION` | `orbit`, `mission1` or `tower` (also passed to `--stop-cmd`) |
+| `D1R_ACTIVITY` | the activity index the tester asked for (decimal), or empty; always set |
 | `D1R_LAB_ADDR` / `D1R_LOOP_ADDR` | from `--addr-template` / `--loop-template`, `{slot}` replaced |
 | `D1R_NPID` / `D1R_ACCOUNT` / `D1R_START` | only for a key with an account in `keys.json`: the account name, its id (`a` + 12 hex) and `fresh`, `geared` or empty (lab account); absent otherwise |
 | `D1R_STORE_DIR` | `<store-root>/<tester>`, or `<store-root>/<account>` for a key with an account (created) |
 | `D1R_LOG_DIR` | `<log-root>/<tester>/<session>` (created; the session that started the set) |
+
+### Choosing an activity (`--activity`, `D1R_ACTIVITIES`)
+
+A client may ask for one specific activity (a 56578 activity index) with `--activity N`; it is sent as
+`"activity": N` in the Hello, and the Ack echoes it when accepted. Only the `mission1` session takes
+one (any other session is refused with `activity needs the mission1 session`). The server accepts an
+index only if it is listed in the file named by `--activities FILE` or the `D1R_ACTIVITIES`
+environment variable (read once at start): one activity per line, the first whitespace-separated
+field the decimal index, `#` starts a comment, blank lines ignored; a bad line stops the server at
+start and names the line. With no file every request that carries an activity is refused with
+`activity not offered`, as is an index not in the file. The relay only passes the index on as
+`D1R_ACTIVITY`; what the hook does with it is up to the operator. A running set is reused only for
+the same activity: a different one (or none) restarts it once the tester's old sessions are gone,
+like an account change. A client without `--activity` behaves as before.
 
 ### Session map (`--session-map DIR`)
 
