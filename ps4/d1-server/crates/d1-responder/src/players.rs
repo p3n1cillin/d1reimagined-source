@@ -83,6 +83,7 @@ pub fn of_connection(conn: u64) -> Option<Identity> {
 }
 
 /// The connections of the player with this identity (several when a client opens more than one).
+#[cfg(test)]
 pub fn connections_of(identity: &Identity) -> Vec<u64> {
     let Ok(r) = registry().lock() else { return Vec::new() };
     let mut v: Vec<u64> = r.iter().filter(|(_, i)| *i == identity).map(|(c, _)| *c).collect();
