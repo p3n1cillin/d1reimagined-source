@@ -90,6 +90,22 @@ int main() {
     EXPECT(!activityProblem(list, Session::Mission1, true, -1).empty());
     EXPECT(activityProblem(list, Session::Orbit, false, 0).empty());
 
+    // The picker's Play (button, Enter, double-click) needs a listed row: an empty list or an unlisted index starts nothing.
+    EXPECT(canPlayActivity(list, 168));
+    EXPECT(!canPlayActivity(list, 0) && !canPlayActivity(list, 169));
+    EXPECT(!canPlayActivity({}, 168) && !canPlayActivity({}, 0));
+
+    // --activity: digits only.
+    {
+        int n = 0;
+        EXPECT(parseActivityIndex("168", n) && n == 168);
+        EXPECT(parseActivityIndex("65535", n) && n == 65535);
+        for (const char* bad : {"", "0", "-1", "168abc", "abc", " 5", "5 ", "65536", "123456", "1.5", "+7"}) {
+            n = -9;
+            EXPECT(!parseActivityIndex(bad, n) && n == -9);
+        }
+    }
+
     // The report words and the Discord status.
     EXPECT(sessionWithActivity(Session::Mission1, 168) == "mission1 activity 168");
     EXPECT(sessionWithActivity(Session::Mission1, 0) == "mission1");

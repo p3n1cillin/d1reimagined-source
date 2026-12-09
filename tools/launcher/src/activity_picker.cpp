@@ -119,11 +119,12 @@ PickerAct drawActivityPicker(PickerState& st, const std::vector<d1l::Activity>& 
     drawParagraph(dl, fonts.inter400, ds::bodySm, ImVec2(side, listBottom + S(14)), colour::warnText, d1l::kActivityNote, noteW, Align::Left, 1.45f);
     const float bh = S(ds::large), by = size.y - S(24) - bh;
     const float pw = std::max(S(156), buttonWidth("Play", bh, Icon::Play));
-    const bool play = button("Play", ImVec2(side, by), ImVec2(pw, bh), "Play", ButtonKind::Primary, !list.empty(), Icon::Play).pressed;
+    const bool canPlay = d1l::canPlayActivity(list, st.selected);  // the button, Enter and a double-click are gated alike
+    const bool play = button("Play", ImVec2(side, by), ImVec2(pw, bh), "Play", ButtonKind::Primary, canPlay, Icon::Play).pressed;
     const float bw = S(140);
     if (button("Back", ImVec2(side + pw + S(12), by), ImVec2(bw, bh), "Back", ButtonKind::Outline, true).pressed) back = true;
 
-    if (play || enter) {
+    if ((play || enter) && canPlay) {
         act.kind = PickerKind::Play;
         act.index = st.selected;
     } else if (back) {
