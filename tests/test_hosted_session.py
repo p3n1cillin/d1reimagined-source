@@ -200,6 +200,9 @@ class FakeRelay(unittest.TestCase):
     def test_only_the_contained_hosted_start_uses_the_low_port_offset(self):
         text = BOOT.read_text()
         self.assertIn('$LowPortOffset = if ($Contained) { Get-D1LowPortOffset } else { 0 }', text)
+        # an emulator without D1_NET_LOW_PORT_OFFSET (before the fork's offset) keeps the real ports: no offset at all
+        self.assertIn("if ($LowPortOffset -gt 0 -and -not (Test-D1ContainedCapable $exe 'D1_NET_LOW_PORT_OFFSET')) {", text)
+        self.assertLess(text.index("Test-D1ContainedCapable $exe 'D1_NET_LOW_PORT_OFFSET'"), text.index('$relayRun = Start-D1Relay'))
         self.assertIn("Set-D1NetLowPortEnv $(if ($Contained) { $LowPortOffset } else { 0 })", text)
         self.assertIn("$(if ($Contained) { $ContainedHost } else { '' }) $LowPortOffset", text)
         self.assertIn('$_.LocalPort -eq (443 + $LowPortOffset)', text)

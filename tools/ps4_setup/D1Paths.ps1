@@ -187,10 +187,11 @@ function Get-D1AsciiPath([string]$Path) {
 }
 
 # Does the emulator exe support the contained network (the emulator's D1_NET_CONTAINED)? True when the ASCII string
-# D1_NET_CONTAINED is in the exe's bytes. The exe is about 100 MB: it is streamed in 4 MB blocks (each decoded as Latin-1, one
-# char per byte, and searched natively); the last 15 bytes of a block are kept so a name across a block edge is found.
-function Test-D1ContainedCapable([string]$ExePath) {
-    $needle = 'D1_NET_CONTAINED'
+# D1_NET_CONTAINED (or the name given as $Needle, e.g. D1_NET_LOW_PORT_OFFSET) is in the exe's bytes. The exe is about 100 MB:
+# it is streamed in 4 MB blocks (each decoded as Latin-1, one char per byte, and searched natively); the last name-length - 1
+# bytes of a block are kept so a name across a block edge is found.
+function Test-D1ContainedCapable([string]$ExePath, [string]$Needle = 'D1_NET_CONTAINED') {
+    $needle = $Needle
     $keep = $needle.Length - 1
     $block = 4MB
     $fs = [IO.File]::Open($ExePath, [IO.FileMode]::Open, [IO.FileAccess]::Read, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
