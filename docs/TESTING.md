@@ -134,6 +134,12 @@ Choose **This PC** on the Setup screen (**Play on this PC instead (no key needed
    the emulator for you, so the title screen never reaches a host that is not up yet. Leave the launcher open
    while you play. Close the game, then the launcher, when you are done.
 
+   **Missions & strikes** (the fourth tile, our servers only; with **This PC** it is greyed out) lists story missions, strikes and
+   raids. Pick one and press **Play**: it starts on our servers like Mission 1, with that activity. The launcher remembers your
+   last pick. This is experimental: in our lab these were played to the end with a helper that does the fights for it, and nobody has
+   played them through by hand yet, so tell us how far you get. For scripts and reports, `Destiny.exe --activity <index>` starts the
+   same thing (the indexes are in `tools/launcher/activities.tsv`), and a bug report names the activity next to the session.
+
 **Settings** (the gear at the top right, or **Options**) is a screen inside the launcher; besides Servers it has three tabs: Display,
 Controls and Keys. **Save** keeps your changes and **Cancel** leaves without saving.
 

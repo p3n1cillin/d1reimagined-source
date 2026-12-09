@@ -122,6 +122,11 @@ std::string safeLaunchArgs(const std::vector<std::string>& args) {
         const std::string a = lowered(args[i]);
         if (a == "--dry-run" || a == "--orbit" || a == "--mission1" || a == "--tower") {
             add(a);
+        } else if (a == "--activity") {  // the activity index: digits only, else not copied
+            const std::string v = i + 1 < args.size() ? args[i + 1] : std::string();
+            const bool plain = !v.empty() && v.size() <= 5 && std::all_of(v.begin(), v.end(), [](char c) { return std::isdigit(static_cast<unsigned char>(c)); });
+            add(a + " " + (plain ? v : std::string("(other)")));
+            if (i + 1 < args.size()) ++i;
         } else if (a == "--snapshot" || a == "--report") {
             add(a + " <path>");
             if (i + 1 < args.size()) ++i;

@@ -24,10 +24,11 @@ struct Tile {
     Icon icon;
     d1l::Session session;
     bool isSetup;
-    bool disabled;  // The Tower in the tester release, with This PC servers
+    bool disabled;  // The Tower and Missions & strikes in the tester release, with This PC servers
     const char* kicker;
     const char* title;
     std::string body;
+    bool picker = false;  // Missions & strikes: Play opens the list instead of starting a session
 };
 
 enum Group { kTiles = 0, kPlay = 1, kOptions = 2, kPill = 3, kGear = 4, kGroups = 5 };
@@ -43,6 +44,14 @@ std::vector<Tile> tilesFor(const HomeModel& m) {
     t.push_back({"The Tower", towerOff ? "Coming later" : m.tester ? "Ready" : "Developer", Icon::Tower, d1l::Session::Tower, false, towerOff, "SOCIAL SPACE", "The Tower",
                  m.tester && m.hosted ? "On our servers: a short run of Mission 1 that finishes by itself after a few minutes, then hold CONTINUE on the rewards screen to go to the Tower."
                                       : "Needs Blam Network's mission scripts and a content export, which a tester release cannot ship yet."});
+    // Missions & strikes: the Mission 1 session with the activity the tester picks; our servers only (a tester release lacks the content export and scripts table).
+    if (m.tester) {
+        const bool off = !m.hosted;
+        t.push_back({"Missions & strikes", off ? "Our servers only" : "Experimental", Icon::Flag, d1l::Session::Mission1, false, off, "STORY, STRIKES, RAIDS", "Missions & strikes",
+                     m.hosted ? "Pick a story mission, a strike or a raid and play it on our servers. Experimental: in our lab these were played to the end with a helper that does the fights."
+                              : "Our servers only. Switch to our servers in Settings to pick a story mission, a strike or a raid.",
+                     true});
+    }
     if (m.tester) {
         std::string tag = "Not checked";
         std::string body = "Not checked yet. Open Setup to point the launcher at your game dump.";
@@ -257,8 +266,9 @@ HomeAct drawHome(HomeState& st, const HomeModel& m, ImVec2 size, float dt, bool&
         playPressed = button("Open Setup", ImVec2(bx, y), ImVec2(w, bh), "Open Setup", ButtonKind::Primary, true, Icon::Checklist, ring(kPlay)).pressed;
         bx += w + bgap;
     } else if (sel.disabled) {
-        const float w = std::max(S(190), buttonWidth("Coming later", bh));
-        button("Coming later", ImVec2(bx, y), ImVec2(w, bh), "Coming later", ButtonKind::Outline, false, Icon::None, ring(kPlay));
+        const char* offLabel = sel.picker ? "Our servers only" : "Coming later";
+        const float w = std::max(S(190), buttonWidth(offLabel, bh));
+        button("Coming later", ImVec2(bx, y), ImVec2(w, bh), offLabel, ButtonKind::Outline, false, Icon::None, ring(kPlay));
         bx += w + bgap;
     } else {
         const std::string label = stepPending ? d1l::nextStepLabel(step) : std::string("Play");
@@ -287,6 +297,8 @@ HomeAct drawHome(HomeState& st, const HomeModel& m, ImVec2 size, float dt, bool&
             if (stepPending) {
                 act.kind = HomeKind::OpenSetup;
                 act.step = step;
+            } else if (sel.picker) {
+                act.kind = HomeKind::PickActivity;
             } else {
                 act.kind = HomeKind::Play;
                 act.session = sel.session;

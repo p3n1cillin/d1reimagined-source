@@ -792,7 +792,7 @@ class RealChain(BootBase):
     stand-in relay refusing and the stand-in contained-capable emulator (the Windows network cmdlets are the machine's own: a contained
     boot only reads listeners). Nothing may be left running, the emulator never starts, and it must not take a minute."""
 
-    def chain(self, mode, session='mission1'):
+    def chain(self, mode, session='mission1', activity=0):
         import time
         (self.tmp / 'launcher.env').write_text('D1_SERVERS=hosted' + chr(10))
         appdata = self.tmp / 'localappdata'
@@ -803,7 +803,8 @@ class RealChain(BootBase):
         env.update(LOCALAPPDATA=str(appdata), D1_STAGING=str(self.tmp / 'staging'), D1_LAUNCHER_RELAY_URL=SENTINEL, FAKE_MODE=mode,
                    FAKE_ARGS=str(self.args_file), FAKE_EMU_SEEN=str(self.seen), FAKE_RELAY_ENV=str(self.relay_env))
         started = time.time()
-        r = run_pwsh(['-File', str(SESSION), '-Session', session, '-Name', 't-chain', '-Settings', str(self.tmp / 'launcher.env')], env, timeout=300)
+        r = run_pwsh(['-File', str(SESSION), '-Session', session, '-Name', 't-chain', '-Settings', str(self.tmp / 'launcher.env'),
+                         *(['-Activity', str(activity)] if activity else [])], env, timeout=300)
         return r, r.stdout + r.stderr, time.time() - started
 
     def busy(self):
@@ -829,6 +830,20 @@ class RealChain(BootBase):
                 self.assertNotIn(SENTINEL, out)
                 self.assert_address_only_in_relay_args(out)
                 self.assertIn('boot-refused.txt', ' '.join(p.name for p in folders[0].iterdir()))
+
+    def test_an_activity_reaches_the_relay_client_through_the_whole_chain(self):
+        if self.busy():
+            self.skipTest('a real emulator or server is running (pids %s): the real scripts refuse to start' % ' '.join(self.busy()))
+        r, out, secs = self.chain('full', activity=168)
+        self.assertEqual(r.returncode, 75, out)   # the stand-in relay says the server is full: the start ends there, after the relay was started
+        args = self.args_file.read_text()
+        self.assertIn('--session mission1 ', args)
+        self.assertTrue(args.strip().endswith('--activity 168'), args)
+        self.assertNotIn(SENTINEL, out)
+        self.setUp()
+        r, out, secs = self.chain('full')
+        self.assertEqual(r.returncode, 75, out)
+        self.assertNotIn('--activity', self.args_file.read_text())
 
 
 class FailurePaths(unittest.TestCase):

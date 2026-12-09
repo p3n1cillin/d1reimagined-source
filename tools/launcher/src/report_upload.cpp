@@ -127,8 +127,9 @@ std::optional<std::string> lastActivity() {
     const std::wstring appdata = d1lw::envVar(L"APPDATA");
     if (appdata.empty()) return std::nullopt;
     d1l::Session s = d1l::Session::Orbit;
-    if (!d1l::parseLastSession(d1lw::readFile(appdata + L"\\d1reimagined\\launcher-state.txt"), s)) return std::nullopt;
-    return std::string(d1l::sessionId(s));
+    const std::string state = d1lw::readFile(appdata + L"\\d1reimagined\\launcher-state.txt");
+    if (!d1l::parseLastSession(state, s)) return std::nullopt;
+    return std::string(d1l::sessionId(s));  // the bare session id: the report site may validate it (the activity index is in report.txt's session line)
 }
 
 std::string nowIsoUtc() {

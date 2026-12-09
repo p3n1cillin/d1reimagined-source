@@ -27,7 +27,7 @@ if(MSVC)
 endif()
 
 # Portable core (unit tested): JSON, settings knobs, session commands, key bindings, first-run setup.
-add_library(d1l_core STATIC src/json.cpp src/session.cpp src/session_track.cpp src/bindings.cpp src/file_guard.cpp src/setup.cpp src/report.cpp src/upload.cpp src/hosted.cpp src/diag.cpp src/tester_id.cpp src/update.cpp src/account.cpp src/ui_bridge.cpp)
+add_library(d1l_core STATIC src/json.cpp src/session.cpp src/session_track.cpp src/bindings.cpp src/file_guard.cpp src/setup.cpp src/report.cpp src/upload.cpp src/hosted.cpp src/diag.cpp src/tester_id.cpp src/update.cpp src/account.cpp src/ui_bridge.cpp src/activities.cpp)
 target_include_directories(d1l_core PUBLIC include)
 target_link_libraries(d1l_core PRIVATE d1l_options)
 
@@ -53,7 +53,7 @@ else()
 endif()
 
 # Destiny.exe: the one program to double-click. The fonts (Inter, Space Grotesk; SIL OFL 1.1) are embedded by destiny.rc.
-add_executable(destiny_launcher WIN32 src/destiny_main.cpp src/destiny_settings.cpp src/setup_wizard.cpp src/home_ui.cpp src/bug_report.cpp src/report_upload.cpp src/hosted_win.cpp src/account_ui.cpp src/diag_win.cpp src/event_log.cpp
+add_executable(destiny_launcher WIN32 src/destiny_main.cpp src/destiny_settings.cpp src/setup_wizard.cpp src/home_ui.cpp src/activity_picker.cpp src/bug_report.cpp src/report_upload.cpp src/hosted_win.cpp src/account_ui.cpp src/diag_win.cpp src/event_log.cpp
                src/ui_draw.cpp src/ui_controls.cpp src/ui_gfx.cpp src/snapshot.cpp src/update_win.cpp src/webview_host.cpp src/destiny.rc)
 set_target_properties(destiny_launcher PROPERTIES OUTPUT_NAME Destiny)
 target_link_libraries(destiny_launcher PRIVATE d1l_core d1l_options imgui user32 gdi32 shell32 advapi32 ole32 windowscodecs winhttp bcrypt wevtapi version dxgi)
@@ -84,6 +84,10 @@ if(D1L_BUILD_TESTS)
     add_executable(launcher_tests tests/launcher_tests.cpp)
     target_link_libraries(launcher_tests PRIVATE d1l_core d1l_options)
     add_test(NAME launcher_tests COMMAND launcher_tests)
+    add_executable(activities_tests tests/activities_tests.cpp)
+    target_link_libraries(activities_tests PRIVATE d1l_core d1l_options)
+    target_compile_definitions(activities_tests PRIVATE D1L_ACTIVITIES_TSV="${CMAKE_CURRENT_SOURCE_DIR}/activities.tsv")
+    add_test(NAME activities_tests COMMAND activities_tests)
     add_executable(track_tests tests/track_tests.cpp)
     target_link_libraries(track_tests PRIVATE d1l_core d1l_options)
     add_test(NAME track_tests COMMAND track_tests)

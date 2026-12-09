@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# The story missions, strikes and raids the launcher's "Missions & strikes" tile offers on our servers.
+# Where the rows come from: index and identifier are from the committed ps4/fixtures/56578/scripts/activities.txt; unlock is the
+# D1_UNLOCK_FLAGS the server needs for that content (435 = The Taken King era, 128 = Vault of Glass); lab is how the lab played the row.
+# index       the activity's 56578 index (Start-D1Session.ps1 -Activity; the relay client's --activity)
+# kind        story, strike or raid
+# identifier  the game's own name for it
+# unlock      the Taken King flags the hosted set must seed, comma-separated, or - (for the operator; the launcher does not send it)
+# lab         whole-assisted = played to the end with the lab-only fight helper
+index	kind	name	identifier	unlock	lab
+168	story	The Dark Within	act_cosmo_m1_dome_a	-	whole-assisted
+170	story	The Warmind	act_cosmo_m2_dome_c	-	whole-assisted
+172	story	The Last Array	act_cosmo_m4_dome_c	-	whole-assisted
+174	story	The Dark Beyond	act_moon_m1_launchtubes	-	whole-assisted
+176	story	The World's Grave	act_moon_m3_lowercitadel	-	whole-assisted
+178	story	The Sword of Crota	act_moon_m4_uppercitadel	-	whole-assisted
+180	story	Chamber of Night	act_moon_m5_strength	435,128	whole-assisted
+184	story	A Stranger's Call	act_venus_m01_engineering	-	whole-assisted
+187	story	Ishtar Collective	act_venus_m02_southern_tides	-	whole-assisted
+191	story	Scourge of Winter	act_venus_m06_ketch	-	whole-assisted
+193	story	Eye of a Gate Lord	act_venus_m07_northern_tides	-	whole-assisted
+198	story	The Buried City	act_mars_m03_penthouse	-	whole-assisted
+209	story	Siege of the Warmind	act_cosmo_m6_rasputin	-	whole-assisted
+211	story	The Wakening	act_moon_m7_selection	-	whole-assisted
+275	story	The Dreadnaught	mission_touchdown	-	whole-assisted
+277	story	The Promethean Code	mission_turing	-	whole-assisted
+79	strike	Cosmodrome strike (cosmo_portal_2)	cosmo_portal_2	-	whole-assisted
+80	strike	Dust Palace	mars_portal_1	-	whole-assisted
+81	strike	Cerberus Vae III	mars_portal_2	-	whole-assisted
+86	strike	Winter's Run	venus_portal_2	-	whole-assisted
+288	strike	Fallen S.A.B.E.R.	strike_reliquary	435	whole-assisted
+291	strike	The Sunless Cell	strike_pandora	435	whole-assisted
+294	strike	Shield Brothers	strike_overlord	435	whole-assisted
+297	strike	Echo Chamber	strike_tracker	435	whole-assisted
+555	strike	The Shadow Thief	strike_oyster	435	whole-assisted
+561	strike	The Will of Crota	strike_dolphin_dlc03	435	whole-assisted
+12	raid	Vault of Glass	venus_raid_1	128	whole-assisted
+160	raid	King's Fall	raid_epiphany	435	whole-assisted
