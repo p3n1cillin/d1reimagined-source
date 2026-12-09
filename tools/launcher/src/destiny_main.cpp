@@ -1942,7 +1942,7 @@ int dryRun(const std::vector<d1l::Session>& sessions) {
         const d1l::LauncherSettings v = d1l::settingsFromKnobs(d1l::parseKnobs(readFile(settingsFile()), &warnings));
         for (const std::string& w : warnings) out += "settings warning:  " + w + "\n";
         if (v.width == 1920 && v.height == 1080) {
-            out += "emulator config:   user\\config.json is not touched (no render size chosen in Settings)\n";
+            out += "emulator config:   user\\config.json is touched only if it holds another D1Video size than 1920x1080\n";
         } else {
             out += "emulator config:   would set D1Video " + std::to_string(v.width) + "x" + std::to_string(v.height) +
                    " in <emulator>\\user\\config.json for the session, after saving the original bytes (length and hash recorded) beside it; "
