@@ -25,12 +25,12 @@ struct HomeModel {
 
 struct HomeState {
     int selected = 0;               // index into the visible tiles
-    float grow[4] = {1, 0, 0, 0};   // 0..1 per tile: how selected it is (animated)
+    float grow[5] = {1, 0, 0, 0, 0};   // 0..1 per tile: how selected it is (animated)
     int focus = 0;                  // the keyboard's place: 0 tiles, 1 Play, 2 Options, 3 status pill, 4 settings
     bool focusVisible = false;
 };
 
-enum class HomeKind { None, Play, OpenSetup, OpenSettings, BugReport, SendReport };  // the hero's Options button is OpenSettings
+enum class HomeKind { None, Play, OpenSetup, OpenSettings, BugReport, SendReport, PickActivity };  // the hero's Options button is OpenSettings; PickActivity opens the Missions & strikes list
 struct HomeAct {
     HomeKind kind = HomeKind::None;
     d1l::Session session = d1l::Session::Orbit;  // for Play

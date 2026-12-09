@@ -38,7 +38,9 @@ param(
     [string]$RelayKeyFile = '',
     [string]$RelayInstallId = '',
     [string]$RelayRelease = '',
-    [string]$RelaySession = ''
+    [string]$RelaySession = '',
+    # A story mission, strike or raid (its 56578 index) for the hosted set to play: the relay client's --activity (mission1 only).
+    [ValidateRange(0, 65535)][int]$RelayActivity = 0
 )
 # A Guardian Rises tutorial lab boot: title (X), skip the opening Mars
 # cinematic in character:prologue (X, then O - left playing it can trip the BLOCK_DETECT watchdog),
@@ -89,6 +91,7 @@ if (-not $Geared) {
     $x += ",D1_LOOT_GRANT_ROSTER=$B\roster-def1200-helm-saint14"
 }
 if ($Extra) { $x += ",$Extra" }
+if ($RelayActivity -gt 0 -and (-not $Hosted -or $RelaySession -ne 'mission1')) { throw '-RelayActivity needs -Hosted and -RelaySession mission1' }
 $served = @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'd1-lab-served.ps1'), '-Name', $Name,
     '-Profile', $Profile, '-Minutes', "$Minutes",
     '-UnlockFlags', $UnlockFlags,
@@ -96,6 +99,7 @@ $served = @('-NoProfile', '-File', (Join-Path $PSScriptRoot 'd1-lab-served.ps1')
 if ($ClientPatch) { $served += '-ClientPatch', $ClientPatch }
 if ($Hosted) {
     $served += @('-Hosted', '-RelayKeyFile', $RelayKeyFile, '-RelayInstallId', $RelayInstallId, '-RelaySession', $RelaySession)
+    if ($RelayActivity -gt 0) { $served += @('-RelayActivity', "$RelayActivity") }
     if ($RelayRelease) { $served += @('-RelayRelease', $RelayRelease) }
 }
 # Start-Process joins an argument list with blanks and adds no quotes: each argument (the script, the profile, the key file, the

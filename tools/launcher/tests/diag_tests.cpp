@@ -67,6 +67,8 @@ int main() {
         EXPECT(args == "--orbit --size 1920x1080 --snapshot <path> (other) (other) --report <path> --size (other)");
         EXPECT(!has(args, "relay") && !has(args, "d1t_") && !has(args, "some-folder") && !has(args, "out.zip"));
         EXPECT(safeLaunchArgs({}) == "(none)");
+        EXPECT(safeLaunchArgs({"--mission1", "--activity", "168"}) == "--mission1 --activity 168");
+        EXPECT(safeLaunchArgs({"--activity", "wss://relay.example/x"}) == "--activity (other)");
         EXPECT(safeLaunchArgs({"--orbit", "--updated-from", "0.1.7", "--updated-from", "bad;val"}) ==
                "--orbit --updated-from 0.1.7 --updated-from (other)");
         // rotation: the log never passes 1 MB, the older half is kept as .prev, and an empty log never rotates
