@@ -111,6 +111,7 @@ struct Wizard {
     // The key from the clipboard: examined when the window gets focus and once when the box first shows (see clipboardKey()).
     bool keyBoxSeen = false;       // the key box was drawn last frame
     bool windowActive = false;     // the launcher window was active last frame
+    bool wasBusy = false;          // a job was running last frame (a key copied meanwhile is looked at when it ends)
     unsigned long clipSeqSeen = 0; // the clipboard sequence number last examined while the box was open with no key
     bool keyFromClipboard = false; // the saved key came from the clipboard: one line says so
 } w;
@@ -1216,8 +1217,9 @@ void clipboardKey() {
     if (w.busy) return;
     const unsigned long seq = GetClipboardSequenceNumber();
     if (seq == 0 || seq == w.clipSeqSeen) return;
+    // A key is a few dozen characters: a long clipboard (a copied file or page) is not copied out.
     const char* clip = ImGui::GetClipboardText();
-    std::string text = clip ? clip : "";
+    std::string text = clip && strnlen(clip, 512) < 512 ? clip : "";
     const bool take = d1l::shouldTakeClipboardKey(true, w.keySaved, seq, w.clipSeqSeen, text);
     w.clipSeqSeen = seq;
     if (take && takeKeyText(text)) w.keyFromClipboard = true;
@@ -1233,12 +1235,13 @@ float keyBlock(ImDrawList* dl, float x, float y, float width) {
     const float btnW = S(128), gap = S(12), h = S(ds::medium);
     const bool windowActive = GetActiveWindow() != nullptr;
     if (w.keyEditing && !w.keySaved) {
-        if (!w.keyBoxSeen || (windowActive && !w.windowActive)) clipboardKey();
+        if (!w.keyBoxSeen || (windowActive && !w.windowActive) || (w.wasBusy && !w.busy)) clipboardKey();
         w.keyBoxSeen = true;
     } else {
         w.keyBoxSeen = false;
     }
     w.windowActive = windowActive;
+    w.wasBusy = w.busy;
     if (w.keyEditing) {
         bool committed = false;
         textField("##key", ImVec2(x, y), width - btnW - gap, w.keyBox, sizeof w.keyBox, !w.busy, false, "Paste your tester key", ImGuiInputTextFlags_Password,
