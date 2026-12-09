@@ -137,10 +137,10 @@ class FakeRelay(unittest.TestCase):
         self.run_dir.mkdir()
         self.args = self.tmp / 'args.txt'
 
-    def start(self, mode, release='', timeout=20):
+    def start(self, mode, release='', timeout=20, more=''):
         body = (
             "try { $r = Start-D1Relay $env:FAKE_EXE 'wss://relay.example/ws' $env:KEY_FILE '0b8f7a52-1111-4222-8333-444455556666' "
-            f"$env:REL 'orbit' $env:RUN_DIR {timeout}; \"OK session=$($r.Session)\"; Stop-Process -Id $r.Process.Id -Force }} "
+            f"$env:REL 'orbit' $env:RUN_DIR {timeout}{more}; \"OK session=$($r.Session)\"; Stop-Process -Id $r.Process.Id -Force }} "
             "catch { \"ERR $($_.Exception.Message)\" }\n"
             "$p = [int](Get-Content (Join-Path $env:RUN_DIR 'relay.pid')); \"ALIVE=$([bool](Get-Process -Id $p -ErrorAction SilentlyContinue))\"")
         drv = self.tmp / 'driver.ps1'
@@ -173,6 +173,37 @@ class FakeRelay(unittest.TestCase):
         self.assertEqual(line, f'client --url wss://relay.example/ws --key-file {self.key} '
                                '--install-id 0b8f7a52-1111-4222-8333-444455556666 --release 0.1.4 --session orbit')
         self.assert_no_secret(out)
+
+    def test_the_low_port_offset_is_passed_to_the_relay_only_when_given(self):
+        self.start('ready', release='0.1.4', more=" '127.77.0.2' 20000")
+        line = self.args.read_text().strip()
+        self.assertTrue(line.endswith('--lab-addr 127.77.0.2 --loop-ports 31313,31315 --low-port-offset 20000'), line)
+        for more in ("", " '127.77.0.2' 0", " '127.77.0.2'"):
+            self.start('ready', release='0.1.4', more=more)
+            self.assertNotIn('--low-port-offset', self.args.read_text(), more)
+
+    def test_the_low_port_offset_is_20000_under_wine_and_0_on_windows_and_the_emulator_env_follows(self):
+        body = (
+            "function Test-D1Wine { $true }\n"
+            "\"wine=$(Get-D1LowPortOffset)\"\n"
+            "Set-D1NetLowPortEnv (Get-D1LowPortOffset); \"wine-env=$env:D1_NET_LOW_PORT_OFFSET\"\n"
+            "function Test-D1Wine { $false }\n"
+            "\"win=$(Get-D1LowPortOffset)\"\n"
+            "$env:D1_NET_LOW_PORT_OFFSET = '123'\n"
+            "Set-D1NetLowPortEnv (Get-D1LowPortOffset); \"win-env=[$env:D1_NET_LOW_PORT_OFFSET]\"\n")
+        drv = self.tmp / 'offset.ps1'
+        drv.write_text(EXTRACT + body, encoding='utf-8')
+        r = run_pwsh(['-File', str(drv)], {'D1_TEST_SRC': str(BOOT), 'D1_TEST_FUNCS': 'Get-D1LowPortOffset,Set-D1NetLowPortEnv,Test-D1Wine'})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(r.stdout.split(), ['wine=20000', 'wine-env=20000', 'win=0', 'win-env=[]'])
+
+    def test_only_the_contained_hosted_start_uses_the_low_port_offset(self):
+        text = BOOT.read_text()
+        self.assertIn('$LowPortOffset = if ($Contained) { Get-D1LowPortOffset } else { 0 }', text)
+        self.assertIn("Set-D1NetLowPortEnv $(if ($Contained) { $LowPortOffset } else { 0 })", text)
+        self.assertIn("$(if ($Contained) { $ContainedHost } else { '' }) $LowPortOffset", text)
+        self.assertIn('$_.LocalPort -eq (443 + $LowPortOffset)', text)
+        self.assertEqual(text.count('20000'), 1)
 
     def test_an_empty_release_is_passed_as_an_empty_argument(self):
         self.start('ready', release='')

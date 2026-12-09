@@ -561,7 +561,7 @@ class BootProgressStatic(unittest.TestCase):
                      '$emuPsi.UseShellExecute = $false', 'Unblock-File -LiteralPath $exe'):
             self.assertIn(step, text[:launch], step)
         self.assertIn("'emulator start failed'", text)
-        self.assertIn('ConnectAsync($target, 443).Wait(5000)', text)
+        self.assertIn('ConnectAsync($target, 443 + $LowPortOffset).Wait(5000)', text)
 
 
 class Refusals(BootBase):
