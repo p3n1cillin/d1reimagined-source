@@ -30,6 +30,10 @@ std::mutex& secretLockRef() {
     static std::mutex* m = new std::mutex;
     return *m;
 }
+std::string& rememberedNameRef() {
+    static std::string* name = new std::string;
+    return *name;
+}
 std::string& rememberedUrlRef() {
     static std::string* url = new std::string;
     return *url;
@@ -165,12 +169,20 @@ bool saveServers(d1l::Servers mode, std::string& error) {
     return true;
 }
 
-d1l::RelayAnswer fetchRelay(const std::string& key) {
-    d1l::RelayAnswer fail;  // Unreachable, status 0
+namespace {
+
+// One HTTPS request to the site with the key as a Bearer token: TLS 1.2/1.3 only, certificates always checked, no redirects, the answer
+// read up to kRelayBodyMax bytes (+1, which makes an oversized answer recognisable). `status` 0 = no answer. `sendBody` (PUT) goes out as JSON.
+struct HttpAnswer {
+    int status = 0;
+    std::string body, retryAfter;
+};
+HttpAnswer siteRequest(const wchar_t* method, const char* endpoint, const std::string& key, const std::string& sendBody) {
+    HttpAnswer fail;  // status 0
     URL_COMPONENTSW u{};
     u.dwStructSize = sizeof u;
     u.dwSchemeLength = u.dwHostNameLength = u.dwUrlPathLength = u.dwExtraInfoLength = static_cast<DWORD>(-1);
-    const std::wstring url = widen(d1l::kRelayEndpoint);
+    const std::wstring url = widen(endpoint);
     if (!WinHttpCrackUrl(url.c_str(), 0, 0, &u) || u.nScheme != INTERNET_SCHEME_HTTPS) return fail;
     const std::wstring host(u.lpszHostName, u.dwHostNameLength);
     const std::wstring path = std::wstring(u.lpszUrlPath, u.dwUrlPathLength) + std::wstring(u.lpszExtraInfo, u.dwExtraInfoLength);
@@ -186,12 +198,16 @@ d1l::RelayAnswer fetchRelay(const std::string& key) {
     }
     Handle connect(WinHttpConnect(session.h, host.c_str(), u.nPort, 0));
     if (!connect.h) return fail;
-    Handle request(WinHttpOpenRequest(connect.h, L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE));
+    Handle request(WinHttpOpenRequest(connect.h, method, path.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE));
     if (!request.h) return fail;
     DWORD noRedirects = WINHTTP_DISABLE_REDIRECTS;  // a 3xx is an answer we do not follow
     if (!WinHttpSetOption(request.h, WINHTTP_OPTION_DISABLE_FEATURE, &noRedirects, sizeof noRedirects)) return fail;
-    std::wstring header = L"Accept: application/json\r\nAuthorization: Bearer " + widen(key);
-    const BOOL sent = WinHttpSendRequest(request.h, header.c_str(), static_cast<DWORD>(-1), WINHTTP_NO_REQUEST_DATA, 0, 0, 0);
+    std::wstring header = L"Accept: application/json\r\n";
+    if (!sendBody.empty()) header += L"Content-Type: application/json\r\n";
+    header += L"Authorization: Bearer " + widen(key);
+    const BOOL sent = WinHttpSendRequest(request.h, header.c_str(), static_cast<DWORD>(-1),
+                                         sendBody.empty() ? WINHTTP_NO_REQUEST_DATA : const_cast<char*>(sendBody.data()), static_cast<DWORD>(sendBody.size()),
+                                         static_cast<DWORD>(sendBody.size()), 0);
     if (!header.empty()) SecureZeroMemory(header.data(), header.size() * sizeof(wchar_t));
     if (!sent || !WinHttpReceiveResponse(request.h, nullptr)) return fail;
     DWORD status = 0, size = sizeof status;
@@ -202,18 +218,77 @@ d1l::RelayAnswer fetchRelay(const std::string& key) {
     wchar_t retry[64] = L"";
     DWORD retrySize = sizeof retry;
     if (!WinHttpQueryHeaders(request.h, WINHTTP_QUERY_CUSTOM, L"Retry-After", retry, &retrySize, WINHTTP_NO_HEADER_INDEX)) retry[0] = L'\0';
-    std::string body;
-    while (body.size() <= d1l::kRelayBodyMax) {  // one byte more than the cap is read, which makes an oversized answer recognisable
+    HttpAnswer out;
+    out.status = static_cast<int>(status);
+    out.retryAfter = narrow(retry);
+    while (out.body.size() <= d1l::kRelayBodyMax) {
         DWORD avail = 0;
         if (!WinHttpQueryDataAvailable(request.h, &avail) || avail == 0) break;
         char buf[4096];
         DWORD got = 0;
         if (!WinHttpReadData(request.h, buf, std::min<DWORD>(avail, sizeof buf), &got) || got == 0) break;
-        body.append(buf, got);
+        out.body.append(buf, got);
     }
-    d1l::RelayAnswer answer = d1l::parseRelayAnswer(static_cast<int>(status), body, narrow(retry));
-    wipe(body);
+    return out;
+}
+
+}  // namespace
+
+d1l::RelayAnswer fetchRelay(const std::string& key) {
+    HttpAnswer a = siteRequest(L"GET", d1l::kRelayEndpoint, key, {});
+    d1l::RelayAnswer answer = d1l::parseRelayAnswer(a.status, a.body, a.retryAfter);
+    wipe(a.body);
     return answer;
+}
+
+d1l::AccountAnswer fetchAccount(const std::string& key) {
+    HttpAnswer a = siteRequest(L"GET", d1l::kAccountEndpoint, key, {});
+    d1l::AccountAnswer answer = d1l::parseAccountAnswer(a.status, a.body, a.retryAfter, false);
+    wipe(a.body);
+    return answer;
+}
+
+d1l::AccountAnswer putAccount(const std::string& key, const std::string& name, const std::string& start) {
+    const std::string body = d1l::accountPutBody(name, start);
+    if (body.empty()) {  // never sent: the dialog checks the rule first
+        d1l::AccountAnswer a;
+        a.result = d1l::AccountResult::Rejected;
+        a.message = d1l::kNameHint;
+        return a;
+    }
+    HttpAnswer a = siteRequest(L"PUT", d1l::kAccountEndpoint, key, body);
+    d1l::AccountAnswer answer = d1l::parseAccountAnswer(a.status, a.body, a.retryAfter, true);
+    wipe(a.body);
+    return answer;
+}
+
+// --- the account's local copy (account.json) and the name for reports and the session --------------------------------------------
+
+std::wstring accountFilePath() {
+    const std::wstring dir = keyFolder();
+    return dir.empty() ? std::wstring() : dir + L"\\account.json";
+}
+
+bool loadAccountCache(d1l::Account& out) {
+    out = {};
+    const std::wstring file = accountFilePath();
+    if (file.empty()) return false;
+    return d1l::parseAccountCache(d1lw::readFile(file), out);
+}
+
+void saveAccountCache(const d1l::Account& a) {
+    const std::wstring file = accountFilePath();
+    if (file.empty() || a.name.empty()) return;
+    d1lw::makeDirs(keyFolder());
+    const std::wstring tmp = file + L".tmp";  // beside it, then renamed over: never half a file
+    if (!d1lw::writeFile(tmp, d1l::accountCacheText(a)) || !MoveFileExW(tmp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        DeleteFileW(tmp.c_str());
+    }
+}
+
+void rememberAccountName(const std::string& name) {
+    std::lock_guard<std::mutex> g(secretLockRef());
+    rememberedNameRef() = name;
 }
 
 void rememberRelayUrl(const std::string& url) {
@@ -226,6 +301,11 @@ std::vector<std::string> secretsForRedaction() {
     {
         std::lock_guard<std::mutex> g(secretLockRef());
         if (!rememberedUrlRef().empty()) out.push_back(rememberedUrlRef());
+        if (!rememberedNameRef().empty()) out.push_back(rememberedNameRef());
+    }
+    {   // the Guardian name of the saved account (also when this run never asked): a report must not carry it
+        d1l::Account saved;
+        if (loadAccountCache(saved)) out.push_back(saved.name);
     }
     std::string key = loadKey();
     if (!key.empty()) out.push_back(key);
@@ -233,7 +313,7 @@ std::vector<std::string> secretsForRedaction() {
     return out;
 }
 
-std::wstring childEnvironment(const std::string& relayUrl) {
+std::wstring childEnvironment(const std::string& relayUrl, const std::string& playerName) {
     std::vector<std::wstring> current;
     if (LPWCH block = GetEnvironmentStringsW()) {
         for (const wchar_t* p = block; *p;) {
@@ -243,6 +323,8 @@ std::wstring childEnvironment(const std::string& relayUrl) {
         }
         FreeEnvironmentStringsW(block);
     }
+    // The Guardian name goes only when there is one (a valid name): without it the variable is dropped, and the session signs in as D1Guardian.
+    current = d1l::withEnvEntry(current, d1l::kPlayerNameEnv, d1l::accountNameOk(playerName) ? widen(playerName) : std::wstring());
     return d1l::childEnvironmentBlock(current, d1l::kRelayUrlEnv, widen(relayUrl));
 }
 

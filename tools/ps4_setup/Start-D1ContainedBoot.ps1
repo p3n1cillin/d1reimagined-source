@@ -755,13 +755,15 @@ else { Remove-Item -Path env:D1_NET_CONTAINED, env:D1_NET_HOSTS -ErrorAction Sil
 # Tester mode only: a fresh shadPS4 has the network and the local shadNet off, so it could not reach these servers.
 # Only the settings in shadps4-config.d1.json are set; every other key stays. Lab mode never touches config.json.
 # (The launcher saves config.json before this and restores it after the session, so these keys are set again each start.)
+# The hosted launcher passes the tester's Guardian name as D1_PLAYER_NAME; unset or not a valid name: the default (D1Guardian).
+$npid = if ($env:D1_PLAYER_NAME -cmatch '^[A-Za-z0-9_-]{3,16}\z') { $env:D1_PLAYER_NAME } else { 'D1Guardian' }
 if ($Tester -and -not $NoEmulator) { Write-D1BootProgress 'emulator config start' }   # before the block: tests read its first line
 if ($Tester -and -not $NoEmulator) {
     $receipt.emulatorConfig = Update-D1EmulatorConfig (Join-Path $userDir 'config.json')
     Write-D1BootProgress 'emulator config done'
     # users.json: user 1000 signs in to the local shadNet (a fresh emulator has it off). Lab mode never touches it.
     Write-D1BootProgress 'emulator users start'
-    $receipt.emulatorUsers = Update-D1EmulatorUsers (Join-Path $userDir 'users.json')
+    $receipt.emulatorUsers = Update-D1EmulatorUsers (Join-Path $userDir 'users.json') -Npid $npid
     Write-D1BootProgress 'emulator users done'
     # A fresh emulator otherwise stops at a modal "Save Migration" question before the game starts (D1Paths.ps1).
     Write-D1BootProgress 'emulator home start'

@@ -140,7 +140,12 @@ void modalShow(const std::string& title, const std::string& body, std::vector<Mo
     m.openedFrame = ImGui::GetFrameCount();
 }
 
-bool modalOpen() { return m.open; }
+namespace {
+bool g_overlayOpen = false;
+}
+void setOverlayOpen(bool open) { g_overlayOpen = open; }
+bool messageOpen() { return m.open; }
+bool modalOpen() { return m.open || g_overlayOpen; }
 
 int modalDraw(ImVec2 size) {
     if (!m.open) return 0;
