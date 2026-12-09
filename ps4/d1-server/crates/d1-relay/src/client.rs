@@ -284,6 +284,11 @@ async fn handshake(cfg: &ClientConfig, sink: &mut BoxSink, stream: &mut BoxStrea
     }
     match tokio::time::timeout(HANDSHAKE_TIMEOUT, stream.next()).await {
         Ok(Some(Ok(WsIn::Text(t)))) => match serde_json::from_str::<Ack>(&t) {
+            // An older server ignores the activity and serves its default: refuse rather than
+            // play something the tester did not pick.
+            Ok(Ack { ok: true, activity, .. }) if activity != cfg.activity => {
+                Handshake::Refused("the server did not take the chosen activity (it may be older)".into())
+            }
             Ok(Ack { ok: true, session: Some(session), slot: Some(slot), .. }) => {
                 Handshake::Ok { session, slot }
             }

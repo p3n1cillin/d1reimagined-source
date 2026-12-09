@@ -67,6 +67,8 @@ pub struct ServerState {
 /// index; `#` starts a comment; blank lines are ignored. A bad line is an error naming it.
 pub fn parse_activities(text: &str) -> Result<HashSet<u16>, String> {
     let mut out = HashSet::new();
+    // A file saved from Notepad may start with a byte-order mark.
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     for (i, line) in text.lines().enumerate() {
         let line = line.split('#').next().unwrap_or("");
         let Some(field) = line.split_whitespace().next() else { continue };
