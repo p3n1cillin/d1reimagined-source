@@ -53,6 +53,9 @@ enum Mode {
         /// Bind only these TCP ports (and no UDP port) on the loopback address. Default: all of them.
         #[arg(long, value_delimiter = ',')]
         loop_ports: Option<Vec<u16>>,
+        /// Ask the server for this activity (56578 activity index); only with --session mission1.
+        #[arg(long)]
+        activity: Option<u16>,
     },
     /// Accept relay sessions and connect them to each tester's server set.
     Server {
@@ -110,6 +113,10 @@ enum Mode {
         /// session id, saying which log session's folder that session's set writes to.
         #[arg(long)]
         session_map: Option<PathBuf>,
+        /// Text file of the activity indexes testers may ask for (one per line, `#` comments);
+        /// or set D1R_ACTIVITIES. Read once at start. Without it every activity request is refused.
+        #[arg(long)]
+        activities: Option<PathBuf>,
     },
 }
 
@@ -143,7 +150,7 @@ fn main() {
 async fn real_main(cli: Cli) -> anyhow::Result<i32> {
     match cli.mode {
         Mode::Client {
-            url, key_file, install_id, release, session, launcher_version, lab_addr, loop_addr, ports, port_offset, low_port_offset, loop_ports,
+            url, key_file, install_id, release, session, launcher_version, lab_addr, loop_addr, ports, port_offset, low_port_offset, loop_ports, activity,
         } => {
             let allow = load_ports(&ports)?;
             let key = match (key_file, std::env::var("D1_RELAY_KEY")) {
@@ -165,6 +172,7 @@ async fn real_main(cli: Cli) -> anyhow::Result<i32> {
                 port_offset,
                 low_port_offset,
                 loop_ports,
+                activity,
             };
             let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
             tokio::spawn(async move {
@@ -194,7 +202,7 @@ async fn real_main(cli: Cli) -> anyhow::Result<i32> {
         Mode::Server {
             listen, keys, ports, max_sets, max_conns, max_sessions_per_tester, busy_wait, sentinel_addr, launch_cmd, stop_cmd, store_root, log_root, ready_timeout,
             idle_stop, addr_template, loop_template, target_port_offset, admin_listen, admin_token_file,
-            session_map,
+            session_map, activities,
         } => {
             let admin_cfg = match (admin_listen, admin_token_file) {
                 (None, None) => None,
@@ -245,6 +253,13 @@ async fn real_main(cli: Cli) -> anyhow::Result<i32> {
                     tracing::warn!("--session-map folder does not exist; session maps will not be written until it does");
                 }
                 state = state.with_session_map(dir);
+            }
+            let activities = activities.or_else(|| std::env::var_os("D1R_ACTIVITIES").filter(|v| !v.is_empty()).map(PathBuf::from));
+            if let Some(f) = activities {
+                let text = std::fs::read_to_string(&f).map_err(|e| anyhow::anyhow!("activities file: {e}"))?;
+                let set = server::parse_activities(&text).map_err(anyhow::Error::msg)?;
+                tracing::info!(count = set.len(), "activities offered");
+                state = state.with_activities(set);
             }
             let state = Arc::new(state);
             let listener = tokio::net::TcpListener::bind(listen).await?;
