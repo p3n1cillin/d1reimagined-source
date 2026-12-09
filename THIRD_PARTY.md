@@ -116,15 +116,13 @@ The fonts are embedded in `Destiny.exe` as resources (`src/destiny.rc`), so a te
 `build.ps1 -WebViewUi` runs `npm ci`, which downloads the exact direct and transitive dependency versions
 pinned in `tools/launcher/ui/package-lock.json`. React, React DOM, Tailwind CSS, PostCSS, Autoprefixer,
 Radix UI, `clsx`, `tailwind-merge` and the other UI dependencies are MIT except where noted below;
-`class-variance-authority` is Apache-2.0 and Lucide is ISC. TypeScript, Vite, Vitest and their plugins are
+`class-variance-authority` is Apache-2.0. TypeScript, Vite, Vitest and their plugins are
 build/test tools only. `tools/launcher/DESIGN-WEBVIEW2-UI.md` lists the dependency roles and licences.
 
 - [shadcn/ui](https://ui.shadcn.com/) (MIT, copyright 2023 shadcn): the component templates copied or
   adapted under `tools/launcher/ui/src/components/ui/`; their MIT notice is in `LICENSE` beside them.
 - [Radix UI Progress](https://www.radix-ui.com/primitives/docs/components/progress) 1.1.7 (MIT,
   copyright 2022 WorkOS): the progress primitive used by the Update screen.
-- [Lucide](https://lucide.dev/) 0.468.0 (ISC, copyright Lucide contributors): icons, including portions
-  derived from Feather (ISC, copyright Cole Bemis).
 
 Unless `D1L_WEBVIEW2_SDK` or `-WebView2Sdk` supplies an existing package, the same opt-in build downloads
 [Microsoft.Web.WebView2](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3537.50) 1.0.3537.50
