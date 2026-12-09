@@ -85,6 +85,7 @@ struct Wizard {
     float scroll = 0.0f;
     int pendingBrowse = 0;  // 1 data folder, 2 game dump: opened after the frame
     int pendingAct = 0;     // 1 PowerShell help, 2 bug report, 3 logs folder, 4 data folder: done after the frame
+    bool firstFind = false;    // the search was started by itself on the first run: a single dump is filled in and checked, nothing else starts
     bool autoPrepare = false;  // a dump was just picked: when the checks then ask for Prepare game data, run it
     View view = View::Checks;
     d1l::FindResult found;
@@ -144,6 +145,7 @@ HANDLE checkJob() {
 }
 std::atomic<int> checking{0};
 std::atomic<bool> firstRunFindDone{false};
+std::atomic<bool> firstRunFindAuto{false};  // takeFirstRunStep asked for the search: open() starts it as the first run's own, not a click's
 std::string releaseLabelText = "Tester release";
 
 void recordLast(const JobState& j) {
@@ -600,10 +602,10 @@ void startPrepare(const wchar_t* status) {
 }
 
 // A dump was chosen (found, picked from the list or browsed): save it, check, and prepare the game data when the checks ask for it.
-void useGame(const std::wstring& path) {
+void useGame(const std::wstring& path, bool prepareNext = true) {
     setBox(w.game, path);
     w.view = View::Checks;
-    w.autoPrepare = true;
+    w.autoPrepare = prepareNext;
     checkNow();
 }
 
@@ -746,7 +748,9 @@ d1l::NextStep takeFirstRunStep() {
         else if (g_hosted.load() && !g_keyOk.load()) step = d1l::NextStep::EnterKey;  // game fine, no key yet
     }
     if (step == d1l::NextStep::None) return step;
-    return firstRunFindDone.exchange(true) ? d1l::NextStep::None : step;
+    if (firstRunFindDone.exchange(true)) return d1l::NextStep::None;
+    firstRunFindAuto = step == d1l::NextStep::FindGame;
+    return step;
 }
 
 void reloadServers() { refreshHosted(); }
@@ -941,7 +945,9 @@ void handleFound(const JobState& j) {
     if (supported.size() == 1) {
         const std::wstring path = widen(supported.front().path);
         setStatus(L"Found your game: " + path);
-        useGame(path);  // saves, checks, and prepares the data when needed (replaces the job state: j is not used after this)
+        const bool byItself = w.firstFind;  // the search the first run started: no Prepare game data until the tester presses something
+        w.firstFind = false;
+        useGame(path, !byItself);  // saves, checks, and prepares the data when needed (replaces the job state: j is not used after this)
         return;
     }
     if (!w.found.candidates.empty()) {
@@ -1038,6 +1044,7 @@ void open(HWND notify, const std::wstring& root, const std::wstring& pwsh, bool 
     w.pendingBrowse = 0;
     w.pendingAct = 0;
     w.autoPrepare = false;
+    w.firstFind = false;
     w.keyBoxSeen = false;
     w.keyFromClipboard = false;
     w.guided = false;
@@ -1061,6 +1068,7 @@ void open(HWND notify, const std::wstring& root, const std::wstring& pwsh, bool 
     if (action == d1l::NextStep::EnterKey) {
         setStatus(L"Paste your tester key in the box.");
     } else if (action == d1l::NextStep::FindGame) {
+        w.firstFind = firstRunFindAuto.exchange(false);
         startFind();
     } else if (action == d1l::NextStep::PrepareData && usable) {
         startPrepare(L"Preparing the game data: this can take a while. Keep this window open\x2026");
