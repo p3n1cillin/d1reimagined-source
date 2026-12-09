@@ -581,7 +581,11 @@ async fn session(s: Arc<ServerState>, sock: WebSocket) {
     };
     let session_id = new_session_id();
     // Detached, so a shutdown cannot abandon a half-started set.
-    let lease = match s.sets.acquire_detached(&tester, account.as_ref(), &session_id, &hello.session).await {
+    let lease = match s
+        .sets
+        .acquire_detached(&tester, account.as_ref(), &session_id, &hello.session)
+        .await
+    {
         Ok(Ok(l)) => l,
         Err(_) => return,
         Ok(Err(e)) => {

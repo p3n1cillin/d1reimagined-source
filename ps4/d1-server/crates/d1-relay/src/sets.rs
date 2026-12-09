@@ -157,7 +157,11 @@ impl Sets {
         session: &str,
         set_session: &str,
     ) -> tokio::task::JoinHandle<Result<Lease, String>> {
-        let (tester, session, set_session) = (tester.to_string(), session.to_string(), set_session.to_string());
+        let (tester, session, set_session) = (
+            tester.to_string(),
+            session.to_string(),
+            set_session.to_string(),
+        );
         let account = account.cloned();
         match self {
             Sets::Static { slot, targets } => {
@@ -171,7 +175,10 @@ impl Sets {
             }
             Sets::Managed(m) => {
                 let m = m.clone();
-                tokio::spawn(async move { m.acquire(&tester, account.as_ref(), &session, &set_session).await })
+                tokio::spawn(async move {
+                    m.acquire(&tester, account.as_ref(), &session, &set_session)
+                        .await
+                })
             }
         }
     }
@@ -263,6 +270,8 @@ struct RunState {
     child: Option<Child>,
     /// The session name the running set was started for (D1R_SESSION).
     set_session: String,
+    /// The account id the running set was started for (D1R_ACCOUNT); None without an account.
+    set_account: Option<String>,
     /// The session id whose folder the running set logs to (the session that started it).
     log_session: String,
 }
@@ -325,6 +334,7 @@ impl Manager {
         set_session: &str,
     ) -> Result<Lease, String> {
         let busy_deadline = tokio::time::Instant::now() + self.cfg.busy_wait;
+        let want_account = account.map(|a| a.account.as_str());
         loop {
             let ts = {
                 let mut g = self.inner.lock().unwrap();
@@ -355,6 +365,7 @@ impl Manager {
                             env: Vec::new(),
                             child: None,
                             set_session: String::new(),
+                            set_account: None,
                             log_session: String::new(),
                         }),
                     });
@@ -403,8 +414,10 @@ impl Manager {
                     }
                 }
             }
-            if st.running && st.set_session != set_session {
-                // the tester switched session: the old set goes, a new one starts in the same slot
+            if st.running
+                && (st.set_session != set_session || st.set_account.as_deref() != want_account)
+            {
+                // the tester switched session or account: the old set goes, a new one starts in the same slot
                 if st.refs > 0 {
                     // the old sessions may still be closing: wait, without holding the lock they need
                     if tokio::time::Instant::now() >= busy_deadline {
@@ -414,13 +427,23 @@ impl Manager {
                     tokio::time::sleep(Duration::from_millis(50)).await;
                     continue;
                 }
-                tracing::info!(tester = %ts.tester, slot = ts.slot, from = %st.set_session, to = %set_session, "session changed; restarting set");
+                tracing::info!(tester = %ts.tester, slot = ts.slot, from = %st.set_session, to = %set_session, "session or account changed; restarting set");
                 self.stop_only(&mut st).await;
             }
             if !st.running {
-                let env = hook_env(&self.cfg, &ts.tester, account, ts.slot, set_session, session, lab, lp);
+                let env = hook_env(
+                    &self.cfg,
+                    &ts.tester,
+                    account,
+                    ts.slot,
+                    set_session,
+                    session,
+                    lab,
+                    lp,
+                );
                 st.env = env;
                 st.set_session = set_session.to_string();
+                st.set_account = want_account.map(str::to_string);
                 st.log_session = session.to_string();
                 tracing::info!(tester = %ts.tester, slot = ts.slot, "starting server set");
                 match self.start(&mut st, lab).await {
@@ -730,11 +753,18 @@ fn hook_env(
     let store_leaf = account.map_or(tester, |a| a.account.as_str());
     env.push((
         "D1R_STORE_DIR".to_string(),
-        cfg.store_root.join(store_leaf).to_string_lossy().into_owned(),
+        cfg.store_root
+            .join(store_leaf)
+            .to_string_lossy()
+            .into_owned(),
     ));
     env.push((
         "D1R_LOG_DIR".to_string(),
-        cfg.log_root.join(tester).join(log_session).to_string_lossy().into_owned(),
+        cfg.log_root
+            .join(tester)
+            .join(log_session)
+            .to_string_lossy()
+            .into_owned(),
     ));
     env
 }
@@ -748,12 +778,19 @@ mod env_tests {
     }
 
     fn cfg() -> SetConfig {
-        SetConfig { store_root: PathBuf::from("store"), ..SetConfig::default() }
+        SetConfig {
+            store_root: PathBuf::from("store"),
+            ..SetConfig::default()
+        }
     }
 
     #[test]
     fn env_for_account_key() {
-        let a = Account { account: "a8c1925cfb72e".into(), name: "Some_Name".into(), start: Some("geared".into()) };
+        let a = Account {
+            account: "a8c1925cfb72e".into(),
+            name: "Some_Name".into(),
+            start: Some("geared".into()),
+        };
         let ip: IpAddr = "127.0.0.2".parse().unwrap();
         let env = hook_env(&cfg(), "alice", Some(&a), 3, "orbit", "s1", ip, ip);
         assert_eq!(get(&env, "D1R_NPID"), Some("Some_Name"));
@@ -764,7 +801,11 @@ mod env_tests {
             get(&env, "D1R_STORE_DIR").map(PathBuf::from),
             Some(PathBuf::from("store").join("a8c1925cfb72e"))
         );
-        let lab = Account { account: "a00000000d1ab".into(), name: "D1Lab".into(), start: None };
+        let lab = Account {
+            account: "a00000000d1ab".into(),
+            name: "D1Lab".into(),
+            start: None,
+        };
         let env = hook_env(&cfg(), "lab", Some(&lab), 1, "orbit", "s1", ip, ip);
         assert_eq!(get(&env, "D1R_START"), Some(""));
     }
@@ -777,7 +818,10 @@ mod env_tests {
             assert_eq!(get(&env, k), None, "{k}");
         }
         assert_eq!(get(&env, "D1R_TESTER"), Some("alice"));
-        assert_eq!(get(&env, "D1R_STORE_DIR").map(PathBuf::from), Some(PathBuf::from("store").join("alice")));
+        assert_eq!(
+            get(&env, "D1R_STORE_DIR").map(PathBuf::from),
+            Some(PathBuf::from("store").join("alice"))
+        );
         assert_eq!(get(&env, "D1R_SLOT"), Some("3"));
     }
 }
