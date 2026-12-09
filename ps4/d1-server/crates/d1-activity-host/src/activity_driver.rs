@@ -314,7 +314,7 @@ impl RunDriver {
 mod tests {
     use super::*;
     use crate::checkpoints::{CheckpointKey, MemoryCheckpointStore};
-    use crate::encounter_framework::{CheckpointPolicy, Trigger};
+    use crate::encounter_framework::CheckpointPolicy;
     use crate::rewards::RecordingRewards;
 
     fn dyn_rewards(r: &Arc<Mutex<RecordingRewards>>) -> Arc<Mutex<dyn ActivityRewards + Send>> {
