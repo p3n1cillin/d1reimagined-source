@@ -303,6 +303,8 @@ function Write-D1BootProgress([string]$step) {
     try { Add-Content -LiteralPath (Join-Path $out 'boot-progress.log') -Value "$([DateTime]::UtcNow.ToString('o')) $step" -ErrorAction Stop } catch { }
 }
 
+# Wine or Proton on Linux: its registry has a Software\Wine key, which Windows never has.
+function Test-D1Wine { (Test-Path -LiteralPath 'HKCU:\Software\Wine') -or (Test-Path -LiteralPath 'HKLM:\Software\Wine') }
 # -- containment ----------------------------------------------------------------------------------
 $exe = (Get-Item -LiteralPath $Emulator).FullName
 # Hosted servers and an emulator that carries its own contained network (the ASCII string D1_NET_CONTAINED is in the exe): the
@@ -323,6 +325,11 @@ $target = if ($Contained) { $ContainedHost } else { $(if ($LabIp) { $LabIp } els
 if ($Contained) {
     Check 'contained network: the emulator carries it (D1_NET_CONTAINED); no lab adapter, firewall block or hosts redirect is used' $true "guest $LabIp, host $ContainedHost"
 } else {
+# The firewall block, the lab adapter and the hosts redirect are Windows-only: under Wine an emulator without its own contained network cannot be started.
+if (Test-D1Wine) {
+    if ($Hosted) { throw 'Refusing: this emulator build has no contained network, which Wine/Proton needs for our servers; update to the current tester release.' }
+    throw 'Refusing: This PC servers need the Windows lab network, which Wine/Proton does not have; on Linux choose Our servers in Settings.'
+}
 $profiles = Get-NetFirewallProfile
 Check 'all firewall profiles enabled' (@($profiles | Where-Object { -not $_.Enabled }).Count -eq 0) (@($profiles | ForEach-Object { "$($_.Name)=$($_.Enabled)" }) -join ' ')
 $blocks = @(Get-NetFirewallRule -PolicyStore ActiveStore -Direction Outbound -Action Block -Enabled True -ErrorAction SilentlyContinue |
@@ -420,20 +427,61 @@ function Stop-WinServers {
 # reason line from the relay's log (the relay never prints the tester key; only its own refusal lines are shown).
 # Local servers check their ports before starting. For the hosted relay, its socket binds check
 # for collisions on the addresses it uses, and the same listener scope check runs after startup.
+# Wine or Proton's PowerShell has no NetTCPIP module (Get-NetTCPConnection, Get-NetUDPEndpoint). Without them the listener
+# checks use .NET's IPGlobalProperties, which gives an address and a port but no owning process: OwningProcess is then $null, and
+# every check that needs the owner says so in boot-progress.log (once per kind) and is skipped, never failed. Test-D1Cmdlet is the
+# one place that asks whether a cmdlet exists (tests replace it).
+function Test-D1Cmdlet([string]$Name) { [bool](Get-Command $Name -ErrorAction SilentlyContinue) }
+function Write-D1Degrade([string]$Line) {
+    if ($script:D1DegradeNoted -notcontains $Line) {
+        $script:D1DegradeNoted = @($script:D1DegradeNoted) + $Line
+        if (Get-Command Write-D1BootProgress -ErrorAction SilentlyContinue) { Write-D1BootProgress $Line }
+    }
+}
+# Listening TCP sockets as objects with LocalAddress, LocalPort and OwningProcess. With -Owners and a known owner, only those
+# processes' sockets; with the owner unknown, every listener (the caller then matches by address and port).
+function Get-D1TcpListen([int[]]$Owners = $null) {
+    if (Test-D1Cmdlet 'Get-NetTCPConnection') {
+        $all = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue)
+        if ($null -ne $Owners) { $all = @($all | Where-Object { $_.OwningProcess -in $Owners }) }
+        return $all
+    }
+    Write-D1Degrade 'no Get-NetTCPConnection (Wine): TCP listeners are read without their owning process'
+    try {
+        @([System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() |
+            ForEach-Object { [pscustomobject]@{ LocalAddress = $_.Address.ToString(); LocalPort = [int]$_.Port; OwningProcess = $null } })
+    } catch {
+        Write-D1Degrade 'TCP listeners could not be read (Wine): the port check is skipped'
+        @()
+    }
+}
+function Get-D1UdpEndpoint([int[]]$Owners = $null) {
+    if (Test-D1Cmdlet 'Get-NetUDPEndpoint') {
+        $all = @(Get-NetUDPEndpoint -ErrorAction SilentlyContinue)
+        if ($null -ne $Owners) { $all = @($all | Where-Object { $_.OwningProcess -in $Owners }) }
+        return $all
+    }
+    Write-D1Degrade 'no Get-NetUDPEndpoint (Wine): UDP listeners are not checked'
+    @()
+}
 function Assert-D1ServerPortsFree {
-    $busy = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalPort -in 80,443,8080,8788,3075,31313,31315,32556 })
+    $busy = @(Get-D1TcpListen | Where-Object { $_.LocalPort -in 80,443,8080,8788,3075,31313,31315,32556 })
     if ($busy.Count) { throw "Refusing: server ports already in use: $(@($busy | ForEach-Object { "$($_.LocalAddress):$($_.LocalPort)" }) -join ' ')" }
 }
 function Get-D1ListenerScope([int[]]$ProcessIds, [string]$LabAddress, $Listen = $null) {
-    if ($null -eq $Listen) { $Listen = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -in $ProcessIds }) }
-    $udp = @(Get-NetUDPEndpoint -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -in $ProcessIds })
+    # Whose socket is whose needs the NetTCPIP cmdlets; without them (Wine) the scope cannot be judged, so it is reported as not
+    # checked and nothing is refused.
+    if ($null -eq $Listen -and -not (Test-D1Cmdlet 'Get-NetTCPConnection')) {
+        Write-D1Degrade 'listener scope not checked: no Get-NetTCPConnection (Wine) to say which listener belongs to the server'
+        return [pscustomobject]@{ Lines = @('not checked: the owner of a listener is unknown on this system'); Outside = @() }
+    }
+    if ($null -eq $Listen) { $Listen = @(Get-D1TcpListen $ProcessIds) }
+    $udp = @(Get-D1UdpEndpoint $ProcessIds)
     [pscustomobject]@{
         Lines = @($Listen | ForEach-Object { "tcp $($_.LocalAddress):$($_.LocalPort)" }) + @($udp | ForEach-Object { "udp $($_.LocalAddress):$($_.LocalPort)" })
         Outside = @($Listen + $udp | Where-Object { $_.LocalAddress -notin @('127.0.0.1', $LabAddress) })
     }
 }
-# Wine or Proton on Linux: its registry has a Software\Wine key, which Windows never has.
-function Test-D1Wine { (Test-Path -LiteralPath 'HKCU:\Software\Wine') -or (Test-Path -LiteralPath 'HKLM:\Software\Wine') }
 # Linux refuses ports below 1024 to an ordinary program, so under Wine or Proton the relay (--low-port-offset) and the emulator
 # (D1_NET_LOW_PORT_OFFSET) move the game's ports 80 and 443 up by this much: 80 -> 20080, 443 -> 20443 on the contained host
 # address. The one place the number is written; the game still sees 80 and 443, and the servers are not told.
@@ -514,9 +562,9 @@ if ($LowPortOffset -gt 0 -and -not (Test-D1ContainedCapable $exe 'D1_NET_LOW_POR
 if ($LowPortOffset -gt 0) { Write-D1BootProgress "Wine found: ports 80/443 are moved +$LowPortOffset" }
 if ($NoServers) {
     # Emulator only: the servers of an earlier -NoEmulator run must already be listening.
-    $up = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalAddress -eq $LabIp -and $_.LocalPort -eq (443 + $LowPortOffset) })
+    $up = @(Get-D1TcpListen | Where-Object { $_.LocalAddress -eq $LabIp -and $_.LocalPort -eq (443 + $LowPortOffset) })
     if (-not $up.Count) { throw "Refusing: -NoServers but nothing listens on ${LabIp}:$(443 + $LowPortOffset) (start the servers first)" }
-    $receipt.serverPids = @($up.OwningProcess | Sort-Object -Unique)
+    $receipt.serverPids = @($up.OwningProcess | Where-Object { $null -ne $_ } | Sort-Object -Unique)
 } elseif ($Hosted) {
     # Hosted servers: no local server starts here; the relay
     # listens on the lab address and on loopback for the emulator and carries the traffic to the hosted servers.
@@ -643,13 +691,17 @@ if ($NoServers) {
     $deadline = (Get-Date).AddSeconds($(if ($ActivityHost) { 600 } else { 240 }))
     $ahMessage = "The activity host did not start listening on ${LabIp}:4110; see $(Join-Path $out 'activity-host.log') and activity-host.err.log"
     $ahWaitNoted = $false
+    # Without the NetTCPIP cmdlets (Wine) a listener's owner is unknown: readiness is then matched by address and port only.
+    $ownersKnown = Test-D1Cmdlet 'Get-NetTCPConnection'
+    if (-not $ownersKnown) { Write-D1Degrade 'server readiness matched by address and port only: the owner of a listener is unknown (Wine)' }
     do {
         Start-Sleep -Milliseconds 300
-        $listen = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.OwningProcess -in $winServers.Id })
+        $listen = @(Get-D1TcpListen @($winServers.Id))
         $ready = @($listen | Where-Object { $_.LocalAddress -eq $LabIp -and $_.LocalPort -eq 443 }).Count -and
                  @($listen | Where-Object { $_.LocalAddress -eq '127.0.0.1' -and $_.LocalPort -eq 31313 }).Count
         if ($ActivityHost) {
-            $ahListening = $ahProc -and @($listen | Where-Object { $_.OwningProcess -eq $ahProc.Id -and $_.LocalAddress -eq $LabIp -and $_.LocalPort -eq 4110 }).Count
+            $ahListening = if ($ownersKnown) { $ahProc -and @($listen | Where-Object { $_.OwningProcess -eq $ahProc.Id -and $_.LocalAddress -eq $LabIp -and $_.LocalPort -eq 4110 }).Count }
+                           else { $ahProc -and @($listen | Where-Object { $_.LocalAddress -eq $LabIp -and $_.LocalPort -eq 4110 }).Count }
             if ($ready -and -not $ahListening) {
                 if (-not $ahWaitNoted) { 'waiting for the activity host to finish starting...'; $ahWaitNoted = $true }
                 $ready = $false
@@ -666,7 +718,12 @@ if ($NoServers) {
             throw 'Windows servers did not become ready'
         }
     } until ($ready)
-    $scope = Get-D1ListenerScope @($winServers.Id) $LabIp $listen
+    if ($ownersKnown) {
+        $scope = Get-D1ListenerScope @($winServers.Id) $LabIp $listen
+    } else {
+        Write-D1Degrade 'listener scope not checked: the owner of a listener is unknown (Wine)'
+        $scope = [pscustomobject]@{ Lines = @('not checked: the owner of a listener is unknown on this system'); Outside = @() }
+    }
     $scope.Lines | Set-Content -LiteralPath (Join-Path $out 'listeners.txt')
     $outside = $scope.Outside
     if ($outside.Count) { Stop-WinServers; throw "Refusing: a server listener is outside loopback/lab: $(@($outside | ForEach-Object { "$($_.LocalAddress):$($_.LocalPort)" }) -join ' ')" }
