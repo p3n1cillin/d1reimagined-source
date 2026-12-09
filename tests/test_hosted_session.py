@@ -624,7 +624,7 @@ $ok = Get-D1ListenerScope @(4242) '10.77.0.2' $tcp
 $bad = Get-D1ListenerScope @(4242) '10.77.0.2' @($tcp + (L '0.0.0.0' 80))
 "BAD outside=$(($bad.Outside | ForEach-Object { "$($_.LocalAddress):$($_.LocalPort)" }) -join ' ')"
 ''', encoding='utf-8')
-            r = run_pwsh(['-File', str(drv)], {'D1_TEST_SRC': str(BOOT), 'D1_TEST_FUNCS': 'Get-D1ListenerScope'})
+            r = run_pwsh(['-File', str(drv)], {'D1_TEST_SRC': str(BOOT), 'D1_TEST_FUNCS': 'Get-D1ListenerScope,Get-D1UdpEndpoint,Test-D1Cmdlet'})
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn('OK outside=0 lines=tcp 127.0.0.1:31313;tcp 10.77.0.2:443;udp 10.77.0.2:3075', r.stdout)
         self.assertIn('BAD outside=0.0.0.0:80', r.stdout)
