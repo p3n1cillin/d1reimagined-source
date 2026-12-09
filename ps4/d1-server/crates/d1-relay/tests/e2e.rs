@@ -241,6 +241,7 @@ fn client_cfg(r: &Rig, key: &str) -> ClientConfig {
         loop_addr: ip(CLIENT_LOOP),
         ports: r.ports.clone(),
         port_offset: 0,
+        low_port_offset: 0,
         loop_ports: None,
     }
 }
@@ -1196,6 +1197,7 @@ async fn other_install_gets_session_busy_after_the_wait_and_the_client_gives_up(
             role1: RolePorts::default(),
         }),
         port_offset: 0,
+        low_port_offset: 0,
         loop_ports: None,
     };
     let (tx, mut rx) = mpsc::unbounded_channel();
@@ -1617,6 +1619,7 @@ fn plain_client_cfg(url: &str, port: u16) -> ClientConfig {
         loop_addr: ip(CLIENT_LOOP),
         ports: Arc::new(Allowlist { role0: RolePorts { tcp: vec![port], udp: vec![] }, role1: RolePorts::default() }),
         port_offset: 0,
+        low_port_offset: 0,
         loop_ports: None,
     }
 }
@@ -2214,4 +2217,140 @@ async fn a_changed_account_restarts_the_set_once_it_is_free() {
     );
     drop(l4);
     let _ = std::fs::remove_file(&log);
+}
+
+/// A static-set server whose targets are `lab`:port+`target_offset`, with an allowlist of role 0 TCP `ports`.
+async fn offset_server(ports: Vec<u16>, target_offset: u16) -> String {
+    let keys = write_keys(&[(KEY, "alice")]);
+    let state = Arc::new(ServerState::new(
+        KeyStore::open(keys).unwrap(),
+        Arc::new(Allowlist {
+            role0: RolePorts {
+                tcp: ports,
+                udp: vec![],
+            },
+            role1: RolePorts::default(),
+        }),
+        Sets::Static {
+            slot: 1,
+            targets: Targets {
+                lab: ip(TARGET_LAB),
+                loopback: ip(TARGET_LOOP),
+                port_offset: target_offset,
+            },
+        },
+        ServerLimits::default(),
+    ));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        let _ = server::serve(listener, state, std::future::pending::<()>()).await;
+    });
+    format!("ws://{addr}/relay/v1")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn low_port_offset_moves_only_role_0_ports_below_1024_and_keeps_the_original_port_on_the_wire(
+) {
+    // The server connects to port+target_offset, so a working echo through the client proves the stream
+    // was tagged with the canonical port 80 although the client listened at 80+N.
+    let (echo_l, echo_port) = tcp_listener(TARGET_LAB).await;
+    tokio::spawn(async move {
+        loop {
+            let (mut s, _) = echo_l.accept().await.unwrap();
+            tokio::spawn(async move {
+                let (mut r, mut w) = s.split();
+                let _ = tokio::io::copy(&mut r, &mut w).await;
+            });
+        }
+    });
+    let target_offset = echo_port - 80;
+    let high = free_port();
+    let n = free_port() - 80; // 80+n is a port nothing holds
+    let url = offset_server(vec![80, high], target_offset).await;
+    let mut cfg = plain_client_cfg(&url, 80);
+    cfg.key = KEY.into();
+    cfg.ports = Arc::new(Allowlist {
+        role0: RolePorts {
+            tcp: vec![80, high],
+            udp: vec![],
+        },
+        role1: RolePorts::default(),
+    });
+    cfg.low_port_offset = n;
+    let (h, _, _) = start_client_with_config(cfg).await;
+
+    let mut s = app_connect(CLIENT_LAB, 80 + n).await;
+    s.write_all(b"low port").await.unwrap();
+    let mut b = [0u8; 8];
+    tokio::time::timeout(Duration::from_secs(5), s.read_exact(&mut b))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(&b, b"low port");
+
+    // a port from 1024 up is bound where it always was, and not moved by N
+    let _high = app_connect(CLIENT_LAB, high).await;
+    assert!(
+        std::net::TcpListener::bind((ip(CLIENT_LAB), high + n)).is_ok(),
+        "{} is held",
+        high + n
+    );
+    h.abort();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn low_port_offset_is_added_to_the_test_port_offset_and_never_moves_role_1() {
+    let (echo_l, echo_port) = tcp_listener(TARGET_LAB).await;
+    tokio::spawn(async move {
+        loop {
+            let (mut s, _) = echo_l.accept().await.unwrap();
+            tokio::spawn(async move {
+                let (mut r, mut w) = s.split();
+                let _ = tokio::io::copy(&mut r, &mut w).await;
+            });
+        }
+    });
+    let url = offset_server(vec![80], echo_port - 80).await;
+    let mut cfg = plain_client_cfg(&url, 80);
+    cfg.key = KEY.into();
+    let loop_port = free_port();
+    cfg.ports = Arc::new(Allowlist {
+        role0: RolePorts {
+            tcp: vec![80],
+            udp: vec![],
+        },
+        role1: RolePorts {
+            tcp: vec![loop_port],
+            udp: vec![],
+        },
+    });
+    let total = free_port() - 80;
+    cfg.low_port_offset = total - 7;
+    cfg.port_offset = 7;
+    let (h, _, _) = start_client_with_config(cfg).await;
+    let mut s = app_connect(CLIENT_LAB, 80 + total).await;
+    s.write_all(b"sum").await.unwrap();
+    let mut b = [0u8; 3];
+    tokio::time::timeout(Duration::from_secs(5), s.read_exact(&mut b))
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(&b, b"sum");
+    // role 1 is not low-port moved: only the test port offset (7) applies
+    let _ = app_connect(CLIENT_LOOP, loop_port + 7).await;
+    h.abort();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn low_port_offset_that_overflows_is_a_config_error_before_any_bind() {
+    let (url, _count) = fake_server(None, false).await;
+    let mut cfg = plain_client_cfg(&url, 80);
+    cfg.low_port_offset = 64_513; // 1023 + 64513 = 65536
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let e = tokio::time::timeout(Duration::from_secs(5), client::run(cfg, tx))
+        .await
+        .unwrap();
+    assert_eq!(e.exit_code(), 2);
+    assert!(e.to_string().contains("--low-port-offset: 64513"), "{e}");
 }
