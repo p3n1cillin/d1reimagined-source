@@ -1867,6 +1867,13 @@ fn build_family_body_inner(family: u32, acct: u64, chr: u64, probe: &str) -> Vec
                                                                             }
                                                                         }
                                                                         for (i, (key, raw, name)) in items.into_iter().enumerate() {
+                                                                            // A store item filled here is stored filled too, so the 801/802
+                                                                            // handlers read the grid the client was served.
+                                                                            let before = (name == "player store" && rewards::item_instance::grids_on_serve()).then(|| raw.clone());
+                                                                            let raw = rewards::item_instance::served_with_grid(raw);
+                                                                            if before.is_some_and(|b| b != raw) {
+                                                                                player_store::note_served_item(key, &raw, "item grid on serve");
+                                                                            }
                                                                             warn!("      ⭐ inventory item {i}: {name} ({} B, instance {:#010x}, key {key:#018x})",
                                                                                   raw.len(), d1_bap::INVENTORY_INSTANCE_TYPE);
                                                                             extras.push((d1_bap::INVENTORY_INSTANCE_TYPE, key, raw));
@@ -2409,6 +2416,7 @@ const KNOBS: &[(&str, &str, &str)] = &[
     ("D1_FAMILY42", "<unset>", "family 4/type 2 key-only object"),
     ("D1_INVENTORY", "capture-rig/inventory", "family 4/type 3 item elements (dir or file)"),
     ("D1_ITEM_SOID_BASE", "0xD100000000000301", "first item instance SOID"),
+    ("D1_ITEM_GRIDS_ON_SERVE", "0", "1 = served fixture items whose element says talent grid 0xFFFF but whose definition has a grid are served with it (grid index, ordinal, XP 0, auto-unlock nodes active). Offline only: node-state bytes decoded from the client's readers, never seen served"),
     ("D1_PROGRESSIONS", "<unset>", "family 2 elements - where LEVEL and LIGHT live"),
     ("D1_PROGRESSION_ROOT", "<unset>", "family 2 root payload"),
     ("D1_PROGRESSION_KEY_BASE", "0xD100000000000401", "fallback progression key"),
@@ -4941,6 +4949,7 @@ async fn main() -> Result<()> {
                                                                         // F43: with the store on, the pickup applied to the character's
                                                                         // current profile, not the fixture's.
                                                                         let profile = profile.as_deref().and_then(player_store::loot_grant_profile).or(profile);
+                                                                        let element = rewards::item_instance::served_with_grid(element);
                                                                         let version = family4_version.unwrap_or(0).wrapping_add(1);
                                                                         let acct = env_soid("D1_ACCOUNT_SOID", 0xD100_0000_0000_0001);
                                                                         let prof_soid = env_soid("D1_PROFILE_SOID", 0xD100_0000_0000_0201);

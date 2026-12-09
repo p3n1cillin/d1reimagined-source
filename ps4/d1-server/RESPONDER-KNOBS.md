@@ -96,6 +96,7 @@ cargo run --manifest-path ps4/d1-server/Cargo.toml --bin d1-responder -- --knobs
 | `D1_FAMILY42` | `<unset>` | family 4/type 2 key-only object |
 | `D1_INVENTORY` | `capture-rig/inventory` | family 4/type 3 item elements (dir or file) |
 | `D1_ITEM_SOID_BASE` | `0xD100000000000301` | first item instance SOID |
+| `D1_ITEM_GRIDS_ON_SERVE` | `0` | 1 = served fixture items whose element says talent grid 0xFFFF but whose definition has a grid are served with it (grid index, ordinal, XP 0, auto-unlock nodes active). Offline only: node-state bytes decoded from the client's readers, never seen served |
 | `D1_PROGRESSIONS` | `<unset>` | family 2 elements - where LEVEL and LIGHT live |
 | `D1_PROGRESSION_ROOT` | `<unset>` | family 2 root payload |
 | `D1_PROGRESSION_KEY_BASE` | `0xD100000000000401` | fallback progression key |

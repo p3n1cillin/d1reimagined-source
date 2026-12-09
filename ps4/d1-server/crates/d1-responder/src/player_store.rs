@@ -2555,6 +2555,16 @@ pub fn note_account_delivered(payload: &[u8]) {
     });
 }
 
+/// Store `element` as item `soid` and save: for an element the responder changed as it served it
+/// (`D1_ITEM_GRIDS_ON_SERVE`), so the 801/802 handlers read what the client was given.
+pub fn note_served_item(soid: u64, element: &[u8], why: &str) {
+    with(why, |s| {
+        s.put_item(soid, element);
+        s.save(&format!("{why} {soid:#x}"))?;
+        Ok(Vec::new())
+    });
+}
+
 /// A loot grant the client received: the item, the profile after it, and the peer cards pushed
 /// with it (`D1_LOOT_GRANT_ROSTER`'s type-1 cards).
 pub fn note_loot_grant(soid: u64, element: &[u8], profile: Option<&[u8]>) {
