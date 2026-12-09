@@ -1867,7 +1867,13 @@ fn build_family_body_inner(family: u32, acct: u64, chr: u64, probe: &str) -> Vec
                                                                             }
                                                                         }
                                                                         for (i, (key, raw, name)) in items.into_iter().enumerate() {
+                                                                            // A store item filled here is stored filled too, so the 801/802
+                                                                            // handlers read the grid the client was served.
+                                                                            let before = (name == "player store" && rewards::item_instance::grids_on_serve()).then(|| raw.clone());
                                                                             let raw = rewards::item_instance::served_with_grid(raw);
+                                                                            if before.is_some_and(|b| b != raw) {
+                                                                                player_store::note_served_item(key, &raw, "item grid on serve");
+                                                                            }
                                                                             warn!("      ⭐ inventory item {i}: {name} ({} B, instance {:#010x}, key {key:#018x})",
                                                                                   raw.len(), d1_bap::INVENTORY_INSTANCE_TYPE);
                                                                             extras.push((d1_bap::INVENTORY_INSTANCE_TYPE, key, raw));
