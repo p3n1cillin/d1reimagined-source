@@ -1,6 +1,5 @@
 // SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
-import { AlertCircle, Check, Download, RotateCcw, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
@@ -16,21 +15,14 @@ interface UpdateScreenProps {
 export function UpdateScreen({ state, releaseLabel, onAction }: UpdateScreenProps) {
   const failed = state.phase === "failed";
   const progress = state.progressPct >= 0 ? state.progressPct : null;
-  const Icon = failed ? AlertCircle : state.phase === "done" ? Check : Download;
 
   return (
-    <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-background p-8 text-foreground">
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_50%_20%,rgba(215,181,109,0.10),transparent_42%)]" />
-      <div className="relative w-full max-w-xl">
-        <div className="mb-10 text-center font-display text-sm font-semibold tracking-[0.32em] text-accent">
-          D1 REIMAGINED
-        </div>
-        <Card>
-          <CardHeader className="items-center text-center">
-            <div className="mb-2 rounded-full border border-border bg-white/5 p-4 text-accent" aria-hidden="true">
-              <Icon size={28} strokeWidth={1.6} />
-            </div>
-            <CardTitle>{state.title}</CardTitle>
+    <main className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
+      <div className="w-full max-w-lg">
+        <div className="mb-5 text-sm font-semibold">D1 Reimagined</div>
+        <Card className="rounded-lg shadow-none">
+          <CardHeader>
+            <CardTitle className="font-sans text-xl">{state.title}</CardTitle>
             <CardDescription role="status" aria-live="polite">{state.detail}</CardDescription>
           </CardHeader>
           <CardContent>
@@ -51,15 +43,15 @@ export function UpdateScreen({ state, releaseLabel, onAction }: UpdateScreenProp
           {failed ? (
             <CardFooter>
               <Button variant="outline" onClick={() => onAction({ type: "window/close" })}>
-                <X size={16} /> Close
+                Close
               </Button>
               <Button onClick={() => onAction({ type: "update/retry" })}>
-                <RotateCcw size={16} /> Try again
+                Try again
               </Button>
             </CardFooter>
           ) : null}
         </Card>
-        <p className="mt-5 text-center text-xs text-muted">{releaseLabel}</p>
+        <p className="mt-4 text-xs text-muted">{releaseLabel}</p>
       </div>
     </main>
   );
