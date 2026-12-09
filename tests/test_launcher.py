@@ -206,6 +206,14 @@ class SessionScript(unittest.TestCase):
             self.assertNotRegex(text, r"D1_DISCORD\s+(?:=\s+)?1[ \t]*\r?\n", session)
 
     @unittest.skipUnless(os.name == "nt", "the lab scripts' dry runs are Windows paths")
+    def test_the_discord_status_file_override_reaches_servers_and_emulator(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            status = Path(tmp) / "custom status.json"
+            for session in ("orbit", "mission1", "tower"):
+                text = self._dry(session, f"D1_DISCORD_STATUS_FILE={status}\n")
+                self.assertGreaterEqual(text.count(str(status)), 2, session)
+
+    @unittest.skipUnless(os.name == "nt", "the lab scripts' dry runs are Windows paths")
     def test_tower_dry_run_is_the_start_phase_route(self):
         text = self._dry("tower", "D1_FPS=120\nD1_LAUNCHER_WIDTH=2560\n")
         for expected in ("d1-full-game.ps1", "D1_AH_SCRIPTS_START_PHASE=164:6", "activities-start-phase-6.txt", "regions=5:104,6:105",
