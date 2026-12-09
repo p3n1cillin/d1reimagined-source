@@ -1783,12 +1783,12 @@ async fn a_session_arriving_while_a_set_is_dying_gets_a_fresh_set() {
     .unwrap();
     let ender = Arc::new(FakeEnder { ended: AtomicBool::new(false), gone: AtomicBool::new(false) });
     mgr.set_ender(ender.clone());
-    let l1 = mgr.acquire("alice", "s1", "orbit").await.unwrap();
+    let l1 = mgr.acquire("alice", None, "s1", "orbit").await.unwrap();
     ready.set(false).await;
     // the watcher judged the set dead and is waiting for the old session to go
     assert!(wait_until(60, || ender.ended.load(Ordering::SeqCst)).await, "watcher never ended the sessions");
     let m2 = mgr.clone();
-    let second = tokio::spawn(async move { m2.acquire("alice", "s2", "orbit").await.map(|l| l.slot) });
+    let second = tokio::spawn(async move { m2.acquire("alice", None, "s2", "orbit").await.map(|l| l.slot) });
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(!second.is_finished(), "a new session was handed the dying set");
     assert_eq!(hook_lines(&log), ["start-orbit-1"]);
