@@ -80,6 +80,8 @@ cargo run --manifest-path ps4/d1-server/Cargo.toml --bin d1-responder -- --knobs
 | `D1_ORBIT_DESTINATION` | `2468353467` | last_orbited_destination; 0 = unset |
 | `D1_PUSH_CHARACTER` | `1` | push the character family at the trigger |
 | `D1_PUSH_AT` | `relay` | push trigger: relay \| investment \| echo |
+| `D1_PUSH_AFTER_206` | `0` | 1 = with D1_PUSH_AT=echo, hold the push until the client's 206 fetch_family has been answered on the primary connection (an echo that beats the 206 otherwise gets baselines the client rejects). 0 = off, push on the first echo |
+| `D1_PUSH_AFTER_206_MAX_ECHOES` | `4` | D1_PUSH_AFTER_206 fallback: after this many primary-connection echoes with no 206, push anyway (warns once) |
 | `D1_PUSH_FAMILY` | `3` | families to push, in order (4 then 3 is the subscribe order) |
 | `D1_QUEUEZ_PROBE` | `<unset>` | empty = family header with 0 objects |
 | `D1_FAMILY4_INVALIDATE` | `ping` | ⭐⭐ re-deliver family 4 as a DELTA on the first echo after the baseline, so 0x574440(4) clears the availability cache and 0x25FF40 rebuilds the plane. ping = 0 objects (purge-free) \| objects = verbatim re-stamp \| 0 = off |
