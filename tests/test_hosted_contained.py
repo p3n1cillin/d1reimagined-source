@@ -837,7 +837,8 @@ class RealChain(BootBase):
         r, out, secs = self.chain('full', activity=168)
         self.assertEqual(r.returncode, 75, out)   # the stand-in relay says the server is full: the start ends there, after the relay was started
         args = self.args_file.read_text()
-        self.assertIn('--session mission1 --activity 168', args)
+        self.assertIn('--session mission1 ', args)
+        self.assertTrue(args.strip().endswith('--activity 168'), args)
         self.assertNotIn(SENTINEL, out)
         self.setUp()
         r, out, secs = self.chain('full')
