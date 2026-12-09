@@ -11,8 +11,9 @@
 // the game's own window appears and reports a failed start in a readable dialog.
 //
 // The window is drawn with Dear ImGui (MIT; Win32 + Direct3D 11 backends, tools/launcher/third_party/imgui): home_ui.cpp
-// (home and progress screens), setup_wizard.cpp (the Setup screen) and ui_draw.cpp (drawing helpers). Everything
-// below the presentation is unchanged: the job object, the preflight, the file guard and the session commands.
+// (home and progress screens), setup_wizard.cpp (the Setup screen) and ui_draw.cpp (drawing helpers). An opt-in WebView2
+// host covers the mandatory Update screen; its C++ worker and close guard remain shared. Everything below the presentation
+// is unchanged: the job object, the preflight, the file guard and the session commands.
 //
 // It changes no firewall rule, network adapter, hosts entry or system setting. Destiny.exe never elevates
 // itself; in a tester release the Setup screen can start tools\ps4_setup\d1-lab-net.cmd as administrator
@@ -47,6 +48,9 @@
 #include "d1l/session.h"
 #include "d1l/session_track.h"
 #include "d1l/upload.h"
+#ifdef D1L_WEBVIEW_UI
+#include "d1l/ui_bridge.h"
+#endif
 #include "account_ui.h"
 #include "bug_report.h"
 #include "event_log.h"
@@ -63,6 +67,9 @@
 #include "ui_gfx.h"
 #include "update.h"
 #include "update_win.h"
+#ifdef D1L_WEBVIEW_UI
+#include "webview_host.h"
+#endif
 #include "win_util.h"
 
 #ifndef D1L_VERSION
@@ -156,6 +163,9 @@ struct App {
     bool retryUpdateAsked = false;
     bool updatingRestart = false;
     bool autoReportSent = false;
+#ifdef D1L_WEBVIEW_UI
+    std::unique_ptr<d1ui::WebViewHost> webUi;
+#endif
 } app;
 
 constexpr wchar_t kChoosePrompt[] = L"Choose where to start";
@@ -1385,7 +1395,74 @@ std::string releaseLabel() {
     return version.empty() ? "Tester release" : "Tester release " + version;
 }
 
+#ifdef D1L_WEBVIEW_UI
+d1l::UpdateSnapshot webUpdateSnapshot() {
+    const d1_update::State state = d1_update::state();
+    d1l::BridgePhase phase = d1l::BridgePhase::Checking;
+    switch (state.phase) {
+    case d1_update::Phase::Idle:
+    case d1_update::Phase::Checking: phase = d1l::BridgePhase::Checking; break;
+    case d1_update::Phase::Updating: phase = d1l::BridgePhase::Updating; break;
+    case d1_update::Phase::Failed: phase = d1l::BridgePhase::Failed; break;
+    case d1_update::Phase::Restarting: phase = d1l::BridgePhase::Restarting; break;
+    case d1_update::Phase::Done: phase = d1l::BridgePhase::Done; break;
+    }
+    d1l::BridgeStep step = d1l::BridgeStep::Download;
+    switch (state.step) {
+    case d1_update::Step::Download: step = d1l::BridgeStep::Download; break;
+    case d1_update::Step::Verify: step = d1l::BridgeStep::Verify; break;
+    case d1_update::Step::Unpack: step = d1l::BridgeStep::Unpack; break;
+    case d1_update::Step::Install: step = d1l::BridgeStep::Install; break;
+    case d1_update::Step::Restart: step = d1l::BridgeStep::Restart; break;
+    }
+    return d1l::snapshotFromUpdate(phase, step, state.done, state.total, state.target, state.failure);
+}
+
+void postWebUiState() {
+    if (!app.webUi) return;
+    app.webUi->postMessageJson(d1l::encodeInitMessage(
+        {D1L_VERSION, app.releaseLabel, d1l_wizard::testerMode(), d1_hosted::servers(d1l_wizard::testerMode())}));
+    app.webUi->postMessageJson(d1l::encodeUpdateStateMessage(webUpdateSnapshot()));
+}
+
+void webUiMessage(const std::string& json) {
+    if (!app.webUi) return;
+    const d1l::BridgeAction action = d1l::parseClientAction(json);
+    switch (action.type) {
+    case d1l::ActionType::UiReady:
+        app.webUi->markUiReady();
+        postWebUiState();
+        break;
+    case d1l::ActionType::UpdateRetry:
+        if (app.phase == Phase::Updating && d1_update::state().phase == d1_update::Phase::Failed) {
+            d1_update::retry();
+            postWebUiState();
+        }
+        break;
+    case d1l::ActionType::WindowClose:
+        PostMessageW(app.window, WM_CLOSE, 0, 0);
+        break;
+    case d1l::ActionType::OpenExternal:
+    case d1l::ActionType::Invalid:
+        logEvent(L"Web UI ignored an action that is not available on the Update screen");
+        break;
+    }
+}
+
+void showWebUiUpdate(HINSTANCE instance) {
+    if (!app.webUi) {
+        app.webUi = std::make_unique<d1ui::WebViewHost>();
+        app.webUi->create(app.window, instance, webUiMessage);
+    }
+    app.webUi->setVisible(true);
+    postWebUiState();
+}
+#endif
+
 void enterNormalStart() {
+#ifdef D1L_WEBVIEW_UI
+    if (app.webUi) app.webUi->setVisible(false);
+#endif
     app.phase = Phase::Choose;
     if (app.deferredAutostart) {
         const int id = app.deferredAutostart;
@@ -1655,6 +1732,9 @@ LRESULT CALLBACK wndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     case d1_update::kMsgUpdate: {
         const d1_update::State st = d1_update::state();
+#ifdef D1L_WEBVIEW_UI
+        postWebUiState();
+#endif
         if (st.phase == d1_update::Phase::Done && app.phase == Phase::Updating) {
             enterNormalStart();
         } else if (st.phase == d1_update::Phase::Restarting) {
@@ -1683,7 +1763,16 @@ LRESULT CALLBACK wndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
         return 0;
     }
     case WM_SIZE:
-        if (wp != SIZE_MINIMIZED) d1ui::gfxResize(LOWORD(lp), HIWORD(lp));
+        if (wp != SIZE_MINIMIZED) {
+            d1ui::gfxResize(LOWORD(lp), HIWORD(lp));
+#ifdef D1L_WEBVIEW_UI
+            if (app.webUi) {
+                RECT bounds{};
+                GetClientRect(w, &bounds);
+                app.webUi->resize(bounds);
+            }
+#endif
+        }
         return 0;
     case WM_GETMINMAXINFO: {  // 960 x 600 client at least, whatever the monitor's scale
         const UINT dpi = GetDpiForWindow(w);
@@ -1969,6 +2058,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     } else if (hasInstalled) {
         app.phase = Phase::Updating;
         app.deferredAutostart = autostart;
+#ifdef D1L_WEBVIEW_UI
+        showWebUiUpdate(instance);
+#endif
         d1_update::start({app.window, installRoot, installedVer, rawArgs, logEvent});
     } else {
         app.deferredAutostart = autostart;
@@ -2028,6 +2120,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     }
     stopEverything();  // the session job and the emulator's files first: never dependent on graphics teardown
     d1_upload::waitForAutoSubmit(5000);
+#ifdef D1L_WEBVIEW_UI
+    app.webUi.reset();
+#endif
     d1ui::gfxShutdown();
     if (once) CloseHandle(once);
     return app.exitCode;

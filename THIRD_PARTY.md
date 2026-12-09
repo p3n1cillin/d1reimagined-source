@@ -89,8 +89,9 @@ experiments and emulator patches) is not part of this repository.
 
 ### What the launcher's window is drawn with (`tools/launcher/third_party/`)
 
-Vendored, unmodified, with their licences beside them; they are compiled or embedded into `Destiny.exe` and
-nothing else is downloaded at build time.
+Vendored, unmodified, with their licences beside them; they are compiled or embedded into `Destiny.exe`.
+The default build downloads nothing else at build time. The opt-in WebView2 UI has the additional pinned
+build dependencies described below.
 
 - [Dear ImGui](https://github.com/ocornut/imgui) 1.93.1 (MIT, Omar Cornut and contributors): the core
   (`imgui*.cpp`, `imgui*.h`, `imstb_*.h`) and the Win32 and Direct3D 11 backends, in
@@ -109,6 +110,25 @@ nothing else is downloaded at build time.
   file, so the 600-weight titles use Bold.
 
 The fonts are embedded in `Destiny.exe` as resources (`src/destiny.rc`), so a tester release is still the one exe.
+
+### Opt-in WebView2 UI (`tools/launcher/ui/`)
+
+`build.ps1 -WebViewUi` runs `npm ci`, which downloads the exact direct and transitive dependency versions
+pinned in `tools/launcher/ui/package-lock.json`. React, React DOM, Tailwind CSS, PostCSS, Autoprefixer,
+Radix UI, `clsx`, `tailwind-merge` and the other UI dependencies are MIT except where noted below;
+`class-variance-authority` is Apache-2.0. TypeScript, Vite, Vitest and their plugins are
+build/test tools only. `tools/launcher/DESIGN-WEBVIEW2-UI.md` lists the dependency roles and licences.
+
+- [shadcn/ui](https://ui.shadcn.com/) (MIT, copyright 2023 shadcn): the component templates copied or
+  adapted under `tools/launcher/ui/src/components/ui/`; their MIT notice is in `LICENSE` beside them.
+- [Radix UI Progress](https://www.radix-ui.com/primitives/docs/components/progress) 1.1.7 (MIT,
+  copyright 2022 WorkOS): the progress primitive used by the Update screen.
+
+Unless `D1L_WEBVIEW2_SDK` or `-WebView2Sdk` supplies an existing package, the same opt-in build downloads
+[Microsoft.Web.WebView2](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3537.50) 1.0.3537.50
+(BSD 3-clause, copyright Microsoft Corporation) into the ignored `tools/launcher/.generated/` directory.
+Its headers and static loader are used to host the UI; its `LICENSE.txt` is in that downloaded package.
+The WebView2 Evergreen Runtime is supplied by Windows, not downloaded by this build.
 
 Each upstream project retains its own licence. Consult that project's licence before copying
 or redistributing its implementation; these links do not grant additional rights.
