@@ -44,6 +44,8 @@ pub struct ClientConfig {
     pub low_port_offset: u16,
     /// None: every role 1 port is bound on `loop_addr` (TCP and UDP). Some: only these TCP ports, no UDP.
     pub loop_ports: Option<Vec<u16>>,
+    /// An activity index to ask the server for (only with the `mission1` session).
+    pub activity: Option<u16>,
 }
 
 /// First port the system may reserve for privileged programs.
@@ -275,6 +277,7 @@ async fn handshake(cfg: &ClientConfig, sink: &mut BoxSink, stream: &mut BoxStrea
         install_id: cfg.install_id.clone(),
         launcher_version: cfg.launcher_version.clone(),
         release: cfg.release.clone(),
+        activity: cfg.activity,
     };
     if sink.send(WsOut::Text(serde_json::to_string(&hello).unwrap())).await.is_err() {
         return Handshake::Failed("send failed".into());

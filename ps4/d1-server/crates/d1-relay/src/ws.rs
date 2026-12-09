@@ -130,6 +130,10 @@ pub struct Hello {
     pub install_id: String,
     pub launcher_version: String,
     pub release: String,
+    /// A specific activity (56578 activity index) to play; only with the `mission1` session, and
+    /// only one the server offers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity: Option<u16>,
 }
 
 /// Server reply to the handshake.
@@ -140,6 +144,9 @@ pub struct Ack {
     pub session: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub slot: Option<u32>,
+    /// The accepted activity, echoed; None when the Hello had none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity: Option<u16>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
 }
