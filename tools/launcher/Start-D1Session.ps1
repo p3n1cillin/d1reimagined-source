@@ -185,6 +185,8 @@ $pwsh = (Get-Process -Id $PID).Path
 # The mode is decided by launcher.env and tester mode alone: an ambient D1_SERVERS or D1_RELAY_* in this environment is neither read nor
 # passed on to the emulator or the servers.
 foreach ($ambient in @(Get-ChildItem env: | Where-Object { $_.Name -eq 'D1_SERVERS' -or $_.Name -like 'D1_RELAY_*' })) { Remove-Item -Path "env:$($ambient.Name)" }
+# D1_PLAYER_NAME reaches the boot only from the launcher's hosted child environment; a This PC session never takes one from the tester's own.
+if (-not $Hosted) { Remove-Item -Path env:D1_PLAYER_NAME -ErrorAction SilentlyContinue }
 # The relay's address: D1_LAUNCHER_RELAY_URL in this script's environment (the launcher sets it for this script only), else launcher.env's
 # D1_RELAY_URL. It goes on from script to script in the environment under that name, never as an argument, -Set value, profile, receipt,
 # dry-run line, log or error text: only d1-relay.exe's own command line carries it, and the contained boot takes it out of the

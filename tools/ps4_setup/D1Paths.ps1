@@ -325,7 +325,7 @@ function Update-D1EmulatorUsers([string]$UsersPath, [string]$Npid = 'D1Guardian'
     $changed = -not $exists
     foreach ($k in $want.Keys) {
         $cur = $u.PSObject.Properties[$k]
-        if (-not $cur -or $cur.Value -ne $want[$k]) { $u | Add-Member -NotePropertyName $k -NotePropertyValue $want[$k] -Force; $changed = $true }
+        if (-not $cur -or $cur.Value -cne $want[$k]) { $u | Add-Member -NotePropertyName $k -NotePropertyValue $want[$k] -Force; $changed = $true }   # -cne: a Guardian renamed only in case (Foo to foo) is still a change
     }
     if (-not $changed) { return 'unchanged' }
     # PowerShell 7.0-7.4 parse "1994-01-01" as a DateTime and would write it back as a timestamp, which the fork
