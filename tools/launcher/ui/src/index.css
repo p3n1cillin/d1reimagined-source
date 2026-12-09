@@ -1,0 +1,12 @@
+/* SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors */
+/* SPDX-License-Identifier: GPL-2.0-or-later */
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root { font-family: Inter, "Segoe UI", sans-serif; color-scheme: dark; }
+* { box-sizing: border-box; }
+html, body, #root { min-height: 100%; margin: 0; }
+body { min-width: 320px; background: #090b10; }
+button { font: inherit; }
+::selection { background: rgba(215, 181, 109, 0.3); }

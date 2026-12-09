@@ -182,8 +182,8 @@ Every dependency in the UI stack is permissively licensed and compatible with `G
 
 ---
 
-## 7. Open Decisions for Review
+## 7. Implementation Decisions and Remaining Budget
 
-1. **Static vs dynamic WebView2 loader:** Static `WebView2LoaderStatic.lib` keeps `Destiny.exe` a single executable without adding a side-by-side DLL next to `Destiny.exe` (simplifying self-updater swaps). Confirm static linking is preferred.
-2. **Embedded `RCDATA` vs disk `ui/` folder:** Embedding `dist/` inside `Destiny.exe` keeps the release root clean and prevents partial mismatches between `Destiny.exe` and `ui/` files. Confirm embedded `RCDATA` is preferred over a folder on disk.
-3. **Bundle size & startup latency budget:** Target `dist/` uncompressed < 1 MB and cold WebView2 first paint < 500 ms on Windows 10/11 (covered in Milestone 1 smoke).
+1. **Static WebView2 loader:** Milestone 1 uses `WebView2LoaderStatic.lib`, keeping `Destiny.exe` a single executable without a side-by-side loader DLL (simplifying self-updater swaps).
+2. **Embedded `RCDATA`:** Milestone 1 embeds `dist/` inside `Destiny.exe`, keeping the release root clean and preventing partial mismatches between `Destiny.exe` and `ui/` files. The native `webview_host_tests` smoke proves that the embedded production bundle executes and reaches `ui/ready`.
+3. **Bundle size & startup latency budget:** Target `dist/` uncompressed < 1 MB and cold WebView2 first paint < 500 ms on Windows 10/11. The initial bundle is about 243 KB uncompressed; first-paint latency still needs a visual timing check, since the bridge-ready smoke is not a paint measurement.

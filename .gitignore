@@ -52,6 +52,8 @@ aqtinstall.log
 # The launcher's build output (tools/launcher/build.ps1).
 /tools/launcher/build/
 /tools/launcher/.generated/
+/tools/launcher/ui/node_modules/
+/tools/launcher/ui/dist/
 
 # Generated base scripts are derived from the private content exports: generate locally, never commit (tools/ps4_setup/d1-script-base.md).
 ps4/scripts/56578/generated/
