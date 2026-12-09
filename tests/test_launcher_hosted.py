@@ -25,10 +25,11 @@ class HostedSecrets(unittest.TestCase):
 
     def test_the_address_goes_to_children_through_an_environment_block_only(self):
         launch = CODE["destiny_main.cpp"]
-        self.assertIn("childEnvironment(app.relayUrl)", launch)
+        self.assertIn("childEnvironment(app.relayUrl, app.account.name)", launch)
         self.assertIn("CREATE_UNICODE_ENVIRONMENT", launch)
         win = CODE["hosted_win.cpp"]
         self.assertIn("kRelayUrlEnv", win)
+        self.assertIn("kPlayerNameEnv", win)
         # the command line builders never see the address or the key
         for name in ("session.cpp", "setup.cpp"):
             self.assertNotRegex(CODE[name], r"relayUrl|RELAY_URL|tester-key", name)

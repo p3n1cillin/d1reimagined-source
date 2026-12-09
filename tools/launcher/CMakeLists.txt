@@ -24,7 +24,7 @@ if(MSVC)
 endif()
 
 # Portable core (unit tested): JSON, settings knobs, session commands, key bindings, first-run setup.
-add_library(d1l_core STATIC src/json.cpp src/session.cpp src/session_track.cpp src/bindings.cpp src/file_guard.cpp src/setup.cpp src/report.cpp src/upload.cpp src/hosted.cpp src/diag.cpp src/tester_id.cpp src/update.cpp)
+add_library(d1l_core STATIC src/json.cpp src/session.cpp src/session_track.cpp src/bindings.cpp src/file_guard.cpp src/setup.cpp src/report.cpp src/upload.cpp src/hosted.cpp src/diag.cpp src/tester_id.cpp src/update.cpp src/account.cpp)
 target_include_directories(d1l_core PUBLIC include)
 target_link_libraries(d1l_core PRIVATE d1l_options)
 
@@ -50,7 +50,7 @@ else()
 endif()
 
 # Destiny.exe: the one program to double-click. The fonts (Inter, Space Grotesk; SIL OFL 1.1) are embedded by destiny.rc.
-add_executable(destiny_launcher WIN32 src/destiny_main.cpp src/destiny_settings.cpp src/setup_wizard.cpp src/home_ui.cpp src/bug_report.cpp src/report_upload.cpp src/hosted_win.cpp src/diag_win.cpp src/event_log.cpp
+add_executable(destiny_launcher WIN32 src/destiny_main.cpp src/destiny_settings.cpp src/setup_wizard.cpp src/home_ui.cpp src/bug_report.cpp src/report_upload.cpp src/hosted_win.cpp src/account_ui.cpp src/diag_win.cpp src/event_log.cpp
                src/ui_draw.cpp src/ui_controls.cpp src/ui_gfx.cpp src/snapshot.cpp src/update_win.cpp src/destiny.rc)
 set_target_properties(destiny_launcher PROPERTIES OUTPUT_NAME Destiny)
 target_link_libraries(destiny_launcher PRIVATE d1l_core d1l_options imgui user32 gdi32 shell32 advapi32 ole32 windowscodecs winhttp bcrypt wevtapi version dxgi)
@@ -79,6 +79,9 @@ if(D1L_BUILD_TESTS)
     add_executable(hosted_tests tests/hosted_tests.cpp)
     target_link_libraries(hosted_tests PRIVATE d1l_core d1l_options)
     add_test(NAME hosted_tests COMMAND hosted_tests)
+    add_executable(account_tests tests/account_tests.cpp)
+    target_link_libraries(account_tests PRIVATE d1l_core d1l_options)
+    add_test(NAME account_tests COMMAND account_tests)
     add_executable(diag_tests tests/diag_tests.cpp)
     target_link_libraries(diag_tests PRIVATE d1l_core d1l_options)
     add_test(NAME diag_tests COMMAND diag_tests)

@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "d1l/account.h"
 #include "d1l/bindings.h"
 #include "d1l/hosted.h"
 #include "d1l/json.h"
@@ -57,6 +58,8 @@ struct State {
     bool autoReports = true;   // D1_LAUNCHER_AUTO_REPORTS (tester release): send crash and run reports automatically
     bool keyRequest = false;   // "Change key" was pressed: Setup opens at the key box when this screen closes
     std::string keyMasked;     // the saved key as shown ("" when none)
+    std::string guardian, started;  // the saved account as shown (account.json): the name and "Started: fresh" ("" when none)
+    bool renameRequest = false;     // "Change name..." was pressed
     int resolution = 0, mode = 0, rate = 0, guard = 0;
     char floorFps[kField] = "", lookSens[kField] = "", aimSens[kField] = "";
     bool showFps = false, towerNpcs = false, pcLayout = false, prompts = false, invertY = false;
@@ -137,6 +140,17 @@ void applyValues(const d1l::LauncherSettings& v) {
     copyTo(s.aimSens, v.adsSens);
 }
 
+void refreshAccountFields() {
+    d1l::Account a;
+    if (d1_hosted::loadAccountCache(a)) {
+        s.guardian = a.name;
+        s.started = d1l::accountStartText(a);
+    } else {
+        s.guardian.clear();
+        s.started.clear();
+    }
+}
+
 void load() {
     s.knobs = d1l::parseKnobs(d1lw::readFile(settingsPath()));
     applyValues(d1l::settingsFromKnobs(s.knobs));
@@ -147,6 +161,7 @@ void load() {
         const auto it = s.knobs.find(d1l::kKnobServers);
         s.servers = d1l::serversFor(it == s.knobs.end() ? std::string_view() : std::string_view(it->second), true) == d1l::Servers::Hosted ? 0 : 1;
         s.keyMasked = d1_hosted::keyState().masked;
+        refreshAccountFields();
         s.autoReports = d1l::autoReportsEnabled(s.knobs);
     }
 }
@@ -366,12 +381,37 @@ void serversPage(ImDrawList* dl, ImVec2 min, ImVec2) {
                ButtonKind::Outline).pressed && !s.preview) {
         s.keyRequest = true;
     }
-    y += S(kRowH) + S(20);
+    y += S(kRowH);
+    if (s.servers == 0) {  // the Guardian of our servers: the name (read only here) and the button that opens the dialog
+        const float gcy = y + h * 0.5f;
+        drawTextMid(dl, fonts.inter600, ds::body - 1, x, gcy, colour::text, "Guardian");
+        char name[64];
+        std::snprintf(name, sizeof name, "%s", s.guardian.empty() ? "Not chosen yet" : s.guardian.c_str());
+        textField("##guardianshown", ImVec2(fx, gcy - S(ds::medium) * 0.5f), fw, name, sizeof name, true, true);
+        if (button("##renameguardian", ImVec2(fx + fw + S(12), gcy - S(ds::medium) * 0.5f), ImVec2(S(140), S(ds::medium)), "Change name\xE2\x80\xA6",
+                   ButtonKind::Outline, !s.guardian.empty()).pressed && !s.preview) {
+            s.renameRequest = true;
+        }
+        const std::string note = !s.started.empty() ? s.started : std::string("You choose a name the first time you play on our servers.");
+        drawTextMid(dl, fonts.inter400, ds::caption, fx, gcy + S(36), colour::muted, note.c_str());
+        y += S(kRowH) + S(16);
+    }
+    y += S(20);
     toggle("##autoreports", ImVec2(x, y), S(560), "Send crash and run reports automatically",
            "Sends redacted logs when a session fails or ends (turn off to send only by hand)", s.autoReports);
 }
 
 }  // namespace
+
+bool takeRenameRequest() {
+    const bool asked = s.renameRequest;
+    s.renameRequest = false;
+    return asked;
+}
+
+std::string guardianName() { return s.guardian; }
+
+void refreshAccount() { refreshAccountFields(); }
 
 bool takeKeyRequest() {
     const bool asked = s.keyRequest;
@@ -400,6 +440,8 @@ void preview(int tab, int capturing) {
     if (tab == 3) {  // the Servers tab, with a made-up key
         s.tester = true;
         s.keyMasked = d1l::maskKey("d1t_ABCDEFGHJKMNPQRSTVWXYZ0123456789");
+        s.guardian = "SampleGuardian";
+        s.started = "Started: fresh";
     }
     s.pcInfo = "Sample CPU, 8 cores\nSample graphics card\nDisplay: 1920 \xC3\x97 1080 at 60 Hz";
     s.capturing = capturing;

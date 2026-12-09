@@ -299,8 +299,12 @@ function Update-D1EmulatorConfig([string]$ConfigPath, [string]$TemplatePath = (J
 # "user"}} as UserSettings::Save() writes it. commit_hash is left empty (the fork's own build id is not known here);
 # the fork then refreshes the file at its first start. Returns 'created', 'updated' or 'unchanged'. Invalid JSON
 # is an error and the file is left alone.
-function Update-D1EmulatorUsers([string]$UsersPath) {
-    $want = [ordered]@{ shadnet_enabled = $true; shadnet_npid = 'D1Guardian'; shadnet_password = 'd1-local' }
+# -Npid is the Guardian name a hosted run signs in as (the launcher passes the tester's account name as D1_PLAYER_NAME); the default is
+# the one name every install used before. It must match the account name rule ^[A-Za-z0-9_-]{3,16}$ (the same one the website
+# and the launcher use); anything else is refused and nothing is written.
+function Update-D1EmulatorUsers([string]$UsersPath, [string]$Npid = 'D1Guardian') {
+    if ($Npid -cnotmatch '^[A-Za-z0-9_-]{3,16}\z') { throw 'D1Paths: the Guardian name must be 3 to 16 letters, digits, _ or -; users.json not changed' }
+    $want = [ordered]@{ shadnet_enabled = $true; shadnet_npid = $Npid; shadnet_password = 'd1-local' }
     $exists = Test-Path -LiteralPath $UsersPath -PathType Leaf
     if ($exists) {
         try { $have = (Get-Content -LiteralPath $UsersPath -Raw) | ConvertFrom-Json -ErrorAction Stop } catch { throw "D1Paths: $UsersPath is not valid JSON ($($_.Exception.Message)); not changed" }

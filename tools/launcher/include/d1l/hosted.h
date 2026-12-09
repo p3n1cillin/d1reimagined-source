@@ -60,6 +60,9 @@ bool relayUrlOk(std::string_view url);
 // kServerMessageMax characters (with "..." when it was longer).
 std::string cleanServerMessage(std::string_view raw);
 
+// A Retry-After header (seconds) as whole minutes, rounded up, at least 1; 0 for no number (a date, empty, too long).
+int retryAfterMinutesOf(std::string_view header);
+
 enum class RelayResult { Ok, KeyRefused, TooMany, Paused, Unreachable, Unknown };
 struct RelayAnswer {
     RelayResult result = RelayResult::Unreachable;
