@@ -14,7 +14,8 @@ the relay only moves bytes. The launcher starts this client for hosted sessions.
 d1-relay client --url wss://HOST/relay/v1 (--key-file PATH | env D1_RELAY_KEY) \
     --install-id UUID --release STR --session orbit|mission1|tower \
     [--lab-addr 10.77.0.2] [--loop-addr 127.0.0.1] [--launcher-version V] \
-    [--ports allowlist.json] [--port-offset N] [--low-port-offset N] [--loop-ports 31313,31315] \n    [--activity N]
+    [--ports allowlist.json] [--port-offset N] [--low-port-offset N] [--loop-ports 31313,31315] \
+    [--activity N]
 ```
 
 It binds its listeners before connecting. By default it binds every allowlisted listener.

@@ -2404,6 +2404,8 @@ fn activities_file_parses_index_comments_and_blank_lines() {
     v.sort();
     assert_eq!(v, [7, 164, 65535]);
     assert!(server::parse_activities("").unwrap().is_empty());
+    let bom: Vec<u16> = server::parse_activities("\u{feff}12\n").unwrap().into_iter().collect();
+    assert_eq!(bom, [12], "a byte-order mark from Notepad is not part of the first line");
     for bad in ["12\nabc\n", "65536\n", "-1\n", "1x\n"] {
         let e = server::parse_activities(bad).unwrap_err();
         assert!(e.contains("line"), "{e}");
