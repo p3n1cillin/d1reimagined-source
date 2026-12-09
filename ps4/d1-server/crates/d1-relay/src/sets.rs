@@ -270,7 +270,8 @@ struct RunState {
     child: Option<Child>,
     /// The session name the running set was started for (D1R_SESSION).
     set_session: String,
-    /// The account id the running set was started for (D1R_ACCOUNT); None without an account.
+    /// The account the running set was started for, as `account|name|start` (D1R_ACCOUNT, D1R_NPID,
+    /// D1R_START), so a rename or a new start also restarts it; None without an account.
     set_account: Option<String>,
     /// The session id whose folder the running set logs to (the session that started it).
     log_session: String,
@@ -334,7 +335,14 @@ impl Manager {
         set_session: &str,
     ) -> Result<Lease, String> {
         let busy_deadline = tokio::time::Instant::now() + self.cfg.busy_wait;
-        let want_account = account.map(|a| a.account.as_str());
+        let want_account = account.map(|a| {
+            format!(
+                "{}|{}|{}",
+                a.account,
+                a.name,
+                a.start.as_deref().unwrap_or("")
+            )
+        });
         loop {
             let ts = {
                 let mut g = self.inner.lock().unwrap();
@@ -414,9 +422,7 @@ impl Manager {
                     }
                 }
             }
-            if st.running
-                && (st.set_session != set_session || st.set_account.as_deref() != want_account)
-            {
+            if st.running && (st.set_session != set_session || st.set_account != want_account) {
                 // the tester switched session or account: the old set goes, a new one starts in the same slot
                 if st.refs > 0 {
                     // the old sessions may still be closing: wait, without holding the lock they need
@@ -443,7 +449,7 @@ impl Manager {
                 );
                 st.env = env;
                 st.set_session = set_session.to_string();
-                st.set_account = want_account.map(str::to_string);
+                st.set_account = want_account.clone();
                 st.log_session = session.to_string();
                 tracing::info!(tester = %ts.tester, slot = ts.slot, "starting server set");
                 match self.start(&mut st, lab).await {
