@@ -21,7 +21,9 @@ param(
     [string]$RelayKeyFile = '',
     [string]$RelayInstallId = '',
     [string]$RelayRelease = '',
-    [string]$RelaySession = ''
+    [string]$RelaySession = '',
+    # A story mission, strike or raid (its 56578 index) for the hosted set to play: the relay client's --activity (mission1 only).
+    [ValidateRange(0, 65535)][int]$RelayActivity = 0
 )
 # The fully served 56578 lab session: geared Guardian, Director flags served (profile completions +
 # D1_UNLOCK_FLAGS gates), and the Activity Host following the launched activity. No memory writes.
@@ -54,10 +56,12 @@ $envs = @(
 # and the folder in -Repo (the mission1 session of a tester release then looked for a lab workspace).
 $bootBin = @{}; $serverBin = Get-D1ServerBin
 if ($serverBin) { $bootBin = @{ ServerBin = $serverBin } }
+if ($RelayActivity -gt 0 -and (-not $Hosted -or $RelaySession -ne 'mission1')) { throw '-RelayActivity needs -Hosted and -RelaySession mission1' }
 if ($Hosted) {
     # Hosted servers (Start-D1Session.ps1 mission1 with D1_SERVERS=hosted): the relay stands in for the servers.
     $relayBoot = @{ RelayKeyFile = $RelayKeyFile; RelayInstallId = $RelayInstallId; RelaySession = $RelaySession }
     if ($RelayRelease) { $relayBoot.RelayRelease = $RelayRelease }
+    if ($RelayActivity -gt 0) { $relayBoot.RelayActivity = $RelayActivity }
     & (Join-Path $PSScriptRoot 'Start-D1ContainedBoot.ps1') -Name $Name -LabIp 10.77.0.2 -Minutes $Minutes -OperatorInput -Hosted `
         -ClientPatch $ClientPatch @bootBin @relayBoot *> "$S\$Name.console"
 }

@@ -147,6 +147,15 @@ class BootActivity(unittest.TestCase):
         self.assertRegex(text, r'\$relayRun = Start-D1Relay [^\n]*\$LowPortOffset \$RelayActivity')
         self.assertIn("-RelayActivity needs -Hosted and -RelaySession mission1", text)
 
+    def test_each_hop_forwards_it_only_when_given(self):
+        agr = (REPO / 'tools' / 'ps4_setup' / 'd1-agr-run.ps1').read_text(encoding='utf-8')
+        served = (REPO / 'tools' / 'ps4_setup' / 'd1-lab-served.ps1').read_text(encoding='utf-8')
+        for text in (agr, served):
+            self.assertRegex(text, r'\[ValidateRange\(0, 65535\)\]\[int\]\$RelayActivity = 0')
+            self.assertIn("-RelayActivity needs -Hosted and -RelaySession mission1", text)
+        self.assertIn("if ($RelayActivity -gt 0) { $served += @('-RelayActivity', \"$RelayActivity\") }", agr)
+        self.assertIn('if ($RelayActivity -gt 0) { $relayBoot.RelayActivity = $RelayActivity }', served)
+
     def test_the_launcher_passes_it_only_for_an_activity(self):
         text = SESSION.read_text(encoding='utf-8')
         self.assertIn("if ($Activity -gt 0) { $agr += @('-RelayActivity', \"$Activity\") }", text)
