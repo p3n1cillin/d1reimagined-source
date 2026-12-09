@@ -196,6 +196,17 @@ class Capability(unittest.TestCase):
         self.assertEqual(self.check(b'\x01' * (2 * block + 77) + NEEDLE), 'True')   # in the third block
         self.assertEqual(self.check(b'\x01' * (2 * block + 77)), 'False')
 
+    def test_the_longer_name_across_a_read_block_edge(self):
+        block = 4 * 1024 * 1024
+        name = b'D1_NET_LOW_PORT_OFFSET'
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / 'x.exe'
+            for cut in (1, 15, 21):
+                exe.write_bytes(b'\x01' * (block - cut) + name + b'\x02' * 1000)
+                r = run_pwsh(['-Command', f'. "{SETUP / "D1Paths.ps1"}"; Test-D1ContainedCapable "{exe}" D1_NET_LOW_PORT_OFFSET'],
+                             dict(os.environ))
+                self.assertEqual((r.returncode, r.stdout.strip()), (0, 'True'), (cut, r.stdout + r.stderr))
+
     def test_the_exe_is_read_once_and_not_as_text(self):
         text = (SETUP / 'D1Paths.ps1').read_text(encoding='utf-8')
         self.assertNotRegex(text, r'Get-Content[^\n]*\$ExePath')
