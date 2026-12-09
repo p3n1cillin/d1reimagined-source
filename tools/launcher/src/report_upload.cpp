@@ -22,6 +22,7 @@
 #include <thread>
 
 #include "bug_report.h"
+#include "d1l/activities.h"
 #include "d1l/json.h"
 #include "d1l/report.h"
 #include "d1l/session.h"
@@ -127,8 +128,11 @@ std::optional<std::string> lastActivity() {
     const std::wstring appdata = d1lw::envVar(L"APPDATA");
     if (appdata.empty()) return std::nullopt;
     d1l::Session s = d1l::Session::Orbit;
-    if (!d1l::parseLastSession(d1lw::readFile(appdata + L"\\d1reimagined\\launcher-state.txt"), s)) return std::nullopt;
-    return std::string(d1l::sessionId(s));
+    const std::string state = d1lw::readFile(appdata + L"\\d1reimagined\\launcher-state.txt");
+    if (!d1l::parseLastSession(state, s)) return std::nullopt;
+    int activity = 0;
+    d1l::parseLastActivity(state, activity);  // "mission1 activity 168" when the last start was a story mission, strike or raid
+    return d1l::sessionWithActivity(s, activity);
 }
 
 std::string nowIsoUtc() {

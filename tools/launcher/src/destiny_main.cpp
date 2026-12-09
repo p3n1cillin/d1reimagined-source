@@ -24,6 +24,8 @@
 //   Destiny.exe --orbit              start at once: the geared Guardian at orbit, the Director open
 //   Destiny.exe --mission1           start at once: A Guardian Rises, hand-played
 //   Destiny.exe --tower              start at once: the Tower, by the story's own door
+//   Destiny.exe --activity <index>   the Mission 1 session with that story mission, strike or raid (our servers only; tools/launcher/activities.tsv);
+//                                    alone it starts at once, with --mission1 it is the same
 //   Destiny.exe --dry-run [session]  print the commands each session would run; start nothing
 #include <windows.h>
 #include <shellapi.h>
@@ -43,6 +45,7 @@
 #include <mutex>
 
 #include "d1l/account.h"
+#include "d1l/activities.h"
 #include "d1l/diag.h"
 #include "d1l/file_guard.h"
 #include "d1l/session.h"
@@ -52,6 +55,7 @@
 #include "d1l/ui_bridge.h"
 #endif
 #include "account_ui.h"
+#include "activity_picker.h"
 #include "bug_report.h"
 #include "event_log.h"
 #include "d1l/hosted.h"
@@ -160,6 +164,14 @@ struct App {
     int retriesFull = 0, retriesKey = 0, waitSeconds = 0;
     ULONGLONG waitStart = 0;
     int deferredAutostart = 0;
+    // Missions & strikes (activities.tsv): the list, the activity of this start (0: none; Mission 1 on our servers only), the last one picked,
+    // and the list screen.
+    std::vector<d1l::Activity> activities;
+    int activity = 0;
+    int activityPick = 0;
+    bool pickerOpen = false;
+    d1ui::PickerState picker;
+    d1ui::PickerAct pickerPending;
     bool retryUpdateAsked = false;
     bool updatingRestart = false;
     bool autoReportSent = false;
@@ -209,11 +221,24 @@ std::wstring stateFile() {
     return appdata.empty() ? std::wstring() : appdata + L"\\d1reimagined\\launcher-state.txt";
 }
 
+int cliActivity = 0;  // --activity <index> on the command line
+
+constexpr wchar_t kActivitiesRel[] = L"\\tools\\launcher\\activities.tsv";
+
+// The Missions & strikes list, from the repository; empty when the file is missing (the tile then opens an empty list: Play stays off).
+void loadActivities() {
+    std::vector<std::string> warnings;
+    app.activities = d1l::parseActivities(readFile(app.root + kActivitiesRel), &warnings);
+    for (const std::string& w : warnings) d1_events::write(L"activities: " + widen(w));
+    int pick = 0;
+    if (d1l::parseLastPick(readFile(stateFile()), pick) && d1l::findActivity(app.activities, pick)) app.activityPick = pick;
+}
+
 void saveLastSession(d1l::Session s) {
     const std::wstring file = stateFile();
     if (file.empty()) return;
     d1lw::makeDirs(file.substr(0, file.find_last_of(L'\\')));
-    d1lw::writeFile(file, d1l::formatLastSession(s));  // best effort: a failure only loses the default tile
+    d1lw::writeFile(file, d1l::formatLastSession(s, app.activity, app.activityPick));  // best effort: a failure only loses the default tile
 }
 
 // Tester mode with This PC servers: the Tower needs inputs a release does not ship (on our servers it plays the hosted set).
@@ -224,9 +249,15 @@ void selectLastSessionTile() {
     d1l::Session last = d1l::Session::Orbit;
     if (!d1l::parseLastSession(readFile(stateFile()), last)) return;
     if (last == d1l::Session::Tower && towerBlocked()) return;
-    const int index = last == d1l::Session::Orbit ? 0 : last == d1l::Session::Mission1 ? 1 : 2;
+    int index = last == d1l::Session::Orbit ? 0 : last == d1l::Session::Mission1 ? 1 : 2;
+    // The last start was an activity from the list: its tile (4th, tester release on our servers only).
+    int lastActivity = 0;
+    if (last == d1l::Session::Mission1 && d1l::parseLastActivity(readFile(stateFile()), lastActivity) && d1l_wizard::testerMode() &&
+        d1_hosted::servers(true) == d1l::Servers::Hosted) {
+        index = 3;
+    }
     app.home.selected = index;
-    for (int i = 0; i < 4; ++i) app.home.grow[i] = i == index ? 1.0f : 0.0f;
+    for (int i = 0; i < 5; ++i) app.home.grow[i] = i == index ? 1.0f : 0.0f;
 }
 
 std::wstring logFile() {
@@ -244,7 +275,7 @@ std::string nowName() {
 
 d1l::Command commandFor(d1l::Session s, bool dryRun) {
     return d1l::sessionCommand(s, narrow(app.pwsh.empty() ? L"pwsh.exe" : app.pwsh), narrow(app.root + kScriptRel), nowName(),
-                               exists(settingsFile()) ? narrow(settingsFile()) : std::string(), dryRun);
+                               exists(settingsFile()) ? narrow(settingsFile()) : std::string(), dryRun, app.activity);
 }
 
 struct ProcessEntry {
@@ -513,9 +544,14 @@ void stopEverything() {
     restoreFiles();
 }
 
-const wchar_t* describe(d1l::Session s) {
+std::wstring describe(d1l::Session s) {
     switch (s) {
-    case d1l::Session::Mission1: return L"Mission 1: A Guardian Rises";
+    case d1l::Session::Mission1:
+        if (app.activity > 0) {
+            const std::string name = d1l::activityStatus(app.activities, app.activity);
+            if (!name.empty()) return widen(name) + L" (activity " + std::to_wstring(app.activity) + L")";
+        }
+        return L"Mission 1: A Guardian Rises";
     case d1l::Session::Tower: return L"The Tower: the mission completes itself; hold CONTINUE when it appears";
     default: return L"Orbit, with the Director open";
     }
@@ -577,7 +613,7 @@ std::wstring dryRunChecks(d1l::Session s, std::wstring root, std::wstring pwsh) 
     // The session's own dry run lists every input it needs and says MISSING or NOT READY for the ones it lacks.
     logEvent(L"dry run started");
     const d1l::Command dry = d1l::sessionCommand(s, narrow(pwsh), narrow(root + kScriptRel), nowName(),
-                                                 exists(settingsFile()) ? narrow(settingsFile()) : std::string(), true);
+                                                 exists(settingsFile()) ? narrow(settingsFile()) : std::string(), true, app.activity);
     // On the hosted servers the script's own dry run is given the address too (its environment alone), as the real start is.
     std::wstring hostedEnv = app.hosted ? d1_hosted::childEnvironment(app.relayUrl, app.account.name) : std::wstring();
     const bool dryFinished = d1lw::runCapture(widen(dry.line()), root, 240000, out, code, nullptr, app.hosted ? &hostedEnv : nullptr);
@@ -774,7 +810,7 @@ void launch() {
         facts.lastOutcome = "the start is under way";
         d1_upload::setTesterId(app.hosted ? app.testerId : std::string());  // This PC: no tester id in a report
     }
-    logEvent(L"start script started: pid=" + std::to_wstring(pi.dwProcessId) + L", session " + widen(d1l::sessionId(app.session)) +
+    logEvent(L"start script started: pid=" + std::to_wstring(pi.dwProcessId) + L", session " + widen(d1l::sessionWithActivity(app.session, app.activity)) +
              (app.hosted ? L", our servers" : L", This PC") + L", try " + std::to_wstring(app.retriesFull + app.retriesKey + 1));
     app.tracker = std::make_unique<d1l::SessionTracker>(GetCurrentProcessId(), app.startedFileTime,
                                                        [](const std::wstring& name, DWORD id, DWORD error) {
@@ -795,7 +831,7 @@ void launch() {
 
 void beginChecks(d1l::Session s);
 
-void start(d1l::Session s) {
+void start(d1l::Session s, int activity = 0) {
     if (s == d1l::Session::Tower && towerBlocked()) {  // This PC servers: the release does not bring the Tower's setup
         logEvent(L"Play pressed: the Tower; dialog shown: The Tower is coming later");
         d1ui::modalShow("The Tower is coming later", "The Tower needs extra setup that a tester release does not ship yet.", {{"OK", 1, true}});
@@ -810,6 +846,15 @@ void start(d1l::Session s) {
         return;
     }
     app.hosted = d1l_wizard::testerMode() && d1_hosted::servers(true) == d1l::Servers::Hosted;
+    if (const std::string problem = d1l::activityProblem(app.activities, s, app.hosted, activity); !problem.empty()) {
+        logEvent(L"Play pressed: not started, activity " + std::to_wstring(activity) + L": " + widen(problem));
+        d1ui::modalShow("This activity cannot start", problem + ".", {{"OK", 1, true}});
+        app.hosted = false;
+        invalidate();
+        return;
+    }
+    app.activity = activity;
+    if (activity > 0) app.activityPick = activity;
     auto& facts = d1_report::sessionFacts();
     facts = {};
     FILETIME playTime{};
@@ -817,14 +862,14 @@ void start(d1l::Session s) {
     facts.startedFileTime = (static_cast<ULONGLONG>(playTime.dwHighDateTime) << 32) | playTime.dwLowDateTime;
     facts.startedUtc = d1_events::nowUtcIso();
     facts.mode = app.hosted ? "our servers" : "This PC";
-    facts.session = d1l::sessionId(s);
+    facts.session = d1l::sessionWithActivity(s, app.activity);
     facts.lastOutcome = "the start was requested";
     app.account = {};      // nor the account: this Play asks for it again (a failed answer leaves it empty: D1Guardian)
     app.accountStage = false;
     app.testerId.clear();  // a new Play: the id of an earlier one does not carry over
     app.autoReportSent = false;
     d1_upload::setTesterId(std::string());  // nor into a report about this Play when it fails before launch (This PC, or a refused hosted start)
-    logEvent(std::wstring(L"Play pressed: session ") + widen(d1l::sessionId(s)) + (app.hosted ? L", our servers" : L", This PC"));
+    logEvent(std::wstring(L"Play pressed: session ") + widen(d1l::sessionWithActivity(s, app.activity)) + (app.hosted ? L", our servers" : L", This PC"));
     if (app.hosted) {
         // The tester key first: with none, the key box opens instead of a request.
         std::string key = d1_hosted::loadKey();
@@ -1571,6 +1616,8 @@ void renderFrame() {
         if (act == d1ui::UpdateAct::Retry) app.retryUpdateAsked = true;
         if (act == d1ui::UpdateAct::Close) PostMessageW(app.window, WM_CLOSE, 0, 0);
         animating = st.phase != d1_update::Phase::Failed;
+    } else if (app.phase == Phase::Choose && app.pickerOpen) {
+        app.pickerPending = d1ui::drawActivityPicker(app.picker, app.activities, size);
     } else if (app.phase == Phase::Choose) {
         d1ui::HomeModel model;
         model.tester = d1l_wizard::testerMode();
@@ -1665,8 +1712,8 @@ void runPending() {
     }
     if (d1l_wizard::takePlayRequest()) {  // Setup is done (or the tester pressed Go to Play): Home, with Play ready
         if (d1l_wizard::isOpen()) d1l_wizard::requestClose(app.window);
-        if (app.home.selected >= 3) app.home.selected = 0;
-        for (int i = 0; i < 4; ++i) app.home.grow[i] = i == app.home.selected ? 1.0f : 0.0f;
+        if (app.home.selected >= 4) app.home.selected = 0;  // the Missions & strikes tile and Setup: back to the first
+        for (int i = 0; i < 5; ++i) app.home.grow[i] = i == app.home.selected ? 1.0f : 0.0f;
         app.home.focus = 1;  // Play
         app.home.focusVisible = true;
         invalidate();
@@ -1675,7 +1722,23 @@ void runPending() {
         app.closeAsked = false;
         if (d1l_wizard::isOpen() && d1l_wizard::requestClose(app.window)) invalidate();
     }
+    if (const d1ui::PickerAct pick = app.pickerPending; pick.kind != d1ui::PickerKind::None) {
+        app.pickerPending = {};
+        app.pickerOpen = false;
+        if (pick.kind == d1ui::PickerKind::Play) {
+            logEvent(L"Missions & strikes: Play pressed, activity " + std::to_wstring(pick.index));
+            start(d1l::Session::Mission1, pick.index);
+        }
+        invalidate();
+        return;
+    }
     switch (act.kind) {
+    case d1ui::HomeKind::PickActivity:
+        app.pickerOpen = true;
+        app.picker.selected = app.activityPick;
+        app.picker.scroll = 0.0f;
+        app.picker.reveal = true;
+        break;
     case d1ui::HomeKind::Play: start(act.session); break;
     case d1ui::HomeKind::OpenSetup: d1l_wizard::open(app.window, app.root, app.pwsh, false, act.step); break;
     case d1ui::HomeKind::BugReport: d1l_wizard::bugReport(app.window, app.root); break;
@@ -1701,9 +1764,9 @@ LRESULT CALLBACK wndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     if (d1ui::gfxWndProc(w, msg, wp, lp, handled)) return handled;
     switch (msg) {
     case WM_COMMAND:  // the --orbit / --mission1 / --tower starts posted at launch
-        if (LOWORD(wp) == kIdOrbit) start(d1l::Session::Orbit);
-        if (LOWORD(wp) == kIdMission) start(d1l::Session::Mission1);
-        if (LOWORD(wp) == kIdTower) start(d1l::Session::Tower);
+        if (LOWORD(wp) == kIdOrbit) start(d1l::Session::Orbit, cliActivity);
+        if (LOWORD(wp) == kIdMission) start(d1l::Session::Mission1, cliActivity);
+        if (LOWORD(wp) == kIdTower) start(d1l::Session::Tower, cliActivity);
         return 0;
     case WM_TIMER:
         tick();
@@ -1934,6 +1997,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     bool wantSnapshot = false, badSnapshotArgs = false;
     std::vector<d1l::Session> picked;
     int autostart = 0;
+    bool badActivityArg = false;  // --activity without a positive number
     int argc = 0;
     std::vector<std::string> rawArgs;  // for the timeline, through d1l::safeLaunchArgs (nothing unknown is copied)
     std::wstring reportFile;           // --report <file>: write the bug report there and exit (starts nothing)
@@ -1951,9 +2015,19 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             if (_wcsicmp(argv[i], L"--orbit") == 0) { picked.push_back(d1l::Session::Orbit); autostart = kIdOrbit; }
             if (_wcsicmp(argv[i], L"--mission1") == 0) { picked.push_back(d1l::Session::Mission1); autostart = kIdMission; }
             if (_wcsicmp(argv[i], L"--tower") == 0) { picked.push_back(d1l::Session::Tower); autostart = kIdTower; }
+            if (_wcsicmp(argv[i], L"--activity") == 0 && i + 1 < argc) {
+                cliActivity = _wtoi(argv[++i]);
+                if (cliActivity < 1) badActivityArg = true;
+            }
         }
         LocalFree(argv);
     }
+    if (cliActivity > 0 && picked.empty()) { picked.push_back(d1l::Session::Mission1); autostart = kIdMission; }  // --activity alone: Mission 1 with it
+    if (badActivityArg) {
+        emit("usage: Destiny.exe --activity <index> [--mission1]   (the index is a positive number from tools/launcher/activities.tsv)\n");
+        return 2;
+    }
+    app.activity = cliActivity;  // a --dry-run shows the start with it; a real start sets it again in start()
     d1l::Version updatedFrom;
     const bool hadUpdatedFrom = d1l::updatedFromArg(rawArgs, updatedFrom);
     if (wantSnapshot) {  // draws every screen from sample data into PNG files and exits; starts and changes nothing
@@ -2047,6 +2121,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     logEvent(L"release: " + widen(app.releaseLabel) + (d1l_wizard::testerMode() ? L" (tester release)" : L" (developer checkout)") + L", window ready, " +
              (d1_hosted::servers(d1l_wizard::testerMode()) == d1l::Servers::Hosted ? L"servers: ours" : L"servers: This PC"));
     if (d1_hosted::underWine()) logEvent(L"Wine detected");
+    loadActivities();
     selectLastSessionTile();
     loadDiscordState();
     d1l_wizard::reloadServers();  // launcher.env D1_SERVERS and the key file, once

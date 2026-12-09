@@ -165,7 +165,7 @@ EmulatorExit parseEmulatorExitLog(std::string_view text);
 // What the launcher itself knows of the last session (set by Destiny.exe while it runs).
 struct SessionFacts {
     std::string mode;          // "our servers" or "This PC"; "" before any start
-    std::string session;       // "orbit", "mission1", "tower"; ""
+    std::string session;       // "orbit", "mission1", "tower", with " activity <n>" for a mission, strike or raid; ""
     std::string startedUtc;    // ISO time; ""
     unsigned long long startedFileTime = 0;  // Play time for matching files to this attempt
     std::string lastOutcome;   // a short sentence; ""

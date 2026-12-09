@@ -80,6 +80,8 @@ param(
     [string]$RelayRelease = '',
     # The session (orbit, mission1 or tower): the relay's --session, the same value as Start-D1Session.ps1's -Session.
     [ValidateSet('', 'orbit', 'mission1', 'tower')][string]$RelaySession = '',
+    # A story mission, strike or raid (its 56578 index) for the hosted set to play: the relay client's --activity. Only with -RelaySession mission1.
+    [ValidateRange(0, 65535)][int]$RelayActivity = 0,
     # How long the emulator has to write its "D1 contained network: ..." line (hosted servers with a contained-network emulator). Tests shorten it.
     # Not 30: the emulator writes its log in 4 KiB blocks and flushes it only when a block fills, and the line is logged while
     # libSceNet registers, before any game code runs. A start with a warm pipeline cache can keep it in memory past 30 s (two
@@ -205,6 +207,7 @@ trap {
 if ($NoEmulator -and $NoServers) { throw '-NoEmulator and -NoServers exclude each other' }
 if ($Hosted -and -not $LabIp) { throw '-Hosted needs -LabIp (the relay listens on the lab address)' }
 if ($Hosted -and -not $RelayUrl) { throw 'Hosted servers: no relay address set.' }
+if ($RelayActivity -gt 0 -and (-not $Hosted -or $RelaySession -ne 'mission1')) { throw '-RelayActivity needs -Hosted and -RelaySession mission1' }
 if ($Hosted -and ($NoServers -or -not $RelayKeyFile -or -not $RelayInstallId -or -not $RelaySession)) { throw '-Hosted needs -RelayKeyFile, -RelayInstallId and -RelaySession, and excludes -NoServers' }
 if (($NoEmulator -or $NoServers -or $ServerBin) -and -not $LabIp) { throw '-NoEmulator, -NoServers and -ServerBin need -LabIp (the Windows servers)' }
 if ($ServerEnvFile) {
@@ -454,7 +457,7 @@ function Get-D1BindHint([string]$Reason, [bool]$Wine) {
     return "$Reason. Another program or a Windows port reservation holds port $port (for port 80 often the Windows HTTP " +
         "service: 'netsh http show servicestate' lists it)"
 }
-function Start-D1Relay([string]$Exe, [string]$Url, [string]$KeyFile, [string]$InstallId, [string]$Release, [string]$Session, [string]$RunDir, [int]$TimeoutSeconds = 60, [string]$LabAddr = '', [int]$LowPortOffset = 0) {
+function Start-D1Relay([string]$Exe, [string]$Url, [string]$KeyFile, [string]$InstallId, [string]$Release, [string]$Session, [string]$RunDir, [int]$TimeoutSeconds = 60, [string]$LabAddr = '', [int]$LowPortOffset = 0, [int]$Activity = 0) {
     function Format-RelayArg([string]$v) { ConvertTo-D1ProcessArg $v }   # one quoting rule (D1Paths.ps1)
     # The address $Url is on this command line and nowhere else. $LabAddr (the contained network's host side) is given only when the emulator has one.
     $relayWords = @('client', '--url', $Url, '--key-file', $KeyFile, '--install-id', $InstallId, '--release', $Release, '--session', $Session)
@@ -463,6 +466,7 @@ function Start-D1Relay([string]$Exe, [string]$Url, [string]$KeyFile, [string]$In
         $relayWords += @('--lab-addr', $LabAddr, '--loop-ports', '31313,31315')
     }
     if ($LowPortOffset -gt 0) { $relayWords += @('--low-port-offset', [string]$LowPortOffset) }
+    if ($Activity -gt 0) { $relayWords += @('--activity', [string]$Activity) }
     $relayArgs = $relayWords | ForEach-Object { Format-RelayArg $_ }
     $outLog = Join-Path $RunDir 'relay.log'; $errLog = Join-Path $RunDir 'relay.err.log'
     $p = Start-Process -FilePath $Exe -ArgumentList ($relayArgs -join ' ') -PassThru -WindowStyle Hidden `
@@ -531,7 +535,7 @@ if ($NoServers) {
     $receipt.serverBin = $bin
     # The relay's address is never written down (it is on d1-relay's own command line only).
     $receipt.hosted = [ordered]@{ relayUrl = '(hidden)'; release = $RelayRelease; session = $RelaySession }
-    $relayRun = Start-D1Relay $relayExe $RelayUrl $RelayKeyFile $RelayInstallId $RelayRelease $RelaySession $out 300 $(if ($Contained) { $ContainedHost } else { '' }) $LowPortOffset
+    $relayRun = Start-D1Relay $relayExe $RelayUrl $RelayKeyFile $RelayInstallId $RelayRelease $RelaySession $out 300 $(if ($Contained) { $ContainedHost } else { '' }) $LowPortOffset $RelayActivity
     $winServers += $relayRun.Process
     $receipt.hosted.relaySession = $relayRun.Session
     # Only loopback and the lab address (the contained network's host address) may be listened on, as for the local servers; a relay
