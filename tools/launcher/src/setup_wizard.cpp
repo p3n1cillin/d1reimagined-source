@@ -85,6 +85,7 @@ struct Wizard {
     float scroll = 0.0f;
     int pendingBrowse = 0;  // 1 data folder, 2 game dump: opened after the frame
     int pendingAct = 0;     // 1 PowerShell help, 2 bug report, 3 logs folder, 4 data folder: done after the frame
+    bool firstFind = false;    // the search was started by itself on the first run: a single dump is filled in and checked, nothing else starts
     bool autoPrepare = false;  // a dump was just picked: when the checks then ask for Prepare game data, run it
     View view = View::Checks;
     d1l::FindResult found;
@@ -107,6 +108,12 @@ struct Wizard {
     bool keyEditing = false;     // the entry box is shown (no key yet, or "Change key" was pressed)
     std::string keyMasked;       // the saved key as shown: all but its last four characters hidden
     char keyBox[128] = "";
+    // The key from the clipboard: examined when the window gets focus and once when the box first shows (see clipboardKey()).
+    bool keyBoxSeen = false;       // the key box was drawn last frame
+    bool windowActive = false;     // the launcher window was active last frame
+    bool wasBusy = false;          // a job was running last frame (a key copied meanwhile is looked at when it ends)
+    unsigned long clipSeqSeen = 0; // the clipboard sequence number last examined while the box was open with no key
+    bool keyFromClipboard = false; // the saved key came from the clipboard: one line says so
 } w;
 
 // What the home screen's pill and tile need without reading files at every frame (set by refreshHosted, read by summary()).
@@ -139,6 +146,7 @@ HANDLE checkJob() {
 }
 std::atomic<int> checking{0};
 std::atomic<bool> firstRunFindDone{false};
+std::atomic<bool> firstRunFindAuto{false};  // takeFirstRunStep asked for the search: open() starts it as the first run's own, not a click's
 std::string releaseLabelText = "Tester release";
 
 void recordLast(const JobState& j) {
@@ -595,10 +603,10 @@ void startPrepare(const wchar_t* status) {
 }
 
 // A dump was chosen (found, picked from the list or browsed): save it, check, and prepare the game data when the checks ask for it.
-void useGame(const std::wstring& path) {
+void useGame(const std::wstring& path, bool prepareNext = true) {
     setBox(w.game, path);
     w.view = View::Checks;
-    w.autoPrepare = true;
+    w.autoPrepare = prepareNext;
     checkNow();
 }
 
@@ -741,7 +749,9 @@ d1l::NextStep takeFirstRunStep() {
         else if (g_hosted.load() && !g_keyOk.load()) step = d1l::NextStep::EnterKey;  // game fine, no key yet
     }
     if (step == d1l::NextStep::None) return step;
-    return firstRunFindDone.exchange(true) ? d1l::NextStep::None : step;
+    if (firstRunFindDone.exchange(true)) return d1l::NextStep::None;
+    firstRunFindAuto = step == d1l::NextStep::FindGame;
+    return step;
 }
 
 void reloadServers() { refreshHosted(); }
@@ -936,7 +946,9 @@ void handleFound(const JobState& j) {
     if (supported.size() == 1) {
         const std::wstring path = widen(supported.front().path);
         setStatus(L"Found your game: " + path);
-        useGame(path);  // saves, checks, and prepares the data when needed (replaces the job state: j is not used after this)
+        const bool byItself = w.firstFind;  // the search the first run started: no Prepare game data until the tester presses something
+        w.firstFind = false;
+        useGame(path, !byItself);  // saves, checks, and prepares the data when needed (replaces the job state: j is not used after this)
         return;
     }
     if (!w.found.candidates.empty()) {
@@ -1033,6 +1045,9 @@ void open(HWND notify, const std::wstring& root, const std::wstring& pwsh, bool 
     w.pendingBrowse = 0;
     w.pendingAct = 0;
     w.autoPrepare = false;
+    w.firstFind = false;
+    w.keyBoxSeen = false;
+    w.keyFromClipboard = false;
     w.guided = false;
     w.prog = {};
     w.needStep = -1;
@@ -1054,6 +1069,7 @@ void open(HWND notify, const std::wstring& root, const std::wstring& pwsh, bool 
     if (action == d1l::NextStep::EnterKey) {
         setStatus(L"Paste your tester key in the box.");
     } else if (action == d1l::NextStep::FindGame) {
+        w.firstFind = firstRunFindAuto.exchange(false);
         startFind();
     } else if (action == d1l::NextStep::PrepareData && usable) {
         startPrepare(L"Preparing the game data: this can take a while. Keep this window open\x2026");
@@ -1092,7 +1108,8 @@ bool afterFrame(HWND parent) {
             if (dirExists(data)) d1_report::openFolder(data);
             else d1ui::modalShow("The data folder does not exist yet", "Press Check again, or Set up everything, and it is created.", {{"OK", 1, true}});
         }
-        if ((act == 6 || act == 7) && !w.busy && !w.preview) {
+        if (act == 6 && d1_hosted::underWine()) setStatus(widen(d1l::kThisPcNeedsWindows));
+        else if ((act == 6 || act == 7) && !w.busy && !w.preview) {
             const d1l::Servers mode = act == 6 ? d1l::Servers::Local : d1l::Servers::Hosted;
             std::string err;
             if (!d1_hosted::saveServers(mode, err)) {
@@ -1193,6 +1210,22 @@ float labelledInput(const char* caption, const char* id, char* buffer, float x, 
     return y + h;
 }
 
+// While the key box is open with no key saved: when the window has just got focus (or the box has just appeared) look at the clipboard once
+// per content. A text that passes the Paste check is taken exactly as Paste does; anything else is ignored without a word. The text is never
+// logged, shown or kept: the copy is wiped.
+void clipboardKey() {
+    if (w.busy) return;
+    const unsigned long seq = GetClipboardSequenceNumber();
+    if (seq == 0 || seq == w.clipSeqSeen) return;
+    // A key is a few dozen characters: a long clipboard (a copied file or page) is not copied out.
+    const char* clip = ImGui::GetClipboardText();
+    std::string text = clip && strnlen(clip, 512) < 512 ? clip : "";
+    const bool take = d1l::shouldTakeClipboardKey(true, w.keySaved, seq, w.clipSeqSeen, text);
+    w.clipSeqSeen = seq;
+    if (take && takeKeyText(text)) w.keyFromClipboard = true;
+    d1_hosted::wipe(text);
+}
+
 // The tester key (hosted servers): a masked entry box with Paste while there is no key (or Change key was pressed), else the saved key with
 // all but its last four characters hidden and Change key. Under the entry box one line says where the key comes from. What is wrong with a
 // pasted text is said at once, in the status line, without any request. Returns the y under it.
@@ -1200,6 +1233,15 @@ float keyBlock(ImDrawList* dl, float x, float y, float width) {
     drawText(dl, fonts.inter600, ds::caption, ImVec2(x, y), colour::secondary, "Tester key");
     y += S(22);
     const float btnW = S(128), gap = S(12), h = S(ds::medium);
+    const bool windowActive = GetActiveWindow() != nullptr;
+    if (w.keyEditing && !w.keySaved) {
+        if (!w.keyBoxSeen || (windowActive && !w.windowActive) || (w.wasBusy && !w.busy)) clipboardKey();
+        w.keyBoxSeen = true;
+    } else {
+        w.keyBoxSeen = false;
+    }
+    w.windowActive = windowActive;
+    w.wasBusy = w.busy;
     if (w.keyEditing) {
         bool committed = false;
         textField("##key", ImVec2(x, y), width - btnW - gap, w.keyBox, sizeof w.keyBox, !w.busy, false, "Paste your tester key", ImGuiInputTextFlags_Password,
@@ -1225,7 +1267,8 @@ float keyBlock(ImDrawList* dl, float x, float y, float width) {
             wipeKeyBox();
         }
         const float ry2 = ry + rowH + S(2), cy2 = ry2 + S(12);
-        if (link("##uselocal", x, cy2, "Play on this PC instead (no key needed)", !w.busy)) w.pendingAct = 6;
+        if (d1_hosted::underWine()) drawTextMid(dl, fonts.inter400, ds::caption, x, cy2, colour::muted, d1l::kThisPcNeedsWindows);
+        else if (link("##uselocal", x, cy2, "Play on this PC instead (no key needed)", !w.busy)) w.pendingAct = 6;
         return ry2 + S(24);
     }
     char shown[128];
@@ -1233,10 +1276,17 @@ float keyBlock(ImDrawList* dl, float x, float y, float width) {
     textField("##keysaved", ImVec2(x, y), width - btnW - gap, shown, sizeof shown, true, true);
     if (button("##keychange", ImVec2(x + width - btnW, y), ImVec2(btnW, h), "Change key", ButtonKind::Outline, !w.busy).pressed) {
         w.keyEditing = true;
+        w.keyFromClipboard = false;
         wipeKeyBox();
     }
-    const float ry2 = y + h + S(6), cy2 = ry2 + S(12);
-    if (link("##uselocal_saved", x, cy2, "Play on this PC instead (no key needed)", !w.busy)) w.pendingAct = 6;
+    float ry2 = y + h + S(6);
+    if (w.keyFromClipboard) {
+        drawTextMid(dl, fonts.inter400, ds::caption, x, ry2 + S(10), colour::muted, "Key pasted from your clipboard");
+        ry2 += S(22);
+    }
+    const float cy2 = ry2 + S(12);
+    if (d1_hosted::underWine()) drawTextMid(dl, fonts.inter400, ds::caption, x, cy2, colour::muted, d1l::kThisPcNeedsWindows);
+    else if (link("##uselocal_saved", x, cy2, "Play on this PC instead (no key needed)", !w.busy)) w.pendingAct = 6;
     return ry2 + S(24);
 }
 

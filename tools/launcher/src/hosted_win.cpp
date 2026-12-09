@@ -328,6 +328,11 @@ std::wstring childEnvironment(const std::string& relayUrl, const std::string& pl
     return d1l::childEnvironmentBlock(current, d1l::kRelayUrlEnv, widen(relayUrl));
 }
 
+bool underWine() {
+    static const bool wine = GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr;
+    return wine;
+}
+
 void openDiscordInvite() { ShellExecuteW(nullptr, L"open", L"https://d1reimagined.com/discord", nullptr, nullptr, SW_SHOWNORMAL); }
 
 }  // namespace d1_hosted

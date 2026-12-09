@@ -23,6 +23,10 @@ namespace d1l {
 enum class Servers { Local, Hosted };
 constexpr const char* kKnobServers = "D1_SERVERS";
 Servers serversFor(std::string_view knobValue, bool testerMode);
+// Under Wine or Proton (Linux) This PC's servers cannot run: they need Windows. `wine` is the launcher's detection (hosted_win.cpp,
+// d1_hosted::underWine(); a test passes it in). "" when This PC can be chosen, else the one line that says why.
+constexpr const char* kThisPcNeedsWindows = "This PC needs Windows. On Linux, play on Our servers.";
+const char* thisPcBlockedReason(bool wine);
 const char* serversKnobValue(Servers s);  // "local" / "hosted"
 // Updates or adds D1_SERVERS in `envText` (preserving other launcher.env entries).
 std::string setServersKnob(std::string_view envText, Servers mode);
@@ -47,6 +51,12 @@ std::string maskKey(std::string_view key);
 // tester-key.txt: the key and one line end, UTF-8 without a byte order mark. Reading it back: the first line, the same rules as a paste.
 std::string keyFileText(std::string_view key);
 KeyParse parseKeyFile(std::string_view bytes);
+// "Should this clipboard text be taken as the tester key now?" for the key step of Setup (and Settings' Change key, which opens it). True
+// only when the key box is showing, no key is saved yet, the clipboard has changed since the launcher last examined it (`sequence`,
+// Windows' GetClipboardSequenceNumber, differs from `lastExamined`; 0 means the clipboard could not be asked and is never taken) and the text
+// passes parseTesterKey, the check a Paste uses. The caller records `sequence` as examined whenever the box was showing with no key saved
+// (taken or not), so a refused text is not looked at again until the clipboard changes. Nothing here keeps or logs the text.
+bool shouldTakeClipboardKey(bool keyBoxShowing, bool keySaved, unsigned long sequence, unsigned long lastExamined, std::string_view text);
 
 // --- the relay address request ----------------------------------------------------------------------------------------------
 constexpr const char* kRelayEndpoint = "https://d1reimagined.com/api/tester/relay";

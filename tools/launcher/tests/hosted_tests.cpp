@@ -445,6 +445,23 @@ int main() {
         EXPECT(hostile == sessionEndedText(SessionEnd::Other) && !has(hostile, "SECRET-REASON-TEXT"));
     }
 
+    // --- This PC under Wine: off, with the one line.
+    EXPECT(std::string(thisPcBlockedReason(false)).empty());
+    EXPECT(std::string(thisPcBlockedReason(true)) == "This PC needs Windows. On Linux, play on Our servers.");
+
+    // --- the clipboard key: taken once per clipboard content, only while the box is open and no key is saved.
+    {
+        EXPECT(shouldTakeClipboardKey(true, false, 7, 0, kKey));
+        EXPECT(shouldTakeClipboardKey(true, false, 7, 6, "  `" + kKey + "`" "\n"));  // as a Paste would accept it
+        EXPECT(!shouldTakeClipboardKey(true, false, 7, 7, kKey));                  // the same clipboard was already examined
+        EXPECT(!shouldTakeClipboardKey(true, false, 0, 0, kKey));                  // the clipboard could not be asked
+        EXPECT(!shouldTakeClipboardKey(true, false, 8, 7, "not a key"));
+        EXPECT(!shouldTakeClipboardKey(true, false, 8, 7, ""));
+        EXPECT(!shouldTakeClipboardKey(true, false, 8, 7, kKey.substr(0, 20)));
+        EXPECT(!shouldTakeClipboardKey(true, true, 8, 7, kKey));                   // a key is already saved
+        EXPECT(!shouldTakeClipboardKey(false, false, 8, 7, kKey));                 // the key box is not showing
+    }
+
     if (failures) {
         std::fprintf(stderr, "%d failure(s)\n", failures);
         return 1;
