@@ -120,7 +120,8 @@ Radix UI, `clsx`, `tailwind-merge` and the other UI dependencies are MIT except 
 build/test tools only. `tools/launcher/DESIGN-WEBVIEW2-UI.md` lists the dependency roles and licences.
 
 - [shadcn/ui](https://ui.shadcn.com/) (MIT, copyright 2023 shadcn): the component templates copied or
-  adapted under `tools/launcher/ui/src/components/ui/`; their MIT notice is in `LICENSE` beside them.
+  adapted under `tools/launcher/ui/src/components/ui/`; their MIT notice is in `LICENSE` beside them, and
+  each of those files is marked `SPDX-License-Identifier: MIT`.
 - [Radix UI Progress](https://www.radix-ui.com/primitives/docs/components/progress) 1.1.7 (MIT,
   copyright 2022 WorkOS): the progress primitive used by the Update screen.
 

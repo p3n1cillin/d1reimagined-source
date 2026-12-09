@@ -1,5 +1,6 @@
-// SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
-// SPDX-License-Identifier: GPL-2.0-or-later
+// SPDX-FileCopyrightText: Copyright 2023 shadcn
+// SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors (changes)
+// SPDX-License-Identifier: MIT
 import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { cn } from "@/lib/utils";
