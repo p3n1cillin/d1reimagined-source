@@ -21,7 +21,13 @@ param(
     # Also build and run the unit tests (ctest).
     [switch]$Test,
     # The release version to stamp into Destiny.exe (for example 0.1.8). Empty keeps CMake's project version.
-    [ValidatePattern('^([0-9]+(\.[0-9]+){1,3}([-+][0-9A-Za-z.-]+)?)?$')][string]$Version = ''
+    [ValidatePattern('^([0-9]+(\.[0-9]+){1,3}([-+][0-9A-Za-z.-]+)?)?$')][string]$Version = '',
+    # Build the opt-in WebView2 Update screen, with the existing ImGui UI kept as a fallback.
+    [switch]$WebViewUi,
+    # Prebuilt UI assets for split CI jobs. Empty builds tools/launcher/ui with npm ci.
+    [string]$UiDist = '',
+    # An existing Microsoft.Web.WebView2 package. Empty downloads the pinned SDK into .generated.
+    [string]$WebView2Sdk = $env:D1L_WEBVIEW2_SDK
 )
 $ErrorActionPreference = 'Stop'
 (Get-Process -Id $PID).PriorityClass = 'BelowNormal'   # children inherit it
@@ -46,8 +52,40 @@ foreach ($tool in 'cmake', 'ninja') {
     if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) { throw "$tool was not found (install CMake and Ninja, or the Visual Studio CMake component)." }
 }
 
+if ($WebViewUi) {
+    if (-not $UiDist) {
+        $npm = Get-Command npm -ErrorAction SilentlyContinue
+        if (-not $npm) { throw 'npm was not found: install Node.js or pass -UiDist with prebuilt UI assets.' }
+        $ui = Join-Path $root 'ui'
+        Push-Location $ui
+        try {
+            & npm ci --no-audit --no-fund
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & npm run typecheck
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & npm test
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            & npm run build
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+        } finally { Pop-Location }
+        $UiDist = Join-Path $ui 'dist'
+    }
+    if (-not $WebView2Sdk) {
+        $sdkVersion = '1.0.3537.50'
+        $generated = Join-Path $root '.generated'
+        $WebView2Sdk = Join-Path $generated "Microsoft.Web.WebView2.$sdkVersion"
+        if (-not (Test-Path -LiteralPath (Join-Path $WebView2Sdk 'build\native\x64\WebView2LoaderStatic.lib'))) {
+            New-Item -ItemType Directory -Force -Path $generated | Out-Null
+            $archive = Join-Path $generated "webview2-$sdkVersion.zip"
+            Invoke-WebRequest -Uri "https://api.nuget.org/v3-flatcontainer/microsoft.web.webview2/$sdkVersion/microsoft.web.webview2.$sdkVersion.nupkg" -OutFile $archive
+            Expand-Archive -LiteralPath $archive -DestinationPath $WebView2Sdk -Force
+            Remove-Item -LiteralPath $archive -Force
+        }
+    }
+}
+
 $build = Join-Path $root "build\$Config"
-& cmake -S $root -B $build -G Ninja "-DCMAKE_BUILD_TYPE=$Config" "-DD1L_BUILD_TESTS=$(if ($Test) { 'ON' } else { 'OFF' })" "-DD1L_RELEASE_VERSION=$Version"
+& cmake -S $root -B $build -G Ninja "-DCMAKE_BUILD_TYPE=$Config" "-DD1L_BUILD_TESTS=$(if ($Test) { 'ON' } else { 'OFF' })" "-DD1L_RELEASE_VERSION=$Version" "-DD1L_WEBVIEW_UI=$(if ($WebViewUi) { 'ON' } else { 'OFF' })" "-DD1L_UI_DIST=$UiDist" "-DD1L_WEBVIEW2_SDK=$WebView2Sdk"
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 & cmake --build $build
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

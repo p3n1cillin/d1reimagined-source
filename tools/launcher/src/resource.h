@@ -9,4 +9,7 @@
 #define IDR_FONT_INTER_600 203
 #define IDR_FONT_SPACE_GROTESK_BOLD 204
 #define IDR_MARK_PNG 205  // branding/mark-512.png, the logo drawn by drawMark
+#define IDR_UI_INDEX_HTML 206
+#define IDR_UI_APP_JS 207
+#define IDR_UI_APP_CSS 208
 #define IDI_APP 1  // the exe, taskbar and window icon (branding/logo.ico)

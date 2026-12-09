@@ -200,6 +200,18 @@ CMake variable `D1L_RELEASE_VERSION`, default CMake's placeholder project versio
 `tools/release/New-TesterRelease.ps1` refuses a `-LauncherExe` whose text differs from its `-Version`. The updater reads the installed
 version from `RELEASE.txt`, not from the exe, and is unchanged.
 
+The opt-in WebView2 Update screen is milestone 1 of [DESIGN-WEBVIEW2-UI.md](DESIGN-WEBVIEW2-UI.md):
+
+```powershell
+pwsh tools/launcher/build.ps1 -Test -WebViewUi
+```
+
+That command requires Node.js on `PATH`. It runs `npm ci`, the TypeScript check and Vitest tests in `ui/`, embeds the
+production HTML/JS/CSS as resources, and downloads the pinned Microsoft.Web.WebView2 SDK into the ignored
+`.generated/` directory. `-UiDist <folder>` uses prebuilt assets instead; `D1L_WEBVIEW2_SDK` or `-WebView2Sdk`
+selects an existing SDK package. The default build remains the existing ImGui UI. In the WebView2 build only the
+mandatory Update screen changes; all other screens and the Update screen fallback remain ImGui.
+
 `Destiny.exe` finds the repository by looking up from its own folder for `tools/launcher/Start-D1Session.ps1`,
 so keep it inside the checkout (or set `D1_REPO` to it). A shortcut works from anywhere.
 

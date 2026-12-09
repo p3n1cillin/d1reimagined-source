@@ -1,0 +1,7 @@
+// SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
+// SPDX-License-Identifier: GPL-2.0-or-later
+#include "resource.h"
+
+IDR_UI_INDEX_HTML RCDATA "@D1L_UI_INDEX@"
+IDR_UI_APP_JS RCDATA "@D1L_UI_APP_JS@"
+IDR_UI_APP_CSS RCDATA "@D1L_UI_APP_CSS@"

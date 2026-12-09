@@ -183,6 +183,24 @@ jobs:
           D1_TIGER_DIR: ${{ runner.temp }}/tiger
         run: node --test
 
+  launcher-ui:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: tools/launcher/ui/package-lock.json
+      - name: Check and build the React launcher UI
+        working-directory: tools/launcher/ui
+        run: |
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm test
+          npm run build
+
   # No game files, firmware, keys or large binaries. After reviewing an exception, a maintainer labels
   # the PR "inputs-reviewed" and re-runs this job.
   inputs:
