@@ -14,8 +14,19 @@ python tools/item_manager/item_manager.py --check    # prints what it found and 
 
 Every change goes through the responder's store command file (`D1_STORE_CONTROL`) or its profile
 push file (`D1_PROFILE_PUSH_FILE`), the same paths the game's own actions take, so the game sees each
-change on its next profile update. With either variable unset, the actions that need it refuse with a
-message saying so; the page still opens and shows the item list.
+change on its next profile update. With This PC servers you set nothing: the tool finds the newest
+run folder (the one holding `server.env`, up to two levels under the staging folder, such as
+`full-game/<stamp>-play-<stamp>`) and reads the control file, push file, oracle and ELF from it.
+Variables you set yourself win over what it finds. If no run is found the actions that need them
+refuse with a message saying so; the page still opens and shows the item list.
+
+`--check` prints the staging folder searched, the run folder found, the control and push files, the
+oracle, and the ELF with its status (ELF, SELF or missing), then the item count.
+
+The oracle needs the plain ELF, not the dump's `eboot.bin` (an encrypted SELF). The tool uses
+`D1_EBOOT`, then the run's `D1_EBOOT`, then the ELF Setup prepared, and only last `<D1_GAME>/eboot.bin`.
+If it ends up with the encrypted file it says so: run Setup's Prepare game data (or press Play once
+on This PC).
 
 Set XP, subclass XP and currency use the store commands `set-xp`, `subclass-xp` and
 `account-stack` (added to `d1-responder`'s player store in the companion pull request). Without
@@ -71,11 +82,11 @@ them those three buttons get "unknown command" from the responder; everything el
 | `D1_ITEM_MANAGER_PORT` | `8777` | Port for the page. |
 | `D1_ITEM_MANAGER_DATA` | `%LOCALAPPDATA%/d1reimagined/item-manager` | Saved copies, backups, icons, manifest. |
 | `D1_STORE_DIR` | `%LOCALAPPDATA%/d1reimagined/player-store` | The responder's player store (same variable as the responder). |
-| `D1_STORE_CONTROL` | unset | The responder's store command file. Unset: give, equip, remove, XP and currency refuse. |
-| `D1_PROFILE_PUSH_FILE` | unset | The responder's profile push file. |
-| `D1_ORACLE` | `d1paths` server bin, else `target/release` | `d1-oracle` executable. |
-| `D1_EBOOT` | `<D1_GAME>/eboot.bin` | The game executable the oracle reads. |
-| `D1_PKGDIR` | the packages folder next to the eboot | The game's packages. |
+| `D1_STORE_CONTROL` | the newest run's | The responder's store command file. None found: give, equip, remove, XP and currency refuse. |
+| `D1_PROFILE_PUSH_FILE` | the newest run's | The responder's profile push file. |
+| `D1_ORACLE` | the newest run's, else `d1paths` server bin, else `target/release` | `d1-oracle` executable. |
+| `D1_EBOOT` | the newest run's, else the prepared plain ELF | The plain ELF the oracle reads (not the encrypted `eboot.bin`). |
+| `D1_PKGDIR` | `<D1_GAME>/packages` | The game's packages. |
 | `D1_STAGING` | `d1paths` staging | Staging folder (audits). |
 | `D1_DIM_MANIFEST_DIR` | `<data>/manifest` | Folder holding DIM's `d1-manifest-base.json.gz` and `d1-manifest-strings-en.json.gz` for public item names and icons (optional). |
 

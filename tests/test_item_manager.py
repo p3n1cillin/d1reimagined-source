@@ -1,4 +1,5 @@
 import importlib.util
+import os
 from pathlib import Path
 import struct
 import tempfile
@@ -155,3 +156,112 @@ class ItemManagerTests(unittest.TestCase):
                 im._INITIAL_STORE_DIR = old_init_store
                 im.CONTROL = old_ctrl
                 im.PUSH = old_push
+
+
+class ReleaseLayoutTests(unittest.TestCase):
+    """The launcher's This PC layout: staging/full-game/<stamp>-play-<stamp>/server.env."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.im = load_item_manager()
+
+    def _tree(self, tmp):
+        import os
+        import time
+        staging = Path(tmp) / "staging"
+        old = staging / "full-game" / "20260101-000000-play-20260101-000000"
+        new = staging / "full-game" / "20260102-000000-play-20260102-000000"
+        for d in (old, new):
+            d.mkdir(parents=True)
+        elf = Path(tmp) / "plain.elf"
+        elf.write_bytes(b"\x7fELF" + b"\0" * 12)
+        (old / "server.env").write_text("D1_STORE_CONTROL=old_ctrl\nD1_PROFILE_PUSH_FILE=old_push\n", encoding="utf-8")
+        (new / "server.env").write_text(
+            f"D1_STORE_CONTROL={new}/store-control.txt\nD1_PROFILE_PUSH_FILE={new}/profile-push\n"
+            f"D1_ACCOUNT_PUSH_FILE={new}/account-push\nD1_EBOOT={elf}\nD1_ORACLE={tmp}/oracle\n",
+            encoding="utf-8")
+        now = time.time()
+        os.utime(old / "server.env", (now - 100, now - 100))
+        os.utime(new / "server.env", (now, now))
+        (staging / "play-logonly").mkdir()  # a log-only folder without server.env is ignored
+        return staging, old, new, elf
+
+    def test_newest_run_two_levels_down_is_found(self):
+        im = self.im
+        with tempfile.TemporaryDirectory() as tmp:
+            staging, old, new, elf = self._tree(tmp)
+            found = im._discover_run_files(str(staging))
+            self.assertEqual(found["RUN_DIR"], str(new))
+            self.assertEqual(found["D1_STORE_CONTROL"], f"{new}/store-control.txt")
+            self.assertEqual(found["D1_PROFILE_PUSH_FILE"], f"{new}/profile-push")
+            self.assertEqual(found["D1_ACCOUNT_PUSH_FILE"], f"{new}/account-push")
+            self.assertEqual(found["D1_EBOOT"], str(elf))
+
+    def test_env_vars_override_discovered_values(self):
+        import os
+        from unittest import mock
+        im = self.im
+        with tempfile.TemporaryDirectory() as tmp:
+            staging, old, new, elf = self._tree(tmp)
+            old_vals = (im.STAGING, im.CONTROL, im.PUSH, im._INITIAL_CONTROL, im._INITIAL_PUSH)
+            try:
+                im.STAGING = str(staging)
+                im.CONTROL = im._INITIAL_CONTROL = ""
+                im.PUSH = im._INITIAL_PUSH = ""
+                with mock.patch.dict(os.environ, {}, clear=False):
+                    os.environ.pop("D1_STORE_CONTROL", None)
+                    os.environ.pop("D1_PROFILE_PUSH_FILE", None)
+                    self.assertEqual(im._control_path(), f"{new}/store-control.txt")
+                    self.assertEqual(im._push_path(), f"{new}/profile-push")
+                with mock.patch.dict(os.environ, {"D1_STORE_CONTROL": "mine_ctrl", "D1_PROFILE_PUSH_FILE": "mine_push"}):
+                    im.CONTROL, im.PUSH = "mine_ctrl", "mine_push"
+                    self.assertEqual(im._control_path(), "mine_ctrl")
+                    self.assertEqual(im._push_path(), "mine_push")
+            finally:
+                im.STAGING, im.CONTROL, im.PUSH, im._INITIAL_CONTROL, im._INITIAL_PUSH = old_vals
+
+    def test_self_magic_is_detected_with_plain_message(self):
+        im = self.im
+        with tempfile.TemporaryDirectory() as tmp:
+            selfie = Path(tmp) / "eboot.bin"
+            selfie.write_bytes(bytes([0x4F, 0x15, 0x3D, 0x1D]) + b"\0" * 8)
+            elf = Path(tmp) / "plain.elf"
+            elf.write_bytes(b"\x7fELF")
+            self.assertTrue(im.is_self(str(selfie)))
+            self.assertFalse(im.is_self(str(elf)))
+            self.assertFalse(im.is_self(str(Path(tmp) / "missing")))
+            self.assertIn("encrypted dump file", im.SELF_MESSAGE)
+            self.assertIn("Prepare game data", im.SELF_MESSAGE)
+            import os
+            from unittest import mock
+            with mock.patch.dict(os.environ, {"D1_EBOOT": str(selfie)}):
+                with self.assertRaises(im.Refused) as ctx:
+                    im._plain_eboot()
+                self.assertIn("encrypted dump file", str(ctx.exception))
+            with mock.patch.dict(os.environ, {"D1_EBOOT": str(elf)}):
+                self.assertEqual(im._plain_eboot(), str(elf))
+
+    def test_elf_resolution_order(self):
+        import os
+        from unittest import mock
+        im = self.im
+        with tempfile.TemporaryDirectory() as tmp:
+            envelf, runelf, pathelf = (Path(tmp) / n for n in ("env.elf", "run.elf", "paths.elf"))
+            for f in (envelf, runelf, pathelf):
+                f.write_bytes(b"\x7fELF")
+            game = Path(tmp) / "game"
+            game.mkdir()
+            (game / "eboot.bin").write_bytes(bytes([0x4F, 0x15, 0x3D, 0x1D]))
+            run = {"D1_EBOOT": str(runelf)}
+
+            def choose(env, loc, run_):
+                with mock.patch.dict(os.environ, env), \
+                        mock.patch.object(im, "_location", lambda n, d="": loc.get(n, d)):
+                    os.environ.pop("D1_EBOOT", None) if "D1_EBOOT" not in env else None
+                    return im._eboot_choice(run_)
+            loc = {"eboot": str(pathelf), "game": str(game)}
+            self.assertEqual(choose({"D1_EBOOT": str(envelf)}, loc, run)[0], str(envelf))
+            self.assertEqual(choose({}, loc, run)[0], str(runelf))
+            self.assertEqual(choose({}, loc, {})[0], str(pathelf))
+            self.assertEqual(choose({}, {"game": str(game), "eboot": str(Path(tmp) / "none")}, {})[0],
+                             str(game / "eboot.bin"))
