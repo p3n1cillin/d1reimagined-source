@@ -429,6 +429,22 @@ function Get-D1ListenerScope([int[]]$ProcessIds, [string]$LabAddress, $Listen = 
         Outside = @($Listen + $udp | Where-Object { $_.LocalAddress -notin @('127.0.0.1', $LabAddress) })
     }
 }
+# Wine or Proton on Linux: its registry has a Software\Wine key, which Windows never has.
+function Test-D1Wine { (Test-Path -LiteralPath 'HKCU:\Software\Wine') -or (Test-Path -LiteralPath 'HKLM:\Software\Wine') }
+# The relay could not bind a port with "access denied" (10013). Under Wine or Proton, Linux lets an ordinary program use a port below
+# 1024 only when the system allows it. On Windows another program or a port reservation holds the port. The reason says which, and
+# what to do.
+function Get-D1BindHint([string]$Reason, [bool]$Wine) {
+    if ($Reason -notmatch '^d1-relay: cannot bind \S+:(\d+): .*(10013|denied)') { return $Reason }
+    $port = [int]$Matches[1]
+    if ($Wine) {
+        if ($port -ge 1024) { return $Reason }
+        return "$Reason. On Linux (Wine or Proton) a program may use ports below 1024 only when the system allows it: run " +
+            "'sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80' and play again (it lasts until a restart)"
+    }
+    return "$Reason. Another program or a Windows port reservation holds port $port (for port 80 often the Windows HTTP " +
+        "service: 'netsh http show servicestate' lists it)"
+}
 function Start-D1Relay([string]$Exe, [string]$Url, [string]$KeyFile, [string]$InstallId, [string]$Release, [string]$Session, [string]$RunDir, [int]$TimeoutSeconds = 60, [string]$LabAddr = '') {
     function Format-RelayArg([string]$v) { ConvertTo-D1ProcessArg $v }   # one quoting rule (D1Paths.ps1)
     # The address $Url is on this command line and nowhere else. $LabAddr (the contained network's host side) is given only when the emulator has one.
@@ -466,6 +482,7 @@ function Start-D1Relay([string]$Exe, [string]$Url, [string]$KeyFile, [string]$In
         if ((Get-Date) -gt $deadline) { $reason = "d1-relay was not ready after $TimeoutSeconds s"; break }
         Start-Sleep -Milliseconds 200
     } while ($true)
+    $reason = Get-D1BindHint $reason (Test-D1Wine)
     Stop-Relay
     # The same record a local stop leaves (Stop-WinServers): what was stopped, and how.
     "stopped $([DateTime]::UtcNow.ToString('o')): $($p.Id) alive=$(@(if (-not $p.HasExited) { $p.Id }) -join ' ') how=stopped by its pid after: $reason" |
