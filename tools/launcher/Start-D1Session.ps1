@@ -149,9 +149,10 @@ if ($Settings -and (Test-Path -LiteralPath $Settings -PathType Leaf)) {
         if ($key.StartsWith('D1_LAUNCHER_')) { $own[$key] = $value } else { $knobs[$key] = $value }
     }
 }
-# The lab's own default: the D1 Video controls are off (they apply a saved frame rate that moves it;
-# lab-base.env). The Settings window turns them on (D1_VIDEO=1) when a render size is chosen.
-if (-not $knobs.Contains('D1_VIDEO')) { $knobs['D1_VIDEO'] = '0' }
+# Launcher sessions always have the D1 Video controls (the F10 panel), at 1920x1080 too, whatever launcher.env says: older Settings
+# saves wrote D1_VIDEO=0 at that size. The lab profiles (lab-base.env) keep them off; this script's sessions are the launcher's.
+# The emulator takes D1_FPS over a frame rate saved in config.json, and the launcher writes the render size for the session.
+$knobs['D1_VIDEO'] = '1'
 # Discord rich presence ("Destiny 1 Reimagined", with the session as its state line): on unless the settings say
 # D1_DISCORD=0; a D1_DISCORD_STATE or D1_DISCORD_APP_ID there wins. An emulator build without these knobs ignores them.
 if (-not $knobs.Contains('D1_DISCORD')) { $knobs['D1_DISCORD'] = '1' }
