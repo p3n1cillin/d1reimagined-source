@@ -83,7 +83,10 @@ int main() {
     {
         AccountAnswer a = parseAccountAnswer(404, "{\"error\":\"no_account\"}", "", false);
         EXPECT(a.result == AccountResult::NoAccount && a.status == 404);
-        EXPECT(parseAccountAnswer(404, "", "", false).result == AccountResult::NoAccount);
+        EXPECT(parseAccountAnswer(404, "{\"error\":\"not_found\"}", "", false).result == AccountResult::Unknown);
+        EXPECT(parseAccountAnswer(404, "", "", false).result == AccountResult::Unknown);
+        EXPECT(parseAccountAnswer(404, "garbage <html>", "", false).result == AccountResult::Unknown);
+        EXPECT(parseAccountAnswer(404, "{\"error\":7}", "", false).result == AccountResult::Unknown);
         a = parseAccountAnswer(401, "{\"error\":\"key_invalid\"}", "", false);
         EXPECT(a.result == AccountResult::KeyRefused);
         EXPECT(parseAccountAnswer(403, "", "", false).result == AccountResult::KeyRefused);

@@ -163,6 +163,8 @@ Servers serversFor(std::string_view knobValue, bool testerMode) {
     return testerMode ? Servers::Hosted : Servers::Local;
 }
 
+const char* thisPcBlockedReason(bool wine) { return wine ? kThisPcNeedsWindows : ""; }
+
 const char* serversKnobValue(Servers s) { return s == Servers::Hosted ? "hosted" : "local"; }
 
 std::string setServersKnob(std::string_view envText, Servers mode) {
@@ -249,6 +251,11 @@ KeyParse parseKeyFile(std::string_view bytes) {
     if (startsWith(bytes, "\xEF\xBB\xBF")) bytes.remove_prefix(3);
     const size_t end = bytes.find_first_of("\r\n");
     return parseTesterKey(bytes.substr(0, end));
+}
+
+bool shouldTakeClipboardKey(bool keyBoxShowing, bool keySaved, unsigned long sequence, unsigned long lastExamined, std::string_view text) {
+    if (!keyBoxShowing || keySaved || sequence == 0 || sequence == lastExamined) return false;
+    return parseTesterKey(text).ok;
 }
 
 // --- the answer ------------------------------------------------------------------------------------------------------------

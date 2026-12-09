@@ -45,8 +45,8 @@ struct AccountAnswer {
     std::string message;        // Rejected: the server's "message", cleaned (a fixed sentence when the answer had none)
     int retryAfterMinutes = 0;  // 429, as in RelayAnswer
 };
-// 200 needs {"name": <valid>, "account": <valid id>, "start": "fresh"|"geared"|null} (else Unknown); 404 on a GET is NoAccount (the same
-// 404 on a PUT is Unknown); 401 and 403 KeyRefused; 400 and 409 on a PUT Rejected (on a GET Unknown); 429 TooMany; 503 Paused; anything
+// 200 needs {"name": <valid>, "account": <valid id>, "start": "fresh"|"geared"|null} (else Unknown); 404 on a GET is NoAccount only when the body is
+// {"error":"no_account"} (any other 404, and a 404 on a PUT, is Unknown: a website without accounts answers not_found); 401 and 403 KeyRefused; 400 and 409 on a PUT Rejected (on a GET Unknown); 429 TooMany; 503 Paused; anything
 // else Unknown. The body is read up to kRelayBodyMax bytes, `retryAfter` is the Retry-After header, as for parseRelayAnswer.
 AccountAnswer parseAccountAnswer(int status, std::string_view body, std::string_view retryAfter, bool isPut);
 

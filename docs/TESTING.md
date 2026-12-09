@@ -52,14 +52,15 @@ This PC" below.)
 2. Run `Destiny.exe`. The home screen shows **Play** when your game and your key are already fine. The first time, the Setup
    window opens by itself ("Let's get your game ready") and shows three steps: **Find your game**, **Your tester key** and
    **Check everything**.
-3. **Find your game.** Press **Set up everything**: Destiny looks for your dump (see "Finding your dump" below). One
+3. **Find your game.** Destiny looks for your dump by itself the first time (press **Set up everything** to look again; see "Finding your dump" below). One
    supported dump is filled in for you. If several are found, pick one from **Games found** (**Use this**). If it finds none,
    press **Browse...** and choose the dump folder yourself.
 4. **Your tester key.** In Discord, type `/tester-key` in our server and copy the key it gives you. In Setup, press **Paste**
-   (or click the box and press Ctrl+V). Spaces, quotes and capital letters do not matter. A text that is not a key is refused at
+   (or click the box and press Ctrl+V). If the key is still on your clipboard when you come back to the launcher, Destiny takes it by itself and says so; a clipboard that is not a key is left alone. Spaces, quotes and capital letters do not matter. A text that is not a key is refused at
    once, and nothing is sent. The key is kept on this PC, for your Windows user only, and shown with all but its last four
    characters hidden; **Change key** replaces it (also in **Settings**, on the **Servers** tab). Never post your key.
    *(If you prefer to run local servers offline on your own PC without a tester key, click **Play on this PC instead (no key needed)** right under the key box.)*
+   Under Wine or Proton on Linux, **This PC** is switched off with a one-line reason (it needs Windows): play on **Our servers**.
 5. **Check everything.** Setup lists the checks it ran (the list can differ between releases; each row says what it found), and
    the count includes your key. When all pass, Setup shows "Everything is ready. Taking you to Play..." and opens the home
    screen with **Play** selected.

@@ -87,7 +87,11 @@ AccountAnswer parseAccountAnswer(int status, std::string_view body, std::string_
         return a;
     }
     case 404:
-        a.result = isPut ? AccountResult::Unknown : AccountResult::NoAccount;
+        // Only the server's own "no_account" opens Guardian creation; a website without accounts answers {"error":"not_found"}.
+        a.result = AccountResult::Unknown;
+        if (!isPut && parsed) {
+            if (const Json* e = json.find("error"); e && e->isString() && e->asString() == "no_account") a.result = AccountResult::NoAccount;
+        }
         return a;
     case 401:
     case 403: a.result = AccountResult::KeyRefused; return a;
