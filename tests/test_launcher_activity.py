@@ -52,7 +52,7 @@ class ActivitiesFile(unittest.TestCase):
 
     def test_rows_are_valid_and_unique(self):
         table = rows()[1:]
-        self.assertEqual(len(table), 28)
+        self.assertEqual(len(table), 28)   # 28 is the current table's row count: change it with the table
         seen = set()
         for index, kind, name, identifier, unlock, lab in table:
             self.assertTrue(index.isdigit() and 1 <= int(index) <= 65535, index)
@@ -172,6 +172,10 @@ class LauncherSource(unittest.TestCase):
         self.assertIn('"Missions & strikes"', home)
         self.assertIn('"Our servers only"', home)
         self.assertIn('HomeKind::PickActivity', home)
+        picker = (LAUNCHER / 'src' / 'activity_picker.cpp').read_text(encoding='utf-8')
+        self.assertIn('if ((play || enter) && canPlay)', picker)   # Enter and a double-click are gated like the Play button
+        self.assertNotIn('_wtoi', main)                              # --activity is parsed by parseActivityIndex (digits only)
+        self.assertIn('d1l::parseActivityIndex(', main)
         sess = (LAUNCHER / 'src' / 'session.cpp').read_text(encoding='utf-8')
         self.assertIn('"-Activity"', sess)
 

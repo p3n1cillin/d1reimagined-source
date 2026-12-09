@@ -2,11 +2,13 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
 # The story missions, strikes and raids the launcher's "Missions & strikes" tile offers on our servers.
+# Where the rows come from: index and identifier are from the committed ps4/fixtures/56578/scripts/activities.txt; unlock is the
+# D1_UNLOCK_FLAGS the server needs for that content (435 = The Taken King era, 128 = Vault of Glass); lab is how the lab played the row.
 # index       the activity's 56578 index (Start-D1Session.ps1 -Activity; the relay client's --activity)
 # kind        story, strike or raid
 # identifier  the game's own name for it
 # unlock      the Taken King flags the hosted set must seed, comma-separated, or - (for the operator; the launcher does not send it)
-# lab         how the lab played it: whole-assisted = to the end, with a helper that does the fights
+# lab         whole-assisted = played to the end with the lab-only fight helper
 index	kind	name	identifier	unlock	lab
 168	story	The Dark Within	act_cosmo_m1_dome_a	-	whole-assisted
 170	story	The Warmind	act_cosmo_m2_dome_c	-	whole-assisted

@@ -30,6 +30,13 @@ std::vector<Activity> parseActivities(std::string_view text, std::vector<std::st
 // The entry with this index, or null.
 const Activity* findActivity(const std::vector<Activity>& list, int index);
 
+// An activity index as typed on the command line (--activity): digits only, 1-65535. "168abc", "-1", "0", "" and " 5" are refused.
+bool parseActivityIndex(std::string_view text, int& out);
+
+// Whether the picker's Play (button, Enter and double-click alike) may start the selected row: it must be in the list. An empty list or an
+// index that is not listed starts nothing (a start with no activity would be plain Mission 1).
+bool canPlayActivity(const std::vector<Activity>& list, int selected);
+
 // The picker's groups, in the file's order within each: kind is "story", "strike" or "raid".
 std::vector<const Activity*> activitiesOfKind(const std::vector<Activity>& list, std::string_view kind);
 const char* kindHeading(std::string_view kind);  // "Story", "Strikes", "Raids"

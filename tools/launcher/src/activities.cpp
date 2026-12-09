@@ -74,6 +74,20 @@ const Activity* findActivity(const std::vector<Activity>& list, int index) {
     return nullptr;
 }
 
+bool parseActivityIndex(std::string_view text, int& out) {
+    if (text.empty() || text.size() > 5) return false;
+    int n = 0;
+    for (const char c : text) {
+        if (c < '0' || c > '9') return false;
+        n = n * 10 + (c - '0');
+    }
+    if (n < 1 || n > 65535) return false;
+    out = n;
+    return true;
+}
+
+bool canPlayActivity(const std::vector<Activity>& list, int selected) { return findActivity(list, selected) != nullptr; }
+
 std::vector<const Activity*> activitiesOfKind(const std::vector<Activity>& list, std::string_view kind) {
     std::vector<const Activity*> out;
     for (const Activity& a : list) {
