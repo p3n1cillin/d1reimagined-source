@@ -60,6 +60,7 @@ This PC" below.)
    once, and nothing is sent. The key is kept on this PC, for your Windows user only, and shown with all but its last four
    characters hidden; **Change key** replaces it (also in **Settings**, on the **Servers** tab). Never post your key.
    *(If you prefer to run local servers offline on your own PC without a tester key, click **Play on this PC instead (no key needed)** right under the key box.)*
+   Under Wine or Proton on Linux, **This PC** is switched off with a one-line reason (it needs Windows): play on **Our servers**.
 5. **Check everything.** Setup lists the checks it ran (the list can differ between releases; each row says what it found), and
    the count includes your key. When all pass, Setup shows "Everything is ready. Taking you to Play..." and opens the home
    screen with **Play** selected.

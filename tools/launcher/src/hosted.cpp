@@ -163,6 +163,8 @@ Servers serversFor(std::string_view knobValue, bool testerMode) {
     return testerMode ? Servers::Hosted : Servers::Local;
 }
 
+const char* thisPcBlockedReason(bool wine) { return wine ? kThisPcNeedsWindows : ""; }
+
 const char* serversKnobValue(Servers s) { return s == Servers::Hosted ? "hosted" : "local"; }
 
 std::string setServersKnob(std::string_view envText, Servers mode) {

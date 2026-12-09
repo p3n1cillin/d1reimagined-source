@@ -1107,7 +1107,8 @@ bool afterFrame(HWND parent) {
             if (dirExists(data)) d1_report::openFolder(data);
             else d1ui::modalShow("The data folder does not exist yet", "Press Check again, or Set up everything, and it is created.", {{"OK", 1, true}});
         }
-        if ((act == 6 || act == 7) && !w.busy && !w.preview) {
+        if (act == 6 && d1_hosted::underWine()) setStatus(widen(d1l::kThisPcNeedsWindows));
+        else if ((act == 6 || act == 7) && !w.busy && !w.preview) {
             const d1l::Servers mode = act == 6 ? d1l::Servers::Local : d1l::Servers::Hosted;
             std::string err;
             if (!d1_hosted::saveServers(mode, err)) {
@@ -1263,7 +1264,8 @@ float keyBlock(ImDrawList* dl, float x, float y, float width) {
             wipeKeyBox();
         }
         const float ry2 = ry + rowH + S(2), cy2 = ry2 + S(12);
-        if (link("##uselocal", x, cy2, "Play on this PC instead (no key needed)", !w.busy)) w.pendingAct = 6;
+        if (d1_hosted::underWine()) drawTextMid(dl, fonts.inter400, ds::caption, x, cy2, colour::muted, d1l::kThisPcNeedsWindows);
+        else if (link("##uselocal", x, cy2, "Play on this PC instead (no key needed)", !w.busy)) w.pendingAct = 6;
         return ry2 + S(24);
     }
     char shown[128];
@@ -1280,7 +1282,8 @@ float keyBlock(ImDrawList* dl, float x, float y, float width) {
         ry2 += S(22);
     }
     const float cy2 = ry2 + S(12);
-    if (link("##uselocal_saved", x, cy2, "Play on this PC instead (no key needed)", !w.busy)) w.pendingAct = 6;
+    if (d1_hosted::underWine()) drawTextMid(dl, fonts.inter400, ds::caption, x, cy2, colour::muted, d1l::kThisPcNeedsWindows);
+    else if (link("##uselocal_saved", x, cy2, "Play on this PC instead (no key needed)", !w.busy)) w.pendingAct = 6;
     return ry2 + S(24);
 }
 

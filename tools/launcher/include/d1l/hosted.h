@@ -23,6 +23,10 @@ namespace d1l {
 enum class Servers { Local, Hosted };
 constexpr const char* kKnobServers = "D1_SERVERS";
 Servers serversFor(std::string_view knobValue, bool testerMode);
+// Under Wine or Proton (Linux) This PC's servers cannot run: they need Windows. `wine` is the launcher's detection (hosted_win.cpp,
+// d1_hosted::underWine(); a test passes it in). "" when This PC can be chosen, else the one line that says why.
+constexpr const char* kThisPcNeedsWindows = "This PC needs Windows. On Linux, play on Our servers.";
+const char* thisPcBlockedReason(bool wine);
 const char* serversKnobValue(Servers s);  // "local" / "hosted"
 // Updates or adds D1_SERVERS in `envText` (preserving other launcher.env entries).
 std::string setServersKnob(std::string_view envText, Servers mode);
