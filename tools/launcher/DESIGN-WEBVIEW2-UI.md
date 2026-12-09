@@ -36,7 +36,7 @@ This document defines the architecture, security boundaries, JS-to-C++ bridge, b
 
 ### Offline Asset Serving & Lockdown
 No local HTTP/WebSocket port is opened for UI assets:
-1. **Production (`Destiny.exe`):** Static assets (`index.html`, hashed JS/CSS bundles, self-hosted Inter & Space Grotesk WOFF2 fonts, SVG icons) are embedded in `Destiny.exe` via `RCDATA` or loaded from a read-only build manifest in `.rc` and served through `AddWebResourceRequestedFilter` on a synthetic origin (`https://ui.d1reimagined.local/`). Wait-free memory serving eliminates broken relative paths, localhost port conflicts, and filesystem tampering.
+1. **Production (`Destiny.exe`):** Static assets (`index.html`, hashed JS/CSS bundles and self-hosted Inter & Space Grotesk WOFF2 fonts) are embedded in `Destiny.exe` via `RCDATA` or loaded from a read-only build manifest in `.rc` and served through `AddWebResourceRequestedFilter` on a synthetic origin (`https://ui.d1reimagined.local/`). Wait-free memory serving eliminates broken relative paths, localhost port conflicts, and filesystem tampering. Decorative art is omitted; any future functional icon must come from an established, licensed icon set.
 2. **Development (`D1_LAUNCHER_UI_DIR` override or dev flag, developer builds only):** Optionally maps a local `dist/` folder for rapid iteration.
 3. **Browser Lockdown in Release Builds:**
    - Strict Content-Security-Policy injected on every response: `default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; connect-src 'none'; script-src 'self'; object-src 'none'`. (UI never makes `fetch()` calls; all HTTP goes through C++ WinHTTP.)
@@ -160,7 +160,6 @@ Every dependency in the UI stack is permissively licensed and compatible with `G
 | `tailwindcss`, `postcss`, `autoprefixer` | Utility CSS build pipeline | MIT |
 | `shadcn/ui` components (copied into repo) | Accessible component templates | MIT |
 | `@radix-ui/react-*` primitives | Dialog, Tabs, Tooltip, Switch, Progress | MIT |
-| `lucide-react` | Vector UI icons | ISC |
 | `class-variance-authority`, `clsx`, `tailwind-merge` | Component variant styling | Apache-2.0 / MIT |
 | `typescript`, `vite`, `@vitejs/plugin-react`, `vitest` | Dev/build/test tooling only (not in output bundle) | Apache-2.0 / MIT |
 | Microsoft Edge WebView2 SDK (`WebView2.h`, `WebView2LoaderStatic.lib`) | Native host headers & static loader | BSD-3-Clause |
