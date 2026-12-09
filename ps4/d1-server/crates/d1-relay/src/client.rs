@@ -39,8 +39,34 @@ pub struct ClientConfig {
     pub ports: Arc<Allowlist>,
     /// Added to every local listen port (tests only; the wire carries the canonical port).
     pub port_offset: u16,
+    /// Added to every role 0 port below 1024 (TCP and UDP) the client binds, so a program that may not use
+    /// low ports (Linux under Wine/Proton) can run it. The stream is still tagged with the original port.
+    pub low_port_offset: u16,
     /// None: every role 1 port is bound on `loop_addr` (TCP and UDP). Some: only these TCP ports, no UDP.
     pub loop_ports: Option<Vec<u16>>,
+}
+
+/// First port the system may reserve for privileged programs.
+const LOW_PORT_LIMIT: u16 = 1024;
+
+/// The local port the client binds for the allowlisted `port`: low role 0 ports move by `low_port_offset`.
+fn listen_port(cfg: &ClientConfig, role: u8, port: u16) -> u16 {
+    let low = if role == 0 && port < LOW_PORT_LIMIT {
+        cfg.low_port_offset
+    } else {
+        0
+    };
+    port.saturating_add(low).saturating_add(cfg.port_offset)
+}
+
+/// The offset must keep the highest low port (1023) a valid port.
+fn check_low_port_offset(n: u16) -> Result<(), String> {
+    if u32::from(LOW_PORT_LIMIT - 1) + u32::from(n) > u32::from(u16::MAX) {
+        return Err(format!(
+            "--low-port-offset: {n} is too large (1023 + {n} must be at most 65535)"
+        ));
+    }
+    Ok(())
 }
 
 /// Every port of `--loop-ports` must be a role 1 TCP port of the allowlist.
@@ -108,6 +134,7 @@ type Current = watch::Receiver<Option<Arc<Mux>>>;
 
 fn bind_all(cfg: &ClientConfig, cur: &Current) -> Result<Guard, ClientError> {
     let mut guard = Guard(Vec::new());
+    check_low_port_offset(cfg.low_port_offset).map_err(ClientError::Config)?;
     if let Some(lp) = &cfg.loop_ports {
         check_loop_ports(lp, &cfg.ports).map_err(ClientError::Config)?;
     }
@@ -117,7 +144,7 @@ fn bind_all(cfg: &ClientConfig, cur: &Current) -> Result<Guard, ClientError> {
     ] {
         let only = if role == 1 { cfg.loop_ports.as_ref() } else { None };
         for &port in rp.tcp.iter().filter(|p| only.is_none_or(|o| o.contains(p))) {
-            let lport = port.saturating_add(cfg.port_offset);
+            let lport = listen_port(cfg, role, port);
             let std_l = std::net::TcpListener::bind(SocketAddr::new(addr, lport))
                 .and_then(|l| l.set_nonblocking(true).map(|_| l))
                 .map_err(|err| ClientError::Bind { addr, port: lport, err })?;
@@ -142,7 +169,7 @@ fn bind_all(cfg: &ClientConfig, cur: &Current) -> Result<Guard, ClientError> {
             );
         }
         for &port in rp.udp.iter().filter(|_| only.is_none()) {
-            let lport = port.saturating_add(cfg.port_offset);
+            let lport = listen_port(cfg, role, port);
             let std_s = std::net::UdpSocket::bind(SocketAddr::new(addr, lport))
                 .and_then(|s| s.set_nonblocking(true).map(|_| s))
                 .map_err(|err| ClientError::Bind { addr, port: lport, err })?;

@@ -47,6 +47,9 @@ enum Mode {
         /// Added to every local listen port (tests).
         #[arg(long, default_value_t = 0)]
         port_offset: u16,
+        /// Added to every role 0 port below 1024 (Linux under Wine/Proton refuses those ports to ordinary programs).
+        #[arg(long, default_value_t = 0)]
+        low_port_offset: u16,
         /// Bind only these TCP ports (and no UDP port) on the loopback address. Default: all of them.
         #[arg(long, value_delimiter = ',')]
         loop_ports: Option<Vec<u16>>,
@@ -140,7 +143,7 @@ fn main() {
 async fn real_main(cli: Cli) -> anyhow::Result<i32> {
     match cli.mode {
         Mode::Client {
-            url, key_file, install_id, release, session, launcher_version, lab_addr, loop_addr, ports, port_offset, loop_ports,
+            url, key_file, install_id, release, session, launcher_version, lab_addr, loop_addr, ports, port_offset, low_port_offset, loop_ports,
         } => {
             let allow = load_ports(&ports)?;
             let key = match (key_file, std::env::var("D1_RELAY_KEY")) {
@@ -160,6 +163,7 @@ async fn real_main(cli: Cli) -> anyhow::Result<i32> {
                 loop_addr,
                 ports: Arc::new(allow),
                 port_offset,
+                low_port_offset,
                 loop_ports,
             };
             let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();

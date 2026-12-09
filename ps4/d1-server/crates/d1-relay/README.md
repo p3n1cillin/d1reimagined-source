@@ -14,13 +14,17 @@ the relay only moves bytes. The launcher starts this client for hosted sessions.
 d1-relay client --url wss://HOST/relay/v1 (--key-file PATH | env D1_RELAY_KEY) \
     --install-id UUID --release STR --session orbit|mission1|tower \
     [--lab-addr 10.77.0.2] [--loop-addr 127.0.0.1] [--launcher-version V] \
-    [--ports allowlist.json] [--port-offset N] [--loop-ports 31313,31315]
+    [--ports allowlist.json] [--port-offset N] [--low-port-offset N] [--loop-ports 31313,31315]
 ```
 
 It binds its listeners before connecting. By default it binds every allowlisted listener.
 `--loop-ports` selects a subset of allowlisted TCP ports on the loopback address and disables
 UDP on that address. The lab address still carries the full set of game ports. The launcher
 uses this option with the contained emulator, which uses host loopback for shadnet and WebAPI.
+`--low-port-offset N` (default 0) moves every lab-address port below 1024 (80 and 443) to port+N, for
+Linux under Wine or Proton, which refuses those ports to ordinary programs; the emulator is told the same
+offset. Streams are still tagged with the original port, so the server side is unchanged. N must keep
+1023+N at most 65535. `--port-offset` stays a test option and is added on top.
 Bind failures print `d1-relay: cannot bind <addr>:<port>: <err>` to stderr and exit with code 2.
 
 Client stdout lines:
