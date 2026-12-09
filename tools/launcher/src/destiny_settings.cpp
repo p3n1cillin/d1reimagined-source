@@ -248,14 +248,16 @@ constexpr const char* kKeysHint = "Click a key to change it, then press the new 
 constexpr float kRowH = 52.0f, kLabelW = 178.0f;
 
 // A labelled group of choice chips on one line. True when the choice changed.
-bool chipRow(const char* id, ImDrawList* dl, float x, float y, const char* label, const std::vector<std::string>& options, int& selected) {
+bool chipRow(const char* id, ImDrawList* dl, float x, float y, const char* label, const std::vector<std::string>& options, int& selected,
+             int disabledOption = -1) {
     const float h = S(kRowH), cy = y + h * 0.5f;
     drawTextMid(dl, fonts.inter600, ds::body - 1, x, cy, colour::text, label);
     float cx = x + S(kLabelW);
     bool changed = false;
     for (size_t i = 0; i < options.size(); ++i) {
         const float cw = std::max(S(64), textWidth(fonts.inter600, ds::bodySm, options[i].c_str()) + S(36));
-        if (chip((std::string(id) + std::to_string(i)).c_str(), ImVec2(cx, cy - S(18)), ImVec2(cw, S(36)), options[i].c_str(), selected == static_cast<int>(i))) {
+        if (chip((std::string(id) + std::to_string(i)).c_str(), ImVec2(cx, cy - S(18)), ImVec2(cw, S(36)), options[i].c_str(), selected == static_cast<int>(i),
+                 static_cast<int>(i) != disabledOption)) {
             selected = static_cast<int>(i);
             changed = true;
         }
@@ -365,9 +367,11 @@ void keysPage(ImDrawList* dl, ImVec2 min, ImVec2 max) {
 void serversPage(ImDrawList* dl, ImVec2 min, ImVec2) {
     const float pad = S(28), x = min.x + pad;
     float y = min.y + S(12);
-    chipRow("##servers", dl, x, y, "Servers", {"Our servers (recommended)", "This PC"}, s.servers);
+    const bool wine = d1_hosted::underWine();  // Linux: This PC cannot run, so its chip is off and the line says why
+    chipRow("##servers", dl, x, y, "Servers", {"Our servers (recommended)", "This PC"}, s.servers, wine ? 1 : -1);
     y += S(kRowH) + S(8);
-    drawTextMid(dl, fonts.inter400, ds::caption, x + S(kLabelW), y, colour::muted, "\"This PC\" needs the one-time network setup and prepared game data.");
+    drawTextMid(dl, fonts.inter400, ds::caption, x + S(kLabelW), y, colour::muted,
+                wine ? d1l::kThisPcNeedsWindows : "\"This PC\" needs the one-time network setup and prepared game data.");
     y += S(44);
     // The key: its masked text, and the button that opens the key box.
     const float h = S(kRowH), cy = y + h * 0.5f;

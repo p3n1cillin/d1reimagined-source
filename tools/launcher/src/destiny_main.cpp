@@ -803,6 +803,12 @@ void start(d1l::Session s) {
         return;
     }
     if (app.phase != Phase::Choose || app.checking.load()) return;
+    if (d1_hosted::underWine() && d1l_wizard::testerMode() && d1_hosted::servers(true) == d1l::Servers::Local) {
+        logEvent(L"Play pressed: not started, This PC servers need Windows (Wine)");  // the saved choice cannot run here: say so instead of starting
+        d1ui::modalShow("This PC needs Windows", d1l::kThisPcNeedsWindows, {{"OK", 1, true}});
+        invalidate();
+        return;
+    }
     app.hosted = d1l_wizard::testerMode() && d1_hosted::servers(true) == d1l::Servers::Hosted;
     auto& facts = d1_report::sessionFacts();
     facts = {};
@@ -2040,6 +2046,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     d1l_wizard::setReleaseLabel(app.releaseLabel);
     logEvent(L"release: " + widen(app.releaseLabel) + (d1l_wizard::testerMode() ? L" (tester release)" : L" (developer checkout)") + L", window ready, " +
              (d1_hosted::servers(d1l_wizard::testerMode()) == d1l::Servers::Hosted ? L"servers: ours" : L"servers: This PC"));
+    if (d1_hosted::underWine()) logEvent(L"Wine detected");
     selectLastSessionTile();
     loadDiscordState();
     d1l_wizard::reloadServers();  // launcher.env D1_SERVERS and the key file, once

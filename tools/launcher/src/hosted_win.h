@@ -33,6 +33,9 @@ std::string loadKey();
 bool saveKey(const std::string& key, std::string& error);
 void wipe(std::string& secret);
 
+// True under Wine or Proton (ntdll.dll exports wine_get_version). Looked up once. The decisions that use it take the bool (d1l::thisPcBlockedReason).
+bool underWine();
+
 // The servers a start uses: launcher.env D1_SERVERS when set, else the mode's default (d1l::serversFor).
 d1l::Servers servers(bool testerMode);
 // Saves D1_SERVERS in %APPDATA%\d1reimagined\launcher.env, preserving all other settings.
