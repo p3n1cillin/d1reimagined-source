@@ -238,14 +238,16 @@ For the current state see [STATUS.md](STATUS.md) and the [roadmap](../ps4/status
 
 - **Orbit and the Director** run. You can reach the Director screen.
 - **Mission 1 (A Guardian Rises)** runs in part. Expect missing pieces and stops.
-- **The Tower** needs extra setup and is greyed out in this release.
+- **The Tower** runs on **Our servers**: the session plays a short Mission 1 that completes itself, then on
+  **Activity Rewards** hold **CONTINUE** and you go on to Tower North. With **This PC** it is greyed out.
 - Nothing else is playable yet. There is no matchmaking and no other players.
 
 The short list of known problems in the current build is [KNOWN-ISSUES.md](KNOWN-ISSUES.md).
 
 Every release zip is checked on the project's own PC before it is published: unzipped to a new folder with a
-never-run emulator, the setup checks pass, **Orbit** reaches orbit and **Mission 1** reaches its first area (build
-0.1.8, 8 December 2026, US dump, on our servers, in a folder without any network setup). That PC still has the network
+never-run emulator, the setup checks pass, **Orbit** reaches orbit, **Mission 1** reaches its first area and **the
+Tower** reaches Tower North (build 0.1.9, 9 December 2026, US dump, on our servers, in a folder without any network
+setup). That PC still has the network
 setup of older builds, so a PC with nothing of ours installed is tested only by testers. The status page's other runs used scripts, not this launcher. Expect setup problems as well
 as game problems, and report both.
 
