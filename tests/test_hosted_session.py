@@ -413,6 +413,15 @@ class SessionDryRun(unittest.TestCase):
         r = self.dry('mission1', '', env=ambient)
         self.assertNotIn('-Hosted', r.stdout)
 
+    def test_a_this_pc_session_drops_an_ambient_player_name_and_a_hosted_one_keeps_it(self):
+        # Static: the dry run does not print the environment. The removal sits after $Hosted is decided and is conditional on it.
+        src = SESSION.read_text(encoding='utf-8')
+        decided = src.index('$Hosted = (Resolve-D1ServersMode')
+        m = re.search(r'if \(-not \$Hosted\) \{ Remove-Item -Path env:D1_PLAYER_NAME', src)
+        self.assertIsNotNone(m)
+        self.assertGreater(m.start(), decided)
+        self.assertEqual(src.count('env:D1_PLAYER_NAME'), 1)
+
     def test_the_hand_played_hosted_session_passes_the_relay_down_as_parameters_and_starts_no_post_game_watch(self):
         self.key()
         r = self.dry('mission1', 'D1_SERVERS=hosted\nD1_RELAY_URL=wss://relay.example/ws\n', env={'D1_SERVERS': 'local'})
