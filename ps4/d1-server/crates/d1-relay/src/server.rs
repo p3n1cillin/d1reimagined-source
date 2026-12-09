@@ -563,10 +563,11 @@ async fn session(s: Arc<ServerState>, sock: WebSocket) {
     if hello.v != 1 {
         return refuse(&mut sink, "unsupported protocol version").await;
     }
-    let Some(tester) = s.keys.lookup(&hello.tester_key) else {
+    let Some(hit) = s.keys.lookup_hit(&hello.tester_key) else {
         tracing::info!(%install, "handshake refused: unknown key");
         return refuse(&mut sink, "unknown key").await;
     };
+    let (tester, account) = (hit.tester, hit.account);
     if !SESSIONS.contains(&hello.session.as_str()) {
         return refuse(&mut sink, "unknown session").await;
     }
@@ -580,7 +581,7 @@ async fn session(s: Arc<ServerState>, sock: WebSocket) {
     };
     let session_id = new_session_id();
     // Detached, so a shutdown cannot abandon a half-started set.
-    let lease = match s.sets.acquire_detached(&tester, &session_id, &hello.session).await {
+    let lease = match s.sets.acquire_detached(&tester, account.as_ref(), &session_id, &hello.session).await {
         Ok(Ok(l)) => l,
         Err(_) => return,
         Ok(Err(e)) => {
