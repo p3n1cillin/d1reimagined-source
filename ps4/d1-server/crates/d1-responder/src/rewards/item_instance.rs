@@ -14,9 +14,14 @@
 //! | `+0x38` u32 | progression points (XP) | the grid's XP |
 //! | `+0x44` u16 | progression ordinal, `0xFFFF` none | [`ClientIndex::progression_ordinal`] |
 //! | `+0x58` u16 | talent grid index, `0xFFFF` none | [`ClientIndex::grid_index`] |
-//! | `+0x5A` 36 B | node states | NOT WRITTEN: layout not decoded (`item.node_state`) |
-//! | `+0x7E` 8 B | step selection | NOT WRITTEN (`item.node_state`) |
+//! | `+0x5A` 36 B | node states | [`write_element`]: NOT WRITTEN. [`fill_absent_grid`]: 1 for each active node (encoding below) |
+//! | `+0x7E` 8 B | step selection | NOT WRITTEN (a random node's step is open; `item.node_state`) |
 //! | `+0x98` 8 x u32 | stat values, by the definition's stat-list position | [`ClientIndex::stat_position`] |
+//!
+//! Node-state bytes (`+0x5A`) are the encoding `investment/talents.rs` reads from the client's own
+//! readers (`0x284E10`, `0x285050`): 0 inactive, a fixed node's byte counts its activated steps, a
+//! random node is active with byte 1 and its step in `+0x7E`. Decoded from those readers, never
+//! seen on a served item, so `item.node_state` stays a placeholder.
 //!
 //! The indices are 56578 table positions, not manifest hashes, so they come from the caller (the
 //! responder builds them from `ps4/fixtures/56578/items` and the content tables). Until
@@ -94,6 +99,8 @@ impl ClientIndex for ExportedIndex {
 
 pub const ELEMENT_BYTES: usize = 0xB8;
 const NONE16: u16 = 0xFFFF;
+const NODE_STATE_COUNT: usize = 36;
+const ELEMENT_TAG: u32 = 0x8080_1732;
 
 /// Write `inst` into a copy of `template` (a decoded `0x80801732` element). Returns the element
 /// and the fields left as the template had them because the resolver could not answer.
@@ -145,6 +152,100 @@ pub fn write_element(template: &[u8], inst: &ItemInstance, index: &dyn ClientInd
         }
     }
     Ok((e, open))
+}
+
+/// Fill the talent grid of an element that says "no grid" (`+0x58` = `0xFFFF`) when the item's
+/// definition has one: the fields [`write_element`] writes for a granted item (grid index,
+/// progression ordinal, XP 0), plus the node states of a new instance at XP 0 (every `autoUnlocks`
+/// node available at its level, active, byte 1). `element` is a decoded `0x80801732` image.
+/// Returns `None` and leaves `element` untouched when there is nothing to do or the fill cannot be
+/// complete (unknown content, item already has a grid, no grid in the definition, the grid or its
+/// index missing, an active node past the 36 node-state bytes); else the fields still open.
+pub fn fill_absent_grid(element: &mut [u8], index: &dyn ClientIndex) -> Result<Option<Vec<&'static str>>> {
+    if element.len() != ELEMENT_BYTES {
+        bail!("item element is {} bytes, expected {ELEMENT_BYTES}", element.len());
+    }
+    if u16::from_le_bytes([element[0x58], element[0x59]]) != NONE16 {
+        return Ok(None);
+    }
+    let content = u16::from_le_bytes([element[0x24], element[0x25]]);
+    let Some(item_hash) = crate::content::item_hash(content) else { return Ok(None) };
+    let Some(grid_hash) = tables().items.get(&item_hash).map(|d| d.talent_grid).filter(|g| *g != 0) else { return Ok(None) };
+    let Some(def) = tables().grids.get(&grid_hash) else { return Ok(None) };
+    if index.grid_index(grid_hash).is_none() {
+        return Ok(None);
+    }
+    // Random nodes roll a step in a new instance; that step lives in +0x7E, which is not written,
+    // so the roll does not matter here.
+    let grid = GridState::new(grid_hash, &mut Rng::new(0))?;
+    let active: Vec<usize> = grid.nodes.iter().enumerate().filter(|(_, n)| n.active).map(|(i, _)| i).collect();
+    if active.iter().any(|i| *i >= NODE_STATE_COUNT) {
+        return Ok(None);
+    }
+    let level18 = [element[0x18], element[0x19], element[0x1A], element[0x1B]];
+    let inst = ItemInstance {
+        id: u64::from_le_bytes(element[0..8].try_into()?),
+        item_hash,
+        primary: 0,
+        quantity: 1,
+        grid: Some(grid),
+        stats: Vec::new(),
+    };
+    let (mut e, mut open) = write_element(element, &inst, index)?;
+    // The level and stats belong to the served item, not to this fill.
+    e[0x18..0x1C].copy_from_slice(&level18);
+    if def.progression == 0 {
+        e[0x44..0x46].copy_from_slice(&NONE16.to_le_bytes());
+        open.retain(|f| *f != "progression ordinal (+0x44)");
+    }
+    open.retain(|f| *f != "node states (+0x5A, +0x7E)");
+    for i in active {
+        e[0x5A + i] = 1;
+    }
+    if def.nodes.iter().any(|n| n.is_random && inst.grid.as_ref().is_some_and(|g| g.nodes.get(n.index as usize).is_some_and(|s| s.active))) {
+        open.push("random node steps (+0x7E)");
+    }
+    element.copy_from_slice(&e);
+    Ok(Some(open))
+}
+
+/// `D1_ITEM_GRIDS_ON_SERVE=1`: serve fixture items with their talent grid filled in.
+pub fn grids_on_serve() -> bool {
+    std::env::var("D1_ITEM_GRIDS_ON_SERVE").is_ok_and(|v| v == "1")
+}
+
+/// A served item (one element, wire-encoded, as the fixtures hold it) with its absent grid filled
+/// in by [`fill_absent_grid`] when [`grids_on_serve`]. Anything that does not hold (the knob off, no
+/// grid to fill, the build's codec cannot read the element, the element does not re-encode to what
+/// was given, the filled one does not decode back to what was written) serves the original bytes.
+pub fn served_with_grid(wire: Vec<u8>) -> Vec<u8> {
+    if !grids_on_serve() {
+        return wire;
+    }
+    match fill_wire(&wire) {
+        Ok(Some((filled, open))) => {
+            tracing::warn!("      D1_ITEM_GRIDS_ON_SERVE: item given its grid ({} -> {} B); open: {}", wire.len(), filled.len(), open.join(", "));
+            filled
+        }
+        Ok(None) => wire,
+        Err(e) => {
+            tracing::warn!("      D1_ITEM_GRIDS_ON_SERVE: item served as it is: {e}");
+            wire
+        }
+    }
+}
+
+fn fill_wire(wire: &[u8]) -> Result<Option<(Vec<u8>, Vec<&'static str>)>> {
+    let mut image = d1_rsat::decode(ELEMENT_TAG, wire)?.object;
+    if d1_rsat::encode(ELEMENT_TAG, &image)?.payload != wire {
+        bail!("the element does not re-encode to the served bytes");
+    }
+    let Some(open) = fill_absent_grid(&mut image, &ExportedIndex)? else { return Ok(None) };
+    let filled = d1_rsat::encode(ELEMENT_TAG, &image)?.payload;
+    if d1_rsat::decode(ELEMENT_TAG, &filled)?.object != image {
+        bail!("the filled element does not decode back to what was written");
+    }
+    Ok(Some((filled, open)))
 }
 
 #[cfg(test)]
@@ -286,5 +387,135 @@ mod tests {
         assert_eq!(&e[0x18..0x1C], &[0xAA; 4]);
         assert!(open.contains(&"level (+0x18)") && open.contains(&"talent grid index (+0x58)"));
         assert!(write_element(&template[1..], &inst, &Known).is_err());
+    }
+
+    /// An item whose definition has an indexed grid with at least one `autoUnlocks` node at XP 0.
+    fn item_with_auto_nodes() -> u32 {
+        let mut v: Vec<_> = tables()
+            .items
+            .values()
+            .filter(|d| d.talent_grid != 0 && ExportedIndex.content_index(d.hash).is_some() && ExportedIndex.grid_index(d.talent_grid).is_some())
+            .filter(|d| GridState::new(d.talent_grid, &mut Rng::new(0)).is_ok_and(|g| g.nodes.iter().any(|n| n.active)))
+            .map(|d| d.hash)
+            .collect();
+        v.sort();
+        v[0]
+    }
+
+    fn absent(item: u32) -> Vec<u8> {
+        let mut e = vec![0u8; ELEMENT_BYTES];
+        e[0..8].copy_from_slice(&0xD100_0000_0000_0301u64.to_le_bytes());
+        e[0x18..0x1C].copy_from_slice(&7i32.to_le_bytes());
+        e[0x24..0x26].copy_from_slice(&ExportedIndex.content_index(item).unwrap().to_le_bytes());
+        e[0x44..0x46].copy_from_slice(&NONE16.to_le_bytes());
+        e[0x58..0x5A].copy_from_slice(&NONE16.to_le_bytes());
+        e
+    }
+
+    #[test]
+    fn an_absent_grid_is_filled_from_the_definition() {
+        let item = item_with_auto_nodes();
+        let grid_hash = tables().items[&item].talent_grid;
+        let template = absent(item);
+        let mut e = template.clone();
+        let open = fill_absent_grid(&mut e, &ExportedIndex).unwrap().expect("filled");
+        assert_eq!(u16::from_le_bytes([e[0x58], e[0x59]]), ExportedIndex.grid_index(grid_hash).unwrap());
+        assert_eq!(u32::from_le_bytes(e[0x38..0x3C].try_into().unwrap()), 0);
+        let progression = tables().grids[&grid_hash].progression;
+        let ordinal = u16::from_le_bytes([e[0x44], e[0x45]]);
+        match ExportedIndex.progression_ordinal(progression) {
+            Some(o) if progression != 0 => assert_eq!(ordinal, o),
+            _ => assert_eq!(ordinal, NONE16),
+        }
+        // Node states: 1 exactly where GridState::new makes a node active; nothing else changes.
+        let want = GridState::new(grid_hash, &mut Rng::new(9)).unwrap();
+        let active: Vec<usize> = want.nodes.iter().enumerate().filter(|(_, n)| n.active).map(|(i, _)| i).collect();
+        assert!(!active.is_empty());
+        for i in 0..NODE_STATE_COUNT {
+            assert_eq!(e[0x5A + i], u8::from(active.contains(&i)), "node {i}");
+        }
+        for (at, (a, b)) in template.iter().zip(&e).enumerate() {
+            let touched = matches!(at, 0x38..=0x3B | 0x44..=0x45 | 0x58..=0x59) || (0x5A..0x5A + NODE_STATE_COUNT).contains(&at);
+            assert!(touched || a == b, "byte {at:#x} changed");
+        }
+        assert!(!open.contains(&"talent grid index (+0x58)") && !open.contains(&"node states (+0x5A, +0x7E)"));
+        // Filling again is a no-op: the item now has its grid.
+        let before = e.clone();
+        assert!(fill_absent_grid(&mut e, &ExportedIndex).unwrap().is_none());
+        assert_eq!(e, before);
+    }
+
+    #[test]
+    fn an_element_that_needs_no_fill_is_left_alone() {
+        let item = item_with_auto_nodes();
+        // Already has a grid.
+        let mut e = absent(item);
+        e[0x58..0x5A].copy_from_slice(&5u16.to_le_bytes());
+        let before = e.clone();
+        assert!(fill_absent_grid(&mut e, &ExportedIndex).unwrap().is_none());
+        assert_eq!(e, before);
+        // The definition has no grid.
+        let plain = tables().items.values().filter(|d| d.talent_grid == 0 && ExportedIndex.content_index(d.hash).is_some()).map(|d| d.hash).min().unwrap();
+        let mut e = absent(plain);
+        let before = e.clone();
+        assert!(fill_absent_grid(&mut e, &ExportedIndex).unwrap().is_none());
+        assert_eq!(e, before);
+        // Content index not in the item table.
+        let mut e = absent(item);
+        e[0x24..0x26].copy_from_slice(&u16::MAX.to_le_bytes());
+        let before = e.clone();
+        assert!(fill_absent_grid(&mut e, &ExportedIndex).unwrap().is_none());
+        assert_eq!(e, before);
+        // A grid index the resolver cannot answer: nothing half written.
+        let mut e = absent(item);
+        let before = e.clone();
+        assert!(fill_absent_grid(&mut e, &Unknown).unwrap().is_none());
+        assert_eq!(e, before);
+        assert!(fill_absent_grid(&mut vec![0u8; 10], &ExportedIndex).is_err());
+    }
+
+    #[test]
+    fn the_served_item_level_survives_a_resolver_that_answers_it() {
+        let item = item_with_auto_nodes();
+        let mut e = absent(item);
+        assert!(fill_absent_grid(&mut e, &Known).unwrap().is_some());
+        assert_eq!(i32::from_le_bytes(e[0x18..0x1C].try_into().unwrap()), 7);
+    }
+
+    #[test]
+    fn served_khvostov_is_filled_and_round_trips_the_codec() {
+        use std::path::Path;
+        let Some(eboot) = std::env::var_os("D1_EBOOT") else {
+            eprintln!("SKIP: set D1_EBOOT to the owned 56578 executable");
+            return;
+        };
+        let Some(repo) = std::env::var_os("D1_REPO") else {
+            eprintln!("SKIP: set D1_REPO to the repository root");
+            return;
+        };
+        assert!(Path::new(&eboot).is_file());
+        let wire = std::fs::read(Path::new(&repo).join("ps4/fixtures/56578/characters/grants/khvostov-3598.bin")).unwrap();
+        let (filled, open) = fill_wire(&wire).unwrap().expect("the served khvostov has no grid, its definition has one");
+        assert_ne!(filled, wire);
+        assert!(!open.contains(&"talent grid index (+0x58)"));
+        let before = d1_rsat::decode(ELEMENT_TAG, &wire).unwrap().object;
+        let after = d1_rsat::decode(ELEMENT_TAG, &filled).unwrap().object;
+        let grid_hash = tables().items[&0x1CBA_8A98].talent_grid;
+        assert_eq!(u16::from_le_bytes([after[0x58], after[0x59]]), ExportedIndex.grid_index(grid_hash).unwrap());
+        assert_eq!(u16::from_le_bytes([after[0x58], after[0x59]]), 279);
+        assert_eq!(u32::from_le_bytes(after[0x38..0x3C].try_into().unwrap()), 0);
+        assert_eq!(u16::from_le_bytes([after[0x24], after[0x25]]), u16::from_le_bytes([before[0x24], before[0x25]]));
+        let want = GridState::new(grid_hash, &mut Rng::new(0)).unwrap();
+        for (i, n) in want.nodes.iter().enumerate() {
+            assert_eq!(after[0x5A + i], u8::from(n.active), "node {i}");
+        }
+        assert!(want.nodes.iter().any(|n| n.active), "the fixture's grid has a node to activate at XP 0");
+        // Everything outside the filled fields is what was served.
+        for at in 0..ELEMENT_BYTES {
+            let filled_field = matches!(at, 0x38..=0x3B | 0x44..=0x45 | 0x58..=0x59) || (0x5A..0x5A + NODE_STATE_COUNT).contains(&at);
+            assert!(filled_field || before[at] == after[at], "byte {at:#x} changed");
+        }
+        // Idempotent: a filled item is served as it is.
+        assert!(fill_wire(&filled).unwrap().is_none());
     }
 }
