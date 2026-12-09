@@ -500,7 +500,13 @@ function Start-D1Relay([string]$Exe, [string]$Url, [string]$KeyFile, [string]$In
     throw "Hosted servers: $reason"
 }
 # Hosted servers on the contained network under Wine or Proton: ports 80 and 443 are listened on at +offset (0 elsewhere).
+# Only an emulator that reads D1_NET_LOW_PORT_OFFSET (the name is in its exe) follows the move; an older one keeps the real
+# ports, and Linux then needs the sysctl the relay's bind refusal names.
 $LowPortOffset = if ($Contained) { Get-D1LowPortOffset } else { 0 }
+if ($LowPortOffset -gt 0 -and -not (Test-D1ContainedCapable $exe 'D1_NET_LOW_PORT_OFFSET')) {
+    Write-D1BootProgress 'Wine found, but this emulator cannot move ports 80/443: they are used as they are'
+    $LowPortOffset = 0
+}
 if ($LowPortOffset -gt 0) { Write-D1BootProgress "Wine found: ports 80/443 are moved +$LowPortOffset" }
 if ($NoServers) {
     # Emulator only: the servers of an earlier -NoEmulator run must already be listening.
