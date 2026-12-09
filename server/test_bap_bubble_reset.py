@@ -2,6 +2,7 @@
 
 import json
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -132,14 +133,22 @@ class BubbleResetControl(unittest.TestCase):
                 result.append((changed, roster[4], reader.get(32)))
             return result
 
-        # Windows CI (PR #342) once read no push at all in a 0.14 s window; the windows are a
-        # minimum wait for the next heartbeat push, so longer ones only cost time.
-        before = rosters(fixture.run_client(client, 0.5)[1])
+        def wait_for(predicate, timeout=5.0):
+            collected = []
+            deadline = time.monotonic() + timeout
+            while time.monotonic() < deadline:
+                collected.extend(rosters(fixture.run_client(client, 0.15)[1]))
+                if predicate(collected):
+                    return collected
+            return collected
+
+        # Windows CI runners can stall >0.5 s on socket/control polling; poll up to a 5 s bound.
+        before = wait_for(bool)
         self.assertTrue(before)
         self.assertTrue(all(roster[168][8] == 1 for _, roster, _ in before))  # stale startup line skipped
         with path.open("a", encoding="utf-8") as stream:
             stream.write('{"bubble_reset":"14:2"}\n')
-        after = rosters(fixture.run_client(client, 0.6)[1])
+        after = wait_for(lambda items: sum(1 for _, roster, _ in items if roster[168].get(8) == 2) >= 2)
         updated = [entry for entry in after if entry[1][168].get(8) == 2]
         self.assertGreaterEqual(len(updated), 2)
         for changed, roster, _ in updated:
@@ -150,7 +159,7 @@ class BubbleResetControl(unittest.TestCase):
         self.assertGreater(updated[-1][2], updated[0][2])
         with path.open("a", encoding="utf-8") as stream:
             stream.write('{"bubble_reset":"14:3,0:2"}\n')
-        rejected = rosters(fixture.run_client(client, 0.5)[1])
+        rejected = wait_for(lambda items: bool(items) and any("ignored bubble reset" in line for line in fixture.logs))
         self.assertTrue(rejected)
         self.assertTrue(all(roster[168].get(8) == 2 and roster[0][0xA]
                             for _, roster, _ in rejected))
