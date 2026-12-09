@@ -48,6 +48,7 @@ echo %*> "%FAKE_ARGS%"
 if "%FAKE_MODE%"=="ready" (echo d1-relay: ready session=s-4242 slot=3& echo d1-relay: reconnecting& (for /L %%i in (1,1,60) do ping -n 2 127.0.0.1 >nul)& exit /b 0)
 if "%FAKE_MODE%"=="refused" (echo d1-relay: refused: tester key not accepted& exit /b 3)
 if "%FAKE_MODE%"=="bind" (echo d1-relay: cannot bind 10.77.0.2:443: address in use 1>&2& exit /b 2)
+if "%FAKE_MODE%"=="denied" (echo d1-relay: cannot bind 127.77.0.2:80: Access denied. ^(os error 10013^) 1>&2& exit /b 2)
 if "%FAKE_MODE%"=="gone" (exit /b 5)
 for /L %%i in (1,1,60) do ping -n 2 127.0.0.1 >nul
 '''
@@ -144,7 +145,7 @@ class FakeRelay(unittest.TestCase):
             "$p = [int](Get-Content (Join-Path $env:RUN_DIR 'relay.pid')); \"ALIVE=$([bool](Get-Process -Id $p -ErrorAction SilentlyContinue))\"")
         drv = self.tmp / 'driver.ps1'
         drv.write_text(EXTRACT + body, encoding='utf-8')
-        env = {'D1_TEST_SRC': str(BOOT), 'D1_TEST_FUNCS': 'Start-D1Relay,Format-RelayArg', 'D1_TEST_PATHS': str(PATHS), 'FAKE_EXE': str(self.exe),
+        env = {'D1_TEST_SRC': str(BOOT), 'D1_TEST_FUNCS': 'Start-D1Relay,Format-RelayArg,Get-D1BindHint,Test-D1Wine', 'D1_TEST_PATHS': str(PATHS), 'FAKE_EXE': str(self.exe),
                'KEY_FILE': str(self.key), 'REL': release, 'RUN_DIR': str(self.run_dir), 'FAKE_MODE': mode,
                'FAKE_ARGS': str(self.args)}
         r = run_pwsh(['-File', str(drv)], env)
@@ -198,6 +199,34 @@ class FakeRelay(unittest.TestCase):
         self.assertIn('ALIVE=False', out)
         self.assert_stop_record('cannot bind')
         self.assertFalse((self.run_dir / 'relay-session.txt').exists())
+
+    def test_an_access_denied_bind_says_what_holds_the_port(self):
+        # This PC is Windows, not Wine: the hint names the Windows HTTP service.
+        out = self.start('denied')
+        self.assertIn('ERR Hosted servers: d1-relay: cannot bind 127.77.0.2:80: Access denied. (os error 10013). '
+                      'Another program or a Windows port reservation holds port 80', out)
+        self.assertIn('ALIVE=False', out)
+        self.assert_stop_record('Windows port reservation holds port 80')
+
+    def test_the_bind_hint_under_wine_names_the_linux_setting(self):
+        denied = 'd1-relay: cannot bind 127.77.0.2:80: Access denied. (os error 10013)'
+        body = (
+            f"Get-D1BindHint '{denied}' $true\n"
+            "Get-D1BindHint 'd1-relay: cannot bind 127.77.0.2:8080: Access denied. (os error 10013)' $true\n"
+            "Get-D1BindHint 'd1-relay: cannot bind 10.77.0.2:443: address in use' $false\n"
+            "Get-D1BindHint 'd1-relay: refused: tester key not accepted' $true\n")
+        drv = self.tmp / 'hint.ps1'
+        drv.write_text(EXTRACT + body, encoding='utf-8')
+        r = run_pwsh(['-File', str(drv)], {'D1_TEST_SRC': str(BOOT), 'D1_TEST_FUNCS': 'Get-D1BindHint'})
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        lines = r.stdout.strip().splitlines()
+        self.assertEqual(len(lines), 4, r.stdout)
+        self.assertTrue(lines[0].startswith(denied + '. On Linux (Wine or Proton)'), lines[0])
+        self.assertIn("'sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80'", lines[0])
+        # Above 1024 Linux is not the cause; other failures and refusals keep their own words.
+        self.assertEqual(lines[1], 'd1-relay: cannot bind 127.77.0.2:8080: Access denied. (os error 10013)')
+        self.assertEqual(lines[2], 'd1-relay: cannot bind 10.77.0.2:443: address in use')
+        self.assertEqual(lines[3], 'd1-relay: refused: tester key not accepted')
 
     def test_an_exit_without_a_line_is_reported_with_its_code(self):
         out = self.start('gone')
