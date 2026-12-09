@@ -45,84 +45,144 @@ def _location(name, default=""):
         return default
 
 
-def _oracle():
-    if os.environ.get("D1_ORACLE"):
-        return os.environ["D1_ORACLE"]
-    exe = "d1-oracle.exe" if os.name == "nt" else "d1-oracle"
-    if d1paths.is_set("server_bin"):
-        return os.path.join(_location("server_bin"), exe)
-    return os.path.join(REPO, "ps4", "d1-server", "target", "release", exe)
+SELF_MAGIC = bytes([0x4F, 0x15, 0x3D, 0x1D])  # first bytes of an encrypted SELF, as the dump's eboot.bin is
+RUN_KEYS = ("D1_STORE_DIR", "D1_STORE_CONTROL", "D1_PROFILE_PUSH_FILE", "D1_ACCOUNT_PUSH_FILE", "D1_EBOOT", "D1_ORACLE")
 
 
 # Everything this tool downloads or caches: the item database, icons, codec work files, backups.
 DATA = os.environ.get("D1_ITEM_MANAGER_DATA", _local("item-manager"))
-ORACLE = _oracle()
-# What d1-oracle reads the game's content from: the dump's eboot.bin and packages/ folder (D1_GAME,
-# the tester setup's dump), unless D1_EBOOT and D1_PKGDIR name them.
-EBOOT = os.environ.get("D1_EBOOT") or os.path.join(_location("game", DATA), "eboot.bin")
-PKGDIR = os.environ.get("D1_PKGDIR") or os.path.join(os.path.dirname(EBOOT), "packages")
 STAGING = _location("staging", os.path.join(DATA, "staging"))
-# The responder's player store and its control and push files: set these to the values the
-# responder runs with (D1_STORE_DIR, D1_STORE_CONTROL, D1_PROFILE_PUSH_FILE).
-STORE_DIR = os.environ.get("D1_STORE_DIR") or _local("player-store")
-CONTROL = os.environ.get("D1_STORE_CONTROL", "")
-PUSH = os.environ.get("D1_PROFILE_PUSH_FILE", "")
-_INITIAL_STORE_DIR, _INITIAL_CONTROL, _INITIAL_PUSH = STORE_DIR, CONTROL, PUSH
 
 
-def _discover_run_files(staging=None):
-    """Find D1_STORE_DIR, D1_STORE_CONTROL and D1_PROFILE_PUSH_FILE from the newest staging run."""
-    root = str(staging or STAGING)
-    if not os.path.isdir(root):
-        return {}
-    runs = []
-    for name in os.listdir(root):
-        d = os.path.join(root, name)
-        if not os.path.isdir(d):
-            continue
-        env_file = next((os.path.join(d, fn) for fn in ("server-environment.txt", "server.env") if os.path.isfile(os.path.join(d, fn))), None)
-        if env_file:
-            try:
-                runs.append((os.path.getmtime(env_file), d, env_file))
-            except OSError:
-                pass
-    if not runs:
-        return {}
-    runs.sort(reverse=True)
-    _, run_dir, env_file = runs[0]
+def _read_env_file(path):
     found = {}
     try:
-        with open(env_file, encoding="utf-8", errors="replace") as f:
+        with open(path, encoding="utf-8", errors="replace") as f:
             for raw in f:
                 line = raw.strip()
                 if "=" not in line or line.startswith("#"):
                     continue
                 k, _, v = line.partition("=")
                 k, v = k.strip(), v.strip()
-                if k in ("D1_STORE_DIR", "D1_STORE_CONTROL", "D1_PROFILE_PUSH_FILE") and v:
+                if k in RUN_KEYS and v:
                     found[k] = v
     except OSError:
+        pass
+    return found
+
+
+def _find_run(staging=None):
+    """The newest run folder (by its env file's modified time) holding server.env or
+    server-environment.txt, up to two levels under staging: staging/<run> and staging/<kind>/<run>.
+    Returns (run_dir, env_file) or (None, None)."""
+    root = str(staging or STAGING)
+    if not os.path.isdir(root):
+        return None, None
+    runs = []
+    try:
+        level1 = [os.path.join(root, n) for n in os.listdir(root)]
+        dirs = []
+        for d in level1:
+            if os.path.isdir(d):
+                dirs.append(d)
+                try:
+                    dirs.extend(os.path.join(d, n) for n in os.listdir(d) if os.path.isdir(os.path.join(d, n)))
+                except OSError:
+                    pass
+    except OSError:
+        return None, None
+    for d in dirs:
+        for fn in ("server.env", "server-environment.txt"):
+            f = os.path.join(d, fn)
+            if os.path.isfile(f):
+                try:
+                    runs.append((os.path.getmtime(f), d, f))
+                except OSError:
+                    pass
+    if not runs:
+        return None, None
+    runs.sort(reverse=True)
+    return runs[0][1], runs[0][2]
+
+
+def _discover_run_files(staging=None):
+    """Find D1_STORE_DIR, D1_STORE_CONTROL, D1_PROFILE_PUSH_FILE, D1_ACCOUNT_PUSH_FILE, D1_EBOOT and
+    D1_ORACLE from the newest run folder under staging. "RUN_DIR" names the folder."""
+    run_dir, env_file = _find_run(staging)
+    if not run_dir:
         return {}
-    # server-environment.txt may omit control/push if set via server.env or beside it: fall back to files in run_dir.
-    server_env = os.path.join(run_dir, "server.env")
-    if os.path.isfile(server_env) and env_file != server_env:
-        try:
-            with open(server_env, encoding="utf-8", errors="replace") as f:
-                for raw in f:
-                    line = raw.strip()
-                    if "=" not in line or line.startswith("#"):
-                        continue
-                    k, _, v = line.partition("=")
-                    k, v = k.strip(), v.strip()
-                    if k in ("D1_STORE_DIR", "D1_STORE_CONTROL", "D1_PROFILE_PUSH_FILE") and v:
-                        found.setdefault(k, v)
-        except OSError:
-            pass
+    found = _read_env_file(env_file)
+    # The other env file of the same run fills what the first one lacks.
+    for fn in ("server.env", "server-environment.txt"):
+        other = os.path.join(run_dir, fn)
+        if other != env_file and os.path.isfile(other):
+            for k, v in _read_env_file(other).items():
+                found.setdefault(k, v)
     if "D1_PROFILE_PUSH_FILE" not in found:
         found["D1_PROFILE_PUSH_FILE"] = os.path.join(run_dir, "profile-push.bin")
     if "D1_STORE_CONTROL" not in found:
         found["D1_STORE_CONTROL"] = os.path.join(run_dir, "store-control.txt")
+    found["RUN_DIR"] = run_dir
     return found
+
+
+def is_self(path):
+    """True when the file is an encrypted SELF (the dump's eboot.bin), which the oracle cannot read."""
+    try:
+        with open(path, "rb") as f:
+            return f.read(4) == SELF_MAGIC
+    except OSError:
+        return False
+
+
+SELF_MESSAGE = ("eboot.bin is the encrypted dump file; run Setup's Prepare game data (or press Play once "
+                "on This PC) to make the plain ELF")
+
+
+def _eboot_choice(run=None):
+    """(path, source): env D1_EBOOT, the run's D1_EBOOT, the d1paths `eboot` (plain ELF) location, then
+    <game>/eboot.bin. The first three count only when the file exists (the env one always counts)."""
+    if os.environ.get("D1_EBOOT"):
+        return os.environ["D1_EBOOT"], "env D1_EBOOT"
+    run = _discover_run_files() if run is None else run
+    if run.get("D1_EBOOT") and os.path.isfile(run["D1_EBOOT"]):
+        return run["D1_EBOOT"], "run D1_EBOOT"
+    elf = _location("eboot")
+    if elf and os.path.isfile(elf):
+        return elf, "d1paths eboot"
+    return os.path.join(_location("game", DATA), "eboot.bin"), "game eboot.bin"
+
+
+def _eboot():
+    return _eboot_choice()[0]
+
+
+def _oracle_path(run=None):
+    if os.environ.get("D1_ORACLE"):
+        return os.environ["D1_ORACLE"]
+    run = _discover_run_files() if run is None else run
+    if run.get("D1_ORACLE") and os.path.isfile(run["D1_ORACLE"]):
+        return run["D1_ORACLE"]
+    exe = "d1-oracle.exe" if os.name == "nt" else "d1-oracle"
+    if d1paths.is_set("server_bin"):
+        return os.path.join(_location("server_bin"), exe)
+    return os.path.join(REPO, "ps4", "d1-server", "target", "release", exe)
+
+
+ORACLE = _oracle_path()
+# What d1-oracle reads the game's content from: the plain ELF (D1_EBOOT, or what Setup prepared) and the
+# dump's packages/ folder (D1_GAME), unless D1_PKGDIR names it.
+EBOOT = _eboot()
+_GAME_PKG = os.path.join(_location("game", ""), "packages") if _location("game", "") else ""
+PKGDIR = os.environ.get("D1_PKGDIR") or (_GAME_PKG if _GAME_PKG and os.path.isdir(_GAME_PKG)
+                                         else os.path.join(os.path.dirname(EBOOT), "packages"))
+# The responder's player store and its control and push files: set these to the values the
+# responder runs with (D1_STORE_DIR, D1_STORE_CONTROL, D1_PROFILE_PUSH_FILE), or leave them to be
+# found from the newest run folder.
+STORE_DIR = os.environ.get("D1_STORE_DIR") or _local("player-store")
+CONTROL = os.environ.get("D1_STORE_CONTROL", "")
+PUSH = os.environ.get("D1_PROFILE_PUSH_FILE", "")
+_INITIAL_STORE_DIR, _INITIAL_CONTROL, _INITIAL_PUSH = STORE_DIR, CONTROL, PUSH
 
 
 def _store_dir():
@@ -283,23 +343,35 @@ class _Ran:
         self.stdout, self.returncode, self.stderr = stdout, returncode, stderr
 
 
-_SERVE = {"proc": None}
+_SERVE = {"proc": None, "eboot": None}
 _SERVE_LOCK = threading.Lock()
 _SERVE_END = "\x01D1-ORACLE-END"
+
+
+def _plain_eboot():
+    """The ELF the oracle reads; refuses with a plain message when it is the encrypted dump file."""
+    path = _eboot()
+    if is_self(path):
+        raise Refused(SELF_MESSAGE)
+    return path
 
 
 def _served(argv):
     """Run one oracle command in a long-lived `d1-oracle serve` (it keeps the game's executable
     loaded: ~0.2 s a call instead of ~2 s). None when serving is not possible."""
+    eboot = _plain_eboot()
     with _SERVE_LOCK:
         p = _SERVE["proc"]
         try:
-            if p is None or p.poll() is not None:
-                p = subprocess.Popen([ORACLE, "serve"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            if p is None or p.poll() is not None or _SERVE.get("eboot") != eboot:
+                if p is not None and p.poll() is None:
+                    p.kill()
+                p = subprocess.Popen([_oracle_path(), "serve"], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                      stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
-                                     env=dict(os.environ, D1_EBOOT=EBOOT),
+                                     env=dict(os.environ, D1_EBOOT=eboot),
                                      creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
                 _SERVE["proc"] = p
+                _SERVE["eboot"] = eboot
             p.stdin.write(json.dumps({"args": argv, "cwd": os.getcwd()}) + "\n")
             p.stdin.flush()
             out = []
@@ -324,8 +396,8 @@ def _oracle(args):
     ran = _served(["object"] + args)
     if ran is not None:
         return ran
-    env = dict(os.environ, D1_EBOOT=EBOOT)
-    return subprocess.run([ORACLE, "object"] + args, capture_output=True, text=True, env=env,
+    env = dict(os.environ, D1_EBOOT=_plain_eboot())
+    return subprocess.run([_oracle_path(), "object"] + args, capture_output=True, text=True, env=env,
                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
@@ -1226,13 +1298,38 @@ class Handler(BaseHTTPRequestHandler):
             self._send(500, {"ok": False, "error": f"{type(e).__name__}: {e}"})
 
 
+def check_report():
+    """--check: what was found, one line each, then the item count. No traceback for an expected miss."""
+    run = _discover_run_files()
+    explicit = lambda k: bool(os.environ.get(k))
+    print(f"staging folder: {STAGING}")
+    print(f"run folder: {run.get('RUN_DIR') or 'none found'}")
+    ctrl, push = _control_path(), _push_path()
+    print(f"control file: {ctrl or 'not set'}" + (" (env)" if explicit("D1_STORE_CONTROL") else ""))
+    print(f"push file: {push or 'not set'}" + (" (env)" if explicit("D1_PROFILE_PUSH_FILE") else ""))
+    print(f"oracle: {_oracle_path(run)}" + ("" if os.path.isfile(_oracle_path(run)) else " (missing)"))
+    elf, source = _eboot_choice(run)
+    status = "SELF (encrypted dump file)" if is_self(elf) else "ELF" if os.path.isfile(elf) else "missing"
+    print(f"ELF: {elf} ({source}) status: {status}")
+    if status.startswith("SELF"):
+        print(SELF_MESSAGE)
+    print(f"items: {len(ITEMS)}, {sum(1 for i in ITEMS.values() if i['name'])} named")
+    if status == "ELF" and os.path.isfile(_oracle_path(run)):
+        try:
+            print(f"profile: {len(json.dumps(guardian()))} bytes decoded")
+        except Refused as e:
+            print(f"profile: not read ({e})")
+        except Exception as e:
+            print(f"profile: not read ({type(e).__name__}: {e})")
+
+
 def main():
     os.makedirs(WORK, exist_ok=True)
     ITEMS.update(load_items())
-    print(f"{len(ITEMS)} items, {sum(1 for i in ITEMS.values() if i['name'])} named")
+    if "--check" not in sys.argv:
+        print(f"{len(ITEMS)} items, {sum(1 for i in ITEMS.values() if i['name'])} named")
     if "--check" in sys.argv:
-        g = guardian()
-        print(json.dumps(g, indent=1)[:3000])
+        check_report()
         return
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
 
