@@ -247,7 +247,7 @@ The short list of known problems in the current build is [KNOWN-ISSUES.md](KNOWN
 
 Every release zip is checked on the project's own PC before it is published: unzipped to a new folder with a
 never-run emulator, the setup checks pass, **Orbit** reaches orbit, **Mission 1** reaches its first area and **the
-Tower** reaches Tower North (build 0.1.9, 9 December 2026, US dump, on our servers, in a folder without any network
+Tower** reaches Tower North (build 0.1.10, 9 December 2026, US dump, on our servers, in a folder without any network
 setup). That PC still has the network
 setup of older builds, so a PC with nothing of ours installed is tested only by testers. The status page's other runs used scripts, not this launcher. Expect setup problems as well
 as game problems, and report both.
