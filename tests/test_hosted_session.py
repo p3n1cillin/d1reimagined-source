@@ -182,6 +182,16 @@ class FakeRelay(unittest.TestCase):
             self.start('ready', release='0.1.4', more=more)
             self.assertNotIn('--low-port-offset', self.args.read_text(), more)
 
+    def test_the_activity_is_passed_to_the_relay_only_when_given(self):
+        self.start('ready', release='0.1.4', more=" '' 0 168")
+        line = self.args.read_text().strip()
+        self.assertTrue(line.endswith('--release 0.1.4 --session orbit --activity 168'), line)
+        for more in ("", " '' 0 0", " '127.77.0.2' 20000"):
+            self.start('ready', release='0.1.4', more=more)
+            self.assertNotIn('--activity', self.args.read_text(), more)
+        self.start('ready', release='0.1.4', more=" '127.77.0.2' 20000 12")
+        self.assertTrue(self.args.read_text().strip().endswith('--low-port-offset 20000 --activity 12'))
+
     def test_the_low_port_offset_is_20000_under_wine_and_0_on_windows_and_the_emulator_env_follows(self):
         body = (
             "function Test-D1Wine { $true }\n"

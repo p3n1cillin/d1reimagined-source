@@ -34,6 +34,10 @@
   an environment variable of the emulator for the mission1 session. An empty value unsets the knob, except D1_FPS: empty is "Default" and is skipped, so the profile's frame rate (60) stays; 0 is uncapped. Keys
   that start with D1_LAUNCHER_ are the launcher's own and are not passed on. The knobs and where they are
   documented: tools/launcher/README.md.
+  -Activity <index> plays one story mission, strike or raid from tools/launcher/activities.tsv (its 56578 index) instead of
+  A Guardian Rises: it is valid only with -Session mission1 on hosted servers (our servers), else this script stops with a message.
+  The relay is told with `-RelayActivity <index>` (Start-D1ContainedBoot.ps1; the relay client's `--activity`), and the Discord
+  status is the activity's name. 0 (the default) is no activity.
   Every session also sets D1_DISCORD=1 and D1_DISCORD_STATE (the session's name) unless the settings give them.
 
   This script changes no firewall rule, adapter, hosts entry or system setting. The contained boot
@@ -55,6 +59,8 @@ param(
     [string]$Profile = '',
     # Session length in minutes (the contained boot stops the emulator and servers after it).
     [int]$Minutes = 240,
+    # A story mission, strike or raid from tools/launcher/activities.tsv (its 56578 index); 0 = none. Mission 1 on hosted servers only.
+    [int]$Activity = 0,
     [switch]$DryRun
 )
 $ErrorActionPreference = 'Stop'
@@ -108,6 +114,22 @@ function Get-KnobProblem([string]$Key, [string]$Value) {
     }
     ''
 }
+# -Activity: the row of activities.tsv (index kind name identifier unlock lab; '#' lines are comments), checked here so that a bad index
+# stops the start before anything runs. The session and the servers are checked once the servers' mode is known (below).
+$activityName = ''
+if ($Activity -ne 0) {
+    if ($Activity -lt 0) { throw "-Activity $Activity is not valid: it is a positive activity index from tools/launcher/activities.tsv." }
+    $activityFile = Join-Path $PSScriptRoot 'activities.tsv'
+    if (-not (Test-Path -LiteralPath $activityFile -PathType Leaf)) { throw "-Activity ${Activity}: tools/launcher/activities.tsv is missing." }
+    $activityRow = $null
+    foreach ($row in ([IO.File]::ReadAllText($activityFile).TrimStart([char]0xFEFF) -split "`r?`n")) {
+        if (-not $row.Trim() -or $row.TrimStart().StartsWith('#')) { continue }
+        $cols = $row -split "`t"
+        if ($cols.Count -ge 6 -and $cols[0].Trim() -eq "$Activity") { $activityRow = $cols; break }
+    }
+    if (-not $activityRow) { throw "-Activity $Activity is not in tools/launcher/activities.tsv." }
+    $activityName = $activityRow[2].Trim()
+}
 # The settings file is written by a program but may be edited by hand: it is read tolerantly (a BOM, blanks
 # around the key and the value), and a line that is not D1_KEY=VALUE or a value out of range is skipped with a warning.
 if ($Settings -and (Test-Path -LiteralPath $Settings -PathType Leaf)) {
@@ -134,7 +156,7 @@ if (-not $knobs.Contains('D1_VIDEO')) { $knobs['D1_VIDEO'] = '0' }
 # D1_DISCORD=0; a D1_DISCORD_STATE or D1_DISCORD_APP_ID there wins. An emulator build without these knobs ignores them.
 if (-not $knobs.Contains('D1_DISCORD')) { $knobs['D1_DISCORD'] = '1' }
 if (-not $knobs.Contains('D1_DISCORD_STATE')) {
-    $knobs['D1_DISCORD_STATE'] = switch ($Session) { 'orbit' { 'In orbit' } 'mission1' { 'A Guardian Rises' } 'tower' { 'The Tower' } }
+    $knobs['D1_DISCORD_STATE'] = switch ($Session) { 'orbit' { 'In orbit' } 'mission1' { if ($activityName) { $activityName } else { 'A Guardian Rises' } } 'tower' { 'The Tower' } }
 }
 
 # The profile's [emulator] knobs, resolved the way d1-full-game.ps1 reads them (includes, later wins).
@@ -170,6 +192,8 @@ function Resolve-Profile([string]$Wanted) {
 # Where the servers run (see the hosted-servers block below for the rule). Decided here because the Tower on our servers is Mission 1's
 # own start (the hosted set plays Mission 1, then goes on to the Tower): it takes Mission 1's branch and profile, with the relay session 'tower'.
 $Hosted = (Resolve-D1ServersMode $(if ($hosting.Contains('D1_SERVERS')) { $hosting['D1_SERVERS'] } else { '' })) -eq 'hosted'
+if ($Activity -ne 0 -and $Session -ne 'mission1') { throw "-Activity $Activity needs -Session mission1: a story mission, strike or raid plays on the Mission 1 session (this one is $Session)." }
+if ($Activity -ne 0 -and -not $Hosted) { throw "-Activity $Activity needs hosted servers (our servers): This PC cannot start a story mission, strike or raid." }
 $hostedTower = $Hosted -and $Session -eq 'tower' -and (Test-D1TesterMode)   # the lab's hosted tower stays d1-full-game.ps1's
 if (-not $Profile) { $Profile = $env:D1_LAUNCHER_PROFILE }
 if (-not $Profile) { $Profile = Join-Path $PSScriptRoot $(if ($Session -eq 'tower' -and -not $hostedTower) { 'session-tower.env' } else { 'session-base.env' }) }
@@ -464,6 +488,7 @@ $agr = @($pwsh, '-NoProfile', '-File', (Join-Path $SetupRun 'd1-agr-run.ps1'), '
 if ($Hosted) {
     # d1-agr-run.ps1 quotes every argument with ConvertTo-D1ProcessArg; keep the 8.3 name when available.
     $agr += @('-Hosted', '-RelayKeyFile', (Get-ShortPath $relay.KeyFile), '-RelayInstallId', $relay.InstallId, '-RelaySession', $relay.Session)
+    if ($Activity -gt 0) { $agr += @('-RelayActivity', "$Activity") }   # the relay client's --activity (Start-D1ContainedBoot.ps1)
     if ($relay.Release) { $agr += @('-RelayRelease', $relay.Release) }
 }
 if (Test-D1TesterMode) { $agr += '-NoAutoSkip' }   # tester sessions: cutscenes play and the player skips (the lab keeps auto-skipping)
@@ -478,10 +503,11 @@ foreach ($e in $knobs.GetEnumerator()) { $env_[$e.Key] = $e.Value }
 
 if ($DryRun) {
     'session mission1 (A Guardian Rises, hand-played)'
+    if ($Activity -gt 0) { "activity $Activity ($activityName): the relay client gets --activity $Activity" }
     if ($hostedTower) { 'the Tower on hosted servers: Mission 1''s start; the relay session is tower (the hosted set plays Mission 1, then goes on to the Tower)' }
     'emulator environment (profile ' + (Split-Path $profilePath -Leaf) + ', then the settings; empty = unset):'
     $env_.GetEnumerator() | ForEach-Object { '  {0,-26} {1}' -f $_.Key, $(if ($_.Value -eq '') { '(unset)' } else { $_.Value }) }
-    if ($Hosted) { "hosted servers: d1-relay.exe client --url (hidden) --key-file $($relay.KeyFile) --install-id $($relay.InstallId) --release `"$($relay.Release)`" --session $($relay.Session) (started by d1-lab-served.ps1 instead of the servers; the tester key is not printed)" }
+    if ($Hosted) { "hosted servers: d1-relay.exe client --url (hidden) --key-file $($relay.KeyFile) --install-id $($relay.InstallId) --release `"$($relay.Release)`" --session $($relay.Session)$(if ($Activity -gt 0) { " --activity $Activity" }) (started by d1-lab-served.ps1 instead of the servers; the tester key is not printed)" }
     "would remove before the start: $S\profile-push.bin, .item, .soid, $S\ah-control.txt, $S\account-push.bin"
     if ($Hosted) { 'post-game screens: not started (the hosted servers run their own copy)' } else { Show-Command 'background, hidden: the post-game screens' $watch }
     Show-Command 'waits for "in gameplay (112)"' $agr

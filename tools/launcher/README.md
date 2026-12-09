@@ -244,6 +244,12 @@ The sessions, and the scripts behind each (all in `tools/launcher/Start-D1Sessio
   (`d1-agr-run.ps1 -Hosted`) with `-RelaySession tower` and mission1's profile (`session-base.env`). The relay's own set for
   "tower" decides what the servers serve; the local schedule, unlock list and world table that branch builds are inputs
   `d1-agr-run.ps1` requires and the hosted servers do not read. No node, tiger or bundle export is needed on the PC.
+- **Missions & strikes** (tester release, our servers only; the fourth home tile, `--activity <index>` on the command line):
+  `Start-D1Session.ps1 -Session mission1 -Activity <index>`, with the index from `tools/launcher/activities.tsv` (index, kind, name,
+  game identifier, unlock flags for the operator, how the lab played it). Valid only with mission1 on hosted servers; else the script
+  stops with a message. It passes `-RelayActivity <index>` down to `Start-D1ContainedBoot.ps1`, which gives the relay client
+  `--activity <index>`; the Discord status is the activity's name; a bug report's session line reads `mission1 activity <index>`.
+  The tile is greyed out with This PC servers (a tester release lacks the content export and scripts table).
 - **tower** (This PC servers, the lab): the route lab run ec1 proved (build 56578, emulator fork d1 b5088541): A Guardian Rises started at its
   last phase, its real scripted completion, the rewards screen, CONTINUE, the reveal (165), Tower North. It is
   `tools/ps4_setup/d1-full-game.ps1` on `ps4/profiles/full-game.env` (the script bridge), with

@@ -18,6 +18,8 @@
 #include "d1l/hosted.h"
 #include "account_ui.h"
 #include "destiny_settings.h"
+#include "activity_picker.h"
+#include "d1l/activities.h"
 #include "home_ui.h"
 #include "setup_wizard.h"
 #include "ui_controls.h"
@@ -145,7 +147,7 @@ std::vector<Shot> screens() {
         list.push_back({name, [=](ImVec2 size) {
                             d1ui::HomeState st;
                             st.selected = selected;
-                            for (int i = 0; i < 4; ++i) st.grow[i] = i == selected ? 1.0f : 0.0f;
+                            for (int i = 0; i < 5; ++i) st.grow[i] = i == selected ? 1.0f : 0.0f;
                             bool animating = false;
                             d1ui::drawHome(st, homeModel(tester, s, note), size, 0.016f, animating);
                         }});
@@ -153,7 +155,7 @@ std::vector<Shot> screens() {
     home("home-orbit", 0, true, summaryFor(ok));
     home("home-mission1", 1, true, summaryFor(ok));
     home("home-tower", 2, true, summaryFor(ok));
-    home("home-setup-tile", 3, true, summaryFor(part));
+    home("home-setup-tile", 4, true, summaryFor(part));
     home("home-setup-needed", 0, true, summaryFor(part));
     home("home-setup-needed-nogame", 0, true, summaryFor(none), "Setup is not finished. The Setup screen shows what to fix");
     home("home-setup-complete", 0, true, summaryFor(ok));
@@ -254,6 +256,34 @@ std::vector<Shot> screens() {
     // The hosted servers: made-up key and details only.
     home("home-hosted-nokey", 0, true, hostedSummary(hostedList(), false));
     home("home-hosted-ready", 0, true, hostedSummary(hostedList(), true));
+    // Missions & strikes: its tile on our servers, and the list (sample rows; the real list is tools/launcher/activities.tsv).
+    list.push_back({"home-activities-hosted", [](ImVec2 size) {
+                        d1ui::HomeState st;
+                        st.selected = 3;
+                        for (int i = 0; i < 5; ++i) st.grow[i] = i == 3 ? 1.0f : 0.0f;
+                        d1ui::HomeModel m = homeModel(true, hostedSummary(hostedList(), true));
+                        m.hosted = true;
+                        bool animating = false;
+                        d1ui::drawHome(st, m, size, 0.016f, animating);
+                    }});
+    list.push_back({"home-activities-this-pc", [](ImVec2 size) {
+                        d1ui::HomeState st;
+                        st.selected = 3;
+                        for (int i = 0; i < 5; ++i) st.grow[i] = i == 3 ? 1.0f : 0.0f;
+                        bool animating = false;
+                        d1ui::drawHome(st, homeModel(true, hostedSummary(hostedList(), true)), size, 0.016f, animating);
+                    }});
+    list.push_back({"activity-picker", [](ImVec2 size) {
+                        const std::vector<d1l::Activity> sample = d1l::parseActivities(
+                            "index\tkind\tname\tidentifier\tunlock\tlab\n"
+                            "168\tstory\tSample mission\tsample_story\t-\twhole-assisted\n"
+                            "170\tstory\tSample mission two\tsample_story_2\t-\twhole-assisted\n"
+                            "79\tstrike\tSample strike\tsample_strike\t-\twhole-assisted\n"
+                            "12\traid\tSample raid\tsample_raid\t128\twhole-assisted\n");
+                        d1ui::PickerState st;
+                        st.selected = 170;
+                        d1ui::drawActivityPicker(st, sample, size);
+                    }});
     {
         d1l_wizard::Preview h;
         h.hosted = true;
