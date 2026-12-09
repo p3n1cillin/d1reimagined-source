@@ -431,6 +431,15 @@ function Get-D1ListenerScope([int[]]$ProcessIds, [string]$LabAddress, $Listen = 
 }
 # Wine or Proton on Linux: its registry has a Software\Wine key, which Windows never has.
 function Test-D1Wine { (Test-Path -LiteralPath 'HKCU:\Software\Wine') -or (Test-Path -LiteralPath 'HKLM:\Software\Wine') }
+# Linux refuses ports below 1024 to an ordinary program, so under Wine or Proton the relay (--low-port-offset) and the emulator
+# (D1_NET_LOW_PORT_OFFSET) move the game's ports 80 and 443 up by this much: 80 -> 20080, 443 -> 20443 on the contained host
+# address. The one place the number is written; the game still sees 80 and 443, and the servers are not told.
+function Get-D1LowPortOffset { if (Test-D1Wine) { 20000 } else { 0 } }
+# The emulator's side of it: set D1_NET_LOW_PORT_OFFSET for an offset above 0, and never let one be inherited otherwise.
+function Set-D1NetLowPortEnv([int]$Offset) {
+    if ($Offset -gt 0) { $env:D1_NET_LOW_PORT_OFFSET = [string]$Offset }
+    else { Remove-Item -Path env:D1_NET_LOW_PORT_OFFSET -ErrorAction SilentlyContinue }
+}
 # The relay could not bind a port with "access denied" (10013). Under Wine or Proton, Linux lets an ordinary program use a port below
 # 1024 only when the system allows it. On Windows another program or a port reservation holds the port. The reason says which, and
 # what to do.
@@ -445,7 +454,7 @@ function Get-D1BindHint([string]$Reason, [bool]$Wine) {
     return "$Reason. Another program or a Windows port reservation holds port $port (for port 80 often the Windows HTTP " +
         "service: 'netsh http show servicestate' lists it)"
 }
-function Start-D1Relay([string]$Exe, [string]$Url, [string]$KeyFile, [string]$InstallId, [string]$Release, [string]$Session, [string]$RunDir, [int]$TimeoutSeconds = 60, [string]$LabAddr = '') {
+function Start-D1Relay([string]$Exe, [string]$Url, [string]$KeyFile, [string]$InstallId, [string]$Release, [string]$Session, [string]$RunDir, [int]$TimeoutSeconds = 60, [string]$LabAddr = '', [int]$LowPortOffset = 0) {
     function Format-RelayArg([string]$v) { ConvertTo-D1ProcessArg $v }   # one quoting rule (D1Paths.ps1)
     # The address $Url is on this command line and nowhere else. $LabAddr (the contained network's host side) is given only when the emulator has one.
     $relayWords = @('client', '--url', $Url, '--key-file', $KeyFile, '--install-id', $InstallId, '--release', $Release, '--session', $Session)
@@ -453,6 +462,7 @@ function Start-D1Relay([string]$Exe, [string]$Url, [string]$KeyFile, [string]$In
         # The contained game talks to the lab address. Only shadPS4's shadnet and WebAPI use host loopback.
         $relayWords += @('--lab-addr', $LabAddr, '--loop-ports', '31313,31315')
     }
+    if ($LowPortOffset -gt 0) { $relayWords += @('--low-port-offset', [string]$LowPortOffset) }
     $relayArgs = $relayWords | ForEach-Object { Format-RelayArg $_ }
     $outLog = Join-Path $RunDir 'relay.log'; $errLog = Join-Path $RunDir 'relay.err.log'
     $p = Start-Process -FilePath $Exe -ArgumentList ($relayArgs -join ' ') -PassThru -WindowStyle Hidden `
@@ -489,10 +499,13 @@ function Start-D1Relay([string]$Exe, [string]$Url, [string]$KeyFile, [string]$In
         Set-Content -LiteralPath (Join-Path $RunDir 'servers-stopped.txt')
     throw "Hosted servers: $reason"
 }
+# Hosted servers on the contained network under Wine or Proton: ports 80 and 443 are listened on at +offset (0 elsewhere).
+$LowPortOffset = if ($Contained) { Get-D1LowPortOffset } else { 0 }
+if ($LowPortOffset -gt 0) { Write-D1BootProgress "Wine found: ports 80/443 are moved +$LowPortOffset" }
 if ($NoServers) {
     # Emulator only: the servers of an earlier -NoEmulator run must already be listening.
-    $up = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalAddress -eq $LabIp -and $_.LocalPort -eq 443 })
-    if (-not $up.Count) { throw "Refusing: -NoServers but nothing listens on ${LabIp}:443 (start the servers first)" }
+    $up = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object { $_.LocalAddress -eq $LabIp -and $_.LocalPort -eq (443 + $LowPortOffset) })
+    if (-not $up.Count) { throw "Refusing: -NoServers but nothing listens on ${LabIp}:$(443 + $LowPortOffset) (start the servers first)" }
     $receipt.serverPids = @($up.OwningProcess | Sort-Object -Unique)
 } elseif ($Hosted) {
     # Hosted servers: no local server starts here; the relay
@@ -512,7 +525,7 @@ if ($NoServers) {
     $receipt.serverBin = $bin
     # The relay's address is never written down (it is on d1-relay's own command line only).
     $receipt.hosted = [ordered]@{ relayUrl = '(hidden)'; release = $RelayRelease; session = $RelaySession }
-    $relayRun = Start-D1Relay $relayExe $RelayUrl $RelayKeyFile $RelayInstallId $RelayRelease $RelaySession $out 300 $(if ($Contained) { $ContainedHost } else { '' })
+    $relayRun = Start-D1Relay $relayExe $RelayUrl $RelayKeyFile $RelayInstallId $RelayRelease $RelaySession $out 300 $(if ($Contained) { $ContainedHost } else { '' }) $LowPortOffset
     $winServers += $relayRun.Process
     $receipt.hosted.relaySession = $relayRun.Session
     # Only loopback and the lab address (the contained network's host address) may be listened on, as for the local servers; a relay
@@ -671,7 +684,7 @@ $reach443 = $false
 $probe = $null
 try {
     $probe = New-Object Net.Sockets.TcpClient
-    $reach443 = [bool]($probe.ConnectAsync($target, 443).Wait(5000) -and $probe.Connected)
+    $reach443 = [bool]($probe.ConnectAsync($target, 443 + $LowPortOffset).Wait(5000) -and $probe.Connected)
 } catch { $reach443 = $false } finally { if ($probe) { try { $probe.Dispose() } catch { } } }
 $receipt.windowsReaches443 = [ordered]@{ address = $target; ok = $reach443 }
 Write-D1BootProgress 'reachability probe done'
@@ -769,6 +782,7 @@ $receipt.guestIpOverride = $env:D1_GUEST_IP
 # address. The emulator fails closed on a bad value, and is stopped below when it does not say it has the network.
 if ($Contained) { $env:D1_NET_CONTAINED = $ContainedHost; $env:D1_NET_HOSTS = $HostsEnv }
 else { Remove-Item -Path env:D1_NET_CONTAINED, env:D1_NET_HOSTS -ErrorAction SilentlyContinue }   # an emulator that is not confirmed contained never inherits them
+Set-D1NetLowPortEnv $(if ($Contained) { $LowPortOffset } else { 0 })
 # Tester mode only: a fresh shadPS4 has the network and the local shadNet off, so it could not reach these servers.
 # Only the settings in shadps4-config.d1.json are set; every other key stays. Lab mode never touches config.json.
 # (The launcher saves config.json before this and restores it after the session, so these keys are set again each start.)
