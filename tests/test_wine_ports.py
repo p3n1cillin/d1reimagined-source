@@ -158,7 +158,10 @@ function Get-D1TcpListen([int[]]$Owners = $null) { @((L '0.0.0.0' 80), (L '10.77
 
     def test_the_contained_less_branch_refuses_under_wine_before_any_firewall_cmdlet(self):
         text = BOOT.read_text(encoding='utf-8')
-        throw = text.index("if (Test-D1Wine) { throw 'Refusing: this emulator build cannot run the contained network under Wine/Proton")
+        throw = text.index("if ($Hosted) { throw 'Refusing: this emulator build has no contained network")
+        self.assertIn('if (Test-D1Wine) {', text[throw - 40:throw])
+        # This PC under Wine gets its own message: its servers need the Windows lab network.
+        self.assertIn("throw 'Refusing: This PC servers need the Windows lab network", text[throw:throw + 400])
         self.assertLess(text.index('function Test-D1Wine'), throw)
         self.assertLess(throw, text.index('$profiles = Get-NetFirewallProfile'))
         self.assertLess(text.rindex('} else {', 0, throw), throw)

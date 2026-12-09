@@ -323,7 +323,10 @@ if ($Contained) {
     Check 'contained network: the emulator carries it (D1_NET_CONTAINED); no lab adapter, firewall block or hosts redirect is used' $true "guest $LabIp, host $ContainedHost"
 } else {
 # The firewall block, the lab adapter and the hosts redirect are Windows-only: under Wine an emulator without its own contained network cannot be started.
-if (Test-D1Wine) { throw 'Refusing: this emulator build cannot run the contained network under Wine/Proton; update to the current tester release.' }
+if (Test-D1Wine) {
+    if ($Hosted) { throw 'Refusing: this emulator build has no contained network, which Wine/Proton needs for our servers; update to the current tester release.' }
+    throw 'Refusing: This PC servers need the Windows lab network, which Wine/Proton does not have; on Linux choose Our servers in Settings.'
+}
 $profiles = Get-NetFirewallProfile
 Check 'all firewall profiles enabled' (@($profiles | Where-Object { -not $_.Enabled }).Count -eq 0) (@($profiles | ForEach-Object { "$($_.Name)=$($_.Enabled)" }) -join ' ')
 $blocks = @(Get-NetFirewallRule -PolicyStore ActiveStore -Direction Outbound -Action Block -Enabled True -ErrorAction SilentlyContinue |
