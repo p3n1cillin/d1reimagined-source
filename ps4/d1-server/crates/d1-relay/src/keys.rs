@@ -52,12 +52,15 @@ pub struct KeyHit {
 pub fn valid_account_id(a: &str) -> bool {
     a.len() == 13
         && a.starts_with('a')
-        && a[1..].bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+        && a[1..]
+            .bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
 }
 
 pub fn valid_account_name(n: &str) -> bool {
     (3..=16).contains(&n.len())
-        && n.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
+        && n.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')
 }
 
 /// All three fields valid together, or None. `start` null or absent means the lab account.
@@ -78,7 +81,11 @@ fn parse_account(e: &KeyEntry) -> Option<Account> {
         Some(Value::String(s)) if s == "fresh" || s == "geared" => Some(s.clone()),
         _ => return None,
     };
-    Some(Account { account: account.clone(), name: name.clone(), start })
+    Some(Account {
+        account: account.clone(),
+        name: name.clone(),
+        start,
+    })
 }
 
 const DEVICE_NAMES: &[&str] = &[
@@ -125,7 +132,9 @@ fn parse(bytes: &[u8]) -> anyhow::Result<Vec<(String, KeyHit)>> {
         }
         let account = parse_account(&e);
         if account.is_none() && (e.account.is_some() || e.name.is_some() || e.start.is_some()) {
-            let any = e.account.is_some() || e.name.is_some() || e.start.as_ref().is_some_and(|v| !v.is_null());
+            let any = e.account.is_some()
+                || e.name.is_some()
+                || e.start.as_ref().is_some_and(|v| !v.is_null());
             if any {
                 tracing::warn!(
                     key = %e.key_sha256.chars().take(8).collect::<String>(),
@@ -133,7 +142,13 @@ fn parse(bytes: &[u8]) -> anyhow::Result<Vec<(String, KeyHit)>> {
                 );
             }
         }
-        entries.push((e.key_sha256.to_ascii_lowercase(), KeyHit { tester: e.tester, account }));
+        entries.push((
+            e.key_sha256.to_ascii_lowercase(),
+            KeyHit {
+                tester: e.tester,
+                account,
+            },
+        ));
     }
     Ok(entries)
 }
@@ -178,7 +193,13 @@ impl KeyStore {
     /// Re-check the file now and return every tester that still has a key.
     pub fn poll(&self) -> HashSet<String> {
         self.refresh(true);
-        self.cur.lock().unwrap().entries.iter().map(|(_, h)| h.tester.clone()).collect()
+        self.cur
+            .lock()
+            .unwrap()
+            .entries
+            .iter()
+            .map(|(_, h)| h.tester.clone())
+            .collect()
     }
 
     /// Tester id for a key, or None. A changed file applies to the next handshake.
@@ -246,7 +267,8 @@ mod tests {
 
     #[test]
     fn account_all_fields() {
-        let a = parse_one(r#","account":"a8c1925cfb72e","name":"Some_Name-1","start":"geared""#).unwrap();
+        let a = parse_one(r#","account":"a8c1925cfb72e","name":"Some_Name-1","start":"geared""#)
+            .unwrap();
         assert_eq!(a.account, "a8c1925cfb72e");
         assert_eq!(a.name, "Some_Name-1");
         assert_eq!(a.start.as_deref(), Some("geared"));
@@ -305,7 +327,10 @@ mod tests {
         )
         .unwrap();
         let ks = KeyStore::open(p).unwrap();
-        assert_eq!(ks.lookup_hit("k1").unwrap().account.unwrap().account, "a8c1925cfb72e");
+        assert_eq!(
+            ks.lookup_hit("k1").unwrap().account.unwrap().account,
+            "a8c1925cfb72e"
+        );
         assert_eq!(ks.lookup_hit("k2").unwrap().account, None);
         assert_eq!(ks.lookup("k1").as_deref(), Some("alice"));
         let _ = std::fs::remove_dir_all(dir);
