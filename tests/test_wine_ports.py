@@ -6,6 +6,7 @@ tree and run with those cmdlets made unavailable (Test-D1Cmdlet answers $false, 
 they must give a sane answer, say what they skipped in boot-progress.log, and never throw. Nothing here starts a server or the emulator.
 """
 from pathlib import Path
+import re
 import socket
 import tempfile
 import unittest
@@ -104,6 +105,63 @@ $scope = Get-D1ListenerScope @(4242) '127.77.0.2'
                 stripped = line.lstrip()
                 self.assertTrue(stripped.startswith(('#', '$all = ', 'function Get-NetTCPConnection')) or "Write-D1Degrade '" in stripped
                                 or "Test-D1Cmdlet '" in stripped or stripped.startswith('function '), line)
+
+
+LOOP_FUNCS = 'Test-D1Cmdlet,Write-D1Degrade,Get-D1TcpListen,Get-D1UdpEndpoint,Get-D1ListenerScope'
+
+
+@unittest.skipUnless(PWSH, 'pwsh is not installed')
+class LocalReadyLoopWithoutOwners(unittest.TestCase):
+    """The local servers' ready loop and scope check, cut out of the script and run with stubs (no server, no emulator)."""
+
+    def run_loop(self, tcp_stub, activity_host):
+        text = BOOT.read_text(encoding='utf-8')
+        start = text.index('$deadline = (Get-Date).AddSeconds($(if ($ActivityHost)')
+        end = text.index("'ready' | Set-Content")
+        with tempfile.TemporaryDirectory() as tmp:
+            drv = Path(tmp) / 'driver.ps1'
+            (Path(tmp) / 'loop.ps1').write_text(text[start:end], encoding='utf-8')
+            drv.write_text(EXTRACT + NO_CMDLETS + tcp_stub + r'''
+function L($a, $p) { [pscustomobject]@{ LocalAddress = $a; LocalPort = $p; OwningProcess = $null } }
+function Stop-WinServers { 'stopped' }
+$LabIp = '10.77.0.2'
+$ActivityHost = [bool]$env:D1_TEST_AH
+$ahProc = [pscustomobject]@{ Id = 11; HasExited = $false }
+$winServers = @([pscustomobject]@{ Id = 10; HasExited = $false }, $ahProc)
+try { . (Join-Path $env:D1_TEST_OUT 'loop.ps1'); 'LOOP=passed' } catch { "LOOP=threw: $($_.Exception.Message)" }
+'LISTENERS=' + (Get-Content -LiteralPath (Join-Path $out 'listeners.txt') -ErrorAction SilentlyContinue)
+''', encoding='utf-8')
+            r = run_pwsh(['-File', str(drv)], {'D1_TEST_SRC': str(BOOT), 'D1_TEST_FUNCS': LOOP_FUNCS, 'D1_TEST_OUT': tmp,
+                                               'D1_TEST_AH': '1' if activity_host else ''})
+            log = (Path(tmp) / 'boot-progress.log').read_text(encoding='utf-8')
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        return r.stdout, log
+
+    UNRELATED = r'''
+function Get-D1TcpListen([int[]]$Owners = $null) { @((L '0.0.0.0' 80), (L '10.77.0.2' 443), (L '127.0.0.1' 31313), (L '10.77.0.2' 4110)) }
+'''
+
+    def test_unknown_owners_do_not_refuse_for_an_unrelated_listener(self):
+        out, log = self.run_loop(self.UNRELATED, False)
+        self.assertIn('LOOP=passed', out)
+        self.assertIn('LISTENERS=not checked', out)
+        self.assertIn('listener scope not checked', log)
+
+    def test_unknown_owners_let_the_activity_host_be_ready_by_address_and_port(self):
+        out, log = self.run_loop(self.UNRELATED, True)
+        self.assertIn('LOOP=passed', out)
+        self.assertIn('readiness matched by address and port only', log)
+
+    def test_the_windows_branch_keeps_the_owner_match(self):
+        text = BOOT.read_text(encoding='utf-8')
+        self.assertIn('$ahListening = if ($ownersKnown) { $ahProc -and @($listen | Where-Object { $_.OwningProcess -eq $ahProc.Id -and', text)
+
+    def test_the_contained_less_branch_refuses_under_wine_before_any_firewall_cmdlet(self):
+        text = BOOT.read_text(encoding='utf-8')
+        throw = text.index("if (Test-D1Wine) { throw 'Refusing: this emulator build cannot run the contained network under Wine/Proton")
+        self.assertLess(text.index('function Test-D1Wine'), throw)
+        self.assertLess(throw, text.index('$profiles = Get-NetFirewallProfile'))
+        self.assertLess(text.rindex('} else {', 0, throw), throw)
 
 
 if __name__ == '__main__':
