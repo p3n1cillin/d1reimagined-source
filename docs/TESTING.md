@@ -52,7 +52,7 @@ This PC" below.)
 2. Run `Destiny.exe`. The home screen shows **Play** when your game and your key are already fine. The first time, the Setup
    window opens by itself ("Let's get your game ready") and shows three steps: **Find your game**, **Your tester key** and
    **Check everything**.
-3. **Find your game.** Press **Set up everything**: Destiny looks for your dump (see "Finding your dump" below). One
+3. **Find your game.** Destiny looks for your dump by itself the first time (press **Set up everything** to look again; see "Finding your dump" below). One
    supported dump is filled in for you. If several are found, pick one from **Games found** (**Use this**). If it finds none,
    press **Browse...** and choose the dump folder yourself.
 4. **Your tester key.** In Discord, type `/tester-key` in our server and copy the key it gives you. In Setup, press **Paste**
