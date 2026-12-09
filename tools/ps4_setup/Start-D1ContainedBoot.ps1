@@ -300,6 +300,8 @@ function Write-D1BootProgress([string]$step) {
     try { Add-Content -LiteralPath (Join-Path $out 'boot-progress.log') -Value "$([DateTime]::UtcNow.ToString('o')) $step" -ErrorAction Stop } catch { }
 }
 
+# Wine or Proton on Linux: its registry has a Software\Wine key, which Windows never has.
+function Test-D1Wine { (Test-Path -LiteralPath 'HKCU:\Software\Wine') -or (Test-Path -LiteralPath 'HKLM:\Software\Wine') }
 # -- containment ----------------------------------------------------------------------------------
 $exe = (Get-Item -LiteralPath $Emulator).FullName
 # Hosted servers and an emulator that carries its own contained network (the ASCII string D1_NET_CONTAINED is in the exe): the
@@ -320,6 +322,8 @@ $target = if ($Contained) { $ContainedHost } else { $(if ($LabIp) { $LabIp } els
 if ($Contained) {
     Check 'contained network: the emulator carries it (D1_NET_CONTAINED); no lab adapter, firewall block or hosts redirect is used' $true "guest $LabIp, host $ContainedHost"
 } else {
+# The firewall block, the lab adapter and the hosts redirect are Windows-only: under Wine an emulator without its own contained network cannot be started.
+if (Test-D1Wine) { throw 'Refusing: this emulator build cannot run the contained network under Wine/Proton; update to the current tester release.' }
 $profiles = Get-NetFirewallProfile
 Check 'all firewall profiles enabled' (@($profiles | Where-Object { -not $_.Enabled }).Count -eq 0) (@($profiles | ForEach-Object { "$($_.Name)=$($_.Enabled)" }) -join ' ')
 $blocks = @(Get-NetFirewallRule -PolicyStore ActiveStore -Direction Outbound -Action Block -Enabled True -ErrorAction SilentlyContinue |
@@ -472,8 +476,6 @@ function Get-D1ListenerScope([int[]]$ProcessIds, [string]$LabAddress, $Listen = 
         Outside = @($Listen + $udp | Where-Object { $_.LocalAddress -notin @('127.0.0.1', $LabAddress) })
     }
 }
-# Wine or Proton on Linux: its registry has a Software\Wine key, which Windows never has.
-function Test-D1Wine { (Test-Path -LiteralPath 'HKCU:\Software\Wine') -or (Test-Path -LiteralPath 'HKLM:\Software\Wine') }
 # Linux refuses ports below 1024 to an ordinary program, so under Wine or Proton the relay (--low-port-offset) and the emulator
 # (D1_NET_LOW_PORT_OFFSET) move the game's ports 80 and 443 up by this much: 80 -> 20080, 443 -> 20443 on the contained host
 # address. The one place the number is written; the game still sees 80 and 443, and the servers are not told.
@@ -682,13 +684,17 @@ if ($NoServers) {
     $deadline = (Get-Date).AddSeconds($(if ($ActivityHost) { 600 } else { 240 }))
     $ahMessage = "The activity host did not start listening on ${LabIp}:4110; see $(Join-Path $out 'activity-host.log') and activity-host.err.log"
     $ahWaitNoted = $false
+    # Without the NetTCPIP cmdlets (Wine) a listener's owner is unknown: readiness is then matched by address and port only.
+    $ownersKnown = Test-D1Cmdlet 'Get-NetTCPConnection'
+    if (-not $ownersKnown) { Write-D1Degrade 'server readiness matched by address and port only: the owner of a listener is unknown (Wine)' }
     do {
         Start-Sleep -Milliseconds 300
         $listen = @(Get-D1TcpListen @($winServers.Id))
         $ready = @($listen | Where-Object { $_.LocalAddress -eq $LabIp -and $_.LocalPort -eq 443 }).Count -and
                  @($listen | Where-Object { $_.LocalAddress -eq '127.0.0.1' -and $_.LocalPort -eq 31313 }).Count
         if ($ActivityHost) {
-            $ahListening = $ahProc -and @($listen | Where-Object { $_.OwningProcess -eq $ahProc.Id -and $_.LocalAddress -eq $LabIp -and $_.LocalPort -eq 4110 }).Count
+            $ahListening = if ($ownersKnown) { $ahProc -and @($listen | Where-Object { $_.OwningProcess -eq $ahProc.Id -and $_.LocalAddress -eq $LabIp -and $_.LocalPort -eq 4110 }).Count }
+                           else { $ahProc -and @($listen | Where-Object { $_.LocalAddress -eq $LabIp -and $_.LocalPort -eq 4110 }).Count }
             if ($ready -and -not $ahListening) {
                 if (-not $ahWaitNoted) { 'waiting for the activity host to finish starting...'; $ahWaitNoted = $true }
                 $ready = $false
@@ -705,7 +711,12 @@ if ($NoServers) {
             throw 'Windows servers did not become ready'
         }
     } until ($ready)
-    $scope = Get-D1ListenerScope @($winServers.Id) $LabIp $listen
+    if ($ownersKnown) {
+        $scope = Get-D1ListenerScope @($winServers.Id) $LabIp $listen
+    } else {
+        Write-D1Degrade 'listener scope not checked: the owner of a listener is unknown (Wine)'
+        $scope = [pscustomobject]@{ Lines = @('not checked: the owner of a listener is unknown on this system'); Outside = @() }
+    }
     $scope.Lines | Set-Content -LiteralPath (Join-Path $out 'listeners.txt')
     $outside = $scope.Outside
     if ($outside.Count) { Stop-WinServers; throw "Refusing: a server listener is outside loopback/lab: $(@($outside | ForEach-Object { "$($_.LocalAddress):$($_.LocalPort)" }) -join ' ')" }
