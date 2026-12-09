@@ -56,7 +56,7 @@ This PC" below.)
    supported dump is filled in for you. If several are found, pick one from **Games found** (**Use this**). If it finds none,
    press **Browse...** and choose the dump folder yourself.
 4. **Your tester key.** In Discord, type `/tester-key` in our server and copy the key it gives you. In Setup, press **Paste**
-   (or click the box and press Ctrl+V). Spaces, quotes and capital letters do not matter. A text that is not a key is refused at
+   (or click the box and press Ctrl+V). If the key is still on your clipboard when you come back to the launcher, Destiny takes it by itself and says so; a clipboard that is not a key is left alone. Spaces, quotes and capital letters do not matter. A text that is not a key is refused at
    once, and nothing is sent. The key is kept on this PC, for your Windows user only, and shown with all but its last four
    characters hidden; **Change key** replaces it (also in **Settings**, on the **Servers** tab). Never post your key.
    *(If you prefer to run local servers offline on your own PC without a tester key, click **Play on this PC instead (no key needed)** right under the key box.)*

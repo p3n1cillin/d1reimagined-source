@@ -107,6 +107,11 @@ struct Wizard {
     bool keyEditing = false;     // the entry box is shown (no key yet, or "Change key" was pressed)
     std::string keyMasked;       // the saved key as shown: all but its last four characters hidden
     char keyBox[128] = "";
+    // The key from the clipboard: examined when the window gets focus and once when the box first shows (see clipboardKey()).
+    bool keyBoxSeen = false;       // the key box was drawn last frame
+    bool windowActive = false;     // the launcher window was active last frame
+    unsigned long clipSeqSeen = 0; // the clipboard sequence number last examined while the box was open with no key
+    bool keyFromClipboard = false; // the saved key came from the clipboard: one line says so
 } w;
 
 // What the home screen's pill and tile need without reading files at every frame (set by refreshHosted, read by summary()).
@@ -1033,6 +1038,8 @@ void open(HWND notify, const std::wstring& root, const std::wstring& pwsh, bool 
     w.pendingBrowse = 0;
     w.pendingAct = 0;
     w.autoPrepare = false;
+    w.keyBoxSeen = false;
+    w.keyFromClipboard = false;
     w.guided = false;
     w.prog = {};
     w.needStep = -1;
@@ -1193,6 +1200,21 @@ float labelledInput(const char* caption, const char* id, char* buffer, float x, 
     return y + h;
 }
 
+// While the key box is open with no key saved: when the window has just got focus (or the box has just appeared) look at the clipboard once
+// per content. A text that passes the Paste check is taken exactly as Paste does; anything else is ignored without a word. The text is never
+// logged, shown or kept: the copy is wiped.
+void clipboardKey() {
+    if (w.busy) return;
+    const unsigned long seq = GetClipboardSequenceNumber();
+    if (seq == 0 || seq == w.clipSeqSeen) return;
+    const char* clip = ImGui::GetClipboardText();
+    std::string text = clip ? clip : "";
+    const bool take = d1l::shouldTakeClipboardKey(true, w.keySaved, seq, w.clipSeqSeen, text);
+    w.clipSeqSeen = seq;
+    if (take && takeKeyText(text)) w.keyFromClipboard = true;
+    d1_hosted::wipe(text);
+}
+
 // The tester key (hosted servers): a masked entry box with Paste while there is no key (or Change key was pressed), else the saved key with
 // all but its last four characters hidden and Change key. Under the entry box one line says where the key comes from. What is wrong with a
 // pasted text is said at once, in the status line, without any request. Returns the y under it.
@@ -1200,6 +1222,14 @@ float keyBlock(ImDrawList* dl, float x, float y, float width) {
     drawText(dl, fonts.inter600, ds::caption, ImVec2(x, y), colour::secondary, "Tester key");
     y += S(22);
     const float btnW = S(128), gap = S(12), h = S(ds::medium);
+    const bool windowActive = GetActiveWindow() != nullptr;
+    if (w.keyEditing && !w.keySaved) {
+        if (!w.keyBoxSeen || (windowActive && !w.windowActive)) clipboardKey();
+        w.keyBoxSeen = true;
+    } else {
+        w.keyBoxSeen = false;
+    }
+    w.windowActive = windowActive;
     if (w.keyEditing) {
         bool committed = false;
         textField("##key", ImVec2(x, y), width - btnW - gap, w.keyBox, sizeof w.keyBox, !w.busy, false, "Paste your tester key", ImGuiInputTextFlags_Password,
@@ -1233,9 +1263,15 @@ float keyBlock(ImDrawList* dl, float x, float y, float width) {
     textField("##keysaved", ImVec2(x, y), width - btnW - gap, shown, sizeof shown, true, true);
     if (button("##keychange", ImVec2(x + width - btnW, y), ImVec2(btnW, h), "Change key", ButtonKind::Outline, !w.busy).pressed) {
         w.keyEditing = true;
+        w.keyFromClipboard = false;
         wipeKeyBox();
     }
-    const float ry2 = y + h + S(6), cy2 = ry2 + S(12);
+    float ry2 = y + h + S(6);
+    if (w.keyFromClipboard) {
+        drawTextMid(dl, fonts.inter400, ds::caption, x, ry2 + S(10), colour::muted, "Key pasted from your clipboard");
+        ry2 += S(22);
+    }
+    const float cy2 = ry2 + S(12);
     if (link("##uselocal_saved", x, cy2, "Play on this PC instead (no key needed)", !w.busy)) w.pendingAct = 6;
     return ry2 + S(24);
 }

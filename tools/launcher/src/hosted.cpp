@@ -251,6 +251,11 @@ KeyParse parseKeyFile(std::string_view bytes) {
     return parseTesterKey(bytes.substr(0, end));
 }
 
+bool shouldTakeClipboardKey(bool keyBoxShowing, bool keySaved, unsigned long sequence, unsigned long lastExamined, std::string_view text) {
+    if (!keyBoxShowing || keySaved || sequence == 0 || sequence == lastExamined) return false;
+    return parseTesterKey(text).ok;
+}
+
 // --- the answer ------------------------------------------------------------------------------------------------------------
 
 bool relayUrlOk(std::string_view url) {
