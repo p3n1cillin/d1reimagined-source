@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "d1l/account.h"
 #include "d1l/hosted.h"
 
 namespace d1_hosted {
@@ -41,14 +42,25 @@ bool saveServers(d1l::Servers mode, std::string& error);
 // always checked, redirects are not followed, the answer is read up to d1l::kRelayBodyMax bytes. A failure to connect is status 0.
 d1l::RelayAnswer fetchRelay(const std::string& key);
 
+// The account on our servers (blocking; use a worker thread; the same request rules as fetchRelay). GET never changes anything. PUT creates the
+// account (`start` "fresh" or "geared") or renames it (`start` empty). The key is sent as a Bearer token and appears nowhere else.
+d1l::AccountAnswer fetchAccount(const std::string& key);
+d1l::AccountAnswer putAccount(const std::string& key, const std::string& name, const std::string& start);
+// %LOCALAPPDATA%\d1reimagined\account.json: {"name","account","start"}, display only (never the key). False when there is none or it is not valid.
+bool loadAccountCache(d1l::Account& out);
+void saveAccountCache(const d1l::Account& a);
+// The Guardian name of this run, kept in memory so reports hide it (the saved account's name is hidden too). Empty clears it.
+void rememberAccountName(const std::string& name);
+
 // The relay address of this run, kept in memory only (never on disk), so the redaction of reports knows it. Empty clears it.
 void rememberRelayUrl(const std::string& url);
 // What reports must hide: the saved key and the address remembered. Never logged or shown.
 std::vector<std::string> secretsForRedaction();
 
-// The environment block of a child (this process' environment plus D1_LAUNCHER_RELAY_URL=<url>), for CreateProcess with
-// CREATE_UNICODE_ENVIRONMENT. This process' own environment is not changed.
-std::wstring childEnvironment(const std::string& relayUrl);
+// The environment block of a child (this process' environment plus D1_LAUNCHER_RELAY_URL=<url>, and D1_PLAYER_NAME=<name> when `playerName`
+// is a valid Guardian name; a D1_PLAYER_NAME of this process' own is dropped otherwise), for CreateProcess with CREATE_UNICODE_ENVIRONMENT.
+// This process' own environment is not changed.
+std::wstring childEnvironment(const std::string& relayUrl, const std::string& playerName = {});
 
 // Opens the project's Discord invite (https://d1reimagined.com/discord) in the browser.
 void openDiscordInvite();

@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "d1l/hosted.h"
+#include "account_ui.h"
 #include "destiny_settings.h"
 #include "home_ui.h"
 #include "setup_wizard.h"
@@ -278,6 +279,26 @@ std::vector<Shot> screens() {
         h.status = "Choose your game dump folder, then press Check again.";
         setup("setup-hosted-nogame", h);
     }
+    // The Guardian name dialog of the hosted servers, over the home screen as in the real window (sample names only).
+    const auto guardian = [&list](const std::string& name, d1l_account::Mode mode, const std::string& box, const std::string& error, bool busy, int start) {
+        list.push_back({name, [=](ImVec2 size) {
+                            bool animating = false;
+                            d1ui::HomeState st;
+                            for (int i = 0; i < 4; ++i) st.grow[i] = i == 0 ? 1.0f : 0.0f;
+                            ImGui::BeginDisabled();
+                            d1ui::drawHome(st, homeModel(true, hostedSummary(hostedList(), true)), size, 0.016f, animating);
+                            ImGui::EndDisabled();
+                            d1l_account::preview(mode, box, error, busy, start);
+                            d1l_account::draw(size);
+                            d1l_account::close();
+                        }});
+    };
+    guardian("account-create", d1l_account::Mode::Create, "", "", false, 0);
+    guardian("account-create-geared", d1l_account::Mode::Create, "SampleGuardian", "", false, 1);
+    guardian("account-create-badname", d1l_account::Mode::Create, "ab", "", false, 0);
+    guardian("account-create-taken", d1l_account::Mode::Create, "SampleGuardian", "That name is taken.", false, 0);
+    guardian("account-create-busy", d1l_account::Mode::Create, "SampleGuardian", "", true, 0);
+    guardian("account-rename", d1l_account::Mode::Rename, "SampleGuardian", "", false, 0);
     list.push_back({"modal-key-refused", [](ImVec2 size) {  // a refused key: the server's own words, the main button opens the key box
                         bool animating = false;
                         d1ui::HomeState st;

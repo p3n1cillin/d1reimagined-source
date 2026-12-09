@@ -21,6 +21,12 @@ void open();
 bool isOpen();
 // True once after "Change key" (Servers tab) was pressed: the caller opens Setup at the key box.
 bool takeKeyRequest();
+// True once after "Change name..." (Servers tab) was pressed: the caller opens the Guardian name dialog.
+bool takeRenameRequest();
+// The name now shown (account.json), for the dialog's box; "" when there is none.
+std::string guardianName();
+// Reads the saved account again (after a rename went through).
+void refreshAccount();
 
 // Draws the screen (between gfxBegin and gfxEnd, inside the full-window ImGui window). True when it needs animation frames.
 bool draw(ImVec2 size);

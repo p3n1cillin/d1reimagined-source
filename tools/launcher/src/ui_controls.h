@@ -34,7 +34,11 @@ struct ModalButton {
 enum class ModalKind { Info, Problem };
 // Queues a dialog (one at a time; a second replaces the first). `copyable` adds a "Copy details" button.
 void modalShow(const std::string& title, const std::string& body, std::vector<ModalButton> buttons, ModalKind kind = ModalKind::Info, bool copyable = false);
-bool modalOpen();
+bool modalOpen();  // true while a message is up or an overlay dialog (setOverlayOpen) is: the screen behind takes no input
+// An overlay dialog that draws itself after the screens (the Guardian name dialog) says so here, so the screens behind are disabled.
+void setOverlayOpen(bool open);
+// True only while a message dialog (modalShow) is up.
+bool messageOpen();
 // Draws it over everything; returns the id of the button pressed this frame (and closes it), else 0. Call last in the frame.
 int modalDraw(ImVec2 size);
 
