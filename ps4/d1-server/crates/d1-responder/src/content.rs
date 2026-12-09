@@ -175,9 +175,12 @@ pub fn default_gear_item(index: u16, class: u8) -> Option<&'static DefaultGearIt
 pub struct StatCurve {
     pub index: u8,
     pub hash: u32,
+    #[cfg_attr(not(test), allow(dead_code))]
     pub flags: u32,
+    #[cfg_attr(not(test), allow(dead_code))]
     pub points: Vec<[i32; 2]>,
     pub quality_points: Vec<(i32, f32)>,
+    #[cfg_attr(not(test), allow(dead_code))]
     pub slot_weights: Vec<[u16; 2]>,
 }
 
@@ -228,6 +231,7 @@ impl StatCurve {
     }
     /// The integer curve after quality has been added to the primary instance input. This is
     /// the primary, base-only part of 0x281A20, not a complete rolled/talented item calculation.
+    #[cfg(test)]
     pub fn primary(&self, input: i32, quality_index: i16) -> Option<u32> {
         if self.flags != 0 && !self.slot_weights.is_empty() {
             return None; // an equipment slot is required for a weighted stat

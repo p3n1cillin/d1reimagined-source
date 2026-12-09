@@ -761,6 +761,7 @@ fn sale_refund_window(sale: Option<&Sale>) -> Option<u64> {
 }
 
 /// [`refund_window`] without the environment: `policies` is Some when the store is on.
+#[cfg(test)]
 fn refund_window_with(vendor_hash: u32, forced: Option<u64>, policies: Option<&crate::progression::RefundPolicies>) -> Option<u64> {
     refund_window_for_item_with(vendor_hash, None, forced, policies)
 }

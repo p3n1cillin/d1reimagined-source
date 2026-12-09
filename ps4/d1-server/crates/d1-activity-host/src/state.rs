@@ -4249,7 +4249,7 @@ mod tests {
             let bit = crate::codec::SchemaCodec::sensor_stamp_bit(f).unwrap();
             (f[(bit + 32) / 8] >> (7 - (bit + 32) % 8)) & 1
         };
-        let mut next = |i: &mut ActivityInstance, t: Instant| match i.sensor_due(t).map(|p| p.message) {
+        let next = |i: &mut ActivityInstance, t: Instant| match i.sensor_due(t).map(|p| p.message) {
             Some(AhMessage::SensorAuthUpdate { payload }) => Some(payload),
             _ => None,
         };
