@@ -679,6 +679,7 @@ pub fn build(opts: &Options) -> Layout {
         env.insert("D1_CHARACTER_SOID".into(), format!("0x{character_soid:016X}"));
         env.insert("D1_PUSH_CHARACTER".into(), "1".into());
         env.insert("D1_PUSH_AT".into(), "echo".into());
+        env.insert("D1_PUSH_AFTER_206".into(), "1".into());
         env.insert("D1_PUSH_FAMILY".into(), "4,3".into());
         env.insert("D1_INV_SILENT".into(), String::new());
         // per-participant network
