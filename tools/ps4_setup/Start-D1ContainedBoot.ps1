@@ -850,6 +850,10 @@ $receipt.guestIpOverride = $env:D1_GUEST_IP
 if ($Contained) { $env:D1_NET_CONTAINED = $ContainedHost; $env:D1_NET_HOSTS = $HostsEnv }
 else { Remove-Item -Path env:D1_NET_CONTAINED, env:D1_NET_HOSTS -ErrorAction SilentlyContinue }   # an emulator that is not confirmed contained never inherits them
 Set-D1NetLowPortEnv $(if ($Contained) { $LowPortOffset } else { 0 })
+# The D1 emulator ignores keyboard and mouse while its window is unfocused (D1_FOCUS_INPUT_GATE, on by default), so typing
+# in another window can't skip a cutscene. Lab runs drive the game with key messages posted to the window (d1-pad.ps1 -Post),
+# often with the desktop locked, so lab mode turns the gate off unless the caller set it. Tester mode keeps the default.
+if (-not $Tester -and -not $env:D1_FOCUS_INPUT_GATE) { $env:D1_FOCUS_INPUT_GATE = '0' }
 # Tester mode only: a fresh shadPS4 has the network and the local shadNet off, so it could not reach these servers.
 # Only the settings in shadps4-config.d1.json are set; every other key stays. Lab mode never touches config.json.
 # (The launcher saves config.json before this and restores it after the session, so these keys are set again each start.)
