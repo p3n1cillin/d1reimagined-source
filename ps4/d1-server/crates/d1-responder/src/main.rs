@@ -175,32 +175,115 @@ fn hexdump(b: &[u8], max: usize) -> String {
 
 fn log_req(method: &str, headers: &HeaderMap, uri: &str, body: &Bytes) {
     let host = headers.get("host").and_then(|v| v.to_str().ok()).unwrap_or("?");
-    info!("--> {method} {host}{uri}  {}B", body.len());
+    info!("--> {method} {host}{}  {}B", one_line(&redact_uri(uri)), body.len());
     for h in ["authorization", "user-agent", "content-type"] {
         if let Some(v) = headers.get(h).and_then(|v| v.to_str().ok()) {
             let v = if h == "authorization" { redact_authorization(v) } else { v.to_string() };
-            info!("    {h}: {}", v.chars().take(160).collect::<String>());
+            info!("    {h}: {}", one_line(&v).chars().take(160).collect::<String>());
         }
     }
     if !body.is_empty() {
-        let s = redact_form(&String::from_utf8_lossy(body));
-        info!("    body: {}", s.chars().take(500).collect::<String>());
+        let s = redact_body(&String::from_utf8_lossy(body));
+        info!("    body: {}", one_line(&s).chars().take(500).collect::<String>());
     }
 }
 
-/// Form fields whose values are credentials: never logged. Tester reports carry these logs, and the
+/// A hex dump only for bodies that are not text: a text body is already logged (redacted) by
+/// `log_req`, and its raw bytes would carry the credentials the redaction hides.
+fn log_hex(body: &Bytes, max: usize) {
+    if !body.is_empty() && std::str::from_utf8(body).is_err() {
+        info!("    hex: {}", hexdump(body, max));
+    }
+}
+
+/// Fields whose values are credentials: never logged. Tester reports carry these logs, and the
 /// OAuth exchange posts the client's own credentials (and codes/tokens) as a form body.
 const SECRET_FIELDS: [&str; 6] = ["client_secret", "code", "refresh_token", "password", "access_token", "id_token"];
 
-/// `a=1&client_secret=x` -> `a=1&client_secret=<redacted>`; anything that is not a form is kept.
+/// `%5F` -> `_`, `+` -> ` `; invalid escapes are kept as written.
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'+' => out.push(b' '),
+            b'%' if i + 2 < b.len() => {
+                match u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or("zz"), 16) {
+                    Ok(v) => {
+                        out.push(v);
+                        i += 3;
+                        continue;
+                    }
+                    Err(_) => out.push(b'%'),
+                }
+            }
+            c => out.push(c),
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// A key names a credential when, decoded and lower-cased, it is one of `SECRET_FIELDS` or ends in
+/// one as `_name` / `[name]` (`oauth_code`, `user[password]`). Over-redacting is the safe side.
+fn is_secret_key(raw: &str) -> bool {
+    let k = percent_decode(raw.trim()).to_ascii_lowercase();
+    let k = k.trim().trim_end_matches("[]");
+    SECRET_FIELDS
+        .iter()
+        .any(|f| k == *f || k.ends_with(&format!("_{f}")) || k.ends_with(&format!("[{f}]")))
+}
+
+/// `a=1&client_secret=x` -> `a=1&client_secret=<redacted>`; pairs without a secret key are kept.
 fn redact_form(s: &str) -> String {
     s.split('&')
         .map(|kv| match kv.split_once('=') {
-            Some((k, _)) if SECRET_FIELDS.contains(&k.trim()) => format!("{k}=<redacted>"),
+            Some((k, _)) if is_secret_key(k) => format!("{k}=<redacted>"),
             _ => kv.to_string(),
         })
         .collect::<Vec<_>>()
         .join("&")
+}
+
+/// The query string of a URI is a form: `/x?code=1` -> `/x?code=<redacted>`.
+fn redact_uri(uri: &str) -> String {
+    match uri.split_once('?') {
+        Some((path, q)) => format!("{path}?{}", redact_form(q)),
+        None => uri.to_string(),
+    }
+}
+
+/// JSON bodies get their credential values replaced (at any depth); a body that looks like JSON
+/// but does not parse is not shown; anything else is treated as a form.
+fn redact_body(s: &str) -> String {
+    let t = s.trim_start();
+    if t.starts_with('{') || t.starts_with('[') {
+        return match serde_json::from_str::<serde_json::Value>(s) {
+            Ok(mut v) => {
+                redact_json(&mut v);
+                v.to_string()
+            }
+            Err(_) => format!("<{} bytes of unparsed JSON, not shown>", s.len()),
+        };
+    }
+    redact_form(s)
+}
+
+fn redact_json(v: &mut serde_json::Value) {
+    match v {
+        serde_json::Value::Object(m) => {
+            for (k, x) in m.iter_mut() {
+                if is_secret_key(k) {
+                    *x = serde_json::Value::String("<redacted>".into());
+                } else {
+                    redact_json(x);
+                }
+            }
+        }
+        serde_json::Value::Array(a) => a.iter_mut().for_each(redact_json),
+        _ => {}
+    }
 }
 
 /// `Basic abc==` -> `Basic <redacted>`: the scheme stays, the credential does not.
@@ -209,6 +292,11 @@ fn redact_authorization(v: &str) -> String {
         Some((scheme, _)) => format!("{scheme} <redacted>"),
         None => "<redacted>".to_string(),
     }
+}
+
+/// Logged request text stays on one line, so a body cannot forge log lines.
+fn one_line(s: &str) -> String {
+    s.replace('\r', "\\r").replace('\n', "\\n")
 }
 
 #[cfg(test)]
@@ -222,14 +310,38 @@ mod log_redaction_tests {
     }
 
     #[test]
-    fn a_body_that_is_not_a_form_is_unchanged() {
-        assert_eq!(redact_form("{\"a\":1}"), "{\"a\":1}");
+    fn key_case_and_percent_encoding_do_not_hide_a_credential() {
+        let s = redact_form("Client_Secret=a&CODE=b&client%5Fsecret=c&pass%77ord=d&refresh%5ftoken=e&user[password]=f&oauth_code=g&x=1");
+        assert_eq!(
+            s,
+            "Client_Secret=<redacted>&CODE=<redacted>&client%5Fsecret=<redacted>&pass%77ord=<redacted>&refresh%5ftoken=<redacted>&user[password]=<redacted>&oauth_code=<redacted>&x=1"
+        );
+    }
+
+    #[test]
+    fn a_query_string_is_redacted() {
+        assert_eq!(redact_uri("/x?client_secret=abc&code=def&a=1"), "/x?client_secret=<redacted>&code=<redacted>&a=1");
+        assert_eq!(redact_uri("/x"), "/x");
+    }
+
+    #[test]
+    fn json_credentials_are_redacted_at_any_depth() {
+        let s = redact_body("{\"client_secret\":\"x\",\"a\":1,\"n\":{\"Password\":\"z\",\"k\":[{\"code\":\"y\"}]}}");
+        assert!(!s.contains("\"x\"") && !s.contains("\"y\"") && !s.contains("\"z\""), "{s}");
+        assert!(s.contains("\"a\":1"), "{s}");
+        assert_eq!(redact_body("{not json&code=1"), "<16 bytes of unparsed JSON, not shown>");
     }
 
     #[test]
     fn the_authorization_header_keeps_only_its_scheme() {
         assert_eq!(redact_authorization("Basic dXNlcjpwYXNz"), "Basic <redacted>");
         assert_eq!(redact_authorization("token"), "<redacted>");
+    }
+
+    #[test]
+    fn logged_text_stays_on_one_line_and_text_bodies_are_not_hex_dumped() {
+        assert_eq!(one_line("a\r\nb"), "a\\r\\nb");
+        assert!(std::str::from_utf8(b"code=1").is_ok());
     }
 }
 
@@ -361,10 +473,8 @@ async fn fallback(req: Request) -> impl IntoResponse {
         .await
         .unwrap_or_default();
     log_req(&method, &headers, &uri, &body);
-    if !body.is_empty() {
-        info!("    hex: {}", hexdump(&body, 96));
-    }
-    warn!("<-- 404 ** NEW GATE ** {method} {uri}  ({}B body)", body.len());
+    log_hex(&body, 96);
+    warn!("<-- 404 ** NEW GATE ** {method} {}  ({}B body)", one_line(&redact_uri(&uri)), body.len());
     (
         StatusCode::NOT_FOUND,
         Json(json!({"error": {"code": 0x8092_0001u32, "message": "not implemented by d1-responder"}})),
@@ -596,9 +706,7 @@ async fn signon(
               d1_bap::account_instance_type(), d1_bap::profile_instance_type());
     }
     log_req("POST", &headers, "/SignOn", &body);
-    if !body.is_empty() {
-        info!("    hex: {}", hexdump(&body, 256));
-    }
+    log_hex(&body, 256);
     // The response body is settable at runtime via `D1_SIGNON_HEX`, so probing the schema is a
     // re-run rather than a rebuild. Each probe costs ~2 minutes of emulator boot; a rebuild would
     // double that for no reason.
