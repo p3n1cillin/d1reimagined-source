@@ -191,6 +191,9 @@ pub enum HostMsg {
     /// `D1_AH_SCRIPTS_INTERACTABLE`: the client used interactable objects, by identifier hash.
     Interaction { names: Vec<u32> },
     SquadAlive { bundle: u32, type_index: i16, count: i32 },
+    /// `D1_AH_SCRIPTS_PLAYER_MONITOR`: a player monitor's count of players inside, as the client
+    /// reports it (udt 6 kind 0x1C).
+    PlayerMonitor { bundle: u32, type_index: i16, count: u32 },
     /// The bundles whose threads run (a public bubble's, from stream G; a slice set's, as the
     /// client enters it).
     ActiveBundles { bundles: Vec<u32> },
@@ -214,6 +217,12 @@ pub type IncidentQueue = Arc<Mutex<VecDeque<Vec<u8>>>>;
 /// Players a public instance saw ready (`D1_AH_SCRIPTS_READY_ON_SENSE`), waiting for one mission
 /// bridge: the player key and the id of the public instance that saw it.
 pub type ReadyQueue = Arc<Mutex<VecDeque<(String, u64)>>>;
+
+/// `D1_AH_SCRIPTS_PLAYER_MONITOR` (only `1` is on): the client's player monitor counts (udt 6
+/// kind 0x1C) go to the sidecar as `player_monitor` (needs `D1_AH_SENSE_SCHEMAS` for kind 0x1C).
+pub fn player_monitor_knob() -> bool {
+    std::env::var("D1_AH_SCRIPTS_PLAYER_MONITOR").is_ok_and(|v| v.trim() == "1")
+}
 
 /// `D1_AH_SCRIPTS_READY_ON_SENSE` (only `1` is on).
 pub fn ready_on_sense_knob() -> bool {
@@ -1814,6 +1823,8 @@ struct Run {
     /// When the scripts started (the stand-in ready timer counts from it at the earliest).
     started_at: Option<Instant>,
     halted: Option<String>,
+    /// `D1_AH_SCRIPTS_PLAYER_MONITOR`: the last count sent per monitor (group, index).
+    monitor_counts: HashMap<(u32, i16), u32>,
     /// The last 10 Hz stamp sent as a `tick`, and how many ticks have no `tick_done` yet.
     last_tick: Option<u32>,
     ticks_out: u64,
@@ -2721,6 +2732,10 @@ impl ScriptBridge {
 
     /// A decoded udt 6 update, in the instance's current epoch.
     pub fn on_sense(&mut self, counts: &[crate::sense::SquadCount], squads: &[SquadSense]) {
+        self.on_sense_with(counts, squads, player_monitor_knob());
+    }
+
+    fn on_sense_with(&mut self, counts: &[crate::sense::SquadCount], squads: &[SquadSense], player_monitor: bool) {
         let Some(run) = self.run.as_ref() else { return };
         if let Some(status) = self.status.as_mut() {
             for c in counts.iter().filter(|c| c.kind == 1 && c.live >= 0) {
@@ -2730,11 +2745,29 @@ impl ScriptBridge {
                 );
             }
         }
-        let out: Vec<HostMsg> = counts
+        let mut out: Vec<HostMsg> = counts
             .iter()
             .filter(|c| c.kind == 1 && c.live >= 0)
             .map(|c| HostMsg::SquadAlive { bundle: run.activity.bundle_of(c.group), type_index: c.index, count: c.live })
             .collect();
+        if player_monitor {
+            let run = self.run.as_mut().expect("checked above");
+            for c in counts.iter().filter(|c| c.kind == crate::sense::PLAYER_MONITOR_KIND) {
+                let new = c.live.max(0) as u32;
+                let old = run.monitor_counts.insert((c.group, c.index), new);
+                if old == Some(new) {
+                    continue;
+                }
+                if c.live < 0 {
+                    tracing::warn!("script bridge: player monitor {:#x}/0x1c/{} reported count {}; taken as 0", c.group, c.index, c.live);
+                }
+                tracing::info!(
+                    "⭐ script bridge: player monitor {:#x}/0x1c/{} count {} -> {}",
+                    c.group, c.index, old.unwrap_or(0), new
+                );
+                out.push(HostMsg::PlayerMonitor { bundle: run.activity.bundle_of(c.group), type_index: c.index, count: new });
+            }
+        }
         // Protocol 1 has no message for these, and what they mean in play is open: logged only.
         for s in squads {
             tracing::info!("squad {:#010x}/0x1/{} sense state {} flag {}", s.group, s.index, s.state, s.flag);
@@ -2826,6 +2859,7 @@ impl ScriptBridge {
             started: false,
             started_at: None,
             halted: None,
+            monitor_counts: HashMap::new(),
             last_tick: None,
             ticks_out: 0,
             mission_phase: None,
@@ -6915,6 +6949,49 @@ mod tests {
             vec![HostMsg::SquadAlive { bundle: 0x9243_DFFB, type_index: 17, count: 0 }],
             "squad state bytes are logged, not sent (protocol 1 has no message for them)"
         );
+    }
+
+    fn monitor_frame(image: [u8; 12], changed: Vec<usize>) -> d1_oracle::sensor_sense::SenseFrame {
+        use d1_oracle::sensor_sense::{SenseEntry, SenseFrame, SenseName};
+        SenseFrame { initial_flag: false, generation: 1, padding_bits: 0, entries: vec![SenseEntry {
+            name: SenseName { group: 0x992B_B471, kind: 0x1C, index: 33 }, tag: crate::sense::PLAYER_MONITOR_TAG,
+            revision: 0, body_bits: 1, reused_observation: false, changed_offsets: changed, image: image.to_vec() }] }
+    }
+
+    fn monitor_sent(b: &mut ScriptBridge, shared: &Arc<Mutex<Shared>>, f: &d1_oracle::sensor_sense::SenseFrame, on: bool) -> Vec<HostMsg> {
+        shared.lock().unwrap().sent.clear();
+        b.on_sense_with(&crate::sense::player_monitor_counts(f), &[], on);
+        shared.lock().unwrap().sent.clone()
+    }
+
+    #[test]
+    fn player_monitor_counts_go_to_the_sidecar_once_per_change() {
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let mut b = bridge(&shared, false);
+        let mut t = Instant::now();
+        b.on_client_message(&join(5), 165, HOST, t);
+        run_for(&mut b, &mut t, 0.5, &mut Vec::new());
+        let one = monitor_frame([1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0], vec![0, 1, 4]);
+        let msg = |count| vec![HostMsg::PlayerMonitor { bundle: 0x992B_B471, type_index: 33, count }];
+        assert_eq!(monitor_sent(&mut b, &shared, &one, true), msg(1));
+        assert!(monitor_sent(&mut b, &shared, &one, true).is_empty(), "the same count twice sends once");
+        let zero = monitor_frame([0; 12], vec![0, 1, 4]);
+        assert_eq!(monitor_sent(&mut b, &shared, &zero, true), msg(0));
+        let json = serde_json::to_value(&msg(1)[0]).unwrap();
+        assert_eq!(json, serde_json::json!({"type": "player_monitor", "bundle": 0x992B_B471u32, "type_index": 33, "count": 1}));
+        let flags_only = monitor_frame([1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0], vec![0, 1]);
+        assert!(monitor_sent(&mut b, &shared, &flags_only, true).is_empty(), "no change at 4..8: nothing");
+    }
+
+    #[test]
+    fn player_monitor_knob_off_sends_nothing() {
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let mut b = bridge(&shared, false);
+        let mut t = Instant::now();
+        b.on_client_message(&join(5), 165, HOST, t);
+        run_for(&mut b, &mut t, 0.5, &mut Vec::new());
+        let one = monitor_frame([1, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0], vec![4]);
+        assert!(monitor_sent(&mut b, &shared, &one, false).is_empty());
     }
 
     #[test]
