@@ -194,9 +194,35 @@ pub fn weapon_object(d: &[u8]) -> Result<Option<u16>> {
     // Armor and other non-weapon definitions are shorter (546 B against a weapon's 776 B): their
     // client record ends before +0x1C8, which means "no weapon object", not a malformed entry.
     if at > d.len() as i64 - 2 {
-        return Ok(None);
+        return vehicle_or_ghost_object(d, dc as usize);
     }
     Ok(Some(u16_at(d, at as usize)?))
+}
+
+/// The client record's list tag whose element carries a sparrow's or Ghost shell's object record.
+pub const DEF_CLIENT_OBJECT_BLOCK: u32 = 0x8080_1020;
+/// Offset of that record (u32, used as the element's u16) from the block's tag.
+pub const DEF_CLIENT_OBJECT_FROM_BLOCK: usize = 0x64;
+
+/// ⭐ A **sparrow's or Ghost shell's object record** (equipment element `+0x0A`), which their short
+/// client records do not hold at `+0x1C8`. It is the u32 0x64 bytes after the client record's
+/// `0x80801020` block tag (14 Nov 2026, build 56578). Checked over every vehicle and ghost shell
+/// definition: each sparrow names a record whose object (resolved in game by `0x33FC20`) is one of
+/// the seven vehicle-class objects (XV1 Usurper 206, S-20 Nomad 45, EV-38 Laurelbearer 128), and each
+/// shell a variant of the ghost object (Generalist 0, Exile 163). Serving 0 for every sparrow built
+/// record 0, not a vehicle, and summoning crashed; serving 0 for every shell gave the Generalist
+/// Shell whatever was equipped. Only equipment entries 10 (vehicle) and 11 (ghost) use it.
+fn vehicle_or_ghost_object(d: &[u8], dc: usize) -> Result<Option<u16>> {
+    if !matches!(d.get(dc + 0x18), Some(10) | Some(11)) {
+        return Ok(None);
+    }
+    let tag = DEF_CLIENT_OBJECT_BLOCK.to_le_bytes();
+    let Some(at) = d.get(dc..).and_then(|t| t.windows(4).position(|w| w == tag)) else { return Ok(None) };
+    let o = dc + at + DEF_CLIENT_OBJECT_FROM_BLOCK;
+    if o + 4 > d.len() {
+        return Ok(None);
+    }
+    Ok(u16::try_from(u32_at(d, o)?).ok())
 }
 
 /// ⭐ The definition's **stat list** at `def+0x68` - the record `FUN_0028B6E0` (called by the
