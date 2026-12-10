@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <filesystem>
 #include <set>
 
 namespace d1l {
@@ -252,6 +253,18 @@ bool reportFileAllowed(std::string_view relativePath) {
         if (base == name) return true;
     }
     return base.rfind("settings-", 0) == 0 && ends(".env");  // the settings a start was given (Start-D1Session.ps1 writes settings-<run name>.env)
+}
+
+bool rotateEmulatorCrash(const std::filesystem::path& emulatorDir) {
+    if (emulatorDir.empty()) return false;
+    const std::filesystem::path current = emulatorDir / "user" / "log" / "d1_crash.txt";
+    const std::filesystem::path previous = emulatorDir / "user" / "log" / "d1_crash.previous.txt";
+    std::error_code ec;
+    if (!std::filesystem::is_regular_file(current, ec)) return false;
+    std::filesystem::remove(previous, ec);  // rename over an existing file is not the same on every platform
+    ec.clear();
+    std::filesystem::rename(current, previous, ec);
+    return !ec;
 }
 
 bool needsLiveEmulatorLog(const std::vector<std::string>& entryNames) {
