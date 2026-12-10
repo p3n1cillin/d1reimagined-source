@@ -199,18 +199,21 @@ pub struct Character {
     /// True once this character was made by the player through character creation (a 501 was answered for it).
     #[serde(default)]
     pub created: bool,
+    /// A real play event wrote this character in this store's life (a control command, a vendor,
+    /// loot or push profile). What `adopt_object` and seeding write never sets it.
+    #[serde(default)]
+    pub played: bool,
 }
 
 impl Character {
-    /// Real play is on this character. What a record from before `created` has to show for itself
-    /// when `D1_CREATE_IF_NEW` is newly on, so creation is not offered over it: an activity entered
-    /// or completed, a checkpoint, a lockout, reputation, a bounty or a hand-off. Only the
-    /// activity host, the rewards and the control commands write these; seeding does not (the profile
-    /// source is no signal: a new account's sign-on re-encodes the seeded profile as `store`).
+    /// Real play is on this character, so creation is not offered over it. Not `current`,
+    /// `completions`, `started`, `summary` or `progress`: `adopt_object` writes them from the seeded
+    /// profile at a new account's sign-on. `played` is set by the event paths (`Store::set_profile`
+    /// with a vendor, loot, control or push profile, and every control command); the rest are what a
+    /// record from before `played` shows, fields only commands and the activity host write.
     pub fn has_progress(&self) -> bool {
-        self.current.is_some() || !self.completions.is_empty() || !self.started.is_empty()
-            || !self.checkpoints.is_empty() || !self.lockouts.is_empty() || !self.progress.is_empty()
-            || !self.bounties.is_empty() || self.next_activity.is_some()
+        self.played || !self.checkpoints.is_empty() || !self.lockouts.is_empty() || !self.bounties.is_empty()
+            || matches!(self.profile_source.as_str(), "vendor" | "loot" | "control" | "push")
     }
 }
 
@@ -719,11 +722,22 @@ impl Store {
         }
     }
 
-    /// The 501 left no look to write: mark created and save at once.
+    /// A 501 answered with no look thread (the D1_INV_BODY_501 path): mark created and save at once.
+    /// A no-op when the account already has a Guardian or a 501's look is pending, and it never
+    /// bumps the generation.
     pub fn mark_created(&mut self) -> anyhow::Result<()> {
-        self.begin_created();
-        self.finish_created();
+        if self.any_created() {
+            return Ok(());
+        }
+        self.chr_mut().created = true;
         self.save("character created (501)")
+    }
+
+    /// A 501 whose look cannot be written (the request did not decode): persist the pending mark now.
+    pub fn persist_created(&mut self) -> anyhow::Result<()> {
+        self.pending_created = false;
+        self.chr_mut().created = true;
+        self.save("character created (501, no look)")
     }
 
     /// `start-over`: every character leaves the record and no created mark remains. The character
@@ -797,6 +811,9 @@ impl Store {
         }
         c.profile = Some(payload.to_vec());
         c.profile_source = source.to_string();
+        if matches!(source, "vendor" | "loot" | "control" | "push") {
+            c.played = true;
+        }
         c.profile_object = None;
         c.profile_stale = false;
         true
@@ -2230,6 +2247,21 @@ pub fn begin_created() -> Option<u64> {
     (s.character_soid() != 0).then(|| s.begin_created())
 }
 
+/// A 501 whose look cannot be written: persist the pending mark now.
+pub fn persist_created() {
+    if !create_if_new() {
+        return;
+    }
+    if let Some(m) = current_store() {
+        let mut s = m.lock().unwrap_or_else(|e| e.into_inner());
+        if s.character_soid() != 0 {
+            if let Err(e) = s.persist_created() {
+                tracing::warn!("      ⛔ player store: the created mark was not saved ({e:#})");
+            }
+        }
+    }
+}
+
 /// A 501 was answered and no look will follow: mark created and save now.
 pub fn mark_created() {
     if !create_if_new() {
@@ -2989,6 +3021,11 @@ pub fn edit_profile(obj: &mut [u8], cmd: &Command, store: &Store) -> anyhow::Res
 
 fn run_command(cmd: Command) -> anyhow::Result<String> {
     let m = current_store().ok_or_else(|| anyhow::anyhow!("the store is off"))?;
+    if cmd != Command::StartOver {
+        if let Ok(mut s) = m.lock() {
+            s.chr_mut().played = true; // a real event; the command's own save writes it
+        }
+    }
     match &cmd {
         Command::StartOver => {
             anyhow::ensure!(create_if_new(), "start-over refused: D1_CREATE_IF_NEW is off, nothing changed");
@@ -4955,8 +4992,14 @@ mod tests {
         let d = tempdir("progress");
         let mut s = open(&d.0, &src);
         assert!(!s.chr().has_progress() && !s.any_created());
-        s.chr_mut().completions.insert(164, Completion::default());
+        s.set_checkpoint(164, "step");
         assert!(s.any_created(), "an old record with play on it is not offered creation");
+        s.start_over(&src).unwrap();
+        s.set_profile(b"p", "control");
+        assert!(s.any_created(), "a control edit is play");
+        s.start_over(&src).unwrap();
+        s.chr_mut().played = true;
+        assert!(s.any_created());
         s.start_over(&src).unwrap();
         assert!(!s.any_created());
     }
@@ -5015,5 +5058,53 @@ mod tests {
         std::env::remove_var("D1_CREATE_IF_NEW");
         crate::players::run_as(Some(other), || crate::latch_created(Some(other.character)));
         assert!(crate::CHARACTER_CREATED.load(std::sync::atomic::Ordering::Relaxed));
+    }
+    /// A new account's sign-on adopts the seeded profile; one that carries an activity record sets
+    /// `current`, `started` and a completion, and none of that is play.
+    #[test]
+    fn adopting_the_seeded_profile_is_not_progress() {
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let src = lab_sources();
+        let d = tempdir("adopt");
+        let mut s = open(&d.0, &src);
+        let mut active = profile_object();
+        progression::start_activity(&mut active, 164).unwrap();
+        s.set_profile(b"seed", "seed:D1_PROFILE_FILE");
+        s.adopt_object(b"seed", active.clone()).unwrap();
+        assert!(s.chr().current.is_some(), "the real adopt path recorded an activity in progress");
+        let mut done = active;
+        progression::complete_activity(&mut done, &s.curves, 164, s.rewards.0.get(&164), Some(0)).unwrap();
+        s.set_profile(b"seed2", "seed:D1_PROFILE_FILE");
+        s.adopt_object(b"seed2", done).unwrap();
+        assert!(!s.chr().completions.is_empty());
+        assert!(!s.chr().has_progress() && !s.any_created());
+        s.save("signon").unwrap();
+        let reopened = open(&d.0, &src);
+        assert!(!reopened.any_created(), "still a new account after a restart");
+        let m: &'static Mutex<Store> = Box::leak(Box::new(Mutex::new(reopened)));
+        std::env::set_var("D1_CREATE_IF_NEW", "1");
+        std::env::remove_var("D1_EMPTY_ROSTER");
+        TEST_STORE.with(|t| t.set(Some(m)));
+        let offered = offers_creation();
+        TEST_STORE.with(|t| t.set(None));
+        std::env::remove_var("D1_CREATE_IF_NEW");
+        assert_eq!(offered, Some(true));
+    }
+
+    #[test]
+    fn the_no_look_mark_is_a_no_op_when_created_or_pending() {
+        let src = lab_sources();
+        let d = tempdir("noop");
+        let mut s = open(&d.0, &src);
+        let g = s.begin_created();
+        let rev = s.record.revision;
+        s.mark_created().unwrap();
+        assert_eq!((s.generation(), s.record.revision), (g, rev), "pending: nothing saved, generation kept");
+        assert!(!s.chr().created);
+        s.persist_created().unwrap();
+        assert!(s.chr().created);
+        let rev = s.record.revision;
+        s.mark_created().unwrap();
+        assert_eq!(s.record.revision, rev, "already created: no save");
     }
 }
