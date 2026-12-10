@@ -10,10 +10,15 @@
 
 #include "d1l/session.h"
 #include "imgui.h"
+#include "d1l/first_playthrough.h"
 #include "d1l/what_works.h"
 #include "setup_wizard.h"
 
 namespace d1ui {
+
+// The first-run steps in their order: Setup (game data; the setup check and its next-step button), then Terms (reserved: a separate change adds it, see
+// firstRunStep in destiny_main.cpp), then the account name, then Play. None: every step is done.
+enum class FirstRun { None, Terms, Name };
 
 struct HomeModel {
     bool tester = false;            // tester release: the Setup tile and pill show
@@ -24,6 +29,8 @@ struct HomeModel {
     std::string note;               // a line above the footer (a setup problem, a stale-file recovery)
     std::string clockText;          // snapshot mode: a fixed clock ("" = the PC clock)
     std::vector<d1l::WorkSection> whatWorks;  // tools/launcher/what-works.txt, parsed; empty: no panel
+    bool firstTime = false;         // the first story is not done yet: Play starts A Guardian Rises, then the Tower (else Orbit); d1l/first_playthrough.h
+    FirstRun firstRun = FirstRun::None;  // the step before Play that is still open (after Setup): Name shows "Choose your name" instead of Play
 };
 
 struct HomeState {

@@ -59,6 +59,7 @@
 #include "activity_picker.h"
 #include "bug_report.h"
 #include "event_log.h"
+#include "d1l/first_playthrough.h"
 #include "d1l/hosted.h"
 #include "destiny_settings.h"
 #include "home_ui.h"
@@ -164,6 +165,7 @@ struct App {
     d1l::AccountAnswer accountAnswer;     // the answer of request accountAnswerGen (relayLock)
     unsigned accountAnswerGen = 0;
     bool keyDialog = false;        // the dialog on screen has "Enter key" as button 2
+    bool startOverAsked = false;   // the "Start over as a new Guardian" confirm is on screen (button 3 clears the marker)
     bool openKeyBox = false;       // that button was pressed: open Setup at the key box after the frame
     d1l::RetryKind retryKind = d1l::RetryKind::None;
     int retriesFull = 0, retriesKey = 0, waitSeconds = 0;
@@ -1401,6 +1403,16 @@ void tick() {
         logEvent(L"game closed: the emulator ended, " + (haveCode ? widen(d1l::exitCodeText(emulatorCode)) : std::wstring(L"its exit code could not be read")) +
                  (lived >= 0 ? L", after " + std::to_wstring(static_cast<long long>(lived + 0.5)) + L" s" : std::wstring()));
         setOutcome(haveCode ? L"the game closed; the emulator ended with " + widen(d1l::exitCodeText(emulatorCode)) : std::wstring(L"the game closed"));
+        // The first story reached the Tower (the client entered activity:in_world twice in a mission1 session: the mission, then the Tower after the reveal):
+        // the next Play signs in to Orbit (d1l/first_playthrough.h). Read once, here, from the whole log.
+        if (app.session == d1l::Session::Mission1 && app.activity == 0 && !d1l_settings::firstPlaythroughDone()) {
+            const int worlds = d1_report::emulatorLogInWorldCount(runFolder, app.root, (GetTickCount64() - app.startedAt) / 1000 + 5);
+            logEvent(L"first story: the emulator log shows " + std::to_wstring(worlds) + L" activity:in_world line(s)");
+            if (worlds >= d1l::kTowerInWorldCount) {
+                d1l_settings::markFirstPlaythrough();
+                logEvent(L"first story: the client reached the Tower; Play signs in to Orbit from now on");
+            }
+        }
     } else {
         logEvent(L"the start did not work: no game window appeared; start script " +
                  (scriptEnded ? widen(d1l::exitCodeText(code)) : std::wstring(L"had not ended")));
@@ -1597,6 +1609,15 @@ void loadDiscordState() {
     app.discordOn = it == knobs.end() || it->second != "0";
 }
 
+// The first-run flow on the home screen, in order: Setup (the next-step button, drawn by home_ui), then the terms, then the account name, then Play.
+// Terms: a separate change adds a step here. Return d1ui::FirstRun::Terms while the terms are not accepted; home_ui then needs the matching button.
+// The name is asked only before the first story, on our servers (where the name exists); it is the existing Create-your-Guardian dialog that Play opens
+// when the servers have no account for the key yet.
+d1ui::FirstRun firstRunStep(bool hosted) {
+    if (hosted && !d1l_settings::firstPlaythroughDone() && d1l_settings::savedGuardianName().empty()) return d1ui::FirstRun::Name;
+    return d1ui::FirstRun::None;
+}
+
 void openSettings() {
     d1l_settings::open();
     invalidate();
@@ -1688,13 +1709,18 @@ void renderFrame() {
         model.tester = d1l_wizard::testerMode();
         {   // launcher.env is read at most once a second, not on every frame
             static ULONGLONG lastRead = 0;
-            static bool hosted = false;
+            static bool hosted = false, firstDone = false;
+            static d1ui::FirstRun firstRun = d1ui::FirstRun::None;
             const ULONGLONG now = GetTickCount64();
             if (now - lastRead > 1000 || lastRead == 0) {
                 lastRead = now;
                 hosted = model.tester && d1_hosted::servers(true) == d1l::Servers::Hosted;
+                firstDone = d1l_settings::firstPlaythroughDone();
+                firstRun = firstRunStep(hosted);
             }
             model.hosted = model.tester && hosted;
+            model.firstTime = !firstDone;
+            model.firstRun = firstRun;
         }
         model.releaseLabel = app.releaseLabel;
         model.whatWorks = app.whatWorks;
@@ -1721,6 +1747,11 @@ void renderFrame() {
     if (const int pressed = d1ui::modalDraw(size); pressed != 0) {
         if (pressed == 2 && app.crashOffered) app.openCrashReport = true;
         if (pressed == 2 && app.keyDialog) app.openKeyBox = true;
+        if (pressed == 3 && app.startOverAsked) {  // "Start over as a new Guardian" confirmed: the next Play is a first playthrough
+            d1l_settings::clearFirstPlaythrough();
+            logEvent(L"first story: marker cleared (Start over as a new Guardian)");
+        }
+        app.startOverAsked = false;
         app.crashOffered = false;
         app.keyDialog = false;
         invalidate();
@@ -1763,6 +1794,14 @@ void runPending() {
     }
     if (d1l_account::takeCancel()) {
         if (app.accountForPlay) cancelToHome();  // no Play
+        invalidate();
+    }
+    if (d1l_settings::takeStartOverRequest()) {  // Options > "Start over as a new Guardian": asks first, in plain words
+        app.startOverAsked = true;
+        d1ui::modalShow("Start over as a new Guardian?",
+                        "Your next Play will be a first playthrough again: A Guardian Rises, then the Tower.\n\n"
+                        "Your Guardian on the servers is not reset by this. The server-side character reset comes with the next server update.",
+                        {{"Cancel", 1, true}, {"Start over", 3, false}});
         invalidate();
     }
     if (d1l_settings::takeKeyRequest()) app.openKeyBox = true;  // "Change key" on Settings' Servers tab

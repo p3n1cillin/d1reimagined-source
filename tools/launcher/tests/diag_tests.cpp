@@ -5,6 +5,7 @@
 // event records (a sample written for this test, with made-up names), the summary, the allow-list, the run folders and the order in which
 // a too-large report is shortened. Synthetic text only: no key, address or name below is real. Run: build.ps1 -Test.
 #include <chrono>
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -27,14 +28,26 @@ void expect(bool ok, const char* what, int line) {
 #define EXPECT(cond) expect((cond), #cond, __LINE__)
 bool has(const std::string& s, const std::string& part) { return s.find(part) != std::string::npos; }
 
-// Numbered lines of about 60 bytes until the text has at least `bytes`.
+// Log-shaped text that deflate cannot shrink (random printable characters, 63 to a line), so a size limit still means about the same number of
+// bytes before and after compression. Only the first line carries the tag.
 std::string bigLog(const char* tag, std::size_t bytes) {
-    std::string t;
-    for (int i = 0; t.size() < bytes; ++i) {
-        char line[96];
-        std::snprintf(line, sizeof line, "%s line %07d xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\n", tag, i);
-        t += line;
+    std::string t = std::string(tag) + " log\n";
+    std::uint32_t x = 2463534242u;
+    for (const char* p = tag; *p; ++p) x = x * 31u + static_cast<unsigned char>(*p);
+    while (t.size() < bytes) {
+        for (int i = 0; i < 63; ++i) {
+            x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+            t.push_back(static_cast<char>(33 + x % 90));
+        }
+        t.push_back('\n');
     }
+    return t;
+}
+
+// What a reader of the zip would find in the files, uncompressed: names and bytes, joined (the privacy checks look here, not in the deflated zip).
+std::string plainOf(const std::vector<d1l::ReportFile>& files) {
+    std::string t;
+    for (const d1l::ReportFile& f : files) t += f.name + "\n" + f.bytes + "\n";
     return t;
 }
 
@@ -431,10 +444,10 @@ int main() {
         files.push_back({"report.txt", buildReportText("L " + kKey, "release " + kAddress, {}, names, hide, {"note " + kAddress}, summary)});
         for (ReportFile& h : hidden) files.push_back(std::move(h));
         const StagedTrim trimmed = trimReportFilesStaged(files, 40 * 1024);  // the cut report is hidden too
-        const std::string zip = makeZip(trimmed.files);
+        const std::string zip = plainOf(trimmed.files);  // (the zip itself is deflated)
         EXPECT(!zip.empty() && !has(zip, kKey) && !has(zip, kAddress) && !has(zip, "relay.example.test") && !has(zip, "a-secret-that-has-no-shape") && !has(zip, "someone"));
         EXPECT(has(zip, "(hidden)") && has(zip, "%USERPROFILE%"));
-        const std::string whole = makeZip(files);
+        const std::string whole = plainOf(files);
         EXPECT(!has(whole, kKey) && !has(whole, kAddress) && !has(whole, "a-secret-that-has-no-shape") && has(whole, "summary:"));
     }
 

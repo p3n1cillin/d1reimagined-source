@@ -168,10 +168,14 @@ std::vector<Shot> screens() {
                             d1ui::drawHome(st, homeModel(tester, s, note), size, 0.016f, animating);
                         }});
     };
-    home("home-play", 0, true, summaryFor(ok));
-    home("home-mission1", 1, true, summaryFor(ok));
-    home("home-tower", 3, true, summaryFor(ok));
-    home("home-setup-tile", 4, true, summaryFor(part));
+    home("home-play", 0, true, summaryFor(ok));  // after the first story: Play signs in to Orbit
+    list.push_back({"home-play-first", [](ImVec2 size) {  // before it: Play starts A Guardian Rises, then the Tower
+                        d1ui::HomeState st;
+                        d1ui::HomeModel m = homeModel(true, summaryFor(allPassing()));
+                        m.firstTime = true;
+                        bool animating = false;
+                        d1ui::drawHome(st, m, size, 0.016f, animating);
+                    }});
     home("home-setup-needed", 0, true, summaryFor(part));
     home("home-setup-needed-nogame", 0, true, summaryFor(none), "Setup is not finished. The Setup screen shows what to fix");
     home("home-setup-complete", 0, true, summaryFor(ok));
@@ -272,23 +276,6 @@ std::vector<Shot> screens() {
     // The hosted servers: made-up key and details only.
     home("home-hosted-nokey", 0, true, hostedSummary(hostedList(), false));
     home("home-hosted-ready", 0, true, hostedSummary(hostedList(), true));
-    // Missions & strikes: its tile on our servers, and the list (sample rows; the real list is tools/launcher/activities.tsv).
-    list.push_back({"home-activities-hosted", [](ImVec2 size) {
-                        d1ui::HomeState st;
-                        st.selected = 2;
-                        for (int i = 0; i < 5; ++i) st.grow[i] = i == 2 ? 1.0f : 0.0f;
-                        d1ui::HomeModel m = homeModel(true, hostedSummary(hostedList(), true));
-                        m.hosted = true;
-                        bool animating = false;
-                        d1ui::drawHome(st, m, size, 0.016f, animating);
-                    }});
-    list.push_back({"home-activities-this-pc", [](ImVec2 size) {
-                        d1ui::HomeState st;
-                        st.selected = 2;
-                        for (int i = 0; i < 5; ++i) st.grow[i] = i == 2 ? 1.0f : 0.0f;
-                        bool animating = false;
-                        d1ui::drawHome(st, homeModel(true, hostedSummary(hostedList(), true)), size, 0.016f, animating);
-                    }});
     list.push_back({"activity-picker", [](ImVec2 size) {
                         const std::vector<d1l::Activity> sample = d1l::parseActivities(
                             "index\tkind\tname\tidentifier\tunlock\tlab\n"

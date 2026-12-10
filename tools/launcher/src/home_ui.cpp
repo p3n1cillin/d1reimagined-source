@@ -13,93 +13,16 @@
 #include <string>
 #include <vector>
 
+#include "d1l/first_playthrough.h"
+#include "d1l/what_works.h"
 #include "ui_controls.h"
 #include "ui_draw.h"
 
 namespace d1ui {
+
 namespace {
 
-// The "Jump straight in" row under Play: Mission 1, Missions & strikes (tester release) and The Tower, each one starting its own session.
-// Play (Orbit) is the way into the game; a mission launched from the Director in Orbit opens the world but its script does not run on our
-// servers yet. Once it does, set this to false: the row (and nothing else) goes. Setup stays.
-constexpr bool kShowShortcuts = true;
-
-struct Tile {
-    const char* name;
-    std::string tag;
-    Icon icon;
-    d1l::Session session;
-    bool isSetup;
-    bool disabled;  // Missions & strikes on This PC servers
-    const char* kicker;
-    const char* title;
-    std::string body;
-    bool picker = false;  // Missions & strikes: opens the list instead of starting a session
-    bool isPlay = false;  // the big Play card
-};
-
-enum Group { kTiles = 0, kOptions = 1, kPill = 2, kGear = 3, kGroups = 4 };
-
-std::vector<Tile> tilesFor(const HomeModel& m) {
-    std::vector<Tile> t;
-    t.push_back({"Play", "Ready", Icon::Play, d1l::Session::Orbit, false, false, "START HERE", "Play",
-                 "Start the game. Sign in with your Guardian and choose where to go from the Director in Orbit.", false, true});
-    if (kShowShortcuts) {
-        t.push_back({"Mission 1", "Ready", Icon::Flag, d1l::Session::Mission1, false, false, "STORY", "A Guardian Rises",
-                     "A Guardian Rises, the first mission, played by hand: the Cosmodrome, the Wall and the hangar. Parts still stop; that is what your reports are for."});
-        // Missions & strikes: the Mission 1 session with the activity the tester picks; our servers only (a tester release lacks the content export and scripts table).
-        if (m.tester) {
-            const bool off = !m.hosted;
-            t.push_back({"Missions & strikes", off ? "Our servers only" : "Experimental", Icon::Flag, d1l::Session::Mission1, false, off, "STORY, STRIKES, RAIDS",
-                         "Missions & strikes",
-                         m.hosted ? "Pick a story mission, a strike or a raid and play it on our servers. Experimental: in our lab these were played to the end with a helper that does the fights."
-                                  : "Our servers only. Switch to our servers in Settings to pick a story mission, a strike or a raid.",
-                         true});
-        }
-        // #660 A tester release plays the Tower as our servers' tower session does, on either servers: Mission 1 skipped to its end, then CONTINUE.
-        t.push_back({"The Tower", m.tester ? "Ready" : "Developer", Icon::Tower, d1l::Session::Tower, false, false, "SOCIAL SPACE", "The Tower",
-                     m.tester ? "The Tower: a short run of Mission 1 that finishes by itself after a few minutes, then hold CONTINUE on the rewards screen to go to the Tower."
-                              : "The Tower needs Blam Network's mission scripts and a content export (the lab's start-phase route)."});
-    }
-    if (m.tester) {
-        std::string tag = "Not checked";
-        std::string body = "Not checked yet. Open Setup to point the launcher at your game dump.";
-        const d1l_wizard::Summary& s = m.setup;
-        using Problem = d1l_wizard::Summary::Problem;
-        if (s.problem == Problem::ScriptMissing) {
-            tag = "Script missing";
-            body = "The setup script is missing, so this copy of Destiny is incomplete. Download the release again.";
-        } else if (s.problem == Problem::TimedOut) {
-            body = "The setup check did not finish in time. Open Setup to run it again.";
-        } else if (s.problem == Problem::NoResults) {
-            body = "The setup check printed no results. Open Setup to run it again.";
-        } else if (s.state == d1l_wizard::Summary::State::Checking) {
-            tag = "Checking...";
-            body = "Checking your setup...";
-        } else if (s.state != d1l_wizard::Summary::State::Unknown) {
-            tag = std::to_string(s.passed) + " of " + std::to_string(s.total) + " checks";
-            if (s.state == d1l_wizard::Summary::State::Complete && !s.failed.empty()) {
-                // Ready, with a warning that never blocks (a text-mode copy of sku_config.txt): say so instead of "all passed".
-                body = "You can play, but " + s.failed[0] + " needs a look. Open Setup to read the note.";
-            } else if (s.state == d1l_wizard::Summary::State::Complete) {
-                body = "All " + std::to_string(s.total) + " checks passed. You are ready to play.";
-            } else {
-                body = std::to_string(s.passed) + " of " + std::to_string(s.total) + " checks passed.";
-                if (!s.failed.empty()) {
-                    body += " Still to fix: ";
-                    for (size_t i = 0; i < s.failed.size(); ++i) body += (i ? ", " : "") + s.failed[i];
-                    body += ".";
-                }
-                body += " Open Setup to see what to do.";
-                if (s.next != d1l::NextStep::Unknown && s.next != d1l::NextStep::None && s.next != d1l::NextStep::Play) {
-                    body += " Next: " + d1l::nextStepLabel(s.next) + ".";
-                }
-            }
-        }
-        t.push_back({"Setup", tag, Icon::Checklist, d1l::Session::Orbit, true, false, "CHECK YOUR SETUP", "Setup", body});
-    }
-    return t;
-}
+enum Group { kPlay = 0, kOptions = 1, kPill = 2, kGear = 3, kGroups = 4 };
 
 void clock(char* out, size_t n) {
     SYSTEMTIME t;
@@ -175,20 +98,13 @@ HomeAct drawHome(HomeState& st, const HomeModel& m, ImVec2 size, float dt, bool&
     HomeAct act;
     ImDrawList* dl = ImGui::GetWindowDrawList();
     ImGuiIO& io = ImGui::GetIO();
-    const std::vector<Tile> tiles = tilesFor(m);
-    const int count = static_cast<int>(tiles.size());
-    st.selected = std::clamp(st.selected, 0, count - 1);
-    if (st.focus >= kGroups) st.focus = kTiles;
+    animating = false;
+    (void)dt;
+    if (st.focus >= kGroups) st.focus = kPlay;
 
-    // --- keys: left/right choose, Tab walks the groups, Enter does the focused thing (a tile means start it).
+    // --- keys: Tab walks the groups (Play, Options, the status pill, the gear), Enter does the focused thing.
     bool enter = false;
     if (!io.WantTextInput && !modalOpen()) {
-        if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow) && st.selected > 0) --st.selected;
-        if (ImGui::IsKeyPressed(ImGuiKey_RightArrow) && st.selected + 1 < count) ++st.selected;
-        if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow) || ImGui::IsKeyPressed(ImGuiKey_RightArrow)) {
-            st.focus = kTiles;
-            st.focusVisible = true;
-        }
         if (ImGui::IsKeyPressed(ImGuiKey_Tab)) {
             const int dir = io.KeyShift ? kGroups - 1 : 1;
             for (int i = 0; i < kGroups; ++i) {
@@ -202,16 +118,6 @@ HomeAct drawHome(HomeState& st, const HomeModel& m, ImVec2 size, float dt, bool&
     }
     if (ImGui::IsMouseClicked(0)) st.focusVisible = false;
     const auto ring = [&](Group g) { return st.focusVisible && st.focus == g; };
-
-    // --- tile highlight animation
-    animating = false;
-    for (int i = 0; i < count && i < 5; ++i) {
-        const float target = i == st.selected ? 1.0f : 0.0f;
-        const float step = 1.0f - std::exp(-dt * 16.0f);
-        st.grow[i] += (target - st.grow[i]) * step;
-        if (std::fabs(target - st.grow[i]) < 0.004f) st.grow[i] = target;
-        else animating = true;
-    }
 
     // The window is at least the design area; a taller window (another aspect) gives the blocks a little more air.
     const float side = S(ds::margin);
@@ -274,139 +180,93 @@ HomeAct drawHome(HomeState& st, const HomeModel& m, ImVec2 size, float dt, bool&
     const d1l::NextStep step = m.tester ? m.setup.next : d1l::NextStep::None;
     const bool stepPending = m.tester && m.setup.state == d1l_wizard::Summary::State::Needed && step != d1l::NextStep::Play &&
                              step != d1l::NextStep::Unknown && step != d1l::NextStep::None && step != d1l::NextStep::FixRelease;
-
-    // What starting a tile does: Setup opens, a pending next step runs first, Missions & strikes opens its list, the rest start a session.
-    const auto activate = [&](const Tile& t) {
-        if (t.isSetup) act.kind = HomeKind::OpenSetup;
-        else if (!t.disabled) {
-            if (stepPending) {
-                act.kind = HomeKind::OpenSetup;
-                act.step = step;
-            } else if (t.picker) {
-                act.kind = HomeKind::PickActivity;
-            } else {
-                act.kind = HomeKind::Play;
-                act.session = t.session;
-            }
+    // What Play starts: the first story until it has been through, Orbit after (d1l::sessionForPlay); a pending next step runs first.
+    const auto play = [&] {
+        if (stepPending) {
+            act.kind = HomeKind::OpenSetup;
+            act.step = step;
+        } else {
+            act.kind = HomeKind::Play;
+            act.session = d1l::sessionForPlay(!m.firstTime);
         }
     };
 
-    // --- the Play card (left, large) and the What works now panel (right)
+    // --- the Play card (left, large) and the What works now panel (right), the same height
     const float leftW = S(612), gapX = S(24);
     const float cardTop = S(96), pad = S(32);
-    const Tile& play = tiles[0];
     const float textW = leftW - 2 * pad;
     const float bh = S(ds::large);
     const float titleH = S(ds::display) * 1.2f;
-    const float bodyH = paragraphHeight(fonts.inter400, ds::body, play.body.c_str(), textW, 1.5f);
+    const char* playText = d1l::playCardText(!m.firstTime);
+    const float bodyH = paragraphHeight(fonts.inter400, ds::body, playText, textW, 1.5f);
     std::string hint;
     float hintH = 0;
-    if (stepPending) {
+    const bool needName = !stepPending && m.firstRun == FirstRun::Name;  // Setup is done: the account name comes before Play
+    if (needName) {
+        hint = "Next: choose your account name. This is the name other players see, like your PSN name.";
+        hintH = S(10) + paragraphHeight(fonts.inter500, ds::bodySm, hint.c_str(), textW, 1.45f);
+    } else if (stepPending) {
         hint = "Next: " + d1l::nextStepLabel(step) + ". " + d1l::nextStepHint(step);
         hintH = S(10) + paragraphHeight(fonts.inter500, ds::bodySm, hint.c_str(), textW, 1.45f);
     }
-    const float cardH = pad + S(14) + S(10) + titleH + S(6) + bodyH + hintH + S(22) + bh + pad;
+    // After the first story (Orbit is what Play does): how to play it again, as in the original game (A Guardian Rises has no Director node afterwards).
+    const char* helpText = (!m.firstTime && !needName && !stepPending)
+                               ? "To play A Guardian Rises again, create a new Guardian in an empty character slot at character select, as in the original game."
+                               : "";
+    const float helpH = *helpText ? S(10) + paragraphHeight(fonts.inter400, ds::bodySm, helpText, textW, 1.45f) : 0.0f;
+    const float contentH = pad + S(14) + S(10) + titleH + S(6) + bodyH + hintH + helpH + S(22) + bh + pad;
+    // The footer is 48 high; the buttons under the cards are 44 and need a gap above and below.
+    const float footLimit = size.y - S(48) - S(24);
+    const float cardH = std::clamp(std::max(contentH, S(300) + extra), contentH, std::max(contentH, footLimit - S(ds::medium) - S(24) - cardTop));
     const ImVec2 cmin(side, cardTop), cmax(side + leftW, cardTop + cardH);
     {
-        const float a = play.disabled ? 0.6f : 1.0f;
         const float rounding = S(ds::rCard);
         drawShadow(dl, cmin, cmax, rounding, 0.35f);
-        dl->AddRectFilled(cmin, cmax, rgba(255, 255, 255, 0.09f * a), rounding);
-        dl->AddRect(ImVec2(cmin.x - S(3), cmin.y - S(3)), ImVec2(cmax.x + S(3), cmax.y + S(3)), rgba(243, 240, 233, 0.08f), rounding + S(3), 0, S(6));
-        dl->AddRect(cmin, cmax, st.selected == 0 ? colour::cream : rgba(255, 255, 255, 0.24f), rounding, 0, S(2));
+        dl->AddRectFilled(cmin, cmax, rgba(255, 255, 255, 0.09f), rounding);
+        dl->AddRect(ImVec2(cmin.x - S(3), cmin.y - S(3)), ImVec2(cmax.x + S(3), cmax.y + S(3)), rgba(243, 240, 233, 0.10f), rounding + S(3), 0, S(6));
+        dl->AddRect(cmin, cmax, colour::cream, rounding, 0, S(2));
         float y = cmin.y + pad;
         const float x = cmin.x + pad;
-        drawSpaced(dl, fonts.inter600, 12, ImVec2(x, y), colour::gold, play.kicker, 2.4f);
+        drawSpaced(dl, fonts.inter600, 12, ImVec2(x, y), colour::gold, "START HERE", 2.4f);
         y += S(14) + S(10);
-        drawText(dl, fonts.sg700, ds::display, ImVec2(x, y), colour::text, play.title);
+        drawText(dl, fonts.sg700, ds::display, ImVec2(x, y), colour::text, "Play");
         y += titleH + S(6);
-        drawParagraph(dl, fonts.inter400, ds::body, ImVec2(x, y), colour::secondary, play.body.c_str(), textW, Align::Left, 1.5f);
+        drawParagraph(dl, fonts.inter400, ds::body, ImVec2(x, y), colour::secondary, playText, textW, Align::Left, 1.5f);
         y += bodyH;
-        if (stepPending) drawParagraph(dl, fonts.inter500, ds::bodySm, ImVec2(x, y + S(10)), colour::gold, hint.c_str(), textW, Align::Left, 1.45f);
-        y += hintH + S(22);
-        const std::string label = stepPending ? d1l::nextStepLabel(step) : std::string("Play");
+        if (!hint.empty()) drawParagraph(dl, fonts.inter500, ds::bodySm, ImVec2(x, y + S(10)), colour::gold, hint.c_str(), textW, Align::Left, 1.45f);
+        if (*helpText) drawParagraph(dl, fonts.inter400, ds::bodySm, ImVec2(x, y + S(10)), colour::muted, helpText, textW, Align::Left, 1.45f);
+        const std::string label = stepPending ? d1l::nextStepLabel(step) : needName ? std::string("Choose your name") : std::string("Play");
         const Icon icon = stepPending ? Icon::Checklist : Icon::Play;
         const float pw = std::max(S(200), buttonWidth(label.c_str(), bh, icon));
-        if (button("Play", ImVec2(x, y), ImVec2(pw, bh), label.c_str(), ButtonKind::Primary, true, icon, ring(kTiles) && st.selected == 0).pressed) {
-            st.selected = 0;
-            activate(play);
-        }
+        // The button sits at the card's bottom edge.
+        if (button("Play", ImVec2(x, cmax.y - pad - bh), ImVec2(pw, bh), label.c_str(), ButtonKind::Primary, true, icon, ring(kPlay)).pressed) play();
     }
-
-    // --- the "Jump straight in" row: the other tiles, small, under the Play card
-    const int others = count - 1;
-    float rowBottom = cmax.y;
-    float captionTop = cmax.y;
-    if (others > 0) {
-        const float labelY = cmax.y + S(22) + extra * 0.5f;
-        const bool shortcuts = kShowShortcuts;
-        if (shortcuts) drawSpaced(dl, fonts.inter600, 12, ImVec2(side, labelY), colour::muted, "JUMP STRAIGHT IN", 2.4f);
-        const float tilesTop = labelY + (shortcuts ? S(26) : S(0)), tgap = S(12);
-        // The tiles are 100 high, less when the Play card is tall (a next-step hint under its text) so the buttons below still clear the footer.
-        const float footLimit = size.y - S(48) - S(14);
-        const float th = std::clamp(footLimit - (tilesTop + S(10) + S(38) + S(8) + S(ds::medium)), S(80), S(100));
-        const float tw = std::min(S(196), (leftW - tgap * static_cast<float>(others - 1)) / static_cast<float>(others));
-        float tx = side;
-        for (int i = 1; i < count; ++i) {
-            const Tile& t = tiles[i];
-            const float g = i < 5 ? st.grow[i] : 0.0f;
-            const ImVec2 mn(tx, tilesTop), mx(tx + tw, tilesTop + th);
-            const float a = t.disabled ? 0.6f : 1.0f;
-            const float rounding = S(ds::rCard);
-            ImGui::SetCursorScreenPos(mn);
-            const std::string id = std::string("##tile") + std::to_string(i);
-            const bool clicked = ImGui::InvisibleButton(id.c_str(), ImVec2(tw, th));
-            const bool hover = ImGui::IsItemHovered();
-            if (hover && !t.disabled) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-            if (clicked) {
-                st.selected = i;
-                st.focus = kTiles;
-                activate(t);
-            }
-            dl->AddRectFilled(mn, mx, rgba(255, 255, 255, (0.05f + 0.05f * g + (hover && !t.disabled ? 0.04f : 0.0f)) * a), rounding);
-            dl->AddRect(mn, mx, g > 0.5f ? fade(colour::cream, a) : rgba(255, 255, 255, 0.12f * a), rounding, 0, S(1.0f + g));
-            const float well = th < S(96) ? S(28) : S(36), stack = well + S(8) + S(20) + S(2) + S(14);
-            const float cx = (mn.x + mx.x) * 0.5f;
-            float y = mn.y + (th - stack) * 0.5f;
-            dl->AddRectFilled(ImVec2(cx - well * 0.5f, y), ImVec2(cx + well * 0.5f, y + well), rgba(255, 255, 255, (0.08f + 0.05f * g) * a), S(11));
-            drawIcon(dl, t.icon, ImVec2(cx, y + well * 0.5f), S(20), fade(g > 0.5f ? colour::cream : colour::secondary, a), S(1.7f));
-            y += well + S(8);
-            const std::string name = clipText(fonts.sg600, ds::bodySm + 1, t.name, tw - S(16));
-            drawTextCentre(dl, fonts.sg600, ds::bodySm + 1, ImVec2(cx, y + S(10)), fade(colour::text, a), name.c_str());
-            y += S(20) + S(2);
-            const std::string tag = clipText(fonts.inter400, ds::caption - 1, t.tag.c_str(), tw - S(16));
-            drawTextCentre(dl, fonts.inter400, ds::caption - 1, ImVec2(cx, y + S(7)), fade(colour::muted, a), tag.c_str());
-            if (ring(kTiles) && i == st.selected) drawFocusRing(dl, mn, mx, rounding);
-            tx += tw + tgap;
-        }
-        rowBottom = tilesTop + th;
-        captionTop = rowBottom + S(10);
-        // What the chosen tile does, in one or two lines (the Play card says its own).
-        if (st.selected > 0) {
-            drawParagraph(dl, fonts.inter400, ds::caption, ImVec2(side, captionTop), colour::secondary, tiles[st.selected].body.c_str(), leftW, Align::Left, 1.4f);
-        }
-        captionTop += S(38);
-    }
-
-    // The What works now panel: beside the Play card and the row, to the same bottom.
     if (!m.whatWorks.empty()) {
         const float px = side + leftW + gapX;
-        if (size.x - side - px > S(260)) drawWorks(dl, ImVec2(px, cardTop), ImVec2(size.x - side, std::max(rowBottom, cmax.y)), m.whatWorks, st.whatScroll);
+        if (size.x - side - px > S(260)) drawWorks(dl, ImVec2(px, cardTop), ImVec2(size.x - side, cmax.y), m.whatWorks, st.whatScroll);
     }
 
-    // --- the buttons under both: Options, the reports (tester release) and Known issues
+    // --- the buttons under both: Options, Setup (tester release), the reports (tester release) and Known issues
     {
-        const float by = captionTop + S(8), mh = S(ds::medium);
+        const float by = cmax.y + S(24), mh = S(ds::medium);
         float bx = side;
         const float bgap = S(12);
-        const auto next = [&](const char* id, const char* label, ButtonKind kind, bool focusRing) {
-            const float w = std::max(S(120), buttonWidth(label, mh));
-            const bool pressed = button(id, ImVec2(bx, by), ImVec2(w, mh), label, kind, true, Icon::None, focusRing).pressed;
+        const auto next = [&](const char* id, const std::string& label, ButtonKind kind, bool focusRing) {
+            const float w = std::max(S(120), buttonWidth(label.c_str(), mh));
+            const bool pressed = button(id, ImVec2(bx, by), ImVec2(w, mh), label.c_str(), kind, true, Icon::None, focusRing).pressed;
             bx += w + bgap;
             return pressed;
         };
         if (next("Options", "Options", ButtonKind::Outline, ring(kOptions))) act.kind = HomeKind::OpenSettings;
         if (m.tester) {
+            // Setup, with how many of its checks pass once they ran ("Setup  11 of 11").
+            std::string setup = "Setup";
+            const d1l_wizard::Summary& s = m.setup;
+            if (s.problem == d1l_wizard::Summary::Problem::None && s.state != d1l_wizard::Summary::State::Unknown &&
+                s.state != d1l_wizard::Summary::State::Checking) {
+                setup += "  " + std::to_string(s.passed) + " of " + std::to_string(s.total);
+            }
+            if (next("Setup", setup, ButtonKind::Outline, false)) act.kind = HomeKind::OpenSetup;
             if (next("Save bug report", "Save bug report", ButtonKind::Outline, false)) act.kind = HomeKind::BugReport;
             if (next("Send report", "Send report\xE2\x80\xA6", ButtonKind::Outline, false)) act.kind = HomeKind::SendReport;
         }
@@ -416,7 +276,7 @@ HomeAct drawHome(HomeState& st, const HomeModel& m, ImVec2 size, float dt, bool&
     // --- what Enter does
     if (enter) {
         switch (st.focus) {
-        case kTiles: activate(tiles[st.selected]); break;
+        case kPlay: play(); break;
         case kOptions: act.kind = HomeKind::OpenSettings; break;
         case kPill: act.kind = HomeKind::OpenSetup; break;
         case kGear: act.kind = HomeKind::OpenSettings; break;

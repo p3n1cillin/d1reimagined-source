@@ -15,6 +15,7 @@
 #include <mutex>
 
 #include "d1l/diag.h"
+#include "d1l/first_playthrough.h"
 #include "d1l/json.h"
 #include "d1l/report.h"
 #include "d1l/session.h"
@@ -653,6 +654,41 @@ std::string emulatorLogForFailure(const std::wstring& runFolder, const std::wstr
         if (!out.empty()) return out;
     }
     return {};
+}
+
+int emulatorLogInWorldCount(const std::wstring& runFolder, const std::wstring& root, unsigned long long maxLiveAgeSeconds) {
+    // The same files as emulatorLogForFailure, in the same order, but the whole file is read, in pieces (the Tower can be in the middle of a long log).
+    std::vector<fs::path> candidates;
+    if (!runFolder.empty()) {
+        candidates.push_back(fs::path(runFolder) / L"emulator.log");
+        candidates.push_back(fs::path(runFolder) / L"boot" / L"emulator.log");
+    }
+    std::string why;
+    const fs::path live = liveEmulatorLog(knownEmulatorFolder(root), why);
+    int best = -1;
+    for (size_t i = 0; i <= candidates.size(); ++i) {
+        const bool isLive = i == candidates.size();
+        const fs::path& p = isLive ? live : candidates[i];
+        if (p.empty() || !isPlainFile(p) || !d1l::mayOpenForReport(GetFileAttributesW(p.c_str()))) continue;
+        if (isLive) {
+            WIN32_FILE_ATTRIBUTE_DATA data{};
+            if (!GetFileAttributesExW(p.c_str(), GetFileExInfoStandard, &data)) continue;
+            FILETIME now{};
+            GetSystemTimeAsFileTime(&now);
+            const auto ticks = [](const FILETIME& t) { return (static_cast<unsigned long long>(t.dwHighDateTime) << 32) | t.dwLowDateTime; };
+            if (ticks(now) > ticks(data.ftLastWriteTime) && ticks(now) - ticks(data.ftLastWriteTime) > maxLiveAgeSeconds * 10000000ull) continue;
+        }
+        HANDLE f = CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+        if (f == INVALID_HANDLE_VALUE) continue;
+        d1l::InWorldCounter counter;
+        std::vector<char> buf(1 << 20);
+        DWORD got = 0;
+        while (ReadFile(f, buf.data(), static_cast<DWORD>(buf.size()), &got, nullptr) && got) counter.feed(std::string_view(buf.data(), got));
+        CloseHandle(f);
+        best = std::max(best, counter.count());
+        if (counter.reachedTower()) break;
+    }
+    return best;
 }
 
 std::wstring write(const std::wstring& root, const std::string& releaseLabel, const std::vector<d1l::CheckResult>& checks,

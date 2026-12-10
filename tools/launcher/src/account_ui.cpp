@@ -144,7 +144,7 @@ bool draw(ImVec2 size) {
     drawTextMid(dl, fonts.sg700, ds::heading, x, y + headH * 0.5f, colour::text, create ? "Create your Guardian" : "Change your Guardian name");
     y += headH + S(8);
     drawTextMid(dl, fonts.inter400, ds::bodySm, x, y + S(12), colour::secondary,
-                create ? "Choose a name for your Guardian and how you start." : "Choose a new name for your Guardian.");
+                create ? "This is the name other players see, like your PSN name." : "Choose a new name for your Guardian.");
     y += S(24) + S(14);
 
     // The name box, the rule under it.

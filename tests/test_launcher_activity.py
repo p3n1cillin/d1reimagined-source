@@ -162,16 +162,17 @@ class BootActivity(unittest.TestCase):
 
 
 class LauncherSource(unittest.TestCase):
-    """The launcher's C++, read as text: the flag, the tile, the picker's start and the report words."""
+    """The launcher's C++, read as text: the flag, the home screen's Play rule, the picker's start and the report words."""
 
     def test_the_flag_the_tile_and_the_request(self):
         main = (LAUNCHER / 'src' / 'destiny_main.cpp').read_text(encoding='utf-8')
         self.assertIn('L"--activity"', main)
         self.assertIn('start(d1l::Session::Mission1, pick.index)', main)
         home = (LAUNCHER / 'src' / 'home_ui.cpp').read_text(encoding='utf-8')
-        self.assertIn('"Missions & strikes"', home)
-        self.assertIn('"Our servers only"', home)
-        self.assertIn('HomeKind::PickActivity', home)
+        # the home screen has Play only (the picker stays for the command line): no shortcut tiles, Play follows the first-playthrough rule
+        self.assertNotIn('Jump straight in', home)
+        self.assertNotIn('kShowShortcuts', home)
+        self.assertIn('d1l::sessionForPlay(', home)
         picker = (LAUNCHER / 'src' / 'activity_picker.cpp').read_text(encoding='utf-8')
         self.assertIn('if ((play || enter) && canPlay)', picker)   # Enter and a double-click are gated like the Play button
         self.assertNotIn('_wtoi', main)                              # --activity is parsed by parseActivityIndex (digits only)

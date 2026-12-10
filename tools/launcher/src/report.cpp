@@ -4,10 +4,14 @@
 // D1 Reimagined launcher - the bug report core (see d1l/report.h).
 #include "d1l/report.h"
 
+#include "d1l/deflate.h"
+
 #include <algorithm>
 #include <array>
 #include <cctype>
 #include <filesystem>
+#include <map>
+#include <mutex>
 #include <set>
 
 namespace d1l {
@@ -646,6 +650,21 @@ void put16(std::string& s, unsigned v) { s.push_back(static_cast<char>(v & 0xFF)
 void put32(std::string& s, std::uint32_t v) { put16(s, v & 0xFFFF); put16(s, v >> 16); }
 }  // namespace
 
+std::size_t zipMemberSize(std::string_view bytes) {
+    static std::mutex lock;
+    static std::map<std::pair<std::uint32_t, std::size_t>, std::size_t> seen;
+    const std::pair<std::uint32_t, std::size_t> key{crc32(bytes), bytes.size()};
+    {
+        std::lock_guard<std::mutex> guard(lock);
+        if (const auto it = seen.find(key); it != seen.end()) return it->second;
+    }
+    const std::size_t size = std::min(bytes.size(), deflateRaw(bytes).size());
+    std::lock_guard<std::mutex> guard(lock);
+    if (seen.size() > 1024) seen.clear();
+    seen[key] = size;
+    return size;
+}
+
 std::string makeZip(const std::vector<ReportFile>& files) {
     constexpr unsigned kDosDate = ((2026 - 1980) << 9) | (1 << 5) | 1;  // a fixed date: the report names its own time
     std::string out, central;
@@ -655,16 +674,21 @@ std::string makeZip(const std::vector<ReportFile>& files) {
         if (name.empty()) continue;
         const std::uint32_t crc = crc32(f.bytes);
         const std::uint32_t size = static_cast<std::uint32_t>(f.bytes.size());
+        std::string packed = deflateRaw(f.bytes);
+        const bool deflated = packed.size() < f.bytes.size();  // else stored: the member is never larger than its bytes
+        const std::string_view data = deflated ? std::string_view(packed) : std::string_view(f.bytes);
+        const unsigned method = deflated ? 8 : 0;
+        const std::uint32_t csize = static_cast<std::uint32_t>(data.size());
         const std::uint32_t offset = static_cast<std::uint32_t>(out.size());
         put32(out, 0x04034B50);
-        put16(out, 20); put16(out, 0x0800); put16(out, 0); put16(out, 0); put16(out, kDosDate);
-        put32(out, crc); put32(out, size); put32(out, size);
+        put16(out, 20); put16(out, 0x0800); put16(out, method); put16(out, 0); put16(out, kDosDate);
+        put32(out, crc); put32(out, csize); put32(out, size);
         put16(out, static_cast<unsigned>(name.size())); put16(out, 0);
         out += name;
-        out += f.bytes;
+        out += data;
         put32(central, 0x02014B50);
-        put16(central, 20); put16(central, 20); put16(central, 0x0800); put16(central, 0); put16(central, 0); put16(central, kDosDate);
-        put32(central, crc); put32(central, size); put32(central, size);
+        put16(central, 20); put16(central, 20); put16(central, 0x0800); put16(central, method); put16(central, 0); put16(central, kDosDate);
+        put32(central, crc); put32(central, csize); put32(central, size);
         put16(central, static_cast<unsigned>(name.size())); put16(central, 0); put16(central, 0);
         put16(central, 0); put16(central, 0); put32(central, 0); put32(central, offset);
         central += name;

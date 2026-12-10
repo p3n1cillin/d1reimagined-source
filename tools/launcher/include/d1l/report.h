@@ -116,9 +116,12 @@ std::string buildReportText(std::string_view releaseLabel, std::string_view rele
                             const std::vector<std::string>& logNames, const Redaction& what, const std::vector<std::string>& notes = {},
                             std::string_view summary = {});
 
-// A zip (stored, no compression; UTF-8 names) of the files, in order. Entries are limited to 4 GB by the format; the caller keeps
+// A zip (each member deflated when that is smaller, else stored; UTF-8 names) of the files, in order. Entries are limited to 4 GB by the format; the caller keeps
 // reports small.
 std::string makeZip(const std::vector<ReportFile>& files);
 std::uint32_t crc32(std::string_view bytes);
+// The size of one member's data in the zip makeZip writes (deflated, or stored when deflate does not make it smaller). Remembered by crc and length,
+// so the trimming loops, which ask for the same unchanged files again and again, compress each file once.
+std::size_t zipMemberSize(std::string_view bytes);
 
 }  // namespace d1l
