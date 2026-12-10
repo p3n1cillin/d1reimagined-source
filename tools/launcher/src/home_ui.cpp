@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "d1l/first_playthrough.h"
+#include "d1l/terms.h"
 #include "d1l/what_works.h"
 #include "items_launch.h"  // ITEMS-BUTTON
 #include "ui_controls.h"

@@ -252,7 +252,8 @@ bool reportFileAllowed(std::string_view relativePath) {
     // An allow-list: the log kinds, and exact names of the small files a run leaves (an unknown name is never taken).
     if (ends(".log") || ends(".err") || ends(".console")) return true;
     static const char* const kExact[] = {"plan.txt",        "receipt.json",          "listeners.txt", "servers-stopped.txt", "boot-refused.txt", "emulator.env",
-                                         "server.env",      "server-environment.txt", "relay-session.txt", "crash_info.txt",     "d1_crash.txt"};
+                                         "server.env",      "server-environment.txt", "relay-session.txt", "crash_info.txt",     "d1_crash.txt",
+                                         "playtrace.txt"};  // the play trace the emulator writes once the terms are accepted (d1l/terms.h)
     for (const char* name : kExact) {
         if (base == name) return true;
     }
