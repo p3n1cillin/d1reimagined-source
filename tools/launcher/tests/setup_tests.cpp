@@ -190,6 +190,20 @@ int main() {
     EXPECT(j.find("keep")->asString() == "me" && j.find("n")->asInt() == 3 && j.find("root")->asString() == "D:/data");
     EXPECT(j.members().front().first == "keep");
     EXPECT(mergePathsJson("\xEF\xBB\xBF{\"keep\":1}", "r", "g", "s", "b", out, err) && out.find("keep") != std::string::npos);
+    // After an update or a move the release's own two paths are pointed at the running release; other keys stay, absent keys are not added.
+    {
+        const char* stale = "{\"root\":\"D:/data\",\"game\":\"E:/g\",\"shadps4\":\"C:/old/bin/shadPS4\",\"server_bin\":\"C:/old/bin/servers\",\"keep\":7}";
+        EXPECT(refreshReleasePathsJson(stale, "C:/new/bin/shadPS4", "C:/new/bin/servers", out));
+        EXPECT(Json::parse(out, j, err));
+        EXPECT(j.find("shadps4")->asString() == "C:/new/bin/shadPS4" && j.find("server_bin")->asString() == "C:/new/bin/servers");
+        EXPECT(j.find("root")->asString() == "D:/data" && j.find("game")->asString() == "E:/g" && j.find("keep")->asInt() == 7);
+        const std::string current = out;
+        EXPECT(!refreshReleasePathsJson(current, "C:/new/bin/shadPS4", "C:/new/bin/servers", out));  // already current: nothing to write
+        EXPECT(!refreshReleasePathsJson("{\"root\":\"D:/data\"}", "C:/new/bin/shadPS4", "C:/new/bin/servers", out));  // keys it never had stay absent
+        EXPECT(refreshReleasePathsJson("{\"server_bin\":\"C:/old/bin/servers\"}", "C:/new/bin/shadPS4", "C:/new/bin/servers", out));
+        EXPECT(Json::parse(out, j, err) && j.find("shadps4") == nullptr && j.find("server_bin")->asString() == "C:/new/bin/servers");
+        EXPECT(!refreshReleasePathsJson("", "a", "b", out) && !refreshReleasePathsJson("{\"a\":", "a", "b", out) && !refreshReleasePathsJson("[1]", "a", "b", out));
+    }
     // A damaged or foreign file is left alone.
     EXPECT(!mergePathsJson("{\"a\":", "r", "g", "s", "b", out, err) && !err.empty());
     EXPECT(!mergePathsJson("[1,2]", "r", "g", "s", "b", out, err));

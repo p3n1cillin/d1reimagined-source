@@ -36,6 +36,6 @@ bool preTranslate(const MSG& msg);
 
 // Snapshot mode only (snapshot.cpp): the screen with the default settings and sample PC details, on a tab (0 Display, 1 Controls,
 // 2 Keys), optionally with one key waiting for a press (-1 none). Reads and writes nothing.
-void preview(int tab, int capturing);
+void preview(int tab, int capturing, bool scrolledToEnd = false);  // scrolledToEnd: the page card scrolled to its last row (the real wheel does the same)
 
 }  // namespace d1l_settings

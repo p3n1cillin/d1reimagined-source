@@ -161,9 +161,14 @@ grows or a spinner turns).
 - **Home**: a dark gradient window. Top: the project logo, "D1 Reimagined", a pill ("Tester release <version>",
   read from the release's `RELEASE.txt`; "Developer checkout" otherwise), then on the right a status pill ("Setup
   complete" or "Setup needed", from the last setup check; tester release only), the gear (Settings) and the clock.
-  Then a row of tiles (Orbit, Mission 1, The Tower, and Setup with "N of 11 checks" in a tester release): the
-  selected tile is larger with a cream border, and below it the hero (kicker, title, text, **Play** and **Options**;
-  in a tester release The Tower is a short Mission 1, then CONTINUE, with either servers). The footer shows the build, the Discord status
+  Then one large **Play** card (it starts Orbit: sign in with your Guardian and choose where to go from the Director) with **What works now**
+  beside it (the file `tools/launcher/what-works.txt`, read at start from the release; three headings, Works, Experimental, Not yet; a missing
+  file leaves the panel out without a message), and under Play a smaller row, "Jump straight in": Mission 1, Missions & strikes (tester
+  release) and The Tower, each starting its own session, and Setup with "N of 11 checks" in a tester release. The row is one constant
+  (`kShowShortcuts` in `src/home_ui.cpp`): set it to false once launching a mission from the Director starts it (on our servers it opens the
+  world but no mission script runs yet). Under both: **Options**, the two report buttons (tester release) and **Known issues** (the project's
+  docs/KNOWN-ISSUES.md page in the browser). The selected tile has a cream border; below the row one or two lines say what it does
+  (in a tester release The Tower is a short Mission 1, then CONTINUE, with either servers). The footer shows the build, the Discord status
   (`D1_DISCORD` in `launcher.env`) and the keys. Keys: left/right choose, Enter plays, Tab walks the buttons.
 - **Setup**: two columns. Left: the first-time-setup text, the primary button (**Set up everything**, **Install PowerShell 7**
   or **Go to Play**), the four steps, **Game dump** and **Data folder** boxes with Browse buttons, a status line and the four
@@ -219,7 +224,7 @@ so keep it inside the checkout (or set `D1_REPO` to it). A shortcut works from a
 
 | Start | What it runs |
 |---|---|
-| double-click, then choose | the home screen: tiles for **Orbit**, **Mission 1**, **The Tower** (and **Setup** in a tester release), **Play**, **Options** (Settings), the gear |
+| double-click, then choose | the home screen: the large **Play** card (Orbit), What works now, the "Jump straight in" row (**Mission 1**, **Missions & strikes**, **The Tower**, and **Setup** in a tester release), **Options** (Settings), the gear |
 | `Destiny.exe --orbit` | at once: the geared Guardian at orbit, the Director open |
 | `Destiny.exe --mission1` | at once: A Guardian Rises, hand-played |
 | `Destiny.exe --tower` | at once: the Tower, by the route lab run ec1 proved |
@@ -244,7 +249,7 @@ The sessions, and the scripts behind each (all in `tools/launcher/Start-D1Sessio
   (`d1-agr-run.ps1 -Hosted`) with `-RelaySession tower` and mission1's profile (`session-base.env`). The relay's own set for
   "tower" decides what the servers serve; the local schedule, unlock list and world table that branch builds are inputs
   `d1-agr-run.ps1` requires and the hosted servers do not read. No node, tiger or bundle export is needed on the PC.
-- **Missions & strikes** (tester release, our servers only; the fourth home tile, `--activity <index>` on the command line):
+- **Missions & strikes** (tester release, our servers only; a tile of the "Jump straight in" row, `--activity <index>` on the command line):
   `Start-D1Session.ps1 -Session mission1 -Activity <index>`, with the index from `tools/launcher/activities.tsv` (index, kind, name,
   game identifier, unlock flags for the operator, how the lab played it). Valid only with mission1 on hosted servers; else the script
   stops with a message. It passes `-RelayActivity <index>` down to `Start-D1ContainedBoot.ps1`, which gives the relay client

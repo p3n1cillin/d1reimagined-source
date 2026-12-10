@@ -320,6 +320,26 @@ bool mergePathsJson(std::string_view existing, std::string_view root, std::strin
     return true;
 }
 
+bool refreshReleasePathsJson(std::string_view existing, std::string_view shadps4, std::string_view serverBin, std::string& out) {
+    if (std::all_of(existing.begin(), existing.end(), [](char c) { return std::isspace(static_cast<unsigned char>(c)) != 0; })) return false;
+    if (existing.substr(0, 3) == "\xEF\xBB\xBF") existing.remove_prefix(3);
+    Json doc;
+    std::string error;
+    if (!Json::parse(existing, doc, error) || !doc.isObject()) return false;
+    bool changed = false;
+    const auto point = [&](const char* key, std::string_view value) {
+        const Json* now = doc.find(key);
+        if (!now || !now->isString() || value.empty() || now->asString() == value) return;
+        doc[key] = Json::string(std::string(value));
+        changed = true;
+    };
+    point("shadps4", shadps4);
+    point("server_bin", serverBin);
+    if (!changed) return false;
+    out = doc.dump() + "\n";
+    return true;
+}
+
 bool parseCheckLine(std::string_view line, CheckResult& out) {
     while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) line.remove_suffix(1);
     if (line.substr(0, 3) == "\xEF\xBB\xBF") line.remove_prefix(3);

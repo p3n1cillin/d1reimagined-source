@@ -429,6 +429,11 @@ std::string retryText(RetryKind kind, int left) {
     return "The servers are full right now." + tail;
 }
 
+std::string hostedWaitDetail(long long secondsSinceStart, bool emulatorStarted) {
+    if (emulatorStarted || secondsSinceStart < kHostedSlowSeconds) return "";
+    return "Waiting for our servers to get your session ready. When they are busy this can take up to 5 minutes. If they are full, Destiny says so and tries again by itself.";
+}
+
 std::string keyNewGaveUpText() {
     return "The servers still do not know your key. Check that you pasted it correctly, or get a new key: type /tester-key in our Discord.";
 }

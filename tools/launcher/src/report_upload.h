@@ -32,6 +32,8 @@ void open(const Inputs& in, const char* kind);
 bool isOpen();
 // Draws the dialog (between gfxBegin and gfxEnd, inside the full-window ImGui window). True when it needs animation frames.
 bool draw(ImVec2 size);
+// Snapshots only: fills the dialog with made-up files. stage 0: the form, 1: "The report was sent", 2: the form when the files could not be gathered.
+void preview(bool crash, int stage);
 
 // A hosted-server session id for the meta's relay_session (null until one is set; the hosted mode comes later).
 void setRelaySession(const std::string& id);

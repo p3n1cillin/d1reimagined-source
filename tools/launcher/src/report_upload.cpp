@@ -716,7 +716,15 @@ bool draw(ImVec2 size) {
         // Right: the files, the zip to look at, and the privacy sentence.
         drawTextMid(dl, fonts.inter600, ds::bodySm, rx, ry + S(10), colour::secondary, "Files that will be sent (one zip)");
         ry += S(32);
-        constexpr size_t kShown = 9;
+        // How many file names fit: what is below the list (Open the zip, the two sentences, the tester id, a problem) has its height, the
+        // rest of the card is the list's. Never fewer than 2 rows (one name and the "and N more" line), never more than 9.
+        const std::string testerLine = d1l::testerIdLine(s.meta.tester);
+        float belowH = S(12) + S(ds::compact) + S(16) + paragraphHeight(fonts.inter400, ds::caption, kIncluded, rw, 1.45f) + S(8) +
+                       paragraphHeight(fonts.inter400, ds::caption, kPrivacy, rw, 1.45f);
+        if (!testerLine.empty()) belowH += S(8) + paragraphHeight(fonts.inter400, ds::caption, testerLine.c_str(), rw, 1.45f);
+        if (!s.problem.empty()) belowH += S(10) + paragraphHeight(fonts.inter500, ds::bodySm, s.problem.c_str(), rw, 1.45f);
+        const float room = pmax.y - pad - ry - belowH - (s.gathering ? S(20) : 0.0f);
+        const size_t kShown = static_cast<size_t>(std::clamp(room / S(20), 2.0f, 9.0f));
         if (s.gathering) {  // the worker is still reading the logs: the window keeps drawing, Send waits
             drawSpinner(dl, ImVec2(rx + S(10), ry + S(9)), S(8), colour::gold, S(1.8f));
             drawTextMid(dl, fonts.inter400, ds::caption, rx + S(28), ry + S(9), colour::muted, "Gathering the files...");
@@ -812,6 +820,18 @@ bool draw(ImVec2 size) {
     if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !io.WantTextInput && !sending && !modalOpen()) closeIt = true;
     if (closeIt && !sending) s.open = false;
     return sending || s.gathering || io.WantTextInput;
+}
+
+void preview(bool crash, int stage) {
+    s = State{};
+    s.open = true;
+    s.kind = crash ? "crash" : "bug";
+    s.phase = stage == 1 ? Phase::Sent : Phase::Form;
+    s.reportId = "SAMPLE-0001";
+    s.files = {{"report.txt", 3100},      {"setup-checks.txt", 1400},   {"launcher-log.txt", 52000}, {"run-1/boot.log", 210000},
+               {"run-1/relay.log", 8100}, {"run-1/relay.err.log", 700}, {"run-1/emulator.log", 480000}, {"run-1/d1_crash.txt", 9000},
+               {"run-1/events.txt", 15000}, {"run-1/servers.log", 41000}, {"run-0/boot.log", 120000}};
+    if (stage == 2) s.problem = "The files could not be gathered (sample text).";
 }
 
 }  // namespace d1_upload

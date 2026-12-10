@@ -66,6 +66,12 @@ bool isValidUtf8(std::string_view s);
 bool mergePathsJson(std::string_view existing, std::string_view root, std::string_view game, std::string_view shadps4,
                     std::string_view serverBin, std::string& out, std::string& error);
 
+// After an update or a move of the release folder, paths.json still names the old folder's emulator and servers (it is written only when the
+// Setup screen saves), so the checks and the network setup name files of a release that may be gone. This points "shadps4" and "server_bin" at
+// the running release, but only keys that are already there (a lab's paths.json is not given keys it never had), and keeps every other key.
+// True with `out` set when something changed; false (out untouched) when nothing needed changing, the text is blank, or it is not a JSON object.
+bool refreshReleasePathsJson(std::string_view existing, std::string_view shadps4, std::string_view serverBin, std::string& out);
+
 // One line of `d1-tester-setup.ps1 -Json`: {"check": id, "ok": bool, "detail": text, "fix": text}.
 struct CheckResult {
     std::string id;
