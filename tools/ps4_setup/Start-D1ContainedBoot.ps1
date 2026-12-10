@@ -466,7 +466,17 @@ function Get-D1UdpEndpoint([int[]]$Owners = $null) {
 }
 function Assert-D1ServerPortsFree {
     $busy = @(Get-D1TcpListen | Where-Object { $_.LocalPort -in 80,443,8080,8788,3075,31313,31315,32556 })
-    if ($busy.Count) { throw "Refusing: server ports already in use: $(@($busy | ForEach-Object { "$($_.LocalAddress):$($_.LocalPort)" }) -join ' ')" }
+    if (-not $busy.Count) { return }
+    # Name the program holding each port: a player's own proxy or dev server on 8080 is fixed by closing it, and the message
+    # has to say which program that is (the owning process comes with Get-NetTCPConnection; Wine's fallback has none).
+    $held = @($busy | ForEach-Object {
+        $owner = if ($_.OwningProcess) {
+            $p = Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue
+            if ($p) { " (held by $($p.ProcessName), pid $($_.OwningProcess))" } else { " (held by pid $($_.OwningProcess))" }
+        } else { '' }
+        "$($_.LocalAddress):$($_.LocalPort)$owner"
+    })
+    throw "Refusing: server ports already in use: $($held -join ' '). Close the program named, or restart the PC, then press Play again."
 }
 function Get-D1ListenerScope([int[]]$ProcessIds, [string]$LabAddress, $Listen = $null) {
     # Whose socket is whose needs the NetTCPIP cmdlets; without them (Wine) the scope cannot be judged, so it is reported as not
