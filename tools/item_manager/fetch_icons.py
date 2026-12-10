@@ -12,45 +12,19 @@ import gzip
 import http.client
 import json
 import os
-import re
-import socket
-import ssl
-import subprocess
 import sys
 import threading
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
+import icon_net  # noqa: E402  (the connection to Bungie's site)
 import item_manager as m  # noqa: E402  (the paths)
 
 MANIFEST = os.path.join(m.MANIFEST, "d1-manifest-base.json.gz")
 ICONS = m.ICONS
-HOST = "www.bungie.net"
-DNS = "1.1.1.1"
+HOST = icon_net.HOST
 THREADS = 4
-
-
-def real_address():
-    """www.bungie.net's public IPv4 address, from a public DNS server (nslookup does not read the hosts file)."""
-    out = subprocess.run(["nslookup", HOST, DNS], capture_output=True, text=True).stdout
-    answer = out.split("Name:", 1)[-1] if "Name:" in out else ""
-    for ip in re.findall(r"\b(\d{1,3}(?:\.\d{1,3}){3})\b", answer):
-        if not ip.startswith("127.") and ip != DNS:
-            return ip
-    sys.exit(f"Could not find {HOST}'s address (is the internet connected?).\n{out}")
-
-
-class Connection(http.client.HTTPSConnection):
-    """An HTTPS connection to a given address, verified as HOST."""
-
-    def __init__(self, ip):
-        super().__init__(HOST, timeout=30, context=ssl.create_default_context())
-        self.ip = ip
-
-    def connect(self):
-        raw = socket.create_connection((self.ip, 443), timeout=30)
-        self.sock = self._context.wrap_socket(raw, server_hostname=HOST)
 
 
 def icon_paths():
@@ -72,7 +46,10 @@ def main():
     print(f"{total} icons in the database, {total - len(todo)} already here, {len(todo)} to download.")
     if "--dry-run" in sys.argv or not todo:
         return
-    ip = real_address()
+    try:
+        ip = icon_net.real_address()
+    except OSError as e:
+        sys.exit(str(e))
     print(f"{HOST} is at {ip}. Downloading (Ctrl+C stops; run again to continue)...")
     lock = threading.Lock()
     done = {"ok": 0, "failed": 0}
@@ -86,31 +63,22 @@ def main():
                 path = todo.pop()
             for attempt in range(3):
                 try:
-                    conn = conn or Connection(ip)
-                    conn.request("GET", path, headers={"User-Agent": "d1-item-manager icon cache", "Accept": "image/*"})
-                    r = conn.getresponse()
-                    body = r.read()
-                    if r.status == 200 and body[:2] in (b"\xff\xd8", b"\x89P"):
-                        name = os.path.join(ICONS, os.path.basename(path))
-                        with open(name + ".part", "wb") as f:
-                            f.write(body)
-                        os.replace(name + ".part", name)
-                        with lock:
-                            done["ok"] += 1
-                        break
-                    if r.status in (403, 429):  # the site is saying no: do not push
-                        time.sleep(10 * (attempt + 1))
-                    elif r.status == 404:
-                        attempt = 2
-                    if attempt == 2:
-                        with lock:
-                            done["failed"] += 1
+                    conn = conn or icon_net.Connection(ip)
+                    status = icon_net.get_icon(conn, path, os.path.join(ICONS, os.path.basename(path)))
                 except (OSError, http.client.HTTPException):
                     conn = None
                     time.sleep(2)
-                    if attempt == 2:
-                        with lock:
-                            done["failed"] += 1
+                    status = None
+                if status == 200:
+                    with lock:
+                        done["ok"] += 1
+                    break
+                if status in (403, 429):  # the site is saying no: do not push
+                    time.sleep(10 * (attempt + 1))
+                if status == 404 or attempt == 2:  # a missing icon is not retried
+                    with lock:
+                        done["failed"] += 1
+                    break
             with lock:
                 n = done["ok"] + done["failed"]
                 if n and n % 200 == 0:

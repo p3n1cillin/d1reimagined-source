@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\quest_scissors\quest_scissors\quest_scissors_mission3.esp
+#
+# Phase 3, phase_northerntides_track: the track (inferred from its name, track, and the
+# objective's, tvo: a trigger volume objective). One objective, pf_obj_northerntides_tvo (an
+# incoming and a completion line and a trigger with its volume): done when its trigger has fired
+# (inferred; in game this wait would stall if the trigger never fires). The phase's monitor
+# pm_northern_tides and the nav point are not written.
+
+quest_scissors_goto pf_obj_northerntides_tvo
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_obj_northerntides_tvo.announce()
+    sleep_until(pf_obj_northerntides_tvo.reached())
+    pf_obj_northerntides_tvo.finish()

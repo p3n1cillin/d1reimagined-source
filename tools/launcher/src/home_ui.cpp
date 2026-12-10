@@ -15,6 +15,7 @@
 
 #include "d1l/first_playthrough.h"
 #include "d1l/what_works.h"
+#include "items_launch.h"  // ITEMS-BUTTON
 #include "ui_controls.h"
 #include "ui_draw.h"
 
@@ -269,6 +270,13 @@ HomeAct drawHome(HomeState& st, const HomeModel& m, ImVec2 size, float dt, bool&
             if (next("Setup", setup, ButtonKind::Outline, false)) act.kind = HomeKind::OpenSetup;
             if (next("Save bug report", "Save bug report", ButtonKind::Outline, false)) act.kind = HomeKind::BugReport;
             if (next("Send report", "Send report\xE2\x80\xA6", ButtonKind::Outline, false)) act.kind = HomeKind::SendReport;
+            // ITEMS-BUTTON (items_launch.h): the item manager for This PC. Greyed out on our servers, where the store is on the VPS.
+            const d1l::ItemsButton items = d1items::button(m.hosted);
+            const char* itemsLabel = "Items (This PC)";
+            const float iw = std::max(S(120), buttonWidth(itemsLabel, mh));
+            if (button("Items", ImVec2(bx, by), ImVec2(iw, mh), itemsLabel, ButtonKind::Outline, items.enabled).pressed) d1items::open();
+            if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", items.tip);
+            bx += iw + bgap;
         }
         if (next("Known issues", "Known issues", ButtonKind::Ghost, false)) act.kind = HomeKind::KnownIssues;
     }

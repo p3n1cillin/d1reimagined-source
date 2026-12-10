@@ -196,6 +196,41 @@ pub struct Character {
     pub next_activity: Option<HandOff>,
     #[serde(default)]
     pub attributes: BTreeMap<String, Value>,
+    /// True once this character was made by the player through character creation (a 501 was answered for it).
+    #[serde(default)]
+    pub created: bool,
+    /// A real play event wrote this character in this store's life (a control command, a vendor,
+    /// loot or push profile). What `adopt_object` and seeding write never sets it.
+    #[serde(default)]
+    pub played: bool,
+}
+
+impl Character {
+    /// Real play is on this character, so creation is not offered over it. Not `current`,
+    /// `completions`, `started`, `summary` or `progress`: `adopt_object` writes them from the seeded
+    /// profile at a new account's sign-on. `played` is set by the event paths (`Store::set_profile`
+    /// with a vendor, loot, control or push profile, and every control command that succeeded on this
+    /// store); a record written before `played` existed gets it at open from
+    /// [`Character::legacy_progress`]. The rest are fields only commands and the activity host write.
+    pub fn has_progress(&self) -> bool {
+        self.played || !self.checkpoints.is_empty() || !self.lockouts.is_empty() || !self.bounties.is_empty()
+            || matches!(self.profile_source.as_str(), "vendor" | "loot" | "control" | "push")
+    }
+
+    /// A character saved by a responder from before `played`: any sign of play counts, the adopted
+    /// fields included, because that responder served this character as the player's own (it never
+    /// offered creation over it), so treating it as new would put creation over a played Guardian.
+    pub fn legacy_progress(&self) -> bool {
+        self.has_progress() || self.current.is_some() || !self.completions.is_empty() || !self.started.is_empty()
+            || !(self.profile_source.is_empty() || self.profile_source.starts_with("seed"))
+    }
+}
+
+/// The character keys of a raw record whose character has no `played` member: saved before it existed.
+fn characters_without_played(v: &Value) -> Vec<String> {
+    v.get("characters").and_then(Value::as_object).map_or_else(Vec::new, |chars| {
+        chars.iter().filter(|(_, c)| c.get("played").is_none()).map(|(k, _)| k.clone()).collect()
+    })
 }
 
 /// A hand-off the activity host reported: the next activity, and the one that led to it.
@@ -581,6 +616,11 @@ pub struct Store {
     pub refund_policies: RefundPolicies,
     /// Changes since the last save that wait for the periodic one.
     dirty: Vec<String>,
+    /// A 501 was answered and its look is not saved yet: the gate reports created, the record does not
+    /// until the look's save (`D1_CREATE_IF_NEW`). Never written to the file.
+    pending_created: bool,
+    /// Bumped by a 501 and by `start-over`: a look thread that began under an older one is discarded.
+    generation: u64,
 }
 
 /// What a vendor change (901, 403, 402) leaves: vendor.rs's state after it, encoded.
@@ -607,7 +647,7 @@ impl Store {
     #[allow(dead_code)] // an entry point for streams I, M, J and H; not called by the responder yet
     pub fn in_memory(id: Identity, src: &Sources) -> Store {
         Store { path: None, record: seed(src, id.account, id.character, id.profile), character: id.character,
-                curves: Curves::load(), rewards: Rewards::load(), refund_policies: RefundPolicies::load(), dirty: Vec::new() }
+                curves: Curves::load(), rewards: Rewards::load(), refund_policies: RefundPolicies::load(), dirty: Vec::new(), pending_created: false, generation: 0 }
     }
 
     /// [`Store::open`] for a player named in `identities.json` (allocated on first sight).
@@ -632,15 +672,21 @@ impl Store {
             if let Some(r) = &recovered {
                 tracing::warn!("      ⛔⛔ player store: {r}");
             }
-            let r = migrate(v).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
+            let legacy = characters_without_played(&v);
+            let mut r = migrate(v).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
             anyhow::ensure!(r.account_soid == account, "{} holds account {:#x}, not {account:#x}", path.display(), r.account_soid);
+            for key in &legacy {
+                if let Some(c) = r.characters.get_mut(key) {
+                    c.played = c.legacy_progress();
+                }
+            }
             r
         } else {
             seeded = true;
             seed(src, account, character, profile_soid)
         };
         let mut s = Store { path: Some(path), record, character, curves: Curves::load(), rewards: Rewards::load(),
-                            refund_policies: RefundPolicies::load(), dirty: Vec::new() };
+                            refund_policies: RefundPolicies::load(), dirty: Vec::new(), pending_created: false, generation: 0 };
         if !s.record.characters.contains_key(&soid_key(character)) {
             let mut extra = BTreeMap::new();
             let chr = seed_character(src, profile_soid, &mut extra);
@@ -663,6 +709,72 @@ impl Store {
 
     pub fn chr_mut(&mut self) -> &mut Character {
         self.record.characters.get_mut(&soid_key(self.character)).expect("the character is seeded at open")
+    }
+
+    /// The SOID this store keys its character by (the 501 returns it under `D1_CREATE_IF_NEW`).
+    pub fn character_soid(&self) -> u64 {
+        self.character
+    }
+
+    /// Whether the account already has a Guardian: one made through character creation, one whose
+    /// 501 is waiting for its look's save, or (a record from before the `created` mark) one with real
+    /// progress ([`Character::has_progress`]).
+    pub fn any_created(&self) -> bool {
+        self.pending_created || self.record.characters.values().any(|c| c.created || c.has_progress())
+    }
+
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// The 501 was answered: the gate reports created now; the record gets the mark with the look's
+    /// save ([`Store::finish_created`]), so a kill between the two leaves no created Guardian with the
+    /// fixture look. Returns the generation the look thread must still match.
+    pub fn begin_created(&mut self) -> u64 {
+        self.pending_created = true;
+        self.generation += 1;
+        self.generation
+    }
+
+    /// The look's save is about to be written (or failed): the mark goes into the same save.
+    pub fn finish_created(&mut self) {
+        if self.pending_created {
+            self.pending_created = false;
+            self.chr_mut().created = true;
+        }
+    }
+
+    /// A 501 answered with no look thread (the D1_INV_BODY_501 path): mark created and save at once.
+    /// A no-op when the account already has a Guardian or a 501's look is pending, and it never
+    /// bumps the generation.
+    pub fn mark_created(&mut self) -> anyhow::Result<()> {
+        if self.any_created() {
+            return Ok(());
+        }
+        self.chr_mut().created = true;
+        self.save("character created (501)")
+    }
+
+    /// A 501 whose look cannot be written (the request did not decode): persist the pending mark now.
+    pub fn persist_created(&mut self) -> anyhow::Result<()> {
+        self.pending_created = false;
+        self.chr_mut().created = true;
+        self.save("character created (501, no look)")
+    }
+
+    /// `start-over`: every character leaves the record and no created mark remains. The character
+    /// slot the store needs to stay valid is re-seeded from the fixtures, uncreated (the state of a
+    /// new account, which is not served while creation is offered). Saved twice so `.prev` holds the
+    /// cleared record too and a recovery cannot bring the old characters back.
+    pub fn start_over(&mut self, src: &Sources) -> anyhow::Result<()> {
+        self.pending_created = false;
+        self.generation += 1; // a look thread still running is discarded
+        let profile_soid = self.chr().profile_soid;
+        self.record.characters.clear();
+        let mut extra = BTreeMap::new();
+        self.record.characters.insert(soid_key(self.character), seed_character(src, profile_soid, &mut extra));
+        self.save("start-over: every character removed")?;
+        self.save("start-over: cleared record kept as the previous copy")
     }
 
     /// Persist now (with whatever was waiting for the periodic save): [`atomic_write`].
@@ -721,6 +833,9 @@ impl Store {
         }
         c.profile = Some(payload.to_vec());
         c.profile_source = source.to_string();
+        if matches!(source, "vendor" | "loot" | "control" | "push") {
+            c.played = true;
+        }
         c.profile_object = None;
         c.profile_stale = false;
         true
@@ -2110,6 +2225,80 @@ fn new_emblem_element(content: u16) -> anyhow::Result<(u64, Vec<u8>)> {
     crate::vendor::item_sidecar(&template, soid, content, |item| Ok(crate::vendor::encode(&oracle, "0x80801732", item, &crate::vendor::unique_name("emblem-item"))?.0))
 }
 
+/// `D1_CREATE_IF_NEW`: unset, empty and "0" are off (the rule of `D1_EMPTY_ROSTER`).
+pub fn create_if_new_value(v: Option<&str>) -> bool {
+    v.is_some_and(|v| !v.is_empty() && v != "0")
+}
+
+/// `D1_CREATE_IF_NEW` is on in this process.
+pub fn create_if_new() -> bool {
+    create_if_new_value(std::env::var("D1_CREATE_IF_NEW").ok().as_deref())
+}
+
+/// With `D1_CREATE_IF_NEW` on, a store open and a non-zero store key: whether creation is offered
+/// (no character was created). None otherwise: the caller's own rule applies, as it always did.
+pub fn offers_creation() -> Option<bool> {
+    if !create_if_new() {
+        return None;
+    }
+    let s = current_store()?.lock().unwrap_or_else(|e| e.into_inner());
+    if s.character_soid() == 0 {
+        return None; // a zero key cannot be the SOID a 501 returns; the knob needs D1_CHARACTER_SOID
+    }
+    Some(!s.any_created())
+}
+
+/// With `D1_CREATE_IF_NEW` on and a store open (non-zero key): the SOID the store keys its
+/// character by, which the 501 must return so the store and the client agree.
+pub fn created_soid() -> Option<u64> {
+    if !create_if_new() {
+        return None;
+    }
+    let s = current_store()?.lock().unwrap_or_else(|e| e.into_inner());
+    Some(s.character_soid()).filter(|&c| c != 0)
+}
+
+/// A 501 was answered under `D1_CREATE_IF_NEW` for this connection's player, and a look will be
+/// written ([`apply_created_look`]): the gate reports created at once, the record gets the mark in the
+/// look's save. Returns the generation to pass to `apply_created_look`; None when the knob is off.
+pub fn begin_created() -> Option<u64> {
+    if !create_if_new() {
+        return None;
+    }
+    let mut s = current_store()?.lock().unwrap_or_else(|e| e.into_inner());
+    (s.character_soid() != 0).then(|| s.begin_created())
+}
+
+/// A 501 whose look cannot be written: persist the pending mark now.
+pub fn persist_created() {
+    if !create_if_new() {
+        return;
+    }
+    if let Some(m) = current_store() {
+        let mut s = m.lock().unwrap_or_else(|e| e.into_inner());
+        if s.character_soid() != 0 {
+            if let Err(e) = s.persist_created() {
+                tracing::warn!("      ⛔ player store: the created mark was not saved ({e:#})");
+            }
+        }
+    }
+}
+
+/// A 501 was answered and no look will follow: mark created and save now.
+pub fn mark_created() {
+    if !create_if_new() {
+        return;
+    }
+    if let Some(m) = current_store() {
+        let mut s = m.lock().unwrap_or_else(|e| e.into_inner());
+        if s.character_soid() != 0 {
+            if let Err(e) = s.mark_created() {
+                tracing::warn!("      ⛔ player store: the created mark was not saved ({e:#})");
+            }
+        }
+    }
+}
+
 /// ⭐ 501 `login_create_character`: give the store's character the look the player chose. Until
 /// 7 November 2026 the served peer cards and profile kept their fixtures' look (an all-zero
 /// customization), so a created Guardian came out as the fixture's, whatever was picked (run new2:
@@ -2120,7 +2309,7 @@ fn new_emblem_element(content: u16) -> anyhow::Result<(u64, Vec<u8>)> {
 /// With `D1_STARTING_KIT` set, the class's starting gear ([`class_kit`]) replaces the content of
 /// the served set's equipped armour, Ghost and subclass (run new4: a Hunter was served the Titan
 /// set's Oryx Mask and Striker), in the profile slots and those instances' item elements.
-pub fn apply_created_look(look: [u8; d1_bap::character_lifecycle::LOOK_BYTES]) {
+pub fn apply_created_look(look: [u8; d1_bap::character_lifecycle::LOOK_BYTES], generation: Option<u64>) {
     let who = crate::players::current();
     // Off the 501 reply: the codec falls back to the oracle (seconds) when the native one refuses.
     std::thread::spawn(move || crate::players::run_as(who, || {
@@ -2245,6 +2434,16 @@ pub fn apply_created_look(look: [u8; d1_bap::character_lifecycle::LOOK_BYTES]) {
         }));
         let mut profile_edited = false;
         with("created look", |s| {
+            // `D1_CREATE_IF_NEW`: the created mark goes into this save, whether or not the look
+            // above succeeded (a failed look is logged, and the character stays created). A
+            // `start-over` or a newer 501 since the 501 that began this: nothing is written.
+            if let Some(g) = generation {
+                if s.generation() != g {
+                    events.push("⛔ created look discarded: start-over or a newer 501 happened since".into());
+                    return Ok(std::mem::take(&mut events));
+                }
+                s.finish_created();
+            }
             s.put_cards(new_cards);
             for (soid, element) in &new_items {
                 s.put_item(*soid, element);
@@ -2736,6 +2935,8 @@ pub enum Command {
     /// `ended CHARACTER ACTIVITY_HASH`: a cinematic-only activity ended (its 8); field [6] = `ffff`
     /// if it still names that activity, pushed with the reply to the client's next 104 (run fg2j).
     Ended(crate::rewards::remote::GrantTarget, u32),
+    /// `start-over`: every character leaves the record and creation is offered again (`D1_CREATE_IF_NEW`).
+    StartOver,
 }
 
 pub fn parse_command(line: &str) -> anyhow::Result<Command> {
@@ -2744,6 +2945,10 @@ pub fn parse_command(line: &str) -> anyhow::Result<Command> {
         f.get(i).ok_or_else(|| anyhow::anyhow!("{line:?}: missing argument {i}"))?.parse().map_err(|e| anyhow::anyhow!("{line:?}: {e}"))
     };
     Ok(match f.first().copied() {
+        Some("start-over") => {
+            anyhow::ensure!(f.len() == 1, "{line:?}: start-over takes no argument");
+            Command::StartOver
+        }
         Some("activity") => Command::Activity(num(1)? as u16),
         Some("set-xp") => Command::SetXp(num(1)?),
         Some("subclass-xp") => Command::SubclassXp(num(1)?),
@@ -2836,9 +3041,44 @@ pub fn edit_profile(obj: &mut [u8], cmd: &Command, store: &Store) -> anyhow::Res
     }
 }
 
+/// The store a command plays on: the target player's for the commands that name one, the current
+/// player's otherwise, none for `start-over`. Resolved before the command runs, marked after it
+/// succeeded, so a refused command and another player's event never mark this player as played.
+fn played_store(cmd: &Command) -> Option<&'static Mutex<Store>> {
+    match cmd {
+        Command::StartOver => None,
+        Command::Grant(g) => target_store(&g.target).ok().map(|(m, _)| m),
+        Command::HandOff(h) => target_store(&h.target).ok().map(|(m, _)| m),
+        Command::Completed(t, ..) | Command::Started(t, ..) | Command::Ended(t, ..) => target_store(t).ok().map(|(m, _)| m),
+        _ => current_store(),
+    }
+}
+
 fn run_command(cmd: Command) -> anyhow::Result<String> {
+    let played = played_store(&cmd);
+    let out = run_command_inner(cmd)?;
+    if let Some(m) = played {
+        if let Ok(mut s) = m.lock() {
+            if !s.chr().played {
+                s.chr_mut().played = true; // a real play event on this store
+                s.save("played")?;
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn run_command_inner(cmd: Command) -> anyhow::Result<String> {
     let m = current_store().ok_or_else(|| anyhow::anyhow!("the store is off"))?;
     match &cmd {
+        Command::StartOver => {
+            anyhow::ensure!(create_if_new(), "start-over refused: D1_CREATE_IF_NEW is off, nothing changed");
+            let mut s = m.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
+            s.start_over(&Sources::from_env())?;
+            drop(s);
+            crate::reset_created_state();
+            return Ok("start-over: every character removed; creation is offered at the next sign-on".into());
+        }
         Command::Checkpoint(a, step) => {
             let mut s = m.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
             s.set_checkpoint(*a, step);
@@ -4652,5 +4892,313 @@ mod tests {
         let Command::HandOff(other) = parse_command("handoff 0x1234 0").unwrap() else { panic!() };
         assert!(note_handoff(&mut s, &other, true).is_err());
         assert!(note_handoff(&mut s, &other, false).is_ok(), "single player: applied to the signed-on character");
+    }
+
+    // ── D1_CREATE_IF_NEW: a created Guardian persists ───────────────────────────────────────────
+
+    #[test]
+    fn the_created_flag_round_trips_and_an_old_record_reads_false() {
+        let src = lab_sources();
+        let d = tempdir("created-flag");
+        let mut s = open(&d.0, &src);
+        assert!(!s.chr().created && !s.any_created());
+        s.mark_created().unwrap();
+        assert!(Store::open(&d.0, ACCT, CHR, PROF, &src).unwrap().chr().created);
+        // A record written before the field: no "created" key at all.
+        let mut v: Value = serde_json::from_slice(&std::fs::read(Store::file_for(&d.0, ACCT)).unwrap()).unwrap();
+        v["characters"][soid_key(CHR)].as_object_mut().unwrap().remove("created");
+        let r: Record = serde_json::from_value(v).unwrap();
+        assert!(!r.characters[&soid_key(CHR)].created);
+        assert_eq!(r.schema, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn a_created_character_survives_a_restart_and_is_not_rewritten() {
+        let src = lab_sources();
+        let d = tempdir("created-restart");
+        let mut s = open(&d.0, &src);
+        assert!(!s.any_created(), "an empty store offers creation");
+        // What the 501 leaves: the created look in the profile, the mark, saved at once.
+        s.chr_mut().profile = Some(vec![7; 64]);
+        s.mark_created().unwrap();
+        let (soid, profile) = (s.character_soid(), s.chr().profile.clone());
+        drop(s);
+        let s = open(&d.0, &src); // the restart
+        assert!(s.any_created(), "creation is not offered again");
+        assert_eq!(s.character_soid(), soid, "the same SOID is served");
+        assert_eq!(s.chr().profile, profile, "the creation record is not rewritten at sign-on");
+        assert_eq!(s.record.characters.len(), 1);
+    }
+
+    #[test]
+    fn start_over_offers_creation_again_and_prev_does_not_resurrect() {
+        let src = lab_sources();
+        let d = tempdir("start-over");
+        let mut s = open(&d.0, &src);
+        s.chr_mut().profile = Some(vec![7; 64]);
+        s.mark_created().unwrap();
+        s.start_over(&src).unwrap();
+        assert!(!s.any_created());
+        let path = Store::file_for(&d.0, ACCT);
+        for p in [path.clone(), sidecar(&path, "prev")] {
+            let r: Record = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
+            assert!(r.characters.values().all(|c| !c.created), "{} holds no created character", p.display());
+        }
+        // A damaged current file falls back to `.prev`: still the cleared record.
+        std::fs::write(&path, b"{ not json").unwrap();
+        assert!(!open(&d.0, &src).any_created());
+        assert_eq!(parse_command("start-over").unwrap(), Command::StartOver);
+        assert!(parse_command("start-over now").is_err());
+    }
+
+    #[test]
+    fn the_knob_decides_creation_from_the_store_and_off_changes_nothing() {
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        assert!(!create_if_new_value(None) && !create_if_new_value(Some("")) && !create_if_new_value(Some("0")));
+        assert!(create_if_new_value(Some("1")));
+        let src = lab_sources();
+        let d = tempdir("knob");
+        let m: &'static Mutex<Store> = Box::leak(Box::new(Mutex::new(open(&d.0, &src))));
+        TEST_STORE.with(|t| t.set(Some(m)));
+        std::env::remove_var("D1_EMPTY_ROSTER");
+        crate::reset_created_state();
+        // Off: the rule is the old one, whatever the record holds.
+        std::env::remove_var("D1_CREATE_IF_NEW");
+        assert_eq!((offers_creation(), created_soid()), (None, None));
+        assert!(!crate::serves_no_characters(CHR) && crate::serves_no_characters(0));
+        m.lock().unwrap().mark_created().unwrap();
+        assert!(!crate::serves_no_characters(CHR) && crate::serves_no_characters(0));
+        // On: the record decides.
+        m.lock().unwrap().start_over(&src).unwrap();
+        std::env::set_var("D1_CREATE_IF_NEW", "1");
+        assert_eq!(created_soid(), Some(CHR), "the 501 returns the store's key");
+        assert!(crate::serves_no_characters(CHR), "a new account is offered creation");
+        mark_created();
+        assert!(!crate::serves_no_characters(CHR), "a created account is not");
+        assert!(m.lock().unwrap().any_created());
+        // The process statics do not override the record: after start-over it is offered again.
+        crate::CHARACTER_CREATED.store(true, std::sync::atomic::Ordering::Relaxed);
+        m.lock().unwrap().start_over(&src).unwrap();
+        crate::reset_created_state();
+        assert!(crate::serves_no_characters(CHR));
+        std::env::remove_var("D1_CREATE_IF_NEW");
+        TEST_STORE.with(|t| t.set(None));
+    }
+
+    /// The knob on, a store open for this test: the guard keeps the env and latch to this test.
+    struct KnobOn(#[allow(dead_code)] std::sync::MutexGuard<'static, ()>);
+    impl KnobOn {
+        fn new(m: &'static Mutex<Store>) -> KnobOn {
+            let g = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            std::env::remove_var("D1_EMPTY_ROSTER");
+            std::env::remove_var("D1_CHARACTER_SOID");
+            std::env::set_var("D1_CREATE_IF_NEW", "1");
+            crate::reset_created_state();
+            TEST_STORE.with(|t| t.set(Some(m)));
+            KnobOn(g)
+        }
+    }
+    impl Drop for KnobOn {
+        fn drop(&mut self) {
+            std::env::remove_var("D1_CREATE_IF_NEW");
+            crate::reset_created_state();
+            TEST_STORE.with(|t| t.set(None));
+        }
+    }
+
+    #[test]
+    fn the_created_mark_lands_in_the_looks_save_not_before() {
+        let src = lab_sources();
+        let d = tempdir("race");
+        let mut s = open(&d.0, &src);
+        let g = s.begin_created();
+        assert!(s.any_created(), "the gate reports created at the 501");
+        assert!(!Store::open(&d.0, ACCT, CHR, PROF, &src).unwrap().any_created(),
+                "a kill before the look's save leaves a never-created account on disk");
+        // The look's save: the mark and the look in one write.
+        assert_eq!(s.generation(), g);
+        s.finish_created();
+        s.chr_mut().profile = Some(vec![9; 16]);
+        s.save("created look").unwrap();
+        let r = Store::open(&d.0, ACCT, CHR, PROF, &src).unwrap();
+        assert!(r.chr().created && r.chr().profile == Some(vec![9; 16]));
+        // start-over between the 501 and the look: the look thread's generation no longer matches.
+        let mut s = open(&d.0, &src);
+        let g = s.begin_created();
+        s.start_over(&src).unwrap();
+        assert_ne!(s.generation(), g, "the look is discarded");
+        assert!(!s.any_created(), "and the pending mark is gone");
+    }
+
+    #[test]
+    fn a_record_with_progress_counts_as_created_and_a_fresh_one_does_not() {
+        let src = lab_sources();
+        let d = tempdir("progress");
+        let mut s = open(&d.0, &src);
+        assert!(!s.chr().has_progress() && !s.any_created());
+        s.set_checkpoint(164, "step");
+        assert!(s.any_created(), "an old record with play on it is not offered creation");
+        s.start_over(&src).unwrap();
+        s.set_profile(b"p", "control");
+        assert!(s.any_created(), "a control edit is play");
+        s.start_over(&src).unwrap();
+        s.chr_mut().played = true;
+        assert!(s.any_created());
+        s.start_over(&src).unwrap();
+        assert!(!s.any_created());
+    }
+
+    #[test]
+    fn start_over_is_refused_with_the_knob_off() {
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        std::env::remove_var("D1_CREATE_IF_NEW");
+        let src = lab_sources();
+        let d = tempdir("refuse");
+        let m: &'static Mutex<Store> = Box::leak(Box::new(Mutex::new(open(&d.0, &src))));
+        m.lock().unwrap().chr_mut().created = true;
+        TEST_STORE.with(|t| t.set(Some(m)));
+        let r = run_command(Command::StartOver);
+        TEST_STORE.with(|t| t.set(None));
+        assert!(r.unwrap_err().to_string().contains("refused"));
+        assert!(m.lock().unwrap().chr().created, "nothing changed");
+    }
+
+    #[test]
+    fn roster_and_account_agree_in_both_states() {
+        let src = lab_sources();
+        let d = tempdir("agree");
+        let m: &'static Mutex<Store> = Box::leak(Box::new(Mutex::new(open(&d.0, &src))));
+        let _k = KnobOn::new(m);
+        let (acct, prof) = (ACCT, PROF);
+        // Offered: the account lists zero characters and the roster is empty, together.
+        assert!(crate::serves_no_characters(CHR));
+        assert_eq!(crate::build_family_body(d1_bap::QUEUEZ_FAMILY_CHARACTER, acct, CHR, ""),
+                   d1_bap::queuez_family3_empty_roster_body(acct));
+        assert_eq!(crate::build_family_body(d1_bap::QUEUEZ_FAMILY_ACCOUNT, acct, CHR, ""),
+                   d1_bap::queuez_family4_account_only_body(acct));
+        // Created: one character in both, the pinned key, exactly what the knob-off path serves.
+        m.lock().unwrap().mark_created().unwrap();
+        assert!(!crate::serves_no_characters(CHR));
+        let created = (crate::build_family_body(d1_bap::QUEUEZ_FAMILY_CHARACTER, acct, CHR, ""),
+                       crate::build_family_body(d1_bap::QUEUEZ_FAMILY_ACCOUNT, acct, CHR, ""));
+        std::env::remove_var("D1_CREATE_IF_NEW");
+        assert_eq!(created, (crate::build_family_body(d1_bap::QUEUEZ_FAMILY_CHARACTER, acct, CHR, ""),
+                             crate::build_family_body(d1_bap::QUEUEZ_FAMILY_ACCOUNT, acct, CHR, "")));
+        let _ = prof;
+    }
+
+    #[test]
+    fn a_second_players_501_does_not_change_the_own_players_served_soid() {
+        let src = lab_sources();
+        let d = tempdir("second-player");
+        let m: &'static Mutex<Store> = Box::leak(Box::new(Mutex::new(open(&d.0, &src))));
+        let _k = KnobOn::new(m);
+        let other = Identity { account: 0xD101_0000_0001_0001, character: 0xD101_0000_0001_0101, profile: 0xD101_0000_0001_0201 };
+        crate::players::run_as(Some(other), || crate::latch_created(Some(other.character)));
+        assert!(!crate::CHARACTER_CREATED.load(std::sync::atomic::Ordering::Relaxed));
+        assert_eq!(crate::effective_character_soid(CHR), CHR);
+        assert!(crate::serves_no_characters(CHR), "the own player is still offered creation");
+        // Knob off: the latch stays process-wide, as before.
+        std::env::remove_var("D1_CREATE_IF_NEW");
+        crate::players::run_as(Some(other), || crate::latch_created(Some(other.character)));
+        assert!(crate::CHARACTER_CREATED.load(std::sync::atomic::Ordering::Relaxed));
+    }
+    /// A new account's sign-on adopts the seeded profile; one that carries an activity record sets
+    /// `current`, `started` and a completion, and none of that is play.
+    #[test]
+    fn adopting_the_seeded_profile_is_not_progress() {
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let src = lab_sources();
+        let d = tempdir("adopt");
+        let mut s = open(&d.0, &src);
+        let mut active = profile_object();
+        progression::start_activity(&mut active, 164).unwrap();
+        s.set_profile(b"seed", "seed:D1_PROFILE_FILE");
+        s.adopt_object(b"seed", active.clone()).unwrap();
+        assert!(s.chr().current.is_some(), "the real adopt path recorded an activity in progress");
+        let mut done = active;
+        progression::complete_activity(&mut done, &s.curves, 164, s.rewards.0.get(&164), Some(0)).unwrap();
+        s.set_profile(b"seed2", "seed:D1_PROFILE_FILE");
+        s.adopt_object(b"seed2", done).unwrap();
+        assert!(!s.chr().completions.is_empty());
+        assert!(!s.chr().has_progress() && !s.any_created());
+        s.save("signon").unwrap();
+        let reopened = open(&d.0, &src);
+        assert!(!reopened.any_created(), "still a new account after a restart");
+        let m: &'static Mutex<Store> = Box::leak(Box::new(Mutex::new(reopened)));
+        std::env::set_var("D1_CREATE_IF_NEW", "1");
+        std::env::remove_var("D1_EMPTY_ROSTER");
+        TEST_STORE.with(|t| t.set(Some(m)));
+        let offered = offers_creation();
+        TEST_STORE.with(|t| t.set(None));
+        std::env::remove_var("D1_CREATE_IF_NEW");
+        assert_eq!(offered, Some(true));
+    }
+
+    /// A record saved before `played` existed: the same adopted fields that are not play on a new
+    /// record are play on a legacy one (that responder served the character as the player's own).
+    #[test]
+    fn a_record_from_before_played_with_play_counts_as_created() {
+        let src = lab_sources();
+        let d = tempdir("legacy");
+        let mut s = open(&d.0, &src);
+        let mut active = profile_object();
+        progression::start_activity(&mut active, 164).unwrap();
+        s.set_profile(b"seed", "seed:D1_PROFILE_FILE");
+        s.adopt_object(b"seed", active).unwrap();
+        s.save("signon").unwrap();
+        let path = s.path().unwrap().to_path_buf();
+        assert!(!open(&d.0, &src).any_created(), "a new-format record: adopted fields are not play");
+        let mut v: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        for c in v["characters"].as_object_mut().unwrap().values_mut() {
+            c.as_object_mut().unwrap().remove("played");
+        }
+        std::fs::write(&path, serde_json::to_vec(&v).unwrap()).unwrap();
+        assert!(open(&d.0, &src).any_created(), "a legacy record with an activity on it was played");
+        // A legacy record that only ever held its seed is still a new account.
+        let d2 = tempdir("legacy-fresh");
+        let mut fresh = open(&d2.0, &src);
+        fresh.save("seeded").unwrap();
+        let p2 = fresh.path().unwrap().to_path_buf();
+        let mut v2: Value = serde_json::from_slice(&std::fs::read(&p2).unwrap()).unwrap();
+        for c in v2["characters"].as_object_mut().unwrap().values_mut() {
+            c.as_object_mut().unwrap().remove("played");
+        }
+        std::fs::write(&p2, serde_json::to_vec(&v2).unwrap()).unwrap();
+        assert!(!open(&d2.0, &src).any_created());
+    }
+
+    /// `played` is set after a command succeeded, never by one that was refused.
+    #[test]
+    fn only_a_command_that_succeeded_marks_the_store_played() {
+        let src = lab_sources();
+        let d = tempdir("played-after");
+        let m: &'static Mutex<Store> = Box::leak(Box::new(Mutex::new(open(&d.0, &src))));
+        TEST_STORE.with(|t| t.set(Some(m)));
+        let refused = run_command(Command::Started(crate::rewards::remote::GrantTarget::Key(CHR), 0xDEAD_BEEF));
+        let after_refused = m.lock().unwrap().chr().played;
+        let ok = run_command(Command::Checkpoint(164, "step".into()));
+        TEST_STORE.with(|t| t.set(None));
+        assert!(refused.is_err());
+        assert!(!after_refused, "a refused command is not play");
+        ok.unwrap();
+        assert!(m.lock().unwrap().chr().played, "a checkpoint is play");
+    }
+
+    #[test]
+    fn the_no_look_mark_is_a_no_op_when_created_or_pending() {
+        let src = lab_sources();
+        let d = tempdir("noop");
+        let mut s = open(&d.0, &src);
+        let g = s.begin_created();
+        let rev = s.record.revision;
+        s.mark_created().unwrap();
+        assert_eq!((s.generation(), s.record.revision), (g, rev), "pending: nothing saved, generation kept");
+        assert!(!s.chr().created);
+        s.persist_created().unwrap();
+        assert!(s.chr().created);
+        let rev = s.record.revision;
+        s.mark_created().unwrap();
+        assert_eq!(s.record.revision, rev, "already created: no save");
     }
 }

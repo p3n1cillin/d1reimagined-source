@@ -460,37 +460,20 @@ def subclass_abilities(peer, c, worn):
     return changes + [f"ability rows and perks from grid {grid}"]
 
 
-# The clan the game shows: the family-2/0 roster card 0x808018B7 (80 B, "f2t0-"): +0x10 struct
-# 0x80805AF2 = 27 UTF-16 units (26 characters + NUL), +0x46 struct 0x80804712 = 5 UTF-16 units.
-# In game (56578, 7 Dec) the +0x10 text shows as the clan name, not the player's name; the player's
-# name is the sign-in name (users.json shadnet_npid, the responder's --npid), not touched here.
-# The item manager writes player-store/guardian-name.json {"name": clan name, "clan": clan tag}.
-NAME_FILE = m.NAME_FILE
-NAME_AT, NAME_UNITS, CLAN_AT, CLAN_UNITS = 0x10, 27, 0x46, 5
+# The clan the game shows is the family-2/0 roster card; item_manager.py (clan_roster_change) writes it, the
+# same way when the item manager applies a saved clan itself. This applies guardian-name.json
+# {"name": clan name, "clan": clan tag} to one stored character, for the launch-time run of this script.
+NAME_FILE = m.NAME_FILE  # kept for older callers; the file in use is m.name_file()
 
 
 def display_name(c):
     """Apply guardian-name.json to the roster card. Returns (changes, (index, payload) or None)."""
     try:
-        with open(NAME_FILE, encoding="utf-8") as f:
+        with open(m.name_file(), encoding="utf-8") as f:
             want = json.load(f)
     except (OSError, ValueError):
         return [], None
-    i = next((k for k, r in enumerate(c.get("roster", [])) if r["name"].startswith("f2t0-")), None)
-    if i is None:
-        return [], None
-    card = decode_any("0x808018B7", base64.b64decode(c["roster"][i]["payload"]), "dress-name")
-    changes = []
-    for at, units, text in ((NAME_AT, NAME_UNITS, want.get("name")), (CLAN_AT, CLAN_UNITS, want.get("clan"))):
-        if text is None:
-            continue
-        raw = text[:units - 1].encode("utf-16-le").ljust(units * 2, b"\0")
-        if bytes(card[at:at + units * 2]) != raw:
-            card[at:at + units * 2] = raw
-            changes.append(f"clan {'name' if at == NAME_AT else 'tag'}: {text[:units - 1]!r}")
-    if not changes:
-        return [], None
-    return changes, (i, m.encode("0x808018B7", bytes(card), "dress-name"))
+    return m.clan_roster_change(c, want)
 
 
 def weapon_tables(peer, card, worn):

@@ -249,6 +249,8 @@
   .give { width: 100%; margin-top: 11px; padding: 10px 12px; font-size: 14.5px; }
   .hint { margin-top: 9px; color: var(--dim); font-size: 12px; line-height: 1.45; }
   .note { color: var(--dim); font-size: 13px; line-height: 1.5; }
+  .namesbanner[hidden] { display: none; }
+  .namesbanner { flex: none; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin: 8px 0; padding: 9px 14px; border: 1px solid var(--line); border-radius: 8px; background: rgba(255,200,80,.08); font-size: 13px; line-height: 1.45; }
   .banner { display: block; width: 100%; max-width: 100%; margin: 8px 0; border: 1px solid var(--line); border-radius: 7px; }
   .lockednote { padding: 9px 11px; margin: 0 0 12px; background: rgba(239,154,154,.12); border: 1px solid rgba(239,154,154,.45); border-radius: 9px; font-size: 12.5px; line-height: 1.5; }
   .equipbox { margin-bottom: 10px; padding: 11px 12px; background: var(--panel2); border: 1px solid var(--line); border-left: 3px solid var(--accent); border-radius: 9px; font-size: 13px; }
@@ -359,6 +361,10 @@
     <span id="status">checking…</span>
   </div>
 </header>
+<div id="namesBanner" class="namesbanner" hidden>
+  <span id="namesText"></span>
+  <button id="namesFetch">Download item names</button>
+</div>
 
 <div class="body">
   <nav id="places" aria-label="Library">
@@ -565,9 +571,17 @@ const ammoClass = s => { const k = ammoKey(s); return k ? " a-" + k : ""; };
 // Class-locked gear that the selected Guardian cannot use.
 const wrongClass = i => !!myClass && ["Titan", "Hunter", "Warlock"].includes(i.cls) && i.cls !== myClass;
 
+// An icon that could not be fetched (no internet, or Bungie has no such file) shows its letters instead.
+function iconFail(img) {
+  const s = document.createElement("span");
+  s.className = img.className;
+  s.textContent = img.dataset.l || "";
+  img.replaceWith(s);
+}
+
 function icon(i, slot) {
   return i && i.icon
-    ? `<img class="icon ${i.rarity}" src="/icon/${esc(i.icon)}" alt="" loading="lazy">`
+    ? `<img class="icon ${i.rarity}" src="/icon/${esc(i.icon)}" alt="" loading="lazy" data-l="${esc(letters(slot))}" onerror="iconFail(this)">`
     : `<span class="icon ${i ? i.rarity : "None"}">${esc(letters(slot))}</span>`;
 }
 
@@ -849,7 +863,7 @@ function showDetail() {
     <div class="dhead">${icon(i, i.slot)}
       <div><div class="name">${esc(label(i))}</div><div class="pills">${pills}</div></div>
     </div>
-    ${i.banner ? `<img class="banner" src="/icon/${esc(i.banner)}" alt="${esc(label(i))} banner">` : ""}
+    ${i.banner ? `<img class="banner" src="/icon/${esc(i.banner)}" alt="${esc(label(i))} banner" onerror="this.remove()">` : ""}
     ${i.about ? `<p class="desc">${esc(i.about)}</p>` : ""}
     ${i.blocked ? `<div class="equipbox warn">${esc(i.blocked)}</div>` : ""}
     ${i.works === false && !i.blocked ? `<div class="equipbox warn">May not work properly in game (from the game's own data):<br>${i.problems.map(esc).join("<br>")}</div>` : ""}
@@ -1470,6 +1484,25 @@ document.addEventListener("keydown", e => {
   renderSelected();
   loadCharacters();
   loadGuardian();
+  // Names and descriptions are downloaded once; say so when they are not there.
+  fetch("/api/status").then(r => r.json()).then(st => {
+    if (st.names) return;
+    $("namesText").textContent = (st.message || "The item names and descriptions are not downloaded yet.") +
+      " Items show as numbers until they are.";
+    $("namesBanner").hidden = false;
+    $("namesFetch").onclick = async () => {
+      $("namesFetch").disabled = true;
+      $("namesText").textContent = "Downloading the item names (about 3 MB)...";
+      try {
+        const r = await (await fetch("/api/names/fetch", { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" })).json();
+        if (r.ok) { location.reload(); return; }
+        $("namesText").textContent = r.error || "The download did not finish.";
+      } catch (e) {
+        $("namesText").textContent = "The item manager is not answering: " + e;
+      }
+      $("namesFetch").disabled = false;
+    };
+  }).catch(() => {});
   setInterval(loadGuardian, 5000);
   setInterval(loadCharacters, 15000);
 })();

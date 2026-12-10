@@ -10,11 +10,15 @@
     bin/shadPS4/shadPS4.exe (+ the fork build's runtime files, never user/ or config.json)
     bin/servers/{d1-responder,d1-activity-host,shadnet-server,d1-oracle,d1-pkg,d1-relay}.exe
     bin/pwsh/ (the official portable PowerShell 7 zip, pinned below; its LICENSE.txt and ThirdPartyNotices.txt stay)
+    bin/python/ (the official python.org Windows embeddable zip, pinned below; its LICENSE.txt stays): runs the item
+      manager (tools/item_manager) for the launcher's "Items (This PC)" button, so a tester installs no Python
     RELEASE.txt, SHA256SUMS.txt (hashes of the bundled files)
   Publish the ZIP and the separate SHA256SUMS.txt beside it. This second file contains the ZIP's hash for the
   launcher's updater. Use a separate -Out directory for each release. A test pin uses SHA256SUMS-TESTPIN.txt.
   -PwshZip must be the official PowerShell-<version>-win-x64.zip: its SHA-256 is pinned in this script and any other
   file is refused. The pinned zip is exempt from the name, folder and size rules; everything else is not.
+  -PythonZip must be the official python-<version>-embed-amd64.zip from https://www.python.org/ftp/python/<version>/ ,
+  pinned the same way (required: the launcher's Items button runs the item manager with it).
   It builds nothing, never touches the network and never uploads. It refuses a dirty tracked tree, a missing
   binary, and anything game-shaped (packages, eboot, captures, config.json, keys, files over -MaxFileMB).
   -LauncherExe must carry the release version: the exe holds the text "D1L-VERSION=<version>" (stamped by
@@ -22,7 +26,7 @@
   -DryRun lists what would go in and writes nothing.
 .EXAMPLE
   pwsh tools/release/New-TesterRelease.ps1 -Version 0.1.0 -LauncherExe <Destiny.exe> -EmulatorDir <fork build folder> `
-    -ServerDir <folder with the six server exes> -PwshZip <PowerShell-7.x.y-win-x64.zip> -ForkCommit <fork sha> -Out <folder>
+    -ServerDir <folder with the six server exes> -PwshZip <PowerShell-7.x.y-win-x64.zip> -PythonZip <python-3.x.y-embed-amd64.zip> -ForkCommit <fork sha> -Out <folder>
 #>
 [CmdletBinding()]
 param(
@@ -32,6 +36,10 @@ param(
     [Parameter(Mandatory)][string]$EmulatorDir,
     [Parameter(Mandatory)][string]$ServerDir,
     [Parameter(Mandatory)][string]$PwshZip,
+    # The pinned python.org embeddable zip (see $Python below): the launcher's Items button runs the item manager with it.
+    [Parameter(Mandatory)][string]$PythonZip,
+    # Tests only (needs the test pin above): the SHA-256 of a synthetic Python zip.
+    [string]$TestPythonSha256,
     [Parameter(Mandatory)][ValidatePattern('^[0-9a-f]{7,40}$')][string]$ForkCommit,
     [string]$Out = (Join-Path (Get-Location) 'dist'),
     [string]$Repo = (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)),
@@ -46,7 +54,10 @@ $ErrorActionPreference = 'Stop'
 
 # The working copy of the PowerShell zip (made below) is removed on every way out.
 $pwshWork = $null
-function Remove-PwshWork { if ($script:pwshWork -and (Test-Path -LiteralPath $script:pwshWork)) { Remove-Item -LiteralPath $script:pwshWork -Force -ErrorAction SilentlyContinue } }
+$pythonWork = $null
+function Remove-PwshWork {
+    foreach ($w in @($script:pwshWork, $script:pythonWork)) { if ($w -and (Test-Path -LiteralPath $w)) { Remove-Item -LiteralPath $w -Force -ErrorAction SilentlyContinue } }
+}
 trap { Remove-PwshWork; break }
 
 # The one pinned PowerShell: the official portable zip from https://github.com/PowerShell/PowerShell/releases
@@ -59,6 +70,16 @@ if ($TestPinVersion -or $TestPinSha256) {
     $IsTestPin = $true
     Write-Host 'WARNING: TEST PIN, NOT A RELEASE: the bundled PowerShell is not checked against the official hash.'
 }
+# The one pinned Python: the official Windows embeddable package from https://www.python.org/downloads/ (PSF licence;
+# the standard library is all the item manager needs). python.org publishes sigstore files for it, not a SHA-256, so
+# this hash is of the file downloaded from https://www.python.org/ftp/python/<Version>/ and python.exe in it carries
+# a valid Python Software Foundation Authenticode signature. Bumping it means changing these two values together.
+$Python = @{ Version = '3.14.11'; Sha256 = '52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964' }
+if ($TestPythonSha256) {
+    if (-not $IsTestPin) { throw 'New-TesterRelease: -TestPythonSha256 is for the tests only (it needs -TestPinVersion, -TestPinSha256 and D1_RELEASE_TESTPIN=1)' }
+    $Python.Sha256 = $TestPythonSha256.ToLowerInvariant()
+}
+$PythonRequired ='python.exe', 'pythonw.exe', 'LICENSE.txt'
 $PwshRequired = 'pwsh.exe', 'LICENSE.txt', 'ThirdPartyNotices.txt'
 $ServerExes = 'd1-responder.exe', 'd1-activity-host.exe', 'shadnet-server.exe', 'd1-oracle.exe', 'd1-pkg.exe', 'd1-relay.exe'
 $Licence = 'Licence: GPL-2.0-or-later. The source for everything in this zip is in this zip (the repository snapshot) and at https://github.com/p3n1cillin/d1reimagined-source ; the emulator is https://github.com/p3n1cillin/d1reimagined-shadps4 (branch d1).'
@@ -111,6 +132,19 @@ $pz = [IO.Compression.ZipFile]::OpenRead($pwshWork)
 try { $pwshEntries = @($pz.Entries | ForEach-Object { $_.FullName }) } finally { $pz.Dispose() }
 foreach ($need in $PwshRequired) { if ($pwshEntries -notcontains $need) { Fail "the PowerShell zip has no $need at its top level" } }
 
+# The bundled Python: only the pinned zip, copied once like the PowerShell one.
+$pythonEntries = @()
+if ($PythonZip) {
+    if (-not (Test-Path -LiteralPath $PythonZip -PathType Leaf)) { Fail "missing Python zip: $PythonZip" }
+    $pythonWork = Join-Path ([IO.Path]::GetTempPath()) "d1-python-$([guid]::NewGuid().ToString('N')).zip"
+    Copy-Item -LiteralPath $PythonZip -Destination $pythonWork
+    $pythonHash = (Get-FileHash -LiteralPath $pythonWork -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($pythonHash -ne $Python.Sha256) { Fail "refusing -PythonZip: its SHA-256 $pythonHash is not the pinned Python $($Python.Version) ($($Python.Sha256)). Use python-$($Python.Version)-embed-amd64.zip from https://www.python.org/ftp/python/$($Python.Version)/" }
+    $yz = [IO.Compression.ZipFile]::OpenRead($pythonWork)
+    try { $pythonEntries = @($yz.Entries | ForEach-Object { $_.FullName }) } finally { $yz.Dispose() }
+    foreach ($need in $PythonRequired) { if ($pythonEntries -notcontains $need) { Fail "the Python zip has no $need at its top level" } }
+}
+
 # Emulator runtime files: an allow list. shadPS4.exe and top-level *.dll files go in; anything else beside it
 # (backups, notes, user data, config, build leftovers, folders) is refused, never swept in.
 $emuRoot = (Resolve-Path -LiteralPath $EmulatorDir).Path
@@ -137,6 +171,7 @@ if ($DryRun) {
     foreach ($k in $binaries.Keys) { Write-Host "  $k  <-  $(Split-Path -Leaf $binaries[$k])" }
     foreach ($x in $emuExtra) { Write-Host "  $($x.Path)" }
     Write-Host "  bin/pwsh/  <-  PowerShell $($Pwsh.Version) ($($pwshEntries.Count) entries, hash verified)"
+    if ($PythonZip) { Write-Host "  bin/python/  <-  Python $($Python.Version) embeddable ($($pythonEntries.Count) entries, hash verified)" }
     Write-Host '  RELEASE.txt'; Write-Host '  SHA256SUMS.txt'
     Write-Host "  beside the ZIP: $zipSumsName"
     return
@@ -178,6 +213,14 @@ try {
     foreach ($need in $PwshRequired) { if (-not (Test-Path -LiteralPath (Join-Path $pwshDir $need) -PathType Leaf)) { Fail "bin/pwsh/$need is missing after extraction" } }
     $pwshFiles = @(Get-ChildItem -LiteralPath $pwshDir -Recurse -File -Name | ForEach-Object { 'bin/pwsh/' + ($_ -replace '\\', '/') })
 
+    $pythonFiles = @()
+    if ($PythonZip) {
+        $pythonDir = Join-Path $stage 'bin/python'
+        [IO.Compression.ZipFile]::ExtractToDirectory($pythonWork, $pythonDir)
+        foreach ($need in $PythonRequired) { if (-not (Test-Path -LiteralPath (Join-Path $pythonDir $need) -PathType Leaf)) { Fail "bin/python/$need is missing after extraction" } }
+        $pythonFiles = @(Get-ChildItem -LiteralPath $pythonDir -Recurse -File -Name | ForEach-Object { 'bin/python/' + ($_ -replace '\\', '/') })
+    }
+
     $exeLines = foreach ($k in $binaries.Keys) { '{0}  {1}' -f (Get-FileHash -LiteralPath (Join-Path $stage $k) -Algorithm SHA256).Hash.ToLowerInvariant(), $k }
     $release = @(
         "D1 Reimagined tester release $Version"
@@ -191,6 +234,7 @@ try {
         $exeLines
         ''
         "Bundled PowerShell $($Pwsh.Version) in bin/pwsh/ (the official portable zip, SHA-256 $($Pwsh.Sha256)). Licence: MIT; bin/pwsh/LICENSE.txt and bin/pwsh/ThirdPartyNotices.txt are its own. Source: https://github.com/PowerShell/PowerShell/releases/tag/v$($Pwsh.Version)"
+        if ($PythonZip) { "Bundled Python $($Python.Version) in bin/python/ (the official python.org embeddable zip, SHA-256 $($Python.Sha256)). Licence: Python Software Foundation License; bin/python/LICENSE.txt is its own. Source: https://www.python.org/downloads/release/python-$($Python.Version -replace '\.', '')/. It runs only tools/item_manager." }
         ''
         $Licence
         'Bring your own game: this release contains no game files, keys or captures. You need your own legally obtained dump of Destiny for PS4 at build 56578 (CUSA00219 is the confirmed region; setup accepts any known region whose executable is that build). See docs/TESTING.md.'
@@ -200,7 +244,7 @@ try {
     [IO.File]::WriteAllText((Join-Path $stage 'RELEASE.txt'), $release + "`n", $utf8)
 
     # SHA256SUMS.txt: every file we added to the snapshot (binaries, runtime files, RELEASE.txt).
-    $added = @($binaries.Keys) + @($emuExtra.Path) + $pwshFiles + 'RELEASE.txt' | Sort-Object -Unique
+    $added = @($binaries.Keys) + @($emuExtra.Path) + $pwshFiles + $pythonFiles + 'RELEASE.txt' | Sort-Object -Unique
     $sums = foreach ($p in $added) { '{0}  {1}' -f (Get-FileHash -LiteralPath (Join-Path $stage $p) -Algorithm SHA256).Hash.ToLowerInvariant(), $p }
     [IO.File]::WriteAllText((Join-Path $stage 'SHA256SUMS.txt'), ($sums -join "`n") + "`n", $utf8)
 
