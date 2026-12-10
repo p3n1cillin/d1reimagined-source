@@ -153,6 +153,9 @@ pub struct PublicRegionList {
     pub later: usize,
     /// Records whose kind no native list has yet, commented out of the fixture.
     pub unread_kinds: usize,
+    /// `D1_AH_PUBLIC_GROW`: the list the instance regenerates when the client's CURRENT slice set
+    /// becomes this region (empty until [`attach_grown`] fills it from the world tables).
+    pub grown: Vec<SensorClientRef>,
 }
 
 impl PublicRegionList {
@@ -169,7 +172,7 @@ impl PublicRegionList {
                 clients.push(c);
             }
         }
-        Self { key, file: file.to_string(), clients, later, unread_kinds }
+        Self { key, file: file.to_string(), clients, later, unread_kinds, grown: Vec::new() }
     }
 
     /// The sensor groups in order of first appearance, with their record counts.
@@ -213,6 +216,78 @@ pub fn load_public_table(path: &Path) -> Result<Vec<PublicRegionList>, String> {
         out.push(PublicRegionList::parse(key, file, &list));
     }
     Ok(out)
+}
+
+/// `D1_AH_PUBLIC_GROW=1`: when the client's CURRENT slice set becomes the instance's region, serve
+/// the region's grown full list (live: Vault of Glass 224 17 -> 89 rows, Earth 48 148 -> 341).
+pub fn grow_knob() -> bool {
+    std::env::var("D1_AH_PUBLIC_GROW").is_ok_and(|v| v.trim() == "1")
+}
+
+/// The group of the mission's own rows, which a public instance never lists.
+pub const MISSION_GROUP: u32 = 0x4786_c0e0;
+
+/// The world a destination's public regions are slice sets of (`slice-sets.tsv`).
+pub fn ambient_world_of(d: Destination) -> Option<&'static str> {
+    match d {
+        Destination::Earth => Some("ambient_cosmo"),
+        Destination::Moon => Some("ambient_moon"),
+        Destination::Venus => Some("ambient_venus"),
+        Destination::Mars => Some("ambient_mars"),
+        Destination::Dreadnaught => Some("ambient_hiveship"),
+        Destination::Plaguelands => None,
+    }
+}
+
+/// The region's grown list: the first list's rows (their records unchanged), then the rows of the
+/// slice set's authoritative bundle tags (the tags after its global ones) that name this bubble or
+/// every bubble (`lookup_bubble` -1) and carry an A value type (`:10` or `:11`), the mission group
+/// left out, no row twice. `None` for a social space, a destination with no ambient world, or a
+/// region the tables do not have.
+pub fn grown_list(list: &PublicRegionList, worlds: &crate::generated::GeneratedWorlds) -> Option<Vec<SensorClientRef>> {
+    let InstanceKey::Bubble { destination, region } = list.key else { return None };
+    let world = ambient_world_of(destination)?;
+    let set = worlds.slices.get(&(world.to_string(), region))?;
+    let bubble = (region / 8) as i32;
+    let mut out = list.clients.clone();
+    let mut seen: BTreeSet<RowKey> = out.iter().map(key_of).collect();
+    for tag in set.bundles.iter().skip(set.global_count) {
+        for (group, lookup_bubble, clients) in worlds.bundles.get(tag).map(Vec::as_slice).unwrap_or_default() {
+            if *group == MISSION_GROUP || (*lookup_bubble != -1 && *lookup_bubble != bubble) {
+                continue;
+            }
+            for c in clients.iter().filter(|c| c.has_a) {
+                let key = RowKey { group: *group, kind: c.kind, index: c.index };
+                if seen.insert(key) {
+                    out.push(SensorClientRef {
+                        name_hash: key.group,
+                        name_i8: key.kind,
+                        name_sub: key.index,
+                        has_a: c.has_a,
+                        has_b: c.has_b,
+                        a_value: None,
+                        b_value: None,
+                    });
+                }
+            }
+        }
+    }
+    Some(out)
+}
+
+/// Fill every bubble list's [`PublicRegionList::grown`] from the world tables. Returns how many
+/// lists got a grown list longer than their first one.
+pub fn attach_grown(lists: &mut [PublicRegionList], worlds: &crate::generated::GeneratedWorlds) -> usize {
+    let mut n = 0;
+    for l in lists.iter_mut() {
+        if let Some(g) = grown_list(l, worlds) {
+            if g.len() > l.clients.len() {
+                n += 1;
+            }
+            l.grown = g;
+        }
+    }
+    n
 }
 
 /// Builds a region's sensor frame from its list. The live public lists have no lifetime-phase
@@ -477,11 +552,22 @@ pub struct PublicRows {
     /// The client's own player row: the players group's record at its membership peer slot.
     player: Option<RowKey>,
     logged: BTreeSet<RowKey>,
+    /// `D1_AH_PUBLIC_GROW`: routed rows the served list did not name when they arrived; they are
+    /// taken again when a grown list names them.
+    unlisted: BTreeMap<RowKey, Row>,
 }
 
 impl Clone for PublicRows {
     fn clone(&self) -> Self {
         Self { on: self.on, ..Self::default() }
+    }
+}
+
+/// The region a bubble key names.
+fn region_of(key: InstanceKey) -> Option<u32> {
+    match key {
+        InstanceKey::Bubble { region, .. } => Some(region),
+        InstanceKey::Social(_) => None,
     }
 }
 
@@ -502,6 +588,21 @@ impl PublicRows {
         self.on && self.mission_host != 0
     }
 
+    /// `D1_AH_PUBLIC_GROW`: the served list changed (grown, or back to the first one): only its rows
+    /// are served. Routed rows it no longer names wait in `unlisted` for a list that names them.
+    fn set_shape(&mut self, list: &[SensorClientRef]) {
+        self.shape = list.iter().map(|c| (key_of(c), (c.has_a, c.has_b))).collect();
+        let gone: Vec<RowKey> = self.values.keys().filter(|k| !self.shape.contains_key(k)).copied().collect();
+        for k in gone {
+            if let Some(r) = self.values.remove(&k) {
+                if self.routed.remove(&k) {
+                    self.unlisted.insert(k, r);
+                }
+            }
+            self.dirty.remove(&k);
+        }
+    }
+
     /// Take what the bridge routed since the last call.
     fn drain(&mut self, host_id: u64) {
         let (rows, flags) = {
@@ -509,8 +610,12 @@ impl PublicRows {
             let PublicInbox { rows, flags } = &mut *i;
             (std::mem::take(rows), flags.take())
         };
-        for (key, mut row) in rows {
-            let Some(&(has_a, has_b)) = self.shape.get(&key) else { continue };
+        let held = std::mem::take(&mut self.unlisted);
+        for (key, mut row) in held.into_iter().chain(rows) {
+            let Some(&(has_a, has_b)) = self.shape.get(&key) else {
+                self.unlisted.insert(key, row);
+                continue;
+            };
             reshape(&mut row, has_a, has_b);
             if self.values.get(&key) == Some(&row) {
                 continue;
@@ -641,6 +746,14 @@ pub struct PublicHost {
     /// Whether this connection has joined the shared records (it sends and takes record deltas).
     record_held: bool,
     slot_overflow_logged: bool,
+    /// `D1_AH_PUBLIC_GROW`: each region's grown list ([`Self::with_grown`]); empty = knob off.
+    grown: Arc<HashMap<InstanceKey, Vec<SensorClientRef>>>,
+    /// The CURRENT region of the client's last udt 21 that named one.
+    last_current: Option<u32>,
+    /// The grown list is the one being served now.
+    serving_grown: bool,
+    /// The bubble count the join grant covers, kept for the re-sent lists.
+    join_bubbles: Option<usize>,
 }
 
 impl std::fmt::Debug for PublicHost {
@@ -682,6 +795,10 @@ impl PublicHost {
             seen: BTreeMap::new(),
             record_held: false,
             slot_overflow_logged: false,
+            grown: Arc::new(HashMap::new()),
+            last_current: None,
+            serving_grown: false,
+            join_bubbles: None,
         }
     }
 
@@ -1008,6 +1125,57 @@ impl PublicHost {
         role
     }
 
+    /// The joining client's own frame of `list`: the join grant, its key in its player record, the
+    /// other members' records as they stand and the mission's routed rows, through the personal
+    /// encoder. `None` without an encoder, or when the frame could not be built (the caller falls
+    /// back to the shared one).
+    fn personal_frame(&mut self, list: &[SensorClientRef], host_id: u64, bubbles: Option<usize>) -> Option<Vec<u8>> {
+        let encode = self.personal.clone()?;
+        let identity = self.identity.identity.clone();
+        let authority = crate::row_encoders::machine_of_identity(&identity)
+            .zip(bubbles)
+            .map(|(m, n)| d1_oracle::sensor::SensorAuthority::join_grant(m, n));
+        let record = record_slot_of(self.peer_slot, host_id, &mut self.slot_overflow_logged);
+        let slot = self.peer_slot.unwrap_or(0).min(i16::MAX as usize) as i16;
+        let mut clients = personal_clients(list, &identity, slot);
+        let own_image = record.and_then(|own| {
+            clients
+                .iter()
+                .find(|c| is_player_record(c, own))
+                .and_then(|c| c.a_value.as_ref().map(|(_, i)| i.clone()))
+                .filter(|_| crate::row_encoders::player_key_of_identity(&identity).is_some())
+        });
+        if let Ok(mut r) = self.records.lock() {
+            // The other members' records as they stand, also for a member with no record of its own.
+            let others = r.snapshot(host_id, record, &mut self.seen);
+            overlay_member_records(&mut clients, &others);
+            if let (Some(own), Some(image)) = (record, own_image) {
+                r.set(host_id, own, image);
+                tracing::info!(
+                    "⭐ public instance {host_id:#018x}: player record {own} names the client (peer slot {own}); {} other member record(s) in its list",
+                    others.len()
+                );
+            }
+            self.record_held = true;
+        }
+        if self.routed.registered() {
+            self.routed.overlay(host_id, &mut clients);
+        }
+        match encode(authority.clone(), &clients) {
+            Ok(frame) => {
+                tracing::info!(
+                    "⭐ public instance {host_id:#018x}: the client's own frame: {}, and its player record (F32)",
+                    if authority.is_some() { "the join grant" } else { "no grant (no bubble count)" }
+                );
+                Some(frame)
+            }
+            Err(e) => {
+                tracing::warn!("⚠ public instance {host_id:#018x}: the client's own frame not built ({e}); the shared one is served");
+                None
+            }
+        }
+    }
+
     /// The client's udt 21 on a public instance: once it names a public region of `world`'s
     /// destination this host has a list for, register the instance and return the region's frame
     /// (once). `Err` is a region with a list whose frame could not be built.
@@ -1052,57 +1220,29 @@ impl PublicHost {
         });
         tracing::info!("⭐ public instance {host_id:#018x} is {key:?} ({joined:?})");
         self.start_world(key, host_id, now);
+        self.join_bubbles = bubbles;
+        self.last_current = current;
+        // D1_AH_PUBLIC_GROW: the client's CURRENT is already this region, so its grown list is the
+        // first one served (the live host sent it directly in that case, Siege's Earth 48).
+        let grown = self.grown.get(&key).filter(|_| region_of(key).is_some() && current == region_of(key)).cloned();
+        self.serving_grown = grown.is_some();
+        let served = grown.clone().or_else(|| self.lists.get(&key).cloned());
         // D1_AH_SCRIPTS_INTERACTABLE: the mission bridge's rows and flags for this instance's list.
-        if let (true, Some(mh), Some(list), true) =
-            (self.routed.on, self.mission_host(), self.lists.get(&key), self.personal.is_some())
-        {
+        if let (true, Some(mh), Some(list), true) = (self.routed.on, self.mission_host(), served.as_ref(), self.personal.is_some()) {
             self.routed.register(mh, list, self.peer_slot.unwrap_or(0).min(i16::MAX as usize) as i16);
         }
         // F32: the joining client's own frame, as the live instance served it: the join grant
         // (blocks 0..bubbles and 64 to its machine, seq 1) and its key in the players group's
         // record at its membership peer slot (record 0 for the first or only member), with the
         // other members' records as they stand.
-        if let (Some(encode), Some(list)) = (self.personal.as_ref(), self.lists.get(&key)) {
-            let identity = self.identity.identity.clone();
-            let authority = crate::row_encoders::machine_of_identity(&identity)
-                .zip(bubbles)
-                .map(|(m, n)| d1_oracle::sensor::SensorAuthority::join_grant(m, n));
-            let record = record_slot_of(self.peer_slot, host_id, &mut self.slot_overflow_logged);
-            let slot = self.peer_slot.unwrap_or(0).min(i16::MAX as usize) as i16;
-            let mut clients = personal_clients(list, &identity, slot);
-            let own_image = record.and_then(|own| {
-                clients
-                    .iter()
-                    .find(|c| is_player_record(c, own))
-                    .and_then(|c| c.a_value.as_ref().map(|(_, i)| i.clone()))
-                    .filter(|_| crate::row_encoders::player_key_of_identity(&identity).is_some())
-            });
-            if let Ok(mut r) = self.records.lock() {
-                // The other members' records as they stand, also for a member with no record of its own.
-                let others = r.snapshot(host_id, record, &mut self.seen);
-                overlay_member_records(&mut clients, &others);
-                if let (Some(own), Some(image)) = (record, own_image) {
-                    r.set(host_id, own, image);
-                    tracing::info!(
-                        "⭐ public instance {host_id:#018x}: player record {own} names the client (peer slot {own}); {} other member record(s) in its list",
-                        others.len()
-                    );
-                }
-                self.record_held = true;
+        if let Some(frame) = served.as_deref().and_then(|list| self.personal_frame(list, host_id, bubbles)) {
+            if grown.is_some() {
+                tracing::info!(
+                    "⭐ public instance {host_id:#018x}: the client is already in region {}: its grown list is served first (D1_AH_PUBLIC_GROW)",
+                    region_of(key).unwrap_or_default()
+                );
             }
-            if self.routed.registered() {
-                self.routed.overlay(host_id, &mut clients);
-            }
-            match encode(authority.clone(), &clients) {
-                Ok(frame) => {
-                    tracing::info!(
-                        "⭐ public instance {host_id:#018x}: the client's own frame: {}, and its player record (F32)",
-                        if authority.is_some() { "the join grant" } else { "no grant (no bubble count)" }
-                    );
-                    return Some(Ok((key, frame)));
-                }
-                Err(e) => tracing::warn!("⚠ public instance {host_id:#018x}: the client's own frame not built ({e}); the shared one is served"),
-            }
+            return Some(Ok((key, frame)));
         }
         Some(match &self.frames[&key] {
             Ok(frame) => Ok((key, frame.clone())),
@@ -1110,9 +1250,68 @@ impl PublicHost {
         })
     }
 
+    /// `D1_AH_PUBLIC_GROW`: every bubble list's grown list ([`attach_grown`]), served once the
+    /// client's CURRENT slice set becomes the instance's region. Without it nothing grows.
+    pub fn with_grown(mut self, lists: &[PublicRegionList]) -> Self {
+        self.grown = Arc::new(lists.iter().filter(|l| l.grown.len() > l.clients.len()).map(|l| (l.key, l.grown.clone())).collect());
+        self
+    }
+
+    /// The grown list is the one being served now.
+    pub fn serving_grown(&self) -> bool {
+        self.serving_grown
+    }
+
+    /// The selected instance's region, its grown list's length and its first list's length.
+    pub fn grow_counts(&self) -> Option<(u32, usize, usize)> {
+        let key = self.selected?;
+        Some((region_of(key)?, self.grown.get(&key)?.len(), self.lists.get(&key)?.len()))
+    }
+
+    /// `D1_AH_PUBLIC_GROW`: the client's udt 21 on a selected public instance. When its CURRENT slice
+    /// set becomes the instance's region (and was not before), the live host regenerated its full
+    /// list with the region's encounter rows: the grown list is returned as the client's own frame
+    /// (init set, the join grant, its player record, the other members'). When CURRENT leaves the
+    /// region, the first list comes back, as live. A report without a CURRENT record (a delta) changes
+    /// nothing. `None` when the knob is off ([`Self::with_grown`] not called) or nothing changes.
+    pub fn on_current_entered(&mut self, udt21: &[u8], _now: Instant) -> Option<Result<Vec<u8>, String>> {
+        let (current, _) = slice_regions(udt21);
+        let current = current?;
+        let before = self.last_current.replace(current);
+        let key = self.selected?;
+        let region = region_of(key)?;
+        if !self.is_public_instance() {
+            return None;
+        }
+        let grown = self.grown.get(&key)?.clone();
+        let host_id = self.host_id;
+        let bubbles = self.join_bubbles;
+        if current == region && before != Some(region) && !self.serving_grown {
+            self.serving_grown = true;
+            self.routed.set_shape(&grown);
+            return Some(self.personal_frame(&grown, host_id, bubbles).ok_or_else(|| format!("{key:?}: the grown list's frame was not built")));
+        }
+        if current != region && self.serving_grown {
+            self.serving_grown = false;
+            let first = self.lists.get(&key)?.clone();
+            self.routed.set_shape(&first);
+            return Some(match self.personal_frame(&first, host_id, bubbles) {
+                Some(frame) => Ok(frame),
+                None => match self.frames.get(&key) {
+                    Some(Ok(frame)) => Ok(frame.clone()),
+                    Some(Err(e)) => Err(format!("{key:?}: {e}")),
+                    None => Err(format!("{key:?}: no frame")),
+                },
+            });
+        }
+        None
+    }
+
     /// The client left this instance (peer leave or lost connection).
     pub fn on_leave(&mut self, now: Instant) {
         if self.selected.take().is_some() {
+            self.serving_grown = false;
+            self.last_current = None;
             self.release_record();
             if let Ok(mut r) = self.registry.lock() {
                 r.leave(self.identity.clone(), now);
@@ -1606,5 +1805,148 @@ mod tests {
         enter(&mut b, &log, 0xD1A0_0000_0000_7E51, 2, 0xD1A0_0000_0000_0A51, 0);
         assert_eq!(b.mark_routed_resend(), 0, "knob off");
         assert!(b.take_routed_delta().is_empty());
+    }
+
+    // ---- D1_AH_PUBLIC_GROW: the grown full list when CURRENT becomes the region (offline) ----
+
+    fn worlds_dir() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../fixtures/56578/worlds")
+    }
+
+    /// A host over every fixture list; `grow` gives it the grown lists. Its encoder logs the
+    /// entries each frame was asked for, and answers with their count as the frame's one byte.
+    fn grow_host(grow: bool, interactable: bool) -> (PublicHost, Frames, Vec<PublicRegionList>) {
+        let mut lists = load_public_table(&fixtures().join("public-table.txt")).unwrap();
+        let worlds = crate::generated::GeneratedWorlds::load(&worlds_dir()).unwrap();
+        attach_grown(&mut lists, &worlds);
+        let log: Frames = Arc::default();
+        let l = log.clone();
+        let encode: PersonalEncoder = Arc::new(move |_, clients| {
+            l.lock().unwrap().push(clients.to_vec());
+            Ok(vec![0x56])
+        });
+        let frames: HashMap<_, _> = lists.iter().map(|l| (l.key, Ok(vec![0x11]))).collect();
+        let mut p = PublicHost::new(Arc::new(frames), Arc::new(Mutex::new(PublicRegistry::new(0xD1A0_0000_0000_0100))))
+            .with_personal_frames(&lists, encode);
+        if grow {
+            p = p.with_grown(&lists);
+        }
+        p.set_interactable(interactable);
+        (p, log, lists)
+    }
+
+    const VENUS: &str = "ambient_venus";
+
+    fn join_public(p: &mut PublicHost, mission: u64, host: u64) {
+        let (img, _) = key_join(mission, 1);
+        p.on_join(&img, VENUS, host, Instant::now());
+    }
+
+    fn last(log: &Frames) -> Vec<SensorClientRef> {
+        log.lock().unwrap().last().unwrap().clone()
+    }
+
+    #[test]
+    fn the_grown_lists_have_the_live_row_counts() {
+        let (_, _, lists) = grow_host(true, false);
+        let size = |d, r| {
+            let l = lists.iter().find(|l| l.key == InstanceKey::Bubble { destination: d, region: r }).unwrap();
+            (l.clients.len(), l.grown.len(), l.grown.iter().filter(|c| c.name_hash == PUBLIC_PLAYERS_GROUP).count())
+        };
+        // The brief's expected sizes (the live list had 89 entries on its Xbox capture; ours names 95).
+        assert_eq!(size(Destination::Venus, 224), (17, 95, 16));
+        // Earth 48's fixture is the Siege capture's first list, which was already the 341-row one:
+        // the rule reproduces it exactly (no growth for this fixture).
+        assert_eq!(size(Destination::Earth, 48).0, 341);
+        assert_eq!(size(Destination::Earth, 48).1, 341);
+        let g = &lists.iter().find(|l| l.key == InstanceKey::Bubble { destination: Destination::Venus, region: 224 }).unwrap().grown;
+        assert!(g.iter().all(|c| c.name_hash != MISSION_GROUP), "no mission group");
+        let mut keys: Vec<_> = g.iter().map(key_of).collect();
+        keys.sort();
+        keys.dedup();
+        assert_eq!(keys.len(), g.len(), "no duplicates");
+        let altar = RowKey { group: 0x726e_51de, kind: 0x4, index: 24 };
+        assert!(g.iter().any(|c| key_of(c) == altar));
+    }
+
+    #[test]
+    fn current_becoming_the_region_serves_the_grown_list_and_leaving_the_first() {
+        let (mut p, log, _) = grow_host(true, false);
+        let (host, now) = (0xD1A0_0000_0000_0B00, Instant::now());
+        join_public(&mut p, 0xD1A0_0000_0000_0B01, host);
+        let (key, _) = p.on_slice_report(VENUS, &udt21(Some(80), Some(224)), host, None, now).unwrap().unwrap();
+        assert_eq!(key, InstanceKey::Bubble { destination: Destination::Venus, region: 224 });
+        assert_eq!(last(&log).len(), 17, "the first list");
+        assert!(!p.serving_grown());
+        // The same report again, or one that still has CURRENT 80: nothing new.
+        assert!(p.on_current_entered(&udt21(Some(80), Some(224)), now).is_none());
+        // CURRENT becomes 224: the grown list, once.
+        let frame = p.on_current_entered(&udt21(Some(224), None), now).unwrap().unwrap();
+        assert_eq!(frame, vec![0x56]);
+        assert_eq!(last(&log).len(), 95);
+        assert_eq!(last(&log).iter().filter(|c| c.name_hash == PUBLIC_PLAYERS_GROUP).count(), 16);
+        assert_eq!(p.grow_counts(), Some((224, 95, 17)));
+        assert!(p.serving_grown());
+        assert!(p.on_current_entered(&udt21(Some(224), None), now).is_none(), "once");
+        // A delta with no CURRENT record changes nothing.
+        assert!(p.on_current_entered(&udt21(None, Some(224)), now).is_none());
+        // CURRENT leaves: the 17-row list comes back.
+        assert!(p.on_current_entered(&udt21(Some(80), None), now).unwrap().is_ok());
+        assert_eq!(last(&log).len(), 17);
+        assert!(!p.serving_grown());
+        // And it grows again on the way back.
+        assert!(p.on_current_entered(&udt21(Some(224), None), now).unwrap().is_ok());
+        assert_eq!(last(&log).len(), 95);
+    }
+
+    #[test]
+    fn a_first_report_already_in_the_region_serves_the_grown_list_directly() {
+        let (mut p, log, _) = grow_host(true, false);
+        let (host, now) = (0xD1A0_0000_0000_0B10, Instant::now());
+        join_public(&mut p, 0xD1A0_0000_0000_0B11, host);
+        p.on_slice_report(VENUS, &udt21(Some(224), Some(224)), host, None, now).unwrap().unwrap();
+        assert_eq!(last(&log).len(), 95);
+        assert!(p.serving_grown());
+        assert!(p.on_current_entered(&udt21(Some(224), None), now).is_none(), "already served");
+    }
+
+    #[test]
+    fn with_the_knob_off_nothing_grows() {
+        let (mut p, log, _) = grow_host(false, false);
+        let (host, now) = (0xD1A0_0000_0000_0B20, Instant::now());
+        join_public(&mut p, 0xD1A0_0000_0000_0B21, host);
+        p.on_slice_report(VENUS, &udt21(Some(80), Some(224)), host, None, now).unwrap().unwrap();
+        assert!(p.on_current_entered(&udt21(Some(224), None), now).is_none());
+        assert!(p.on_current_entered(&udt21(Some(80), None), now).is_none());
+        assert_eq!(log.lock().unwrap().len(), 1);
+        assert_eq!(last(&log).len(), 17);
+        // Joining already in the region serves the short list too.
+        let (mut q, log, _) = grow_host(false, false);
+        join_public(&mut q, 0xD1A0_0000_0000_0B22, host + 1);
+        q.on_slice_report(VENUS, &udt21(Some(224), Some(224)), host + 1, None, now).unwrap().unwrap();
+        assert_eq!(last(&log).len(), 17);
+    }
+
+    /// A routed mission row the first list does not name is dropped; the grown list names it, so it
+    /// is served with that full list.
+    #[test]
+    fn a_routed_row_is_served_once_the_grown_list_names_it() {
+        let (mut p, log, _) = grow_host(true, true);
+        let (host, now) = (0xD1A0_0000_0000_0B30, Instant::now());
+        let mission = 0xD1A0_0000_0000_7E30;
+        join_public(&mut p, mission, host);
+        p.on_slice_report(VENUS, &udt21(Some(80), Some(224)), host, None, now).unwrap().unwrap();
+        let altar = RowKey { group: 0x726e_51de, kind: 0x4, index: 24 };
+        let row = Row { has_a: true, has_b: true, a: Some((0x1234, vec![1, 2, 3])), b: None };
+        crate::script_bridge::public_row_links().route_row(mission, 7, altar, &row);
+        assert!(p.take_routed_delta().iter().all(|c| key_of(c) != altar), "not listed: dropped");
+        assert!(last(&log).iter().all(|c| key_of(c) != altar));
+        p.on_current_entered(&udt21(Some(224), None), now).unwrap().unwrap();
+        let served = last(&log);
+        let c = served.iter().find(|c| key_of(c) == altar).expect("listed now");
+        assert_eq!(c.a_value.as_ref().map(|(t, _)| *t), Some(0x1234), "carries the routed value");
+        assert!(p.mark_routed_resend() >= 1, "due again after the full list");
+        assert!(p.take_routed_delta().iter().any(|c| key_of(c) == altar));
+        crate::script_bridge::public_row_links().forget_if(mission, 7);
     }
 }
