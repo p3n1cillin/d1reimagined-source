@@ -1,0 +1,49 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_marathon_warlock\mission_marathon_warlock\mission_marathon_warlock_mission2.esp
+#
+# Phase 2, attune_arc_02_phase: attuning the arc (inferred from its number, 02). One objective,
+# pf_obj_attune_arc (an incoming and a completion line, no trigger of its own). The start sequence
+# plays, the linear arc waves of the phase are created and the lead objects of the bundle_81a527d2
+# bundle are raised; the encounter bundle's (bundle_5520742a) ambient squads are placed and
+# encounters 0, 1 and 2 are fought one after the other (ours; 1 and 2 wait for the spawn trigger,
+# pt_spawn_encounters_1_2). The infinite-cycle squads (left and right), the seekers and the cycle
+# arc waves are then placed and not waited on (ours: inferred from the name of the cycle). The
+# objective is done when the phase's cutscene trigger (pm_cutscene_trigger, bound to
+# _tr_cutscene_volume) has fired (inferred; in game this wait would stall if nobody enters the
+# volume). The lightning effect trigger and the nav point are not written.
+
+mission_marathon_warlock_objective pf_obj_attune_arc
+trigger_volume _tr_cutscene_volume
+player_trigger pm_cutscene_trigger bind(_tr_cutscene_volume)
+static_array<object, 8> arc_wave_linear
+static_array<object, 4> arc_wave_cycle
+encounter_handle bundle_5520742a
+encounter_handle bundle_81a527d2
+sequence _seq_start_attune
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_obj_attune_arc.announce()
+    _seq_start_attune.start()
+    sleep_until_timeout(_seq_start_attune.is_done(), 15)  # open value: ours (the objective classes' placeholder)
+    for o in arc_wave_linear:
+        o.create()
+    bundle_81a527d2.raise_lead()
+    bundle_5520742a.begin_ambient()
+    bundle_5520742a.begin_e0()
+    sleep_until(bundle_5520742a.e0_cleared())
+    bundle_5520742a.begin_e1()
+    sleep_until(bundle_5520742a.e1_cleared())
+    bundle_5520742a.begin_e2()
+    sleep_until(bundle_5520742a.e2_cleared())
+    bundle_5520742a.begin_cycle()
+    bundle_5520742a.begin_seekers()
+    for o in arc_wave_cycle:
+        o.create()
+    sleep_until(pm_cutscene_trigger.is_triggered())
+    pf_obj_attune_arc.finish()

@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_microwave\mission_microwave\mission_microwave_mission2.esp
+#
+# Phase 2, base_entrance_phase: the base entrance (inferred from the name). One objective,
+# kill_taken_objective (no trigger of its own; its rows carry no phase prefix, so placing it in
+# this phase is ours). The phase's arena trigger (arena_trigger, bound to arena_volume) is waited
+# on, then the base bundle's (bundle_6bb0c6e1) encounter c (the wizards, shadow, psions, centurion
+# and the polyps) and encounter d are fought one after the other (ours); the objective is done
+# once they are all dead. The arena door device and the dialogue sequences are not written.
+
+trigger_volume arena_volume
+player_trigger arena_trigger bind(arena_volume)
+mission_microwave_objective kill_taken_objective
+encounter_handle bundle_6bb0c6e1
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    kill_taken_objective.announce()
+    sleep_until(arena_trigger.is_triggered())
+    bundle_6bb0c6e1.begin_c()
+    sleep_until(bundle_6bb0c6e1.c_cleared())
+    bundle_6bb0c6e1.begin_d()
+    sleep_until(bundle_6bb0c6e1.d_cleared())
+    kill_taken_objective.finish()

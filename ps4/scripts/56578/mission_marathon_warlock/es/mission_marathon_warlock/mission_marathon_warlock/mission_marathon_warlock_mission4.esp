@@ -1,0 +1,40 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_marathon_warlock\mission_marathon_warlock\mission_marathon_warlock_mission4.esp
+#
+# Phase 4, unleash_arc_03_phase: unleashing the arc (inferred from its number, 03), the last
+# phase: the activity is completed when it is done. One objective, pf_obj_unleash_arc (an incoming
+# and a completion line, no trigger of its own). The phase's start and kill-the-Vex sequences
+# play, the alpha, beta and gamma arc waves of the meditation bundle (bundle_89f003d7) are raised
+# one after the other (ours), and the all-dead and finish sequences play (ours: what kills the Vex
+# here is not known, so the wait before them is an open value). The lifetime ends the game after
+# the results (30 follows the #506 scripts' usage, unverified; the restored scripts were not read
+# for this folder).
+
+mission_marathon_warlock_objective pf_obj_unleash_arc
+encounter_handle bundle_89f003d7
+sequence _seq_start_unleash
+sequence _seq_kill_the_vex
+sequence _seq_all_vex_dead
+sequence _seq_finish_unleash
+
+script init(): pass
+
+script complete():
+    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)  # the #506 scripts' usage (e.g. cosmo_portal_2), unverified; the restored scripts were not read
+
+script main():
+    pf_obj_unleash_arc.announce()
+    _seq_start_unleash.start()
+    sleep_until_timeout(_seq_start_unleash.is_done(), 15)  # open value: ours (the objective classes' placeholder)
+    bundle_89f003d7.begin_waves()
+    _seq_kill_the_vex.start()
+    sleep_until(bundle_89f003d7.waves_cleared())
+    sleep(10)  # open value: ours, nothing observed says what ends the unleashing
+    _seq_all_vex_dead.start()
+    sleep_until_timeout(_seq_all_vex_dead.is_done(), 15)  # open value: ours
+    _seq_finish_unleash.start()
+    sleep_until_timeout(_seq_finish_unleash.is_done(), 15)  # open value: ours
+    pf_obj_unleash_arc.finish()
+    set_activity_complete()

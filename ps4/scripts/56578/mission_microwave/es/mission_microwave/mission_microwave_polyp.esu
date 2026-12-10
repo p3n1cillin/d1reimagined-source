@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_microwave\mission_microwave_polyp.esu
+#
+# A polyp as the bundle keeps it (rows polyps[i].o_blight, .o_polyp and .sq_taken, and
+# encounter_c_polyp.*): the blight and polyp objects and the Taken squad that comes with them. The
+# script raises the objects and places the squad. Our name for the class.
+
+object o_blight
+object o_polyp
+squad sq_taken
+
+def raise():
+    o_blight.create()
+    o_polyp.create()
+    sq_taken.place()
+
+def dead():
+    return sq_taken.alive_count() == 0
