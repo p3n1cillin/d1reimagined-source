@@ -660,7 +660,7 @@ class SessionExitCodes(unittest.TestCase):
         self.game.mkdir()
         self.fix = self.tmp / 'fixtures'
         (self.fix / 'mission').mkdir(parents=True)
-        for f in ('agr-steps-hand-played.txt', 'world-table-tower.txt'):
+        for f in ('agr-steps-hand-played.txt', 'lab-agr-quick-only-steps.txt', 'world-table-tower.txt'):
             (self.fix / 'mission' / f).write_text('x\n')
         (self.fix / 'scripts').mkdir()
         (self.fix / 'scripts' / 'activities.txt').write_text('164 act_cosmo_m0_highway start=113\n')
