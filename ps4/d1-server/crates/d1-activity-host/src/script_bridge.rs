@@ -2753,13 +2753,13 @@ impl ScriptBridge {
         if player_monitor {
             let run = self.run.as_mut().expect("checked above");
             for c in counts.iter().filter(|c| c.kind == crate::sense::PLAYER_MONITOR_KIND) {
-                if c.live < 0 {
-                    tracing::warn!("script bridge: player monitor {:#x}/0x1c/{} reported count {}; taken as 0", c.group, c.index, c.live);
-                }
                 let new = c.live.max(0) as u32;
                 let old = run.monitor_counts.insert((c.group, c.index), new);
                 if old == Some(new) {
                     continue;
+                }
+                if c.live < 0 {
+                    tracing::warn!("script bridge: player monitor {:#x}/0x1c/{} reported count {}; taken as 0", c.group, c.index, c.live);
                 }
                 tracing::info!(
                     "⭐ script bridge: player monitor {:#x}/0x1c/{} count {} -> {}",
