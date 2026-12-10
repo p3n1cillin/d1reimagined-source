@@ -273,6 +273,7 @@ def _fake_manifest(folder, item_hash, name, icon="/common/destiny_content/icons/
     import json
     os.makedirs(folder, exist_ok=True)
     key = str(int(item_hash, 16))
+    # bucketTypeHash below is a fixture value, not a real bucket.
     base = {"DestinyInventoryItemDefinition": {key: {"hasIcon": True, "icon": icon, "bucketTypeHash": 1498876634}},
             "DestinyInventoryBucketDefinition": {}}
     text = {"DestinyInventoryItemDefinition": {key: {"itemName": name, "itemTypeName": "Auto Rifle",
@@ -616,9 +617,9 @@ class CheckReportTests(unittest.TestCase):
         im = self.im
         with tempfile.TemporaryDirectory() as tmp:
             staging = Path(tmp) / "cfw-staging"
-            run = staging / "full-game" / "20261210-061259-play-20261210-061258"
+            run = staging / "full-game" / "20000101-000000-play-20000101-000000"
             (run / "boot").mkdir(parents=True)  # the contained boot's own folder inside the run
-            hosted = staging / "contained-boot" / "20261210-113433-play-20261210-113428"
+            hosted = staging / "contained-boot" / "20000102-000000-play-20000102-000000"
             hosted.mkdir(parents=True)  # a hosted (our servers) run: no server.env, nothing to edit
             (hosted / "relay.log").write_text("x", encoding="utf-8")
             (run / "server.env").write_text(
@@ -638,3 +639,57 @@ class CheckReportTests(unittest.TestCase):
             self.assertIn("item names:", text)
             self.assertIn("player store:", text)
             self.assertIn("0 Guardian files", text)
+
+
+class ClanUnitTests(unittest.TestCase):
+    """Clan text is cut by UTF-16 units, and a store write never races a running responder."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.im = load_item_manager()
+
+    def test_emoji_tag_is_cut_by_units_without_splitting_a_pair(self):
+        im = self.im
+        smile = chr(0x1F600)  # one character, two UTF-16 units
+        card = bytearray(im.CLAN_CARD_BYTES)
+        im.patch_clan_card(card, {"name": "A", "clan": "AB" + smile + smile})
+        tag = bytes(card[0x46:0x46 + 10]).decode("utf-16-le")
+        self.assertEqual(tag.rstrip(chr(0)), "AB" + smile, "4 units: two letters and one whole emoji")
+        self.assertEqual(bytes(card[0x46 + 8:0x46 + 10]), bytes(2), "the last unit stays the NUL")
+        self.assertEqual(im.clip_utf16(smile * 20, 26), smile * 13)
+        self.assertEqual(im.clip_utf16("x" + smile, 2), "x", "a pair that does not fit is dropped whole")
+        self.assertEqual(len(card), im.CLAN_CARD_BYTES)
+
+    def test_lone_surrogate_is_refused_with_a_clear_message(self):
+        im = self.im
+        with self.assertRaises(im.Refused) as ctx:
+            im.clip_utf16("ok" + chr(0xD800), 26, "tag")
+        self.assertIn("lone surrogate", str(ctx.exception))
+        with self.assertRaises(im.Refused):
+            im.patch_clan_card(bytearray(im.CLAN_CARD_BYTES), {"name": chr(0xDC00)})
+
+    def test_wrong_card_size_is_refused(self):
+        im = self.im
+        with self.assertRaises(im.Refused):
+            im.patch_clan_card(bytearray(im.CLAN_CARD_BYTES + 1), {"name": "x"})
+
+    def test_tasklist_failure_counts_as_running_and_nothing_is_written(self):
+        import json
+        from unittest import mock
+        im = self.im
+
+        class Failed:
+            stdout, returncode = "", 1
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "guardian-name.json").write_text(json.dumps({"name": "N", "clan": "C"}), encoding="utf-8")
+            store = Path(tmp) / "account-d100000000000001.json"
+            store.write_text(json.dumps({"characters": {}}), encoding="utf-8")
+            before = store.read_bytes()
+            with mock.patch.object(im, "_store_dir", lambda: tmp), mock.patch.object(im.os, "name", "nt"), \
+                    mock.patch.object(im.subprocess, "run", lambda *a, **k: Failed()):
+                self.assertFalse(im.responder_running())
+                self.assertTrue(im.servers_may_run())
+                ok, why = im.apply_clan()
+            self.assertFalse(ok)
+            self.assertIn("could not be checked", why)
+            self.assertEqual(store.read_bytes(), before)

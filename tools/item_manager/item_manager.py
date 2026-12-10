@@ -852,11 +852,28 @@ def get_name():
 
 
 # The clan the game shows is the family-2/0 roster card (0x808018B7, 80 B, stored as "f2t0-<soid>"): +0x10 is
-# 27 UTF-16 units (26 characters and a NUL), +0x46 is 5 (4 and a NUL). The responder keeps the roster inside
+# 27 UTF-16 units (26 and a NUL), +0x46 is 5 (4 and a NUL). Layout: d1-oracle/src/roster.rs OFF_CONTACT_NAME (0x10) and
+# OFF_CONTACT_CLAN (0x46), build 56578. The responder keeps the roster inside
 # the player store and has no store command for it, so the card is written into the store file itself, which
 # is only safe while the responder is stopped (it holds the store in memory and saves it over the file).
 CLAN_CARD_TAG, CLAN_CARD_BYTES = "0x808018B7", 0x50
 CLAN_NAME_AT, CLAN_NAME_UNITS, CLAN_TAG_AT, CLAN_TAG_UNITS = 0x10, 27, 0x46, 5
+
+
+def clip_utf16(text, max_units, what="text"):
+    """`text` cut to at most `max_units` UTF-16 code units, never inside a surrogate pair. A lone surrogate
+    (not valid text) is refused with a plain message."""
+    out, used = [], 0
+    for ch in text:
+        try:
+            n = len(ch.encode("utf-16-le")) // 2
+        except UnicodeEncodeError:
+            raise Refused(f"the clan {what} holds a character that is not valid text (a lone surrogate): remove it")
+        if used + n > max_units:
+            break
+        out.append(ch)
+        used += n
+    return "".join(out)
 
 
 def patch_clan_card(card, want):
@@ -866,10 +883,13 @@ def patch_clan_card(card, want):
                                    (CLAN_TAG_AT, CLAN_TAG_UNITS, want.get("clan"), "tag")):
         if text is None:
             continue
-        raw = text[:units - 1].encode("utf-16-le").ljust(units * 2, b"\0")
+        text = clip_utf16(text, units - 1, label)  # units, not characters; the last unit stays the NUL
+        raw = text.encode("utf-16-le").ljust(units * 2, b"\0")
         if bytes(card[at:at + units * 2]) != raw:
             card[at:at + units * 2] = raw
-            changes.append(f"clan {label}: {text[:units - 1]!r}")
+            changes.append(f"clan {label}: {text!r}")
+    if len(card) != CLAN_CARD_BYTES:
+        raise Refused(f"the roster card is {len(card)} bytes after the clan was written, expected {CLAN_CARD_BYTES}: not saved")
     return changes
 
 
@@ -891,8 +911,8 @@ def apply_clan():
     want = get_name()
     if not (want.get("name") or want.get("clan")):
         return False, "no clan saved"
-    if responder_running():
-        return False, "the servers are running"
+    if servers_may_run():
+        return False, "the servers are running (or could not be checked)"
     try:
         path = store_file()
     except Refused as e:
@@ -914,6 +934,9 @@ def apply_clan():
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(rec, f, indent=2)
+    if servers_may_run():  # the game started while the card was being built: leave the store alone
+        os.remove(tmp)
+        return False, "the servers started meanwhile"
     shutil.copy2(path, path + ".prev")
     os.replace(tmp, path)
     return True, "written into the stored Guardian"
@@ -947,7 +970,7 @@ def set_name(name, clan):
     responder keeps the store in memory while the game runs). The player's own name is the sign-in name
     (users.json shadnet_npid), which this does not change. The file keeps the keys "name" (clan name)
     and "clan" (clan tag) so files saved before stay valid."""
-    name, clan = (name or "").strip()[:26], (clan or "").strip()[:4]
+    name, clan = clip_utf16((name or "").strip(), CLAN_NAME_UNITS - 1, "name"), clip_utf16((clan or "").strip(), CLAN_TAG_UNITS - 1, "tag")
     store_dir = _store_dir()
     os.makedirs(store_dir, exist_ok=True)
     tmp = name_file() + ".tmp"
@@ -1102,6 +1125,9 @@ def check_equip(obj, slot, mine=None):
     return index, inst, d
 
 
+TASKLIST_FAILED = [False]  # the last tasklist call failed, so "not running" was not known
+
+
 def responder_running():
     if os.name != "nt":
         return False
@@ -1109,8 +1135,15 @@ def responder_running():
         r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq d1-responder.exe", "/NH"], capture_output=True, text=True,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except OSError:
+        TASKLIST_FAILED[0] = True
         return False
+    TASKLIST_FAILED[0] = r.returncode != 0
     return "d1-responder.exe" in r.stdout
+
+
+def servers_may_run():
+    """True when the responder runs or tasklist could not say: a store write then waits."""
+    return responder_running() or TASKLIST_FAILED[0]
 
 
 def guardian():
