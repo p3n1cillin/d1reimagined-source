@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <system_error>
@@ -428,6 +429,19 @@ std::string describeCheck(const CheckResult& c) {
     return s;
 }
 
+bool skuConfigGood(bool exists, unsigned long long size, std::string_view firstBytes) {
+    static const char kHead[8] = {1, 0, 0, 0, 0, 0, 0, 0};
+    return exists && size == kSkuConfigSize && firstBytes.size() >= 8 && std::memcmp(firstBytes.data(), kHead, 8) == 0;
+}
+
+CheckResult skuConfigCheck(bool exists, unsigned long long size, std::string_view firstBytes) {
+    CheckResult c;
+    c.id = kSkuFileCheckId;
+    c.ok = skuConfigGood(exists, size, firstBytes);
+    c.detail = c.ok ? "sku_config.txt is 440 bytes with the expected start" : kSkuConfigDamagedText;
+    return c;
+}
+
 std::string plainCheckLabel(std::string_view id) {
     static const struct {
         std::string_view id, label;
@@ -437,6 +451,7 @@ std::string plainCheckLabel(std::string_view id) {
                    {"param_sfo", "Game info (param.sfo)"},
                    {"packages", "Game packages"},
                    {"sku_config", "Game file sku_config.txt"},
+                   {kSkuFileCheckId, "Game file sku_config.txt (size)"},
                    {"manifest", "Served manifest"},
                    {"eboot_elf", "Server executable image"},
                    {"emulator", "Emulator"},
@@ -562,7 +577,7 @@ std::vector<GameCandidate> supportedCandidates(const FindResult& r) {
 NextStep nextStepFor(const std::vector<CheckResult>& checks, bool pwshFound) {
     if (!pwshFound || checkFailed(checks, "pwsh")) return NextStep::InstallPowerShell;
     if (checks.empty()) return NextStep::Unknown;
-    for (const char* id : {"game", "eboot_pin", "param_sfo", "packages"}) {
+    for (const char* id : {"game", "eboot_pin", "param_sfo", "packages", kSkuFileCheckId}) {
         if (checkFailed(checks, id)) return NextStep::FindGame;
     }
     if (checkFailed(checks, "manifest") || checkFailed(checks, "eboot_elf")) return NextStep::PrepareData;
@@ -626,7 +641,7 @@ std::string nextStepHint(NextStep s) {
 FixAction fixActionFor(std::string_view id) {
     if (id == "pwsh") return FixAction::InstallPowerShell;
     if (id == "game") return FixAction::FindGame;
-    if (id == "eboot_pin" || id == "param_sfo" || id == "packages") return FixAction::ChooseFolder;
+    if (id == "eboot_pin" || id == "param_sfo" || id == "packages" || id == kSkuFileCheckId) return FixAction::ChooseFolder;
     if (id == "manifest" || id == "eboot_elf") return FixAction::PrepareData;
     if (id == "network") return FixAction::SetupNetwork;
     return FixAction::None;
@@ -654,6 +669,7 @@ std::string plainProblem(std::string_view id) {
         {"eboot_pin", "This copy of the game is not the supported version (update 01.33)."},
         {"param_sfo", "The folder you chose does not look like a Destiny dump."},
         {"packages", "The dump has no packages folder with the game files."},
+        {kSkuFileCheckId, kSkuConfigDamagedText},
         {"sku_config", "sku_config.txt looks changed by a text-mode copy (FTP programs do this to .txt files). If the game closes right after it starts, copy sku_config.txt again with the transfer type set to Binary."},
         {"manifest", "The game data has not been prepared yet."},
         {"eboot_elf", "The game's executable has not been prepared yet."},

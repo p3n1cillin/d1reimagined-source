@@ -4,6 +4,8 @@
 // D1 Reimagined launcher - the detail of a bug report (see d1l/diag.h). Portable, unit tested.
 #include "d1l/diag.h"
 
+#include "d1l/setup.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -563,10 +565,10 @@ struct FatalEntry {
 // The specific entries first, the generic last. One table for the report's summary and for the player's dialogs.
 const FatalEntry kFatal[] = {
     {"networking:sku_manager: failed to validate signature",
-     "The game could not validate sku_config.txt in your game folder and closed itself. The file may be damaged, edited or from another copy of the game. "
-     "Copy it again from your original dump. If you copied the game by FTP, set the transfer type to Binary.",
+     kSkuConfigDamagedText,
      true},
-    {"the guest's own fatal-error ud2: it ended itself", "The game closed itself after a fatal error of its own (not an emulator crash).", false},
+    {"the guest's own fatal-error ud2: it ended itself", "The game stopped itself after an error.", false},
+    {"mnemonic: ud2", "The game stopped itself after an error.", false},
 };
 }  // namespace
 

@@ -105,6 +105,18 @@ std::string blockingChecksText(const std::vector<CheckResult>& checks);
 // written by a session start and is not one). Setup then stays open instead of saying "ready" and leaving.
 bool hasWarning(const std::vector<CheckResult>& checks);
 
+// --- sku_config.txt: the game checks its RSA signature at every boot (the first u32 is 1, the second 0, then the signature) and ends itself about 6 s in
+// when it is wrong. A good copy is exactly 440 bytes and starts with 01 00 00 00 00 00 00 00. No hash is kept here: size and header only.
+constexpr const char* kSkuFileCheckId = "sku_file";
+constexpr std::size_t kSkuConfigSize = 440;
+constexpr const char* kSkuConfigDamagedText =
+    "sku_config.txt in your game folder is damaged or missing (the game checks its signature and closes itself about 6 seconds in). "
+    "Copy it again from your own dump in binary mode; a good copy is 440 bytes.";
+// True when the file is there, exactly 440 bytes, and its first 8 bytes are 01 00 00 00 00 00 00 00.
+bool skuConfigGood(bool exists, unsigned long long size, std::string_view firstBytes);
+// The check row for it: ok, or failed with kSkuConfigDamagedText as its detail (no path in it).
+CheckResult skuConfigCheck(bool exists, unsigned long long size, std::string_view firstBytes);
+
 // The Setup screen's plain-words name for a check id ("game" -> "Game dump"); an unknown id is returned as is.
 std::string plainCheckLabel(std::string_view id);
 // How many checks passed (`passed` of checks.size()).

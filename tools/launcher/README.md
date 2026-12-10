@@ -175,7 +175,7 @@ grows or a spinner turns).
   (tester release) and **Known issues** (the project's docs/KNOWN-ISSUES.md page in the browser). The command-line starts below
   (`--orbit`, `--mission1`, `--tower`, `--activity`) are unchanged and do not touch the marker rules (a mission1 start does write it). The footer shows the build, the Discord status
   (`D1_DISCORD` in `launcher.env`) and the keys. Keys: Enter plays, Tab walks Play, Options, the status pill and the gear.
-- **Setup**: two columns. Left: the first-time-setup text, the primary button (**Set up everything**, **Install PowerShell 7**
+- **Setup**: two columns. Left: the first-time-setup text, the primary button (**Set up everything**, **Install PowerShell 7** One more check, added by the launcher itself (`sku_file`), stops a start when the chosen game folder's `sku_config.txt` is missing, is not exactly 440 bytes, or does not start with `01 00 00 00 00 00 00 00` (the game checks that file's signature and ends itself about 6 seconds in; no hash is kept): the row says to copy it again from your own dump in binary mode. The crash text for a log with `failed to validate signature` says the same; a guest `ud2` trap says "The game stopped itself after an error." There is no automatic relaunch after a crash, so no relaunch limit.
   or **Go to Play**), the four steps, **Game dump** and **Data folder** boxes with Browse buttons, a status line and the four
   single-step buttons. Right: the **Checks** panel: the failing checks first, each with its plain label, one plain sentence, the one
   button that fixes it where the launcher can (Install PowerShell 7, Find my game, Choose folder, Prepare, Set up) and **Details** (what

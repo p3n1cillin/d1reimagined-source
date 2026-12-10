@@ -459,17 +459,17 @@ int main() {
         EXPECT(fatalLinesText("").empty() && fatalLinesText(other + other).empty());
 
         const std::string one = fatalLinesText(other + sku + other);
-        EXPECT(has(one, "could not validate sku_config.txt in your game folder and closed itself") && has(one, "Copy it again from your original dump."));
-        EXPECT(has(one, "log line: [Lib.Kernel] <Error> networking:sku_manager: failed to validate signature") && !has(one, "fatal error of its own"));
+        EXPECT(has(one, "sku_config.txt in your game folder is damaged or missing (the game checks its signature and closes itself about 6 seconds in).") && has(one, "a good copy is 440 bytes.") && !has(one, "processor"));
+        EXPECT(has(one, "log line: [Lib.Kernel] <Error> networking:sku_manager: failed to validate signature") && !has(one, "stopped itself after an error"));
 
         const std::string two = fatalLinesText(other + ud2);
-        EXPECT(has(two, "The game closed itself after a fatal error of its own (not an emulator crash).") && has(two, "log line: [Core] <Critical> the guest's own fatal-error ud2"));
+        EXPECT(has(two, "The game stopped itself after an error.") && !has(two, "closed itself after a fatal error of its own") && has(two, "log line: [Core] <Critical> the guest's own fatal-error ud2"));
         EXPECT(!has(two, "sku_config.txt"));
 
         // both present, in either order in the log: the specific one first, the generic one second
         for (const std::string& log : {other + ud2 + sku, other + sku + ud2}) {
             const std::string both = fatalLinesText(log);
-            const std::size_t a = both.find("sku_config.txt"), b = both.find("fatal error of its own");
+            const std::size_t a = both.find("sku_config.txt"), b = both.find("stopped itself after an error");
             EXPECT(a != std::string::npos && b != std::string::npos && a < b);
             EXPECT(both.size() > 2 && both.compare(both.size() - 2, 2, "\n\n") == 0);  // ends with a blank line
         }
@@ -486,7 +486,7 @@ int main() {
 
         // it sits in the summary block of report.txt, under what the script and the emulator said
         const std::string report = buildReportText("L", "release", {}, {"system.txt"}, hide, {}, buildSummaryText("L", SessionFacts{}, EmulatorExit{}) + fatalLinesText(sku + ud2));
-        EXPECT(has(report, "known fatal line:") && report.find("sku_config.txt") < report.find("fatal error of its own"));
+        EXPECT(has(report, "known fatal line:") && report.find("sku_config.txt") < report.find("stopped itself after an error"));
     }
 
     // --- the failure dialog says the real reason: the table's words (never the log line), a hosted emulator refusal, and today's texts otherwise.
@@ -529,14 +529,16 @@ int main() {
         const std::string noisy = "[Lib.Kernel] " + kKey + " " + kAddress + " D:\\Fake" "Home\\someone\\g networking:sku_manager: failed to validate signature\n";
         for (const bool hostedMode : {true, false}) {
             const std::string t = windowFailureText(refusal, "", "disk full", "log.txt", true, hostedMode, none, noisy);
-            EXPECT(t == fatalExplanation(noisy) && has(t, "sku_config.txt") && has(t, "set the transfer type to Binary"));
+            EXPECT(t == fatalExplanation(noisy) && has(t, "sku_config.txt") && has(t, "Copy it again from your own dump in binary mode"));
             EXPECT(!has(t, kKey) && !has(t, kAddress) && !has(t, "someone") && !has(t, "Kernel") && !has(t, "disk full"));
         }
         // specific before generic, in either order in the log
         for (const std::string& log : {ud2 + sku, sku + ud2}) EXPECT(windowFailureText("", "", "", "log.txt", true, true, none, log) == fatalExplanation(log) && has(fatalExplanation(log), "sku_config.txt"));
-        EXPECT(has(windowFailureText("", "", "", "log.txt", true, false, none, ud2), "fatal error of its own"));
+        EXPECT(has(windowFailureText("", "", "", "log.txt", true, false, none, ud2), "The game stopped itself after an error."));
         // specific only: the generic entry alone gives nothing, the specific one still does
-        EXPECT(fatalExplanation(ud2, true).empty() && fatalExplanation(sku + ud2, true) == fatalExplanation(sku) && fatalExplanation(ud2) == "The game closed itself after a fatal error of its own (not an emulator crash).");
+        EXPECT(fatalExplanation(ud2, true).empty() && fatalExplanation(sku + ud2, true) == fatalExplanation(sku) && fatalExplanation(ud2) == "The game stopped itself after an error.");
+        EXPECT(fatalExplanation("[Core] <Critical> crash: mnemonic: ud2 at 0x0\n") == "The game stopped itself after an error.");
+        EXPECT(fatalExplanation("[Core] <Critical> illegal instruction, mnemonic: vpermd\n").empty());
 
         // the game's window opened and the emulator ended on its own: "The game closed unexpectedly"
         EXPECT(unexpectedCloseText(true, 0, 30, "").empty());                    // a normal close
@@ -551,7 +553,7 @@ int main() {
         EXPECT(has(unexpectedCloseText(true, 3, -1, ""), "The game closed by itself (exit code 0x00000003).") && !has(unexpectedCloseText(true, 3, -1, ""), " s "));
         // the generic fatal line's sentence is added before the advice
         const std::string withLine = unexpectedCloseText(true, 0xFFFFFFFFul, 13, fatalExplanation(ud2));
-        EXPECT(has(withLine, "(exit code 0xFFFFFFFF).\nThe game closed itself after a fatal error of its own (not an emulator crash).\nIf you closed it yourself"));
+        EXPECT(has(withLine, "(exit code 0xFFFFFFFF).\nThe game stopped itself after an error.\nIf you closed it yourself"));
         EXPECT(unexpectedCloseText(true, 0, 13, fatalExplanation(ud2)).empty());  // code 0: nothing, whatever the log says
 
         // nothing found: today's texts, unchanged
