@@ -420,6 +420,29 @@ pub fn complete_aside(obj: &mut [u8], curves: &Curves, activity: u16, reward: Op
     Ok((format!("{} (aside: field [6] kept)", r.0), r.1))
 }
 
+/// Undo a completion's subs: each of the reward row's completion subs back to 0, so the profile no
+/// longer shows `activity` completed. XP stays (it is progress, not the completion), and field [6]
+/// is left as it is. The launch scripts use it to choose the sign-in: with A Guardian Rises
+/// completed the client lands in orbit, without it the sign-in launches the mission (3 Dec 2026).
+pub fn uncomplete(obj: &mut [u8], activity: u16, reward: Option<&Reward>) -> anyhow::Result<String> {
+    check(obj)?;
+    let r = reward.ok_or_else(|| anyhow::anyhow!("no rewards-table row for activity {activity}: no completion subs to clear"))?;
+    let mut cleared = Vec::new();
+    for &(sub, _) in &r.subs {
+        anyhow::ensure!((sub as usize) < layout::COMPLETION_BYTES, "completion sub {sub} out of range");
+        let at = layout::COMPLETIONS + sub as usize;
+        if obj[at] != 0 {
+            obj[at] = 0;
+            cleared.push(sub);
+        }
+    }
+    Ok(if cleared.is_empty() {
+        format!("activity {activity} was not completed: nothing to clear")
+    } else {
+        format!("activity {activity} completion cleared (subs {cleared:?} back to 0)")
+    })
+}
+
 pub fn completion_subs(obj: &[u8]) -> BTreeMap<u16, u8> {
     (0..layout::COMPLETION_BYTES).filter(|&i| obj[layout::COMPLETIONS + i] != 0)
         .map(|i| (i as u16, obj[layout::COMPLETIONS + i])).collect()
@@ -523,6 +546,25 @@ mod tests {
         assert_eq!(activity_record(&o), None, "ffff is no current activity");
         assert_eq!(&o[layout::ACTIVITY..layout::ACTIVITY + 4], &[0xFF; 4]);
         assert_eq!(o[layout::ACTIVITY_COMPLETED], 0);
+    }
+
+    #[test]
+    fn uncomplete_clears_only_the_completion_subs() {
+        let curves = Curves::load();
+        let mut o = obj();
+        start_activity(&mut o, 165).unwrap();
+        let reward = Reward { subs: vec![(40, 2), (673, 1)], xp: Some(900), ..Reward::default() };
+        complete_aside(&mut o, &curves, 164, Some(&reward)).unwrap();
+        let done = o.clone();
+        let what = uncomplete(&mut o, 164, Some(&reward)).unwrap();
+        assert!(what.contains("cleared"), "{what}");
+        assert_eq!((o[layout::COMPLETIONS + 40], o[layout::COMPLETIONS + 673]), (0, 0));
+        assert!(completion_subs(&o).is_empty());
+        // everything else (XP, field [6]) as the completion left it
+        let differ: Vec<usize> = (0..o.len()).filter(|&i| o[i] != done[i]).collect();
+        assert_eq!(differ, vec![layout::COMPLETIONS + 40, layout::COMPLETIONS + 673]);
+        assert!(uncomplete(&mut o, 164, Some(&reward)).unwrap().contains("nothing to clear"));
+        assert!(uncomplete(&mut o, 164, None).is_err(), "no row, no subs to clear");
     }
 
     #[test]

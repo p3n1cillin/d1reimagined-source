@@ -111,6 +111,10 @@ pub const SOURCE_56578: Source = Source {
     curve_pin: Some((6514, 70)),
 };
 
+/// Build 56578's committed item content index (`d1-oracle content-tables`), the same rows as
+/// [`SOURCE_56578`]'s generated table; used when that table has not been generated.
+pub const FIXTURE_56578_PATH: &str = "ps4/fixtures/56578/items/item-content-index.tsv";
+
 /// The selected build's source (`$D1_BUILD`, else the registry default).
 pub fn source() -> &'static Source {
     match d1_build::selected().id.as_str() {
@@ -266,6 +270,14 @@ impl IndexTable {
             let p = dir.join(source().path);
             if p.exists() {
                 return IndexTable::load(&p);
+            }
+            // D1: a fresh checkout has no generated capture-rig table; build 56578's committed
+            // fixture holds the same rows (generated from the same package entry).
+            if std::ptr::eq(source(), &SOURCE_56578) {
+                let f = dir.join(FIXTURE_56578_PATH);
+                if f.exists() {
+                    return IndexTable::load(&f);
+                }
             }
             if !dir.pop() {
                 return Err(OracleError::Shape(format!(
@@ -928,12 +940,18 @@ mod tests {
             // The table is generated; a checkout without it must not fail the whole suite.
             Err(_) => return,
         };
-        assert_eq!(t.len(), COUNT);
-        for (h, want, name) in PINNED {
-            assert_eq!(t.index_of(h), Some(want), "{name}");
-        }
+        // D1: the selected build's count (56578's committed fixture loads on a fresh checkout).
+        assert_eq!(t.len(), source().count);
         for (h, name) in NOT_ITEMS {
             assert_eq!(t.index_of(h), None, "{name} must NOT be an item");
+        }
+        // The pinned content indices are 01.29's; other builds move them.
+        if !std::ptr::eq(source(), &SOURCE_0129) {
+            eprintln!("SKIP: the 01.29 index pins (selected build {})", d1_build::selected().id);
+            return;
+        }
+        for (h, want, name) in PINNED {
+            assert_eq!(t.index_of(h), Some(want), "{name}");
         }
     }
 

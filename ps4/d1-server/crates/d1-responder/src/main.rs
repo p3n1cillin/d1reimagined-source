@@ -56,6 +56,7 @@ use tracing::{info, warn};
 
 mod discord_status; // D1_DISCORD_STATUS_FILE: sign-on / orbit for the emulator's Discord presence
 mod account_user_data; // D1_ACCOUNT_USER_DATA: investment 701's account data, kept and served back
+mod oracle_proc; // D1_ORACLE_SERVE: one long-running d1-oracle instead of a process per call
 mod player_store;
 mod progression;
 mod vendor;
@@ -1046,6 +1047,131 @@ fn split_reply_frame(ticket: &d1_bap::ResponseTicket, frame: &[u8]) -> Option<(u
         return None;
     }
     Some((status, frame[d1_bap::REPLY_HEADER_LEN..].to_vec()))
+}
+
+/// Deliver what is waiting for the client: the profile push file (with its optional item), the
+/// account push file and an equip's loadout (peer card and character deltas). Called on the
+/// client's echo, and (`D1_PUSH_ON_IDLE`, on by default) as soon as one is ready while the
+/// connection is idle, so an equip does not wait up to the 5 s echo interval.
+fn push_on_idle() -> bool {
+    env_flag("D1_PUSH_ON_IDLE", true)
+}
+
+async fn deliver_pushes(
+    sock: &mut tokio::net::TcpStream,
+    key: &[u8; 16],
+    nonces: &mut d1_bap::ChannelNonces,
+    conv: &mut d1_bap::BapConversation,
+    server_seq: &mut u32,
+    family4_version: &mut Option<u32>,
+) {
+    use tokio::io::AsyncWriteExt;
+    if let Some(path) = player_store::profile_push_file() { // stream O3: this player's own file
+        if let Ok(payload) = std::fs::read(&path) {
+            let _ = std::fs::rename(&path, path.with_extension("sent"));
+            vendor::note_profile_pushed(payload.clone());
+            let version = family4_version.unwrap_or(0).wrapping_add(1);
+            let acct = env_soid("D1_ACCOUNT_SOID", 0xD100_0000_0000_0001);
+            let prof_soid = env_soid("D1_PROFILE_SOID", 0xD100_0000_0000_0201);
+            // Optional item in the same delta: `<file>.item` (a client-encoded
+            // family-4/3 inventory element) and `<file>.soid` (its instance
+            // SOID, hex), e.g. a mission reward the new profile owns or equips.
+            let item = (|| {
+                let element = std::fs::read(path.with_extension("item")).ok()?;
+                let text = std::fs::read_to_string(path.with_extension("soid")).ok()?;
+                let soid = u64::from_str_radix(text.trim().trim_start_matches("0x"), 16).ok()?;
+                let _ = std::fs::rename(path.with_extension("item"), path.with_extension("item.sent"));
+                Some((soid, element))
+            })();
+            let b = match &item {
+                Some((soid, element)) => d1_bap::loot::item_grant_delta(
+                    acct, version, *soid, element, Some((prof_soid, &payload))),
+                None => d1_bap::loot::profile_delta(acct, version, prof_soid, &payload),
+            };
+            match conv.push_with_sequence(d1_bap::TYPE_QUEUEZ_OBJECT, *server_seq, &b) {
+                Ok(push) => {
+                    let sn = nonces.peek(d1_bap::Direction::ServerToClient);
+                    if let Ok(f) = d1_bap::seal_channel_frame(key, sn, &push) {
+                        nonces.advance(d1_bap::Direction::ServerToClient);
+                        if sock.write_all(&f).await.is_ok() {
+                            warn!("      ⭐⭐ PROFILE PUSH: {} ({}B{}) as family-4 delta version {version}, seq {server_seq}",
+                                  path.display(), payload.len(),
+                                  item.as_ref().map(|(s, e)| format!(" + item {s:#018x} {}B", e.len())).unwrap_or_default());
+                            *family4_version = Some(version);
+                            *server_seq += 1;
+                            player_store::note_profile_delivered(
+                                &payload, item.as_ref().map(|(s, e)| (*s, e.as_slice())));
+                        }
+                    }
+                }
+                Err(e) => warn!("      [conv] ⛔ profile push REFUSED by the push accept-set: {e}"),
+            }
+        }
+    }
+    // `D1_ACCOUNT_PUSH_FILE=<path>`: the same for the ACCOUNT object
+    // (a client-encoded 0x80801803 payload), e.g. changed currencies.
+    if let Some(path) = player_store::account_push_file() { // stream O3: this player's own file
+        if let Ok(payload) = std::fs::read(&path) {
+            let _ = std::fs::rename(&path, path.with_extension("sent"));
+            let version = family4_version.unwrap_or(0).wrapping_add(1);
+            let acct = env_soid("D1_ACCOUNT_SOID", 0xD100_0000_0000_0001);
+            // D1_ACCOUNT_USER_DATA: the wire copy carries the kept user data; the store
+            // is told the payload as it was (so a later run with the knob off serves it clean).
+            let wire = account_user_data::serve(payload.clone());
+            let b = d1_bap::loot::account_delta(acct, version, &wire);
+            match conv.push_with_sequence(d1_bap::TYPE_QUEUEZ_OBJECT, *server_seq, &b) {
+                Ok(push) => {
+                    let sn = nonces.peek(d1_bap::Direction::ServerToClient);
+                    if let Ok(f) = d1_bap::seal_channel_frame(key, sn, &push) {
+                        nonces.advance(d1_bap::Direction::ServerToClient);
+                        if sock.write_all(&f).await.is_ok() {
+                            warn!("      ⭐⭐ ACCOUNT PUSH: {} ({}B) as family-4 delta version {version}, seq {server_seq}",
+                                  path.display(), payload.len());
+                            *family4_version = Some(version);
+                            *server_seq += 1;
+                            player_store::note_account_delivered(&payload);
+                        }
+                    }
+                }
+                Err(e) => warn!("      [conv] ⛔ account push REFUSED by the push accept-set: {e}"),
+            }
+        }
+    }
+    // An equip's in-world loadout (`player_store::follow_equip`): the peer
+    // card as a family-0 delta and the character object as a family-3
+    // delta, as a loot grant sends them, each family's version one past
+    // the last one sent (the grant's own is 1).
+    if let Some((peer, card_key, character)) = player_store::take_loadout_push() {
+        let acct = env_soid("D1_ACCOUNT_SOID", 0xD100_0000_0000_0001);
+        let chr = effective_character_soid(env_soid("D1_CHARACTER_SOID", 0xD100_0000_0000_0101));
+        let peer_type = ROSTER_INSTANCE_TYPES.iter().find(|&&(k, _)| k == (0, 1)).map(|&(_, t)| t);
+        let mut bodies = Vec::new();
+        if let Some(t) = peer_type {
+            bodies.push((0u32, t, card_key, peer));
+        }
+        bodies.push((3u32, d1_bap::CHARACTER_INSTANCE_TYPE, chr, character));
+        for (family, instance_type, object_key, payload) in bodies {
+            let version = next_loadout_version(family);
+            let mut b = d1_bap::queuez_family_header_versioned(family, acct, 1, version, d1_bap::QUEUEZ_FLAG_DELTA);
+            b.extend_from_slice(&instance_type.to_be_bytes());
+            b.extend_from_slice(&object_key.to_be_bytes());
+            b.extend_from_slice(&(payload.len() as u32).to_be_bytes());
+            b.extend_from_slice(&payload);
+            match conv.push_with_sequence(d1_bap::TYPE_QUEUEZ_OBJECT, *server_seq, &b) {
+                Ok(push) => {
+                    let sn = nonces.peek(d1_bap::Direction::ServerToClient);
+                    if let Ok(f) = d1_bap::seal_channel_frame(key, sn, &push) {
+                        nonces.advance(d1_bap::Direction::ServerToClient);
+                        if sock.write_all(&f).await.is_ok() {
+                            warn!("      ⭐⭐ EQUIP LOADOUT PUSH: family {family} delta version {version} ({}B), seq {server_seq}", payload.len());
+                            *server_seq += 1;
+                        }
+                    }
+                }
+                Err(e) => warn!("      [conv] ⛔ equip loadout family {family} delta REFUSED by the push accept-set: {e}"),
+            }
+        }
+    }
 }
 
 /// Write everything the correlation table says may legally leave, in the one legal order.
@@ -2362,6 +2488,7 @@ fn build_family_body_inner(family: u32, acct: u64, chr: u64, probe: &str) -> Vec
                                                                                 Err(e) => { warn!("      ⛔ D1_CHARACTER_FILE={p}: {e} - falling back to identity-only"); None }
                                                                             }),
                                                                         };
+                                                                        reset_loadout_version(3);
                                                                         warn!("      QUEUEZ family 3 baseline: roster (instance {:#010x}) + character (instance {:#010x})",
                                                                               d1_bap::ROSTER_INSTANCE_TYPE,
                                                                               d1_bap::CHARACTER_INSTANCE_TYPE);
@@ -2746,6 +2873,15 @@ const KNOBS: &[(&str, &str, &str)] = &[
     ("D1_CHARACTER_FILE", "<unset>", "oracle-encoded character object"),
     ("D1_ACCOUNT_RSAT", "<unset>", "account payload override - profile NOT sent"),
     ("D1_ACCOUNT_FILE", "<unset>", "oracle-encoded account object, served with D1_PROFILE_FILE (e.g. currencies in field [6])"),
+    ("D1_PUSH_ON_IDLE", "1", "Deliver profile/account/loadout pushes as soon as the connection is idle (0 = wait for the 5 s echo)"),
+    ("D1_ITEM_LOCK", "1", "Keep an item lock (406) in the store; 0 = accept it without keeping it (the lock is lost)"),
+    ("D1_ORACLE_SERVE", "1", "Run one d1-oracle process for every codec call instead of one per call (0 = one per call)"),
+    ("D1_ORACLE_WORKDIR", "<unset>", "Working folder for the d1-oracle calls a live equip makes (art arrangement, default dyes, weapon stats)"),
+    ("D1_TALENT_NODE_TOOL", "<unset>", "tools/item_manager/talent_node.py: a talent node chosen in game (802) is applied and pushed; unset = logged only"),
+    ("D1_PYTHON", "python", "The Python that runs D1_TALENT_NODE_TOOL"),
+    ("D1_VEHICLE_OBJECT", "<unset>", "Object record for an equipped sparrow whose definition names none (equipment entry 10)"),
+    ("D1_WEAPON_OBJECT_OVERRIDES", "<unset>", "content=object,...: weapon object records used instead of the art table's on a live equip"),
+
     ("D1_DISCORD_STATUS_FILE", "<unset>", "Path of the Discord presence status file (JSON: details, state, image keys, start, updated). The responder writes it at sign-on (orbit); the activity host writes the activity it serves. Unset = off"),
     ("D1_ACCOUNT_USER_DATA", "<unset>", "1 = keep the account user data the client saves with investment 701 (the Settings choices; player store, else session memory per account) and serve it back in the account's field [5] at sign-in and on account pushes. Needs D1_EBOOT. Unset/0 = off, as before"),
     ("D1_ORBIT_DESTINATION", "2468353467", "last_orbited_destination; 0 = unset"),
@@ -3439,6 +3575,11 @@ async fn main() -> Result<()> {
     }
 
     print_knobs();
+    // A returning Guardian: what a live equip needs (art, dyes, the decoded cards), ahead of it.
+    if player_store::enabled() {
+        player_store::warm_loadout_cache();
+    }
+
 
     // ⭐ GUARD: prove the create-character transcript can be written NOW, not at 501-time.
     //
@@ -3631,6 +3772,11 @@ async fn main() -> Result<()> {
                                     // The family-4 version the client last accepted from us (the
                                     // baseline's, then each delta's): a delta must carry it + 1.
                                     let mut family4_version: Option<u32> = None;
+                                    // The idle push (`deliver_pushes` between frames) waits for the
+                                    // first echo-time delivery: before it the client may not have
+                                    // processed the family-4 baseline (state 3), and the availability
+                                    // delta (`FAMILY 4 DELTA`, version baseline + 1) must go first.
+                                    let mut echo_delivered = false;
                                     // 601 claims answered OK whose item still has to be delivered
                                     // (see `D1_LOOT_GRANT`), by nonce id.
                                     let mut loot_grants_due: Vec<u64> = Vec::new();
@@ -3661,6 +3807,21 @@ async fn main() -> Result<()> {
                                         let read = tokio::time::timeout(tick, sock.read(&mut buf)).await;
                                         match read {
                                             Err(_elapsed) => {
+                                                // A push that is ready goes now, not at the next echo (up
+                                                // to 5 s away): an equip used to wait for it. Only once the
+                                                // family-4 baseline is in (as the echo path requires) and
+                                                // while no reply is outstanding.
+                                                if push_on_idle()
+                                                    && echo_delivered
+                                                    && family4_version.is_some()
+                                                    && conv.is_idle()
+                                                    && players::is_primary(conn_index, PRIMARY_BAP_CONNECTION.load(Ordering::SeqCst))
+                                                    && player_store::push_waiting()
+                                                {
+                                                    if let Some((key, nonces)) = chan.as_mut() {
+                                                        deliver_pushes(&mut sock, key, nonces, &mut conv, &mut server_seq, &mut family4_version).await;
+                                                    }
+                                                }
                                                 if fifo && !conv.is_idle() {
                                                     if let Some((key, nonces)) = chan.as_mut() {
                                                         let out = drain_replies(&mut sock, key, nonces, &mut conv).await;
@@ -4362,9 +4523,12 @@ async fn main() -> Result<()> {
                                                                               b.len(),
                                                                               b.iter().map(|x| format!("{x:02x}")).collect::<String>());
                                                                         Some(b)
-                                                                    } else if (402..=405).contains(&id) {
+                                                                    } else if (402..=406).contains(&id) {
                                                                         // 402 inventory_perform_item_action (a dismantle), 403 inventory_equip_item,
-                                                                        // 404 inventory_unequip_item, 405 inventory_transfer_item.
+                                                                        // 404 inventory_unequip_item, 405 inventory_transfer_item, 406 the item lock
+                                                                        // (request 0x80801A03, same shape as 402; response 0x80801A40 = the
+                                                                        // 0x80801796 result). 406 used to fall to the padded default; the client
+                                                                        // dropped BAP at once (error.lost_bap_connection, 14 Nov 11:19:53).
                                                                         // Responses 0x80801953 / 0x80801834 / 0x808018AB / 0x80801719
                                                                         // are each the 0x80801796 result composite alone; the client's
                                                                         // own encoder gives the zero object `18 00 00 00 00` for all
@@ -4378,16 +4542,43 @@ async fn main() -> Result<()> {
                                                                         let req = plain.get(8..).unwrap_or(&[]);
                                                                         warn!("      ⭐ ITEM {} ({}B request): {} -> accepted",
                                                                               match id { 402 => "ACTION (402)", 403 => "EQUIP (403)",
-                                                                                         404 => "UNEQUIP (404)", _ => "TRANSFER (405)" },
+                                                                                         404 => "UNEQUIP (404)", 405 => "TRANSFER (405)", _ => "LOCK (406)" },
                                                                               req.len(),
                                                                               req.iter().map(|x| format!("{x:02x}")).collect::<String>());
                                                                         if id == 403 {
                                                                             vendor::on_equip(req.to_vec());
                                                                         } else if id == 402 {
                                                                             vendor::on_item_action(req.to_vec());
+                                                                        } else if id == 406 {
+                                                                            // accepted; the lock itself is not kept yet
                                                                         } else if social_hooks::enabled() {
                                                                             // ⭐ Stream I: 404 unequip, 405 transfer.
                                                                             vendor::on_social(id, req.to_vec());
+                                                                        }
+                                                                        Some(d1_bap::investment_701_response_body())
+                                                                    } else if (801..=803).contains(&id) {
+                                                                        // 801/802/803: the talent-grid services (services.tsv: 801 0x8080171F and 802
+                                                                        // 0x8080174D are {u64 item, i8 node}; 803 0x8080184A is {u64, 0x80801708, i8:3}). Each
+                                                                        // response is the 0x80801796 result composite alone, the same five bytes as 403.
+                                                                        // 801/802 apply the node to the item and the peer view
+                                                                        // (player_store::apply_talent_node); 803 is logged only.
+                                                                        let req = plain.get(8..).unwrap_or(&[]).to_vec();
+                                                                        warn!("      ⭐ TALENT ({id}) ({}B request): {}", req.len(),
+                                                                              req.iter().map(|x| format!("{x:02x}")).collect::<String>());
+                                                                        if id != 803 {
+                                                                            std::thread::spawn(move || {
+                                                                                let oracle = vendor::oracle_path();
+                                                                                let tag = if id == 801 { "0x8080171F" } else { "0x8080174D" };
+                                                                                let applied = vendor::decode_object(&oracle, tag, &req, "talent").and_then(|o| {
+                                                                                    anyhow::ensure!(o.len() >= 9, "short talent request");
+                                                                                    let instance = u64::from_le_bytes(o[0..8].try_into().unwrap());
+                                                                                    player_store::apply_talent_node(instance, o[8])
+                                                                                });
+                                                                                match applied {
+                                                                                    Ok(what) => warn!("      ⭐⭐ TALENT NODE APPLIED ({id}): {what}"),
+                                                                                    Err(e) => warn!("      ⛔ talent node ({id}) not applied: {e:#}"),
+                                                                                }
+                                                                            });
                                                                         }
                                                                         Some(d1_bap::investment_701_response_body())
                                                                     } else if id == 905 {
@@ -4619,6 +4810,14 @@ async fn main() -> Result<()> {
                                                                                 }
                                                                                 Some(d1_bap::investment_message_response_with_body(
                                                                                     i.sequence, id, st, &per_id))
+                                                                            } else if result_only_service(id) {
+                                                                                // A service whose response is the 0x80801796 result
+                                                                                // alone (services.tsv): answered with it rather than the
+                                                                                // padded default, which the client cannot decode and
+                                                                                // drops BAP for (14 Nov: 406, the item lock).
+                                                                                warn!("      ⭐ investment {id}: no handler, answered with the result composite (services.tsv)");
+                                                                                Some(d1_bap::investment_message_response_with_body(
+                                                                                    i.sequence, id, st, &d1_bap::character_lifecycle::RESULT_OK_BODY))
                                                                             } else {
                                                                                 Some(d1_bap::investment_message_response_padded(
                                                                                     i.sequence, id, st, pad))
@@ -5132,6 +5331,7 @@ async fn main() -> Result<()> {
                                                                         continue;
                                                                     }
                                                                 };
+                                                                reset_loadout_version(class as u32);
                                                                 warn!("      ⭐ FAMILY {class} ANSWER seq {server_seq} root {root:#018x} \
                                                                        ({}B body) - answering the SUBSCRIPTION, not pushing",
                                                                       fbody.len());
@@ -5412,77 +5612,8 @@ async fn main() -> Result<()> {
                                                                 && (inner_type == Some(d1_bap::TYPE_ECHO_REQUEST) || investment_104)
                                                                 && family4_version.is_some()
                                                             {
-                                                                if let Some(path) = player_store::profile_push_file() { // stream O3: this player's own file
-                                                                    if let Ok(payload) = std::fs::read(&path) {
-                                                                        let _ = std::fs::rename(&path, path.with_extension("sent"));
-                                                                        vendor::note_profile_pushed(payload.clone());
-                                                                        let version = family4_version.unwrap_or(0).wrapping_add(1);
-                                                                        let acct = env_soid("D1_ACCOUNT_SOID", 0xD100_0000_0000_0001);
-                                                                        let prof_soid = env_soid("D1_PROFILE_SOID", 0xD100_0000_0000_0201);
-                                                                        // Optional item in the same delta: `<file>.item` (a client-encoded
-                                                                        // family-4/3 inventory element) and `<file>.soid` (its instance
-                                                                        // SOID, hex), e.g. a mission reward the new profile owns or equips.
-                                                                        let item = (|| {
-                                                                            let element = std::fs::read(path.with_extension("item")).ok()?;
-                                                                            let text = std::fs::read_to_string(path.with_extension("soid")).ok()?;
-                                                                            let soid = u64::from_str_radix(text.trim().trim_start_matches("0x"), 16).ok()?;
-                                                                            let _ = std::fs::rename(path.with_extension("item"), path.with_extension("item.sent"));
-                                                                            Some((soid, element))
-                                                                        })();
-                                                                        let b = match &item {
-                                                                            Some((soid, element)) => d1_bap::loot::item_grant_delta(
-                                                                                acct, version, *soid, element, Some((prof_soid, &payload))),
-                                                                            None => d1_bap::loot::profile_delta(acct, version, prof_soid, &payload),
-                                                                        };
-                                                                        match conv.push_with_sequence(d1_bap::TYPE_QUEUEZ_OBJECT, server_seq, &b) {
-                                                                            Ok(push) => {
-                                                                                let sn = nonces.peek(d1_bap::Direction::ServerToClient);
-                                                                                if let Ok(f) = d1_bap::seal_channel_frame(key, sn, &push) {
-                                                                                    nonces.advance(d1_bap::Direction::ServerToClient);
-                                                                                    if sock.write_all(&f).await.is_ok() {
-                                                                                        warn!("      ⭐⭐ PROFILE PUSH: {} ({}B{}) as family-4 delta version {version}, seq {server_seq}",
-                                                                                              path.display(), payload.len(),
-                                                                                              item.as_ref().map(|(s, e)| format!(" + item {s:#018x} {}B", e.len())).unwrap_or_default());
-                                                                                        family4_version = Some(version);
-                                                                                        server_seq += 1;
-                                                                                        player_store::note_profile_delivered(
-                                                                                            &payload, item.as_ref().map(|(s, e)| (*s, e.as_slice())));
-                                                                                    }
-                                                                                }
-                                                                            }
-                                                                            Err(e) => warn!("      [conv] ⛔ profile push REFUSED by the push accept-set: {e}"),
-                                                                        }
-                                                                    }
-                                                                }
-                                                                // `D1_ACCOUNT_PUSH_FILE=<path>`: the same for the ACCOUNT object
-                                                                // (a client-encoded 0x80801803 payload), e.g. changed currencies.
-                                                                if let Some(path) = player_store::account_push_file() { // stream O3: this player's own file
-                                                                    if let Ok(payload) = std::fs::read(&path) {
-                                                                        let _ = std::fs::rename(&path, path.with_extension("sent"));
-                                                                        let version = family4_version.unwrap_or(0).wrapping_add(1);
-                                                                        let acct = env_soid("D1_ACCOUNT_SOID", 0xD100_0000_0000_0001);
-                                                                        // D1_ACCOUNT_USER_DATA: the wire copy carries the kept user data; the store
-                                                                        // is told the payload as it was (so a later run with the knob off serves it clean).
-                                                                        let wire = account_user_data::serve(payload.clone());
-                                                                        let b = d1_bap::loot::account_delta(acct, version, &wire);
-                                                                        match conv.push_with_sequence(d1_bap::TYPE_QUEUEZ_OBJECT, server_seq, &b) {
-                                                                            Ok(push) => {
-                                                                                let sn = nonces.peek(d1_bap::Direction::ServerToClient);
-                                                                                if let Ok(f) = d1_bap::seal_channel_frame(key, sn, &push) {
-                                                                                    nonces.advance(d1_bap::Direction::ServerToClient);
-                                                                                    if sock.write_all(&f).await.is_ok() {
-                                                                                        warn!("      ⭐⭐ ACCOUNT PUSH: {} ({}B) as family-4 delta version {version}, seq {server_seq}",
-                                                                                              path.display(), payload.len());
-                                                                                        family4_version = Some(version);
-                                                                                        server_seq += 1;
-                                                                                        player_store::note_account_delivered(&payload);
-                                                                                    }
-                                                                                }
-                                                                            }
-                                                                            Err(e) => warn!("      [conv] ⛔ account push REFUSED by the push accept-set: {e}"),
-                                                                        }
-                                                                    }
-                                                                }
+                                                                deliver_pushes(&mut sock, key, nonces, &mut conv, &mut server_seq, &mut family4_version).await;
+                                                                echo_delivered = true;
                                                             }
 
                                                             let echo_gate = if want_push
@@ -6305,6 +6436,46 @@ fn loot_grant_for(nonce: u64) -> Option<(u64, Vec<u8>, Option<Vec<u8>>)> {
     })
 }
 
+/// The next delta version for a roster/character family (0, 2 or 3): the sign-on serves each as a
+/// version-0 baseline, and every delta after it (a loot grant's cards, an equip's loadout) must
+/// carry a version past the last one the client took.
+/// Investment services whose response is the `0x80801796` result composite alone (response size 8,
+/// one field), from the client's own service table (`fixtures/56578/rtti/services.tsv`).
+fn result_only_service(id: u16) -> bool {
+    static IDS: std::sync::OnceLock<std::collections::BTreeSet<u16>> = std::sync::OnceLock::new();
+    IDS.get_or_init(|| {
+        include_str!("../../../../fixtures/56578/rtti/services.tsv")
+            .lines()
+            .filter_map(|l| {
+                let f: Vec<&str> = l.split('\t').collect();
+                (f.len() >= 8 && f[6] == "8" && f[7] == "f0@0x0:0x80801796").then(|| f[0].parse().ok()).flatten()
+            })
+            .collect()
+    })
+    .contains(&id)
+}
+
+static LOADOUT_VERSIONS: [std::sync::atomic::AtomicU32; 4] = [
+    std::sync::atomic::AtomicU32::new(0),
+    std::sync::atomic::AtomicU32::new(0),
+    std::sync::atomic::AtomicU32::new(0),
+    std::sync::atomic::AtomicU32::new(0),
+];
+
+fn next_loadout_version(family: u32) -> u32 {
+    LOADOUT_VERSIONS.get(family as usize).map_or(1, |v| v.fetch_add(1, Ordering::SeqCst) + 1)
+}
+
+/// A family's baseline (or subscription answer) was sent again: the client's version for it starts
+/// over, so the next delta must be version 1 again. Without this, a re-subscription mid-session (14
+/// Nov, 11:20-11:23) left the counter at 9 and the next loadout delta (version 10) was refused with
+/// `error.investment_server_object_queuez_version_out_of_order`, which removed the player from the game.
+fn reset_loadout_version(family: u32) {
+    if let Some(v) = LOADOUT_VERSIONS.get(family as usize) {
+        v.store(0, Ordering::SeqCst);
+    }
+}
+
 /// `D1_LOOT_GRANT_ROSTER=<dir>`: the roster fixtures after a loot grant (`d1-oracle character
 /// build-peer` output, `f<family>t<type>-<key>.bin`). Each family's type-1 card is pushed as a
 /// version-1 delta on top of the version-0 roster baseline, so the client sees the new equipment.
@@ -6321,6 +6492,7 @@ fn roster_grant_deltas(root_soid: u64) -> Vec<(u32, Vec<u8>)> {
     };
     files.sort();
     let mut out = Vec::new();
+    let mut character_delta = None;
     for f in files {
         let name = f.file_name().and_then(|s| s.to_str()).unwrap_or_default().to_string();
         let parsed = name
@@ -6338,14 +6510,33 @@ fn roster_grant_deltas(root_soid: u64) -> Vec<(u32, Vec<u8>)> {
         let Some(&(_, instance)) = ROSTER_INSTANCE_TYPES.iter().find(|&&(k, _)| k == (fam, ty)) else {
             continue;
         };
-        let Ok(payload) = std::fs::read(&f) else { continue };
-        let mut b = d1_bap::queuez_family_header_versioned(fam, root_soid, 1, 1, d1_bap::QUEUEZ_FLAG_DELTA);
+        let Ok(mut payload) = std::fs::read(&f) else { continue };
+        // With the store on, the pickup's equipment goes onto this character's own peer view (its
+        // face kept) and its character object, which follows as a family-3 delta: the character's
+        // list is what re-equips the live player.
+        if fam == 0 && player_store::enabled() {
+            match player_store::grant_equipment(&payload) {
+                Ok((peer, character)) => {
+                    payload = peer;
+                    let chr = effective_character_soid(env_soid("D1_CHARACTER_SOID", 0xD100_0000_0000_0101));
+                    let mut c = d1_bap::queuez_family_header_versioned(3, root_soid, 1, next_loadout_version(3), d1_bap::QUEUEZ_FLAG_DELTA);
+                    c.extend_from_slice(&d1_bap::CHARACTER_INSTANCE_TYPE.to_be_bytes());
+                    c.extend_from_slice(&chr.to_be_bytes());
+                    c.extend_from_slice(&(character.len() as u32).to_be_bytes());
+                    c.extend_from_slice(&character);
+                    character_delta = Some(c);
+                }
+                Err(e) => warn!("      ⛔ the pickup's equipment on the stored character: {e:#} (the grant file's peer view goes out)"),
+            }
+        }
+        let mut b = d1_bap::queuez_family_header_versioned(fam, root_soid, 1, next_loadout_version(fam), d1_bap::QUEUEZ_FLAG_DELTA);
         b.extend_from_slice(&instance.to_be_bytes());
         b.extend_from_slice(&key.to_be_bytes());
         b.extend_from_slice(&(payload.len() as u32).to_be_bytes());
         b.extend_from_slice(&payload);
         out.push((fam, b));
     }
+    out.extend(character_delta.map(|c| (3, c)));
     out
 }
 
