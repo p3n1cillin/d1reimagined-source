@@ -2885,7 +2885,8 @@ impl ActivityInstance {
 
     /// Drop the public sessions whose carrying host has ended (its connection closed): the
     /// client's public instance for it is gone, so advertising it sends a returning client to a
-    /// dead session and the matchmaking threshold never releases (strike_pandora: 152 → … → 152).
+    /// dead session and the matchmaking threshold never releases
+    /// (a tester route that returned to region 152).
     /// The next publish then drops the advertisement. Returns true when something was dropped.
     fn forget_ended_public_sessions(&mut self) -> bool {
         let before = self.public_sessions.len();
@@ -3480,11 +3481,12 @@ mod tests {
         img[TARGET + 0x14..TARGET + 0x18].copy_from_slice(&0x4Eu32.to_le_bytes());
         img[TARGET + 0x18..TARGET + 0x58].fill(0xAB);
         img[TARGET + 0x98..TARGET + 0xA0].copy_from_slice(&host.to_le_bytes());
-        img[0x1F8] = 1;
+        img[0x1F8] = 1; // the client's token byte (+0x1F8, the TOKEN offset used elsewhere in this file)
         ClientMessage::ClientAuthoritativeDataUpdate { struct_image: img }
     }
 
-    /// strike_pandora, route 152 → 72 → … → 152: a public session whose host's connection has
+    /// A route that leaves region 152 and returns (one tester run; a test
+    /// target, not a constant): a public session whose host's connection has
     /// closed is no longer advertised, so the ambassador's matchmaking threshold releases on the
     /// return as it did on the first visit; a session whose host is still live stays advertised.
     /// (One test: it owns the process environment; host ids are unique to it, the live set being
@@ -3498,6 +3500,7 @@ mod tests {
         let sec = Duration::from_secs;
         let new_host = |id: u64| ActivityInstance::new(id, "d1ah-public-host", Instant::now());
 
+        // Synthetic host ids, unique to this test.
         for (host_id, host_ends) in [(0xD1A0_0000_0152_0001u64, true), (0xD1A0_0000_0152_0002u64, false)] {
             let (mut i, t0) = instance();
             i.on_client_message(&join_request([1, 2, 3, 4]), t0);
@@ -3556,7 +3559,7 @@ mod tests {
     #[test]
     fn the_live_host_set_ends_an_id_with_its_last_instance() {
         let now = Instant::now();
-        let id = 0xD1A0_0000_0153_0001u64;
+        let id = 0xD1A0_0000_0153_0001u64; // synthetic id
         let a = ActivityInstance::new(id, "d1ah-a", now);
         let b = ActivityInstance::new(id, "d1ah-b", now);
         drop(a);
@@ -3579,7 +3582,7 @@ mod tests {
     /// the newest stays. (A local set: the process-wide one is shared with other tests.)
     #[test]
     fn the_ended_host_list_is_bounded() {
-        let base = 0xD1A0_0000_0154_0000u64;
+        let base = 0xD1A0_0000_0154_0000u64; // synthetic ids
         let mut h = LiveHosts { live: Vec::new(), ended: std::collections::VecDeque::new() };
         for n in 0..=ENDED_HOSTS_CAP as u64 {
             h.mark_ended(base + n);
