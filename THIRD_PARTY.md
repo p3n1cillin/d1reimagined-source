@@ -87,6 +87,29 @@ experiments and emulator patches) is not part of this repository.
   builder is given it and refuses any other file. `bin/pwsh/LICENSE.txt` and `bin/pwsh/ThirdPartyNotices.txt` from
   that zip ship beside it, and `RELEASE.txt` names the version, licence and source.
 
+### Bundled in the tester release (`bin/python/`)
+
+- [Python](https://www.python.org/) 3.14.11 (Python Software Foundation License): the official Windows embeddable
+  package `python-3.14.11-embed-amd64.zip` from python.org, unmodified, so testers need not install Python. It runs
+  only `tools/item_manager` (the launcher's "Items (This PC)" button); the tool uses the standard library alone.
+  python.org publishes sigstore files for the package, not a SHA-256: the pinned SHA-256 in
+  `tools/release/New-TesterRelease.ps1` (`52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964`) is of the
+  file downloaded from `https://www.python.org/ftp/python/3.14.11/`, and its `python.exe` carries a valid Python
+  Software Foundation Authenticode signature. The zip is not in this repository: the release builder is given it and
+  refuses any other file. `bin/python/LICENSE.txt` from that zip ships beside it, and `RELEASE.txt` names the version,
+  licence and source.
+
+### Downloaded by the item manager at runtime (never shipped)
+
+- [Destiny Item Manager](https://github.com/DestinyItemManager/DIM) (MIT), its archive of Bungie's final Destiny 1
+  manifest (`src/data/d1/manifests/d1-manifest-base.json.gz` and `d1-manifest-strings-en.json.gz`, from a pinned DIM
+  commit): on first start `tools/item_manager/manifest_fetch.py` downloads these two files, checks their pinned
+  SHA-256, and keeps them in the tester's own data folder (`%LOCALAPPDATA%/d1reimagined/item-manager/manifest`) so the
+  page can show item names, descriptions and icon filenames. The data is Bungie's, DIM's code is MIT: neither is
+  copied into this repository or a release; they are fetched on the tester's PC only.
+- Item icons come from Bungie's public site (`www.bungie.net/common/destiny_content/icons/`), one at a time when the
+  page first shows an item, and are cached in the same data folder. Never shipped.
+
 ### What the launcher's window is drawn with (`tools/launcher/third_party/`)
 
 Vendored, unmodified, with their licences beside them; they are compiled or embedded into `Destiny.exe`.

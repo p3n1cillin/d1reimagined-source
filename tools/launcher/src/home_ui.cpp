@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "items_launch.h"  // ITEMS-BUTTON
 #include "ui_controls.h"
 #include "ui_draw.h"
 
@@ -287,6 +288,16 @@ HomeAct drawHome(HomeState& st, const HomeModel& m, ImVec2 size, float dt, bool&
         bx += w + bgap;
         const float sw = std::max(S(190), buttonWidth("Send report…", bh));
         if (button("Send report", ImVec2(bx, y), ImVec2(sw, bh), "Send report…", ButtonKind::Outline, true).pressed) act.kind = HomeKind::SendReport;
+        // ITEMS-BUTTON (items_launch.h): the item manager for This PC. Greyed out on our servers, where the store is on the VPS.
+        bx += sw + bgap;
+        const d1l::ItemsButton items = d1items::button(m.hosted);
+        const float iw = std::max(S(190), buttonWidth("Items (This PC)", bh));
+        if (bx + iw > size.x - side) {  // a narrow window: the button goes on a second row
+            bx = side;
+            y += bh + bgap;
+        }
+        if (button("Items", ImVec2(bx, y), ImVec2(iw, bh), "Items (This PC)", ButtonKind::Outline, items.enabled).pressed) d1items::open();
+        if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", items.tip);
     }
 
     // --- what Enter does
