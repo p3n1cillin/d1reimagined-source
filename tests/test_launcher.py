@@ -96,10 +96,10 @@ class LauncherFiles(unittest.TestCase):
         self.assertIn(r"\\bin\\pwsh", header)
 
     def test_the_knobs_the_script_defaults_to_exist_in_the_profiles(self):
-        # The orbit profile is lab-base.env plus optional PC-client knobs, each with a comment line above it.
+        # The orbit profile is full-game.env (which includes lab-base.env) plus optional PC-client knobs, each with a comment line above it.
         text = (LAUNCHER / "session-base.env").read_text(encoding="utf-8").splitlines()
-        self.assertTrue(any(line.startswith("@include ../../ps4/profiles/lab-base.env") for line in text))
-        self.assertTrue((ROOT / "ps4" / "profiles" / "lab-base.env").is_file())
+        self.assertTrue(any(line.startswith("@include ../../ps4/profiles/full-game.env") for line in text))
+        self.assertTrue((ROOT / "ps4" / "profiles" / "full-game.env").is_file())
         for i, line in enumerate(text):
             if re.match(r"^\??D1_[A-Z0-9_]+=", line):
                 self.assertTrue(line.startswith("?"), f"{line}: a launcher knob must be optional (?)")
