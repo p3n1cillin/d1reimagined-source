@@ -23,10 +23,10 @@ int main() {
     using namespace d1l;
 
     // Where the release keeps its Python and the item manager.
-    EXPECT(bundledPythonExe(L"C:\D1") == L"C:\D1\bin\python\pythonw.exe");
-    EXPECT(bundledPythonExe(L"C:\D1\\") == L"C:\D1\bin\python\pythonw.exe");
+    EXPECT(bundledPythonExe(L"rel") == L"rel\\bin\\python\\pythonw.exe");
+    EXPECT(bundledPythonExe(L"rel\\") == L"rel\\bin\\python\\pythonw.exe");
     EXPECT(bundledPythonExe(L"").empty());
-    EXPECT(itemManagerScript(L"C:\D1 x/") == L"C:\D1 x\tools\item_manager\item_manager.py");
+    EXPECT(itemManagerScript(L"rel dir x/") == L"rel dir x\\tools\\item_manager\\item_manager.py");
     EXPECT(itemManagerScript(L"").empty());
 
     // The port: the default unless the variable holds a valid one.
@@ -40,7 +40,7 @@ int main() {
     EXPECT(itemManagerUrl(L"8777") == L"http://127.0.0.1:8777");
 
     // Both paths are quoted, so a folder with spaces survives.
-    EXPECT(itemManagerCommandLine(L"C:\a b\pythonw.exe", L"C:\a b\im.py") == L"\"C:\a b\pythonw.exe\" \"C:\a b\im.py\"");
+    EXPECT(itemManagerCommandLine(L"a b\\pythonw.exe", L"a b\\im.py") == L"\"a b\\pythonw.exe\" \"a b\\im.py\"");
 
     // The button: off on our servers (the store is on the VPS), off without Python or script, otherwise on.
     EXPECT(itemsButton(false, true, true).enabled);
