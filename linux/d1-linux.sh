@@ -37,9 +37,12 @@
 #                  D1_LAUNCHER_RELAY_URL for one run. The address
 #                  is never printed, logged or put in a file by this script; only d1-relay's own command line carries it.
 #
-# Containment: nothing here talks to any public service. With the emulator's contained network the guest sees 10.77.0.2, the
-# host side is 127.77.0.2, only the names in tools/ps4_setup/d1-hosts.txt resolve and every other destination is refused inside
-# the emulator. Without it, the lab address and hosts redirects of net-up do the same job at the system's level.
+# Containment: nothing here talks to any service except our servers in hosted mode (through d1-relay). With the emulator's
+# contained network the guest sees 10.77.0.2, the host side is 127.77.0.2, only the names in tools/ps4_setup/d1-hosts.txt resolve
+# and every other destination is refused inside the emulator. Without it, the lab address and hosts redirects of net-up do the
+# same job at the system's level.
+set +x   # the relay address must never reach a trace: no xtrace, inherited or asked for
+unset SHELLOPTS BASHOPTS BASH_XTRACEFD _d1_relay_url _d1_relay_args 2>/dev/null || true
 set -euo pipefail
 
 LAB_IP=10.77.0.2            # the guest's own address (what the game sees)
@@ -52,6 +55,11 @@ CONF="$CONF_DIR/linux.env"
 [[ -f "$CONF" ]] && set -a && . "$CONF" && set +a
 D1_DATA="${D1_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/D1Reimagined}"
 D1_UPDATE="${D1_UPDATE:-${D1_GAME:-}-UPDATE}"
+# Absolute, symlink-free paths: the emulator is started after a cd, so a relative one would point somewhere else.
+for _v in D1_GAME D1_UPDATE D1_SRC D1_EMU D1_SERVER_BIN D1_DATA; do
+    [[ -n "${!_v:-}" && "${!_v}" != "-UPDATE" ]] && printf -v "$_v" '%s' "$(realpath -m -- "${!_v}")"
+done
+unset _v
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MACOS="$HERE/../macos"      # the Python helpers and mission1.env are shared with the macOS runner, by path
 ELF="$D1_DATA/eboot-56578.elf"
@@ -61,6 +69,7 @@ PORT_START_PREV="$D1_DATA/port-start.prev"
 PORT_START_FILE=/proc/sys/net/ipv4/ip_unprivileged_port_start
 out=""
 pids=()
+# sha256 of the manifest the CUSA00219 (US) 01.33 packages give; another region's packages differ (same pin as macos/d1-mac.sh).
 MANIFEST_PIN=50f2b13866773d7143f65218c3205179147406ac3d32d50c536028d9de515bb0
 
 # Where the emulator keeps user/ (config.json, users.json, log/): the portable "user" folder in its working directory
@@ -140,12 +149,19 @@ cmd_prepare() {
 hosts_names() { awk '/^[[:space:]]*127\.0\.0\.1[[:space:]]/ {print $2}' "$D1_SRC/tools/ps4_setup/d1-hosts.txt" | awk '!seen[$0]++'; }
 
 write_hosts() { # $1 = target address, or empty to remove the block
-    local tmp; tmp="$(mktemp)"
+    local tmp
+    # A start marker with no end marker (hand-edited): removing "up to the end" would cut the rest of the file. Refuse.
+    if grep -qxF "$BEGIN" /etc/hosts && ! grep -qxF "$END" /etc/hosts; then
+        die "/etc/hosts has the '$BEGIN' line but no '$END' line; not changed. Fix it by hand (backups: /etc/hosts.d1-backup-*)"
+    fi
+    tmp="$(mktemp)"
     awk -v b="$BEGIN" -v e="$END" '$0==b{s=1;next} $0==e{s=0;next} !s' /etc/hosts > "$tmp"
     if [[ -n "$1" ]]; then
         { echo "$BEGIN"; hosts_names | while read -r n; do printf '%-11s %s\n' "$1" "$n"; done; echo "$END"; } >> "$tmp"
     fi
     sudo cp /etc/hosts "/etc/hosts.d1-backup-$(date +%Y%m%d-%H%M%S)"
+    # keep the three newest backups
+    ls -1t /etc/hosts.d1-backup-* 2>/dev/null | tail -n +4 | while read -r old; do sudo rm -f -- "$old"; done
     sudo cp "$tmp" /etc/hosts; rm -f "$tmp"   # cp keeps the file's own owner, mode and SELinux label
     if has_cmd resolvectl; then sudo resolvectl flush-caches 2>/dev/null || true; fi
 }
@@ -203,6 +219,7 @@ if users_p.exists():
     u = json.loads(users_p.read_text())
     for e in u.get("Users", {}).get("user", []):
         if e.get("user_id") == 1000:
+            # "d1-local" is a fixed local-only placeholder for the loopback shadNet, not a secret
             e.update(shadnet_enabled=True, shadnet_npid=npid, shadnet_password="d1-local")
     users_p.write_text(json.dumps(u, indent=4) + "\n")
     print("ok: users.json user 1000 signs in to the local shadNet")
@@ -218,13 +235,46 @@ PY
 
 # Stop what this script started, by exact PID only.
 cleanup() {
-    trap - EXIT INT TERM
+    trap - EXIT INT TERM HUP
     local p
+    [[ "$(head -n 1 "$PIDFILE" 2>/dev/null)" != "$$" ]] || rm -f "$PIDFILE"   # only this run's own file
     say "stopping: ${pids[*]:-}"
     for p in "${pids[@]:-}"; do [[ -n "$p" ]] && kill "$p" 2>/dev/null || true; done
     sleep 1
     for p in "${pids[@]:-}"; do [[ -n "$p" ]] && kill -9 "$p" 2>/dev/null || true; done
     [[ -z "$out" ]] || say "run folder: $out"
+}
+# A signal ends the script (the EXIT trap then runs cleanup once); without the exit, a Ctrl-C would stop the cleanup's
+# victims and then carry on with the start.
+install_traps() {
+    trap cleanup EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap 'exit 129' HUP
+}
+
+# The pid file of this run: line 1 is this script's pid, then the pids it started. It lets a later run tell a leftover
+# (the script is gone) from a live run, and stop only those pids.
+PIDFILE="$D1_DATA/servers.pid"
+write_pidfile() { mkdir -p "$D1_DATA"; { echo "$$"; printf '%s\n' "${pids[@]:-}"; } > "$PIDFILE"; }
+# True when $1 is alive and its command line mentions $2 (a recycled pid is not ours).
+pid_is() { [[ -r "/proc/$1/cmdline" ]] && [[ "$(tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null)" == *"$2"* ]]; }
+stop_leftovers() { # $1 = the servers' folder
+    [[ -s "$PIDFILE" ]] || return 0
+    local owner p list=()
+    owner="$(head -n 1 "$PIDFILE")"
+    if [[ "$owner" =~ ^[0-9]+$ ]] && pid_is "$owner" "d1-linux.sh"; then
+        die "another d1-linux.sh run is going (pid $owner): close its game window or press Ctrl-C there first"
+    fi
+    while IFS= read -r p; do
+        [[ "$p" =~ ^[0-9]+$ && "$p" != "$owner" ]] && pid_is "$p" "$1/" && list+=("$p")
+    done < <(tail -n +2 "$PIDFILE")
+    if (( ${#list[@]} )); then
+        say "stopping leftovers of an earlier run (pids ${list[*]})"
+        kill "${list[@]}" 2>/dev/null || true
+        sleep 2
+    fi
+    rm -f "$PIDFILE"
 }
 
 # Starts the emulator (background; its pid is $EMU_PID) with the profile's knobs. $1 = run folder, $2 = a file of KEY=VALUE lines.
@@ -255,10 +305,12 @@ start_emulator() {
 
 # The emulator must say it has the contained network, or it is stopped (its own refusals would otherwise go unseen).
 confirm_contained() { # $1 = run folder; waits up to 120 s
-    local run="$1" t=0 want="D1 contained network: $LAB_IP -> $CONTAINED_HOST" log="$EMU_USER/log/shad_log.txt"
+    # The host address must end there: 127.77.0.2 is not 127.77.0.20.
+    local run="$1" t=0 log="$EMU_USER/log/shad_log.txt"
+    local want="D1 contained network: ${LAB_IP//./\\.} -> ${CONTAINED_HOST//./\\.}([^0-9]|\$)"
     while (( t < 120 )); do
-        if grep -qF "$want" "$run/emulator.log" 2>/dev/null ||
-           { [[ "$log" -nt "$run/emu-started" ]] && grep -qF "$want" "$log" 2>/dev/null; }; then
+        if grep -qE "$want" "$run/emulator.log" 2>/dev/null ||
+           { [[ "$log" -nt "$run/emu-started" ]] && grep -qE "$want" "$log" 2>/dev/null; }; then
             say "ok: the emulator confirms its contained network ($LAB_IP -> $CONTAINED_HOST)"; return 0
         fi
         kill -0 "$EMU_PID" 2>/dev/null || die "the emulator exited before it confirmed its contained network; see $run/emulator.log"
@@ -307,18 +359,13 @@ cmd_run() {
     choose_net local || exit 1
     [[ "$NET" != contained ]] || say "NOTE: This PC on the emulator's contained network is untested (D1_LINUX_NET=contained); the lab network is the tried route."
     check_net
-    # Leftovers of an earlier run that ended without its cleanup (terminal closed): only this project's own servers,
-    # matched by their exact program paths.
-    if pgrep -f "$bin/(d1-responder|shadnet-server|d1-activity-host)" >/dev/null; then
-        say "stopping leftovers of an earlier run: servers"
-        pkill -f "$bin/(d1-responder|shadnet-server|d1-activity-host)" 2>/dev/null || true
-        sleep 2
-    fi
+    # Leftovers of an earlier run that ended without its cleanup (terminal closed): only the pids that run wrote down.
+    stop_leftovers "$bin"
     local busy="" a p
     for a in "$HOST_IP" 127.0.0.1; do for p in "$(p80)" "$(p443)" 8080 8788 3075 4110 31313 31315 32556; do
         port_up "$a" "$p" && busy="$busy $a:$p"
     done; done
-    [[ -z "$busy" ]] || die "server ports already in use:$busy (an earlier run still going? pkill -f d1-responder; pkill -f shadnet-server)"
+    [[ -z "$busy" ]] || die "server ports already in use:$busy (another program holds them; nothing was stopped: close it, or the other run, and start again)"
 
     out="$D1_DATA/runs/$(date -u +%Y%m%d-%H%M%S)"; mkdir -p "$out/uploads" "$out/character-transcripts"
     # A short-lived lab certificate for the sign-on names (the client does not pin it).
@@ -368,7 +415,7 @@ EOF
     done < "$out/profile/server.env"
     env | grep -E '^D1_' | sort > "$out/server-environment.txt"
 
-    trap cleanup EXIT INT TERM
+    install_traps
 
     # Every server listens on the host side of the network: HOST_IP (the lab address, or the contained 127.77.0.2),
     # with the game's ports 80 and 443 at p80/p443 (moved up by the offset in the contained network: no root).
@@ -381,6 +428,7 @@ EOF
         --cert "$out/tls.crt" --key "$out/tls.key" </dev/null >"$out/responder-loopback.log" 2>"$out/responder-loopback.err.log" ) & pids+=($!)
     local ah_args=(serve --bind "$HOST_IP:4110"); [[ -n "$ACTIVITY" ]] && ah_args+=(--activity "$ACTIVITY")
     "$bin/d1-activity-host" "${ah_args[@]}" </dev/null >"$out/activity-host.log" 2>"$out/activity-host.err.log" & pids+=($!)
+    write_pidfile
     say "waiting for the servers and the activity host (up to 30 minutes: a mission schedule is encoded first; a progress line every 10 s)..."
     local ok=0 t=0 seen="" x
     while (( t < 1800 )); do
@@ -424,6 +472,7 @@ read_relay_url() {
 }
 
 cmd_hosted() { # $1 = orbit | mission1, $2 = an activity index (mission1 only)
+    set +x
     need D1_GAME; need D1_SRC; need D1_EMU
     local session="${1:-orbit}" activity="${2:-}" bin; bin="$(bin_dir)"
     # tower: on our servers the Tower is Mission 1's own start; the hosted set plays it and goes on to the Tower. Start-D1Session.ps1
@@ -445,8 +494,8 @@ cmd_hosted() { # $1 = orbit | mission1, $2 = an activity index (mission1 only)
     [[ -n "${key1//[[:space:]]/}" ]] || die "the tester key file is empty: $keyfile"
     unset key1
     [[ "$(stat -c %a "$keyfile" 2>/dev/null)" =~ ^[0-7]00$ ]] || say "NOTE: $keyfile can be read by other users: chmod 600 it"
-    local url; url="$(read_relay_url)"
-    [[ -n "$url" ]] || die "no relay address: add D1_RELAY_URL=... to $CONF_DIR/launcher.env, or set D1_LAUNCHER_RELAY_URL for one run"
+    local _d1_relay_url; _d1_relay_url="$(read_relay_url)"
+    [[ -n "$_d1_relay_url" ]] || die "no relay address: add D1_RELAY_URL=... to $CONF_DIR/launcher.env, or set D1_LAUNCHER_RELAY_URL for one run"
     # Nothing else may carry the address, the key or an ambient D1_SERVERS/D1_RELAY_* setting on to the emulator.
     unset D1_LAUNCHER_RELAY_URL D1_RELAY_URL D1_RELAY_KEY D1_SERVERS
     local v; for v in $(compgen -e | grep '^D1_RELAY_' || true); do unset "$v"; done
@@ -474,15 +523,15 @@ cmd_hosted() { # $1 = orbit | mission1, $2 = an activity index (mission1 only)
     python3 -I "$MACOS/d1-profile.py" "$D1_SRC/tools/launcher/session-base.env" "$out/profile" REPO="$D1_SRC" \
         FIXTURES="$D1_SRC/ps4/fixtures/56578" PROFILES="$D1_SRC/ps4/profiles" RUN="$out" BIN="$bin" STAGING="$D1_DATA/staging" \
         ROOT="$D1_DATA" TOOLS="$D1_DATA/tools" WORKSPACE="$D1_DATA" || die "the profile could not be read"
-    trap cleanup EXIT INT TERM
+    install_traps
 
-    local relay_args=(client --url "$url" --key-file "$keyfile" --install-id "$id" --release "$release" --session "$session")
-    if [[ "$NET" == contained ]]; then relay_args+=(--lab-addr "$CONTAINED_HOST" --loop-ports 31313,31315); fi
-    if (( OFFSET > 0 )); then relay_args+=(--low-port-offset "$OFFSET"); fi
-    [[ -z "$activity" ]] || relay_args+=(--activity "$activity")
+    local _d1_relay_args=(client --url "$_d1_relay_url" --key-file "$keyfile" --install-id "$id" --release "$release" --session "$session")
+    if [[ "$NET" == contained ]]; then _d1_relay_args+=(--lab-addr "$CONTAINED_HOST" --loop-ports 31313,31315); fi
+    if (( OFFSET > 0 )); then _d1_relay_args+=(--low-port-offset "$OFFSET"); fi
+    [[ -z "$activity" ]] || _d1_relay_args+=(--activity "$activity")
     # The address is on d1-relay's own command line and nowhere else.
-    "$bin/d1-relay" "${relay_args[@]}" </dev/null >"$out/relay.log" 2>"$out/relay.err.log" & local relay=$!; pids+=("$relay")
-    unset url relay_args
+    "$bin/d1-relay" "${_d1_relay_args[@]}" </dev/null >"$out/relay.log" 2>"$out/relay.err.log" & local relay=$!; pids+=("$relay")
+    unset _d1_relay_url _d1_relay_args
     say "connecting to our servers (the first start of a session can take a few minutes)..."
     local t=0 line="" bad=""
     while (( t < 300 )); do
@@ -495,7 +544,7 @@ cmd_hosted() { # $1 = orbit | mission1, $2 = an activity index (mission1 only)
         if [[ -n "$bad" ]]; then
             case "$bad" in
                 *"refused: server full"*) say "Hosted servers: $bad"; say "All places are taken: wait a while and start again."; exit 75 ;;
-                *"refused: unknown key"*) die "Hosted servers: $bad (check your tester key with /tester-key in our Discord)" ;;
+                *"refused: unknown key"*) say "Hosted servers: $bad"; say "Check your tester key with /tester-key in our Discord."; exit 76 ;;   # as Start-D1ContainedBoot.ps1:108
                 *"cannot bind"*) die "Hosted servers: $bad (a port below 1024 needs: d1-linux.sh net-up ports; or a build with the contained network)" ;;
                 *) die "Hosted servers: $bad (the relay's own lines are in $out/relay.log and relay.err.log; they may name our servers, so do not post them as they are)" ;;
             esac
