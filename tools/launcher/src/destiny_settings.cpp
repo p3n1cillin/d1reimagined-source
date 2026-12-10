@@ -486,8 +486,8 @@ float serversPage(ImDrawList* dl, ImVec2 min, ImVec2) {
                                 : "Your first Play is A Guardian Rises, then the Tower. After that, Play goes to Orbit.");
         y += S(kRowH) + S(16);
     }
-    // The tester terms: accepting them turns on the play trace and the automatic reports (there is no separate switch); withdrawing turns them off and
-    // locks Play until they are accepted again. The caller confirms a withdraw (takeTermsWithdrawRequest).
+    // The tester terms: accepting them turns on the play trace and the automatic reports (there is no separate switch); withdrawing turns them off
+    // (Play is never locked). Read opens them, with Accept when they are not accepted. The caller confirms a withdraw (takeTermsWithdrawRequest).
     {
         const float tcy = y + h * 0.5f;
         drawTextMid(dl, fonts.inter600, ds::body - 1, x, tcy, colour::text, "Tester terms");
@@ -496,8 +496,8 @@ float serversPage(ImDrawList* dl, ImVec2 min, ImVec2) {
         if (button("##withdrawterms", ImVec2(fx + bw + S(12), by), ImVec2(bw, bh), "Withdraw", ButtonKind::Outline, termsAcceptedNow).pressed && !s.preview) {
             s.termsWithdrawRequest = true;
         }
-        const std::string note = termsAcceptedNow ? "Accepted (version " + termsVersionNow + "). Recording and reports are on."
-                                                  : std::string(d1l::kTermsLockedLine);
+        const std::string note = termsAcceptedNow ? "Accepted (version " + termsVersionNow + "). Play traces and automatic reports are on."
+                                                  : std::string(d1l::kTermsNotAcceptedLine);
         drawTextMid(dl, fonts.inter400, ds::caption, fx, tcy + S(36), colour::muted, note.c_str());
         y += S(kRowH) + S(16);
     }
@@ -601,7 +601,7 @@ void preview(int tab, int capturing, bool scrolledToEnd) {
         s.guardian = "SampleGuardian";
         s.started = "Started: fresh";
         s.firstDone = true;
-        setTermsStatus(true, "2026-12-10");  // a made-up accepted state
+        setTermsStatus(true, "2026-12-10b");  // a made-up accepted state
     }
     s.pcInfo = "Sample CPU, 8 cores\nSample graphics card\nDisplay: 1920 \xC3\x97 1080 at 60 Hz";
     s.capturing = capturing;

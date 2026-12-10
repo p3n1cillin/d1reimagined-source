@@ -672,6 +672,24 @@ bool isPlaytraceName(std::string_view entryName) {
     return base == "playtrace.txt";
 }
 
+// The time (ms) of the last "S <t> ..." or "E <t> ..." line of `text`; 0 when there is none. The marker carries it so the trace stays in time order.
+static long long lastPlaytraceTime(std::string_view text) {
+    while (!text.empty()) {
+        if (text.back() == '\n') text.remove_suffix(1);
+        const std::size_t nl = text.rfind('\n');
+        const std::string_view line = nl == std::string_view::npos ? text : text.substr(nl + 1);
+        if (line.size() > 2 && (line[0] == 'S' || line[0] == 'E') && line[1] == ' ') {
+            long long t = 0;
+            std::size_t i = 2, digits = 0;
+            for (; i < line.size() && line[i] >= '0' && line[i] <= '9' && digits < 18; ++i, ++digits) t = t * 10 + (line[i] - '0');
+            if (digits > 0 && (i == line.size() || line[i] == ' ')) return t;
+        }
+        if (nl == std::string_view::npos) break;
+        text = text.substr(0, nl);
+    }
+    return 0;
+}
+
 std::string joinPlaytraceEnds(std::string_view head, std::string_view tail, std::size_t totalBytes, bool tailStartsLine) {
     if (const std::size_t nl = head.rfind('\n'); nl != std::string_view::npos) head = head.substr(0, nl + 1);
     else head = std::string_view();
@@ -681,7 +699,7 @@ std::string joinPlaytraceEnds(std::string_view head, std::string_view tail, std:
     }
     const std::size_t kept = head.size() + tail.size();
     std::string out(head);
-    out += "E 0 note trimmed " + std::to_string(totalBytes > kept ? totalBytes - kept : 0) + " bytes\n";
+    out += "E " + std::to_string(lastPlaytraceTime(head)) + " note trimmed " + std::to_string(totalBytes > kept ? totalBytes - kept : 0) + " bytes\n";
     out += tail;
     return out;
 }

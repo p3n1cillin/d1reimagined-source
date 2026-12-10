@@ -231,7 +231,8 @@ constexpr std::size_t kTraceKeepTail = 8u * 1024u * 1024u;
 // True for the entry of a play trace (any folder, name "playtrace.txt").
 bool isPlaytraceName(std::string_view entryName);
 // `trace` with its middle left out, at line breaks: the first `head` and the last `tail` bytes, and between them the line
-// "E 0 note trimmed <n> bytes\n" (n = the bytes left out). Unchanged when it is no longer than head + tail.
+// "E <t> note trimmed <n> bytes\n" (n = the bytes left out; t = the time of the last S or E line of the kept start, 0 if none, so the trace
+// never goes back in time). Unchanged when it is no longer than head + tail.
 std::string cutPlaytrace(std::string_view trace, std::size_t head = kTraceKeepHead, std::size_t tail = kTraceKeepTail);
 // The same for a trace read in two pieces (its first bytes and its last bytes, `totalBytes` long in all): used when the file is too large to hold.
 // `tailStartsLine`: the tail piece begins at a line start (else its partial first line is dropped).

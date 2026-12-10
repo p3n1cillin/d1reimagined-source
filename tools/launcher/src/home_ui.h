@@ -18,7 +18,7 @@ namespace d1ui {
 
 // The first-run steps in their order: Setup (game data; the setup check and its next-step button), then Terms (the tester terms are not accepted: Play is
 // locked; destiny_main.cpp shows the terms screen, or after "Don't accept" this Home with the lock line), then the account name, then Play. None: every step is done.
-enum class FirstRun { None, Terms, Name };
+enum class FirstRun { None, Name };
 
 struct HomeModel {
     bool tester = false;            // tester release: the Setup tile and pill show
@@ -41,7 +41,7 @@ struct HomeState {
     bool focusVisible = false;
 };
 
-enum class HomeKind { None, Play, OpenSetup, OpenSettings, BugReport, SendReport, PickActivity, KnownIssues, ReadTerms };  // the Options button is OpenSettings; PickActivity opens the Missions & strikes list; KnownIssues opens the known-issues page; ReadTerms (Play locked) shows the terms again
+enum class HomeKind { None, Play, OpenSetup, OpenSettings, BugReport, SendReport, PickActivity, KnownIssues };  // the Options button is OpenSettings; PickActivity opens the Missions & strikes list; KnownIssues opens the known-issues page
 struct HomeAct {
     HomeKind kind = HomeKind::None;
     d1l::Session session = d1l::Session::Orbit;  // for Play

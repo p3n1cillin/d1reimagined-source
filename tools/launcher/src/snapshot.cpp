@@ -192,7 +192,7 @@ std::vector<Shot> screens() {
     home("home-setup-complete", 0, true, summaryFor(ok));
     home("home-setup-unchecked", 0, true, summaryFor({}, false));
     home("home-developer", 0, false, summaryFor({}, false));
-    // The tester terms: the screen shown before Play, the same read again from Settings, and Home locked after "Don't accept".
+    // The tester terms: the screen shown before Play, the same read again from Settings (accepted).
     list.push_back({"terms-gate", [](ImVec2 size) {
                         d1ui::TermsView view;
                         d1ui::drawTerms(g_terms, view, true, size);
@@ -205,13 +205,6 @@ std::vector<Shot> screens() {
     list.push_back({"terms-read", [](ImVec2 size) {
                         d1ui::TermsView view;
                         d1ui::drawTerms(g_terms, view, false, size);
-                    }});
-    list.push_back({"home-terms-locked", [](ImVec2 size) {
-                        d1ui::HomeState st;
-                        d1ui::HomeModel m = homeModel(true, summaryFor(allPassing()));
-                        m.firstRun = d1ui::FirstRun::Terms;
-                        bool animating = false;
-                        d1ui::drawHome(st, m, size, 0.016f, animating);
                     }});
 
     const auto setup = [&list](const std::string& name, d1l_wizard::Preview p) {

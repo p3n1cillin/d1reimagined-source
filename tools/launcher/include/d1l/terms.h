@@ -6,8 +6,9 @@
 // "## Heading" starts a section, "- text" is a bullet, any other line is a paragraph.
 //
 // Accepting turns on everything (play trace recording, and the automatic reports that carry the trace); there are no separate switches.
-// Not accepting, or withdrawing later in Settings, is the only opt-out, and then Play is locked. A changed "version" asks again.
-// Tester mode only: the lab is never gated and never forced to record.
+// Not accepting (Decline, or Withdraw later in Settings) is the opt-out: nothing is recorded and nothing is sent automatically, and the
+// game stays playable. Play is never locked by the terms. A changed "version" asks again.
+// Tester mode only: the lab is never asked and never forced to record.
 #pragma once
 
 #include <map>
@@ -34,27 +35,34 @@ struct Terms {
 constexpr size_t kTermsMaxFile = 64 * 1024;  // bytes read from the file; the rest is ignored
 
 // The terms of a file's text. A BOM is stripped and CR is ignored; blank lines and "#" lines are skipped. An empty result (no version or no
-// text) is not valid(): the launcher then keeps Play locked and says the file is missing.
+// text) is not valid(): the launcher then treats it as not accepted and says the file is missing.
 Terms parseTerms(std::string_view text);
 
-// --- the acceptance, stored in the launcher's state file (launcher-state.txt) next to last_session= -----------------------------
+// --- the decision, stored in the launcher's state file (launcher-state.txt) next to last_session= ---------------------------------
+// Two pairs of lines: terms_accepted_* and terms_declined_*. Writing one pair removes the other, so the latest decision for a version wins;
+// if a hand-edited file holds both for the current version, the later UTC wins and a tie counts as declined.
 constexpr const char* kTermsVersionKey = "terms_accepted_version";
 constexpr const char* kTermsUtcKey = "terms_accepted_utc";
-// `stateText` with the two acceptance lines set (any earlier ones replaced), other lines kept as they are.
+constexpr const char* kTermsDeclinedVersionKey = "terms_declined_version";
+constexpr const char* kTermsDeclinedUtcKey = "terms_declined_utc";
+enum class TermsDecision { None, Accepted, Declined };  // None: nothing stored for the current version (first launch, or the terms changed)
+// `stateText` with the accepted pair set (any earlier accept or decline lines replaced), other lines kept as they are.
 std::string withTermsAccepted(std::string_view stateText, std::string_view version, std::string_view utcIso);
-// `stateText` without the acceptance lines (Withdraw).
+// The same with the declined pair set (Decline, and Withdraw in Settings).
+std::string withTermsDeclined(std::string_view stateText, std::string_view version, std::string_view utcIso);
+// `stateText` without any decision lines.
 std::string withoutTermsAccepted(std::string_view stateText);
-// Only the acceptance lines of `stateText` (the state file is rewritten by "last session"; these are carried over).
+// Only the decision lines of `stateText` (the state file is rewritten by "last session"; these are carried over).
 std::string termsAcceptedLines(std::string_view stateText);
-// The stored version ("" when none).
+// The stored accepted version ("" when none).
 std::string storedTermsVersion(std::string_view stateText);
-// Accepted: the file is valid and the stored version equals its version exactly.
-bool termsAccepted(std::string_view stateText, const Terms& terms);
+// The decision for `terms`' version (None when the file is not valid or nothing is stored for exactly this version).
+TermsDecision termsDecision(std::string_view stateText, const Terms& terms);
+bool termsAccepted(std::string_view stateText, const Terms& terms);  // termsDecision == Accepted
+bool termsDeclined(std::string_view stateText, const Terms& terms);  // termsDecision == Declined
 
-// --- what the answer turns on or off -----------------------------------------------------------------------------------------
-// Play is locked in tester mode until the terms are accepted. The lab (not tester mode) is never locked.
-bool playLocked(bool tester, bool accepted);
-// The session sets D1_PLAYTRACE exactly when this is true (every session, on our servers and on This PC).
+// --- what the decision turns on or off ---------------------------------------------------------------------------------------
+// The session sets D1_PLAYTRACE exactly when this is true (every session, on our servers and on This PC). Undecided counts as not accepted.
 bool playTraceOn(bool tester, bool accepted);
 // Automatic reports (at session end and on a crash, with the play trace) are on exactly when the terms are accepted in tester mode.
 // The launcher.env knob D1_LAUNCHER_AUTO_REPORTS=0 (or the same environment variable) still forces them off for the lab.
@@ -64,9 +72,9 @@ bool autoReportsAllowed(bool tester, bool accepted, const std::map<std::string, 
 // switch) is removed from the knobs. True when something was removed (the caller then rewrites launcher.env). Other keys are untouched.
 bool clearAutoReportsOff(std::map<std::string, std::string>& knobs);
 
-// The line on the locked Home screen.
-constexpr const char* kTermsLockedLine = "You need to accept the tester terms to play.";
+// The line in Settings and on Home when the terms are not accepted.
+constexpr const char* kTermsNotAcceptedLine = "Not accepted: nothing is recorded or sent automatically. You can still play.";
 // The text of the confirm dialog of Withdraw.
-constexpr const char* kTermsWithdrawEffect = "Recording and reports stop, and Play is locked until you accept again";
+constexpr const char* kTermsWithdrawEffect = "Recording and automatic reports stop from your next Play. You can still play";
 
 }  // namespace d1l
