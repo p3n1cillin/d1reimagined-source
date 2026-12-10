@@ -68,6 +68,12 @@ int main() {
                     "\"os\":\"Windows 11\",\"cpu\":\"CPU\",\"gpu\":\"GPU\",\"ram_gb\":16,\"activity\":null,"
                     "\"occurred_at\":\"2026-12-07T10:20:30Z\",\"install_id\":\"00000000-0000-4000-8000-000000000000\","
                     "\"description\":\"x\",\"contact\":null,\"relay_session\":null}");
+        // the GPU is the emulator log's GPU_Model line (synthetic text here)
+        EXPECT(gpuFromEmulatorLog("[Render.Vulkan] <Info> (x:Main) vk_instance.cpp:1 f: GPU_Model: Test Card 9000 XT\r\nnext line\n") == "Test Card 9000 XT");
+        EXPECT(gpuFromEmulatorLog("a\nGPU_Model:   Spaced Card  \n") == "Spaced Card");
+        EXPECT(gpuFromEmulatorLog("GPU_Model: First\nGPU_Model: Second\n") == "First");
+        EXPECT(gpuFromEmulatorLog("GPU_Model: Last, no newline") == "Last, no newline");
+        EXPECT(gpuFromEmulatorLog("no such line\nGPU_Model:\n").empty() && gpuFromEmulatorLog("").empty());
         // it parses back, with the optional fields set
         m.activity = "orbit";
         m.contact = "me@example.invalid";
