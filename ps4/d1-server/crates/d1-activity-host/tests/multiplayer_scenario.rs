@@ -82,6 +82,7 @@ fn script_config() -> Arc<ScriptConfig> {
         start_delay: std::time::Duration::ZERO,
         arrival_cushion: std::time::Duration::ZERO,
         force_phase_teleport: false,
+        intro_exit_move: false,
         list_retry: None,
         world_loot: Vec::new(),
         device_rules: Vec::new(),

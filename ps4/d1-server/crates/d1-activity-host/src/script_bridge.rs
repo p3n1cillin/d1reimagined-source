@@ -757,6 +757,9 @@ pub struct ScriptedActivity {
     /// private slice set (from the generated world tables and their slice states).
     pub phase_slices: HashMap<u32, u32>,
     pub bubble_slices: HashMap<u32, u32>,
+    /// Slice set -> the one valid public set of its world with the same region hash
+    /// ([`GeneratedWorlds::public_twin`]): 161 -> 160 in A Stranger's Call.
+    pub public_twins: HashMap<u32, u32>,
     /// Served values for records the start's list does not name, from the lists the step
     /// schedule serves on entering a slice set (`D1_AH_SCRIPTS_SLICE_LISTS`): the base image a
     /// script change builds on, and the value a slice set's full list carries until the scripts
@@ -892,6 +895,7 @@ impl ScriptedActivity {
             read(f[3])?
         };
         let (mut slice_groups, mut phase_slices, mut bubble_slices) = (HashMap::new(), HashMap::new(), HashMap::new());
+        let mut public_twins = HashMap::new();
         let mut slice_rows = Arc::new(HashMap::new());
         if let Some(w) = worlds {
             slice_rows = cache
@@ -917,6 +921,9 @@ impl ScriptedActivity {
                 }
                 if let (Some(h), false) = (set.region_hash, set.public) {
                     bubble_slices.entry(h).or_insert(s);
+                }
+                if let Some(t) = w.public_twin(&world, s) {
+                    public_twins.insert(s, t);
                 }
             }
         }
@@ -950,6 +957,7 @@ impl ScriptedActivity {
             slice_rows,
             phase_slices,
             bubble_slices,
+            public_twins,
             values: HashMap::new(),
             mission_list: None,
         })
@@ -1152,6 +1160,14 @@ impl ScriptedActivity {
     }
 }
 
+/// `D1_AH_SCRIPTS_INTRO_EXIT_MOVE`: a phase after the first, run while the client is still in the
+/// activity's start slice set (`here`), takes the host's move to `region` even across bubbles. The
+/// phase itself follows the intro's cinematic, so the client's cinematic_finished is not recorded
+/// separately; later moves from other sets stay walks (F37).
+fn intro_exit_move(knob: bool, index: u32, here: u32, start: Option<u32>, region: u32) -> bool {
+    knob && index >= 1 && start == Some(here) && region != here
+}
+
 /// Builds the row codec for a bridge (on the codec's own thread).
 pub type CodecMaker = Arc<dyn Fn() -> CodecWorker + Send + Sync>;
 
@@ -1189,6 +1205,16 @@ pub struct ScriptConfig {
     /// within the client's bubble): it tests whether the crash at area changes in a lab run with
     /// nobody walking (kf3, vog2: the client stayed in its start slice set) needs the client moved.
     pub force_phase_teleport: bool,
+    /// `D1_AH_SCRIPTS_INTRO_EXIT_MOVE=1` (default off): the host moves the client out of the
+    /// activity's start slice set after the intro, to the slice set of the phase that follows,
+    /// even across bubbles. Observed, by event order only, in each of the six private live
+    /// captures with an intro cinematic: the client leaves the start slice set shortly after its
+    /// cinematic_finished, the host leading (one capture each, so the timing is not a constant).
+    /// A Stranger's Call's 161 -> 24 is the one whose two sets are in different bubbles; in game:
+    /// lab run v184c (10 Dec 2026). A later phase's move across
+    /// bubbles is still walked (F37). Also: a later phase that resolves to the start slice set by
+    /// its region hash runs in that set's public twin (160 for 161), as the live host's phase 2.
+    pub intro_exit_move: bool,
     /// `D1_AH_SCRIPTS_LIST_RETRY` (seconds, default [`DEFAULT_LIST_RETRY_S`]; `0` = off): until the
     /// client answers the first full list with a udt 6, that list goes out again this often (up to
     /// [`LIST_RETRIES`] times), and the start cushion counts from the answer. `None`: the cushion
@@ -1789,6 +1815,7 @@ impl ScriptConfig {
             start_delay,
             arrival_cushion,
             force_phase_teleport: on("D1_AH_SCRIPTS_FORCE_PHASE_TELEPORT"),
+            intro_exit_move: on("D1_AH_SCRIPTS_INTRO_EXIT_MOVE"),
             list_retry,
             world_loot,
             device_rules,
@@ -3702,7 +3729,26 @@ impl ScriptBridge {
                     .as_ref()
                     .and_then(hash_value)
                     .unwrap_or_else(|| crate::incident_catalog::fnv1(name.as_deref().unwrap_or("")));
+                let by_hash = region.is_none()
+                    && !run.activity.regions.contains_key(&index)
+                    && !run.activity.phase_slices.contains_key(&name_hash);
                 let region = region.or_else(|| run.activity.region_of_phase(index, name_hash, slice_hash.as_ref().and_then(hash_value)));
+                // D1_AH_SCRIPTS_INTRO_EXIT_MOVE: the live host ran phase 2 of A Stranger's Call in
+                // the public set 160, not the intro variant 161 the region hash alone names.
+                let region = match region {
+                    Some(r) if by_hash && self.config.intro_exit_move && index >= 1 && run.activity.start == Some(r) => {
+                        match run.activity.public_twins.get(&r) {
+                            Some(&t) => {
+                                tracing::info!(
+                                    "⭐ script bridge: phase {index} resolves to the start slice set {r}, the intro's variant; it runs in its public twin {t} (D1_AH_SCRIPTS_INTRO_EXIT_MOVE)"
+                                );
+                                Some(t)
+                            }
+                            None => region,
+                        }
+                    }
+                    other => other,
+                };
                 if let Some(status) = self.status.as_mut() {
                     status.set_phase(index, name.as_deref());
                 }
@@ -3748,6 +3794,12 @@ impl ScriptBridge {
                     Some((r, c)) if self.config.force_phase_teleport => {
                         tracing::warn!(
                             "LAB: phase {index} runs in region {r}, another bubble than the client's slice set {c}: it would be walked to (F37); the host teleport path is taken instead unless a move there is already in flight (D1_AH_SCRIPTS_FORCE_PHASE_TELEPORT, not live behaviour)"
+                        );
+                        None
+                    }
+                    Some((r, c)) if intro_exit_move(self.config.intro_exit_move, index, c, run.activity.start, r) => {
+                        tracing::info!(
+                            "⭐ script bridge: phase {index}: the client is still in the intro's start slice set {c}; the host moves it to {r} after the intro (as in the live intro-cinematic captures; D1_AH_SCRIPTS_INTRO_EXIT_MOVE)"
                         );
                         None
                     }
@@ -5128,6 +5180,7 @@ mod tests {
             start_delay,
             arrival_cushion: Duration::ZERO,
             force_phase_teleport: false,
+            intro_exit_move: false,
             list_retry: None,
             world_loot: Vec::new(),
             device_rules: Vec::new(),
@@ -6357,6 +6410,34 @@ mod tests {
         run_for(&mut b, &mut t, 0.5, &mut Vec::new());
         assert_eq!(b.take_region_request(), Some(26), "forced: the host asks for 26 across bubbles");
         assert!(b.holding_for_arrival(), "the script clock holds until the client arrives");
+    }
+
+    /// D1_AH_SCRIPTS_INTRO_EXIT_MOVE (offline): the decision. A Stranger's Call (start 161) leaves
+    /// for phase 1's 24 across bubbles; nothing else changes.
+    #[test]
+    fn the_intro_exit_move_is_only_the_first_move_out_of_the_start_slice_set() {
+        assert!(intro_exit_move(true, 1, 161, Some(161), 24), "161 -> 24 after the intro");
+        assert!(!intro_exit_move(false, 1, 161, Some(161), 24), "knob off: F37 stands");
+        assert!(!intro_exit_move(true, 0, 161, Some(161), 24), "not before the intro's phase ends");
+        assert!(!intro_exit_move(true, 2, 24, Some(161), 160), "24 -> 160 is walked (F37)");
+        assert!(!intro_exit_move(true, 3, 160, Some(161), 64), "160 -> 64 is walked (F37)");
+        assert!(!intro_exit_move(true, 1, 161, Some(161), 161), "already there");
+        assert!(!intro_exit_move(true, 1, 161, None, 24), "no start slice set");
+    }
+
+    /// D1_AH_SCRIPTS_INTRO_EXIT_MOVE (offline): with the committed tables, A Stranger's Call's phase
+    /// region hash names the intro variant 161; its public twin is 160. A Guardian Rises' 113 -> 112
+    /// shares a bubble, so it was never walked and is unchanged.
+    #[test]
+    fn a_strangers_call_phase_two_has_a_public_twin_and_agr_stays_in_its_bubble() {
+        let (a, worlds) = profile_activity(184);
+        assert_eq!(a.start, Some(161));
+        // 0xc3eb_d61c: the region hash slice-sets.tsv gives both 160 and 161 (content export).
+        assert_eq!(a.region_of_phase(2, 0x1234, Some(0xc3eb_d61c)), Some(161), "the region hash alone names the private variant");
+        assert_eq!(a.public_twins.get(&161), Some(&160));
+        assert_eq!(worlds.public_twin("act_venus_m01_engineering", 161), Some(160));
+        let (agr_here, agr_to) = (113u32, 112u32);
+        assert_eq!(agr_here >> 3, agr_to >> 3, "113 and 112 share bubble 14: no walk, the existing move");
     }
 
     fn stamp_of(f: &[u8]) -> u32 {
