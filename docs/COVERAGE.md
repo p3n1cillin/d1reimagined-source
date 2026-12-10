@@ -124,7 +124,7 @@ exists but stream K's replay did not cover the world.
 | The Ruling House | 216, 217, 533, 591 | story | `mission_pact` | cross-checked | written | 5/5, ends (one thread failure: a BullShcript hash collision) | none |
 | Queen's Ransom | 218, 219, 534, 592 | story | `mission_traitor` | cross-checked | written | 2/6, no end | whole in game with the lab assist, 32 releases (mw218h, 5 Dec) |
 | The Silent Fang | 220, 221, 614 | story | `quest_infidel` | cross-checked | written | 3/4, no end | none |
-| The Archon-Slayer | 222 | quest | `quest_nightcrawler` | generated | none (start-only stub) | – | none |
+| The Archon-Slayer | 222 | quest | `quest_nightcrawler` | generated | authored (story batch 13) | offline only, with the lab assist | none |
 | Wolves' Gambit | 223, 224, 615 | story | `quest_safari` | cross-checked | written | 3/5, no end | whole in game with the lab assist (mw223d, 4 Dec) |
 | Tenebrous Tunnels | 225 | quest | `quest_apollo` | generated | none (start-only stub) | – | none |
 | Shadows at Twilight | 226 | quest (solo) | `pvp_city_defense_carbon` | generated | authored (story batch 11) | offline only, with the lab assist | none |
@@ -165,7 +165,7 @@ exists but stream K's replay did not cover the world.
 | The Plaguelands | 391, 392, 603 | story | `mission_hound` | generated | none (start-only stub) | – | none |
 | Download Complete | 393, 394, 604 | story | `mission_pitbull` | generated | none (start-only stub) | – | none |
 | The Iron Tomb | 395, 396, 605 | story | `mission_mutt` | generated | none (start-only stub) | – | none |
-| Bad Blood | 457 | quest | `mission_word` | generated | none (start-only stub) | – | none |
+| Bad Blood | 457 | quest | `mission_word` | generated | authored (story batch 13) | offline only, with the lab assist | none |
 | A Khvostov Rising | 458 | quest | `mission_memory` | generated | none (start-only stub) | – | none |
 | A Symbol of Honor | 459 | quest | `mission_research` | generated | authored (story batch 12) | offline only, with the lab assist | none |
 | Beauty in Delivery | 460 | quest | `mission_fireworks` | generated | authored (story batch 12) | offline only, with the lab assist | none |
@@ -488,8 +488,8 @@ Every index is grouped by kind and state. Per-index evidence, next step and arch
 | patrol / offline only | 3 | 9-11 |
 | patrol / stub | 1 | 8 |
 | quest / partial | 1 | 213 |
-| quest / offline only | 9 | 226, 247-252, 459-460 |
-| quest / stub | 28 | 222, 225, 227-228, 237, 243-246, 253, 256-258, 261-267, 339, 457-458, 535, 539, 541, 543-544 |
+| quest / offline only | 11 | 222, 226, 247-252, 457, 459-460 |
+| quest / stub | 26 | 225, 227-228, 237, 243-246, 253, 256-258, 261-267, 339, 458, 535, 539, 541, 543-544 |
 | raid / partial | 4 | 12, 15, 160, 380 |
 | raid / offline only | 13 | 13-14, 16, 161, 381, 619-626 |
 | social / partial | 2 | 0-1 |
@@ -502,7 +502,7 @@ Every index is grouped by kind and state. Per-index evidence, next step and arch
 | strike / stub | 6 | 71, 425, 461, 483, 505, 627 |
 | strike-playlist / offline only | 33 | 280-287, 298-299, 301, 311-331, 342 |
 
-Activity counts: works in game 4, partial 71, offline only 435, stub 143, missing 0. Total 653.
+Activity counts: works in game 4, partial 71, offline only 437, stub 141, missing 0. Total 653.
 
 
 ## Summary counts

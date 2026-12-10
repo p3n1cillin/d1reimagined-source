@@ -1,0 +1,59 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_word\mission_word\mission_word_mission5.esp
+#
+# Phase 5, phase_fortress_discovery: the walk to the fortress and what is found there (inferred).
+# Five objectives in the order of their names (ours), all rows without sub-rows: po_goto_fortress
+# (done when pt_fortress has fired, inferred), po_discover (done when pt_near_lab has fired,
+# inferred), po_kill_defenses (the fortress's defense, sniper and exploder squads and the miniboss
+# and his posse, one step after the other, each once the one before is dead; the first step waits
+# for pt_release_enemies), po_surprise (the dropship on pt_dropship, and the hive surprise squad)
+# and po_info (the intel object is created, the objective is done when a player is inside the
+# hideout monitor; inferred from the names; in game these waits would stall if nobody enters). The
+# discovery bundle (bundle_7af7ed6c, slice 48) holds the squads. The phase starts in tanker (it
+# has an action point for leaving it and a location row tanker); the lab and discovery volumes and
+# the four action points are not written.
+
+player_objective po_goto_fortress
+player_objective po_discover
+player_objective po_kill_defenses
+player_objective po_surprise
+player_objective po_info
+encounter_handle bundle_7af7ed6c
+trigger_volume tv_fortress
+player_trigger pt_fortress bind(tv_fortress)
+trigger_volume tv_near_lab
+player_trigger pt_near_lab bind(tv_near_lab)
+
+script init(): pass
+
+script complete(): pass
+
+def show(o):
+    o.set_incoming()
+    o.set_active()
+
+def done(o):
+    o.set_complete()
+    o.clear()
+
+script main():
+    show(po_goto_fortress)
+    sleep_until(pt_fortress.is_triggered())
+    done(po_goto_fortress)
+    show(po_discover)
+    sleep_until(pt_near_lab.is_triggered())
+    done(po_discover)
+    show(po_kill_defenses)
+    bundle_7af7ed6c.begin_defenses()
+    sleep_until(bundle_7af7ed6c.defenses_cleared())
+    done(po_kill_defenses)
+    show(po_surprise)
+    bundle_7af7ed6c.begin_surprise()
+    sleep_until(bundle_7af7ed6c.surprise_cleared())
+    done(po_surprise)
+    show(po_info)
+    bundle_7af7ed6c.arm_intel()
+    sleep_until(bundle_7af7ed6c.hideout_reached())
+    done(po_info)

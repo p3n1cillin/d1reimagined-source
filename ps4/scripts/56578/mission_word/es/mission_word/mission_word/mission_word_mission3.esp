@@ -1,0 +1,41 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_word\mission_word\mission_word_mission3.esp
+#
+# Phase 3, phase_tanker_lock: the dock (inferred). One objective, po_lock (the objective row
+# itself), done when the phase's trigger pt_near_lock has fired (inferred from the names; in game
+# this wait would stall if the trigger never fires), after the party has gone to the dock
+# (pt_goto_dock) and the dock is clear. The dock bundle (bundle_ead3eaca, slice 136) places the
+# fallen squads on the three dock triggers in the order of their names (near, mid, back; ours),
+# the snipers and the front dropship with the mid and the back dropship with the last, and the
+# five lock objects once the dock is clear. The five lock sequences, triggers, monitors and
+# volumes of the phase are not written.
+
+player_objective po_lock
+encounter_handle bundle_ead3eaca
+trigger_volume tv_goto_dock
+player_trigger pt_goto_dock bind(tv_goto_dock)
+trigger_volume tv_near_lock
+player_trigger pt_near_lock bind(tv_near_lock)
+
+script init(): pass
+
+script complete(): pass
+
+def show(o):
+    o.set_incoming()
+    o.set_active()
+
+def done(o):
+    o.set_complete()
+    o.clear()
+
+script main():
+    show(po_lock)
+    sleep_until(pt_goto_dock.is_triggered())
+    bundle_ead3eaca.begin_dock()
+    sleep_until(bundle_ead3eaca.dock_cleared())
+    bundle_ead3eaca.arm_locks()
+    sleep_until(pt_near_lock.is_triggered())
+    done(po_lock)

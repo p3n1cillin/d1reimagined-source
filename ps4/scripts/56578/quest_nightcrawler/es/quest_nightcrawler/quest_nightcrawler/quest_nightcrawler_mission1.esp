@@ -1,0 +1,35 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\quest_nightcrawler\quest_nightcrawler\quest_nightcrawler_mission1.esp
+#
+# Phase 1, phase_wormway: the start (inferred from the order of the export's rows), so once the
+# party is ready the activity goes live here. Two objectives in the order of their names (ours):
+# turret_trigger_volume_objective (an incoming and a completion line and a volume of its own; done
+# when its trigger has fired, inferred; in game this wait would stall if the trigger never fires)
+# and kill_thrall_generic_objective (an incoming and a completion line, no trigger). The wormway
+# bundle (bundle_94725a35, slice 112) places the first wave (the left and right squads) with the
+# first objective and the rest (the mid squads, the wizards and the two dropships) with the
+# second, each step after the one before is dead (ours). The objective is done once every squad is
+# dead.
+
+quest_nightcrawler_goto turret_trigger_volume_objective
+quest_nightcrawler_objective kill_thrall_generic_objective
+encounter_handle bundle_94725a35
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    turret_trigger_volume_objective.announce()
+    bundle_94725a35.begin_front()
+    sleep_until(turret_trigger_volume_objective.reached())
+    turret_trigger_volume_objective.finish()
+    kill_thrall_generic_objective.announce()
+    sleep_until(bundle_94725a35.front_cleared())
+    bundle_94725a35.begin_rest()
+    sleep_until(bundle_94725a35.rest_cleared())
+    kill_thrall_generic_objective.finish()

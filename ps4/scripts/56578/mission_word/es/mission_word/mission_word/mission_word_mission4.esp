@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_word\mission_word\mission_word_mission4.esp
+#
+# Phase 4, phase_tanker_clues: the containers (inferred). Two objectives in the order of their
+# names (ours), both rows without sub-rows: po_open (done when the phase's trigger pt_near_crate
+# has fired, inferred; in game this wait would stall if the trigger never fires) and
+# po_clues_collect (done once the nine hive squads of the containers are dead; ours). The clues
+# bundle (bundle_6387377f, slice 136) places the nine squads together with the second. The
+# container doors, the explosion sequence, the ghost scan and the clue loot are not written.
+
+player_objective po_open
+player_objective po_clues_collect
+encounter_handle bundle_6387377f
+trigger_volume tv_near_crate
+player_trigger pt_near_crate bind(tv_near_crate)
+
+script init(): pass
+
+script complete(): pass
+
+def show(o):
+    o.set_incoming()
+    o.set_active()
+
+def done(o):
+    o.set_complete()
+    o.clear()
+
+script main():
+    show(po_open)
+    sleep_until(pt_near_crate.is_triggered())
+    done(po_open)
+    show(po_clues_collect)
+    bundle_6387377f.begin_clues()
+    sleep_until(bundle_6387377f.clues_cleared())
+    done(po_clues_collect)
