@@ -612,6 +612,11 @@ impl PublicRows {
         self.set_shape(list);
         let due: Vec<RowKey> = self.routed.iter().filter(|k| self.values.contains_key(k)).copied().collect();
         self.dirty.extend(due);
+        // The failed frame's overlay consumed a pending flag update: it is due again.
+        if !self.flags.is_empty() && self.player.is_some_and(|k| self.values.contains_key(&k)) {
+            self.flags_pending = true;
+            self.dirty.extend(self.player);
+        }
     }
 
     /// Take what the bridge routed since the last call.
@@ -1138,6 +1143,18 @@ impl PublicHost {
         role
     }
 
+    /// [`Self::personal_frame`], undone when it fails: the members' record cursor is put back and the
+    /// routed rows go back to `rollback_to`'s shape (the list the client still holds), due again.
+    fn try_frame(&mut self, list: &[SensorClientRef], host_id: u64, bubbles: Option<usize>, rollback_to: &[SensorClientRef]) -> Option<Vec<u8>> {
+        let seen = self.seen.clone();
+        let frame = self.personal_frame(list, host_id, bubbles);
+        if frame.is_none() {
+            self.seen = seen;
+            self.routed.rollback_shape(rollback_to);
+        }
+        frame
+    }
+
     /// The joining client's own frame of `list`: the join grant, its key in its player record, the
     /// other members' records as they stand and the mission's routed rows, through the personal
     /// encoder. `None` without an encoder, or when the frame could not be built (the caller falls
@@ -1241,6 +1258,7 @@ impl PublicHost {
         let grown = grown_map.get(&key).filter(|_| region_of(key).is_some() && current == region_of(key));
         self.serving_grown = grown.is_some();
         let served = grown.or_else(|| lists.get(&key));
+        let first = lists.get(&key);
         // D1_AH_SCRIPTS_INTERACTABLE: the mission bridge's rows and flags for this instance's list.
         if let (true, Some(mh), Some(list), true) = (self.routed.on, self.mission_host(), served, self.personal.is_some()) {
             self.routed.register(mh, list, self.peer_slot.unwrap_or(0).min(i16::MAX as usize) as i16);
@@ -1249,7 +1267,18 @@ impl PublicHost {
         // (blocks 0..bubbles and 64 to its machine, seq 1) and its key in the players group's
         // record at its membership peer slot (record 0 for the first or only member), with the
         // other members' records as they stand.
-        if let Some(frame) = served.and_then(|list| self.personal_frame(list, host_id, bubbles)) {
+        let built = match (served, grown.is_some()) {
+            (Some(list), true) => self.try_frame(list, host_id, bubbles, first.map_or(list.as_slice(), |f| f.as_slice())),
+            (Some(list), false) => self.personal_frame(list, host_id, bubbles),
+            (None, _) => None,
+        };
+        if grown.is_some() && built.is_none() {
+            // The shared frame below is the first list: the shape and the flag say so, and the next
+            // report with CURRENT in the region tries the grown list again.
+            self.serving_grown = false;
+            self.last_current = None;
+        }
+        if let Some(frame) = built {
             if grown.is_some() {
                 tracing::info!(
                     "⭐ public instance {host_id:#018x}: the client is already in region {}: its grown list is served first (D1_AH_PUBLIC_GROW)",
@@ -1306,30 +1335,38 @@ impl PublicHost {
             // with the first list, so no delta may name a row that list does not.
             let first = self.lists.get(&key)?.clone();
             self.routed.set_shape(&grown);
-            return Some(match self.personal_frame(&grown, host_id, bubbles) {
+            return Some(match self.try_frame(&grown, host_id, bubbles, &first) {
                 Some(frame) => {
                     self.serving_grown = true;
                     Ok(frame)
                 }
                 None => {
-                    self.routed.rollback_shape(&first);
                     self.last_current = before;
                     Err(format!("{key:?}: the grown list's frame was not built"))
                 }
             });
         }
         if current != region && self.serving_grown {
-            self.serving_grown = false;
+            // Committed only once a frame is found: until then the client still holds the grown list.
             let first = self.lists.get(&key)?.clone();
             self.routed.set_shape(&first);
-            return Some(match self.personal_frame(&first, host_id, bubbles) {
+            let frame = match self.try_frame(&first, host_id, bubbles, &grown) {
                 Some(frame) => Ok(frame),
                 None => match self.frames.get(&key) {
-                    Some(Ok(frame)) => Ok(frame.clone()),
+                    Some(Ok(frame)) => {
+                        self.routed.set_shape(&first);
+                        Ok(frame.clone())
+                    }
                     Some(Err(e)) => Err(format!("{key:?}: {e}")),
                     None => Err(format!("{key:?}: no frame")),
                 },
-            });
+            };
+            if frame.is_ok() {
+                self.serving_grown = false;
+            } else {
+                self.last_current = before;
+            }
+            return Some(frame);
         }
         None
     }
@@ -2067,5 +2104,49 @@ mod tests {
             }
             assert_eq!((bonly, none), (0, 0), "{d:?} {r}: first {} a {a}", l.clients.len());
         }
+    }
+
+    /// The same on the first report: CURRENT is already the region, the grown frame cannot be built,
+    /// the shared first-list frame is served, and no delta may name a grown-only row. The next report
+    /// tries the grown list again; a leave whose frames cannot be built keeps the grown flag.
+    #[test]
+    fn a_failed_grown_first_frame_serves_the_first_list_and_retries() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let mut lists = load_public_table(&fixtures().join("public-table.txt")).unwrap();
+        attach_grown(&mut lists, &crate::generated::GeneratedWorlds::load(&worlds_dir()).unwrap());
+        let fail = Arc::new(AtomicBool::new(true));
+        let f = fail.clone();
+        let encode: PersonalEncoder = Arc::new(move |_, clients| {
+            if f.load(Ordering::SeqCst) {
+                return Err("no frame".into());
+            }
+            Ok(vec![clients.len() as u8])
+        });
+        let frames: HashMap<_, _> = lists.iter().map(|l| (l.key, Ok(vec![0x11]))).collect();
+        let mut p = PublicHost::new(Arc::new(frames), Arc::new(Mutex::new(PublicRegistry::new(0xD1A0_0000_0000_0100))))
+            .with_personal_frames(&lists, encode)
+            .with_grown(&lists);
+        p.set_interactable(true);
+        let (host, now, mission) = (0xD1A0_0000_0000_0B60, Instant::now(), 0xD1A0_0000_0000_7E60);
+        join_public(&mut p, mission, host);
+        let (_, frame) = p.on_slice_report(VENUS, &udt21(Some(224), Some(224)), host, None, now).unwrap().unwrap();
+        assert_eq!(frame, vec![0x11], "the shared first-list frame");
+        assert!(!p.serving_grown());
+        let altar = RowKey { group: 0x726e_51de, kind: 0x4, index: 24 };
+        let row = Row { has_a: true, has_b: true, a: Some((0x1234, vec![1])), b: None };
+        crate::script_bridge::public_row_links().route_row(mission, 11, altar, &row);
+        assert!(p.take_routed_delta().iter().all(|c| key_of(c) != altar), "the client holds the first list");
+        fail.store(false, Ordering::SeqCst);
+        assert_eq!(p.on_current_entered(&udt21(Some(224), None), now).unwrap().unwrap(), vec![95]);
+        assert!(p.serving_grown());
+        assert!(p.mark_routed_resend() >= 1);
+        assert!(p.take_routed_delta().iter().any(|c| key_of(c) == altar));
+        // Leaving with no frame to give (encoder failing, no shared frame): the host still says "grown".
+        fail.store(true, Ordering::SeqCst);
+        let mut q = p.clone();
+        q.frames = Arc::new(HashMap::new());
+        assert!(q.on_current_entered(&udt21(Some(80), None), now).unwrap().is_err());
+        assert!(q.serving_grown(), "the client still holds the grown list");
+        crate::script_bridge::public_row_links().forget_if(mission, 11);
     }
 }
