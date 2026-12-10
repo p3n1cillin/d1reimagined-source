@@ -129,6 +129,25 @@ class Committed(unittest.TestCase):
         for i in (0, 1, 93, 424):   # the Tower, patrols: the open world and the public host serve them
             self.assertNotIn(i, rows)
 
+    def test_committed_starts_follow_the_world_table(self):
+        """No local inputs: each committed row's start= is the world table's start_region for that index."""
+        starts = {int(r['index']): r['start_region'] for r in M.tsv(ROOT / 'ps4/fixtures/56578/worlds/activities.tsv')}
+        checked, absent, bad = 0, 0, []
+        for line in COMMITTED.read_text(encoding='utf-8').splitlines():
+            parts = line.split()
+            if not parts or not parts[0].isdigit():
+                continue
+            idx = int(parts[0])
+            if idx not in starts:
+                absent += 1
+                continue
+            checked += 1
+            start = next(p[len('start='):] for p in parts if p.startswith('start='))
+            if start != starts[idx]:
+                bad.append(f'{idx}: table start={start}, worlds/activities.tsv start_region={starts[idx]}')
+        self.assertGreater(checked, 0)
+        self.assertEqual(bad, [], 'regenerate with tools/ps4_setup/d1-scripts-table.py (%d rows absent from the world table)' % absent)
+
     @unittest.skipUnless(os.environ.get('D1_MANIFEST_DIR') and os.environ.get('D1_TABLE_2014') and os.environ.get('D1_SCRIPTS_DIR'),
                          'set D1_MANIFEST_DIR, D1_TABLE_2014 and D1_SCRIPTS_DIR (local inputs) to regenerate')
     def test_regeneration_is_byte_identical(self):
