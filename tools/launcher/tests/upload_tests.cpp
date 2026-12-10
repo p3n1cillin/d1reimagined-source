@@ -298,6 +298,20 @@ int main() {
         EXPECT(autoReportsEnabled({{kKnobAutoReports, "0"}}, "1"));
         EXPECT(autoReportDescription("run ended", "orbit", "the game closed") == "[auto] run ended (orbit): the game closed");
         EXPECT(autoReportDescription("", "", "") == "[auto] session ended");
+        // A queued report and the tester terms: not accepted, an automatic report or one holding a play trace may not be sent (and is what Decline deletes).
+        {
+            ReportMeta am, mm;
+            am.description = autoReportDescription("crash", "orbit", "");
+            mm.description = "my bug, by hand";
+            const std::string autoMeta = buildMetaJson(am), manualMeta = buildMetaJson(mm);
+            EXPECT(isAutoReportMeta(autoMeta) && !isAutoReportMeta(manualMeta) && !isAutoReportMeta("") && !isAutoReportMeta("not json"));
+            const std::string withTrace = std::string("PK\x03\x04" "..run/playtrace.txt..PK"), without = std::string("PK\x03\x04" "..report.txt..PK");
+            EXPECT(zipHoldsPlaytrace(withTrace) && !zipHoldsPlaytrace(without) && !zipHoldsPlaytrace(""));
+            EXPECT(pendingMaySend(autoMeta, without, true) && pendingMaySend(autoMeta, withTrace, true) && pendingMaySend(manualMeta, withTrace, true));  // in force: all
+            EXPECT(!pendingMaySend(autoMeta, without, false) && !pendingMaySend(autoMeta, withTrace, false));  // automatic: never without the terms
+            EXPECT(!pendingMaySend(manualMeta, withTrace, false));                                              // a trace: never without the terms
+            EXPECT(pendingMaySend(manualMeta, without, false));                                                 // by hand, no trace: still sent
+        }
         EXPECT(autoReportDescription("crash", "mission1", std::string(5000, 'x')).size() == kDescriptionMax);
     }
 

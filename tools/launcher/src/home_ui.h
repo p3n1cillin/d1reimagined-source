@@ -16,9 +16,9 @@
 
 namespace d1ui {
 
-// The first-run steps in their order: Setup (game data; the setup check and its next-step button), then Terms (reserved: a separate change adds it, see
-// firstRunStep in destiny_main.cpp), then the account name, then Play. None: every step is done.
-enum class FirstRun { None, Terms, Name };
+// The first-run steps in their order: Setup (game data; the setup check and its next-step button), then Terms (the tester terms are not accepted: Play is
+// locked; destiny_main.cpp shows the terms screen, or after "Don't accept" this Home with the lock line), then the account name, then Play. None: every step is done.
+enum class FirstRun { None, Name };
 
 struct HomeModel {
     bool tester = false;            // tester release: the Setup tile and pill show

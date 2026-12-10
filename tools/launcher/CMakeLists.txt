@@ -27,7 +27,7 @@ if(MSVC)
 endif()
 
 # Portable core (unit tested): JSON, settings knobs, session commands, key bindings, first-run setup.
-add_library(d1l_core STATIC src/json.cpp src/session.cpp src/session_track.cpp src/bindings.cpp src/file_guard.cpp src/setup.cpp src/report.cpp src/upload.cpp src/hosted.cpp src/diag.cpp src/tester_id.cpp src/update.cpp src/account.cpp src/ui_bridge.cpp src/activities.cpp src/what_works.cpp src/first_playthrough.cpp src/deflate.cpp)
+add_library(d1l_core STATIC src/json.cpp src/session.cpp src/session_track.cpp src/bindings.cpp src/file_guard.cpp src/setup.cpp src/report.cpp src/upload.cpp src/hosted.cpp src/diag.cpp src/tester_id.cpp src/update.cpp src/account.cpp src/ui_bridge.cpp src/activities.cpp src/what_works.cpp src/first_playthrough.cpp src/deflate.cpp src/terms.cpp)
 target_include_directories(d1l_core PUBLIC include)
 target_link_libraries(d1l_core PRIVATE d1l_options)
 
@@ -53,7 +53,7 @@ else()
 endif()
 
 # Destiny.exe: the one program to double-click. The fonts (Inter, Space Grotesk; SIL OFL 1.1) are embedded by destiny.rc.
-add_executable(destiny_launcher WIN32 src/destiny_main.cpp src/destiny_settings.cpp src/setup_wizard.cpp src/home_ui.cpp src/activity_picker.cpp src/bug_report.cpp src/report_upload.cpp src/hosted_win.cpp src/account_ui.cpp src/diag_win.cpp src/event_log.cpp
+add_executable(destiny_launcher WIN32 src/destiny_main.cpp src/destiny_settings.cpp src/setup_wizard.cpp src/home_ui.cpp src/terms_ui.cpp src/activity_picker.cpp src/bug_report.cpp src/report_upload.cpp src/hosted_win.cpp src/account_ui.cpp src/diag_win.cpp src/event_log.cpp
                src/ui_draw.cpp src/ui_controls.cpp src/ui_gfx.cpp src/snapshot.cpp src/update_win.cpp src/webview_host.cpp src/destiny.rc)
 set_target_properties(destiny_launcher PROPERTIES OUTPUT_NAME Destiny)
 target_link_libraries(destiny_launcher PRIVATE d1l_core d1l_options imgui user32 gdi32 shell32 advapi32 ole32 windowscodecs winhttp bcrypt wevtapi version dxgi)
@@ -95,6 +95,10 @@ if(D1L_BUILD_TESTS)
     target_link_libraries(what_works_tests PRIVATE d1l_core d1l_options)
     target_compile_definitions(what_works_tests PRIVATE D1L_WHAT_WORKS_TXT="${CMAKE_CURRENT_SOURCE_DIR}/what-works.txt")
     add_test(NAME what_works_tests COMMAND what_works_tests)
+    add_executable(terms_tests tests/terms_tests.cpp)
+    target_link_libraries(terms_tests PRIVATE d1l_core d1l_options)
+    target_compile_definitions(terms_tests PRIVATE D1L_TERMS_TXT="${CMAKE_CURRENT_SOURCE_DIR}/terms.txt")
+    add_test(NAME terms_tests COMMAND terms_tests)
     add_executable(first_playthrough_tests tests/first_playthrough_tests.cpp)
     target_link_libraries(first_playthrough_tests PRIVATE d1l_core d1l_options)
     add_test(NAME first_playthrough_tests COMMAND first_playthrough_tests)

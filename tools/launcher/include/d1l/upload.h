@@ -34,6 +34,13 @@ constexpr bool kSendUploadUid = true;
 // Whether automatic crash and run reporting is turned on (default true in tester mode; "0", "false", or "off" turns it off).
 bool autoReportsEnabled(const std::map<std::string, std::string>& knobs, std::string_view envOverride = {});
 std::string autoReportDescription(std::string_view reason, std::string_view session, std::string_view outcome);
+// The tester terms (d1l/terms.h) decide what a queued report may do. An automatic report is one whose meta description starts "[auto] "
+// (autoReportDescription); a report holds a play trace when its zip has an entry named playtrace.txt.
+bool isAutoReportMeta(std::string_view metaJson);
+bool zipHoldsPlaytrace(std::string_view zipBytes);
+// May a queued report be sent now? Always while the terms are in force; otherwise only one that is neither automatic nor holds a play trace.
+// The same test says what Decline / Withdraw deletes from the queue: every entry for which this is false.
+bool pendingMaySend(std::string_view metaJson, std::string_view zipBytes, bool termsInForce);
 
 // --- the meta part -----------------------------------------------------------------------------------------------------------
 struct ReportMeta {

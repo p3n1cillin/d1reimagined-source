@@ -401,6 +401,64 @@ int main() {
         EXPECT(none.dropped.size() == 1 && none.files.size() == 1 && none.files[0].name == "run/emulator.log");
     }
 
+    // --- the play trace (playtrace.txt): on the allow-list, and the first thing cut when the report is too large: its first 2 MB and last 8 MB stay.
+    {
+        for (const char* ok : {"playtrace.txt", "boot/playtrace.txt", "run\\boot\\PLAYTRACE.TXT"}) EXPECT(reportFileAllowed(ok));
+        for (const char* bad : {"playtrace.txt.bak", "old-playtrace.txt", "playtrace.bin", "frames/playtrace.txt"}) EXPECT(!reportFileAllowed(bad));
+        EXPECT(isPlaytraceName("run/playtrace.txt") && isPlaytraceName("playtrace.txt") && isPlaytraceName("run-sibling/play-1/playtrace.txt"));
+        EXPECT(!isPlaytraceName("run/playtrace.txt.bak") && !isPlaytraceName("run/emulator.log"));
+
+        // cutPlaytrace: the marker line, at line breaks, counting what was left out.
+        const std::string small = "a\nb\nc\nd\ne\n";
+        EXPECT(cutPlaytrace(small, 100, 100) == small && cutPlaytrace(small, 5, 5) == small);  // not longer than head + tail
+        EXPECT(cutPlaytrace(small, 4, 4) == "a\nb\nE 0 note trimmed 2 bytes\nd\ne\n");
+        EXPECT(cutPlaytrace("a\nb\nc\nd\ne\nf\n", 5, 5) == "a\nb\nE 0 note trimmed 4 bytes\ne\nf\n");  // a line cut in two at either end goes ("c", "d")
+        EXPECT(joinPlaytraceEnds("a\nb", "x\ny\n", 100, false) == "a\nE 0 note trimmed 96 bytes\ny\n");  // the tail piece began inside a line
+        EXPECT(joinPlaytraceEnds("a\n", "x\ny\n", 10, true) == "a\nE 0 note trimmed 4 bytes\nx\ny\n");
+
+        // The marker carries the last time of the kept start (S or E line), so the trace never goes back in time.
+        EXPECT(joinPlaytraceEnds("# h\nS 100 1\nE 250 state x\nS 300 2\n", "S 900 9\n", 500, true) == "# h\nS 100 1\nE 250 state x\nS 300 2\nE 300 note trimmed 458 bytes\nS 900 9\n");
+        EXPECT(joinPlaytraceEnds("S 12 1\nS 4", "S 900 9\n", 100, true) == "S 12 1\nE 12 note trimmed 85 bytes\nS 900 9\n");  // a partial last line goes first
+        EXPECT(joinPlaytraceEnds("# h\nS x 1\nS 1x 2\n", "S 9\n", 100, true) == "# h\nS x 1\nS 1x 2\nE 0 note trimmed 79 bytes\nS 9\n");  // no usable time: 0
+
+        const std::size_t mb = 1024 * 1024;
+        const std::string header = "# d1-playtrace 1\n# start_utc 2030-01-01T00:00:00.000Z\n";
+        const std::string last = "E 123456 stop clean\n";
+        const std::string trace = header + bigLog("S", 12 * mb) + last;
+        const std::string cut = cutPlaytrace(trace);
+        const std::string marker = "E 0 note trimmed ";
+        EXPECT(cut.size() < 10 * mb + 4096 && cut.size() > 10 * mb - 4096);
+        EXPECT(cut.rfind(header, 0) == 0 && cut.size() > last.size() && cut.compare(cut.size() - last.size(), last.size(), last) == 0);  // the start and the end of the run
+        const std::size_t at = cut.find(marker);
+        EXPECT(at != std::string::npos && at > 2 * mb - 4096 && at <= 2 * mb && cut[at - 1] == '\n');
+        if (at != std::string::npos) {
+            const std::size_t lineEnd = cut.find('\n', at);
+            const std::string line = cut.substr(at, lineEnd - at + 1);
+            EXPECT(line.size() > marker.size() + 7 && line.compare(line.size() - 7, 7, " bytes\n") == 0);
+            const std::size_t n = static_cast<std::size_t>(std::stoull(line.substr(marker.size())));
+            EXPECT(n + (cut.size() - line.size()) == trace.size());  // the number is exactly what is missing
+        }
+
+        // In the staged trim it is stage 0: nothing else is touched while cutting the trace is enough.
+        const std::vector<ReportFile> start = {{"report.txt", "the report\n"},
+                                               {"previous-1/launcher.log", bigLog("prev1", mb)},
+                                               {"run/d1-responder.log", bigLog("server", mb)},
+                                               {"run/playtrace.txt", trace},
+                                               {"run/emulator.log", bigLog("emu", mb)}};
+        const std::size_t total = zipSize(start);
+        const StagedTrim same = trimReportFilesStaged(start, total);
+        EXPECT(same.fits && same.dropped.empty() && same.shortened.empty() && same.files[3].bytes == trace);  // fits: the trace is whole
+        const StagedTrim t = trimReportFilesStaged(start, total - mb);
+        EXPECT(t.fits && t.dropped.empty() && t.shortened.size() == 1 && has(t.shortened[0], "run/playtrace.txt"));
+        EXPECT(t.files.size() == start.size() && t.files[1].bytes == start[1].bytes && t.files[2].bytes == start[2].bytes && t.files[4].bytes == start[4].bytes);
+        EXPECT(t.files[3].bytes == cut && zipSize(t.files) <= total - mb);
+        EXPECT(has(t.files[0].bytes, "Shortened to keep the report") && has(t.files[0].bytes, "run/playtrace.txt"));
+        // A trace that is already within 10 MB is not touched; the other cuts then follow in their order.
+        const std::vector<ReportFile> modest = {{"report.txt", "r\n"}, {"previous-1/launcher.log", bigLog("prev1", mb)}, {"run/playtrace.txt", header + bigLog("S", 3 * mb) + last}};
+        const StagedTrim m = trimReportFilesStaged(modest, zipSize(modest) - mb / 2);
+        EXPECT(m.fits && m.dropped == std::vector<std::string>{"previous-1/launcher.log"} && m.shortened.empty() && m.files.size() == 2 && m.files[1].name == "run/playtrace.txt" && m.files[1].bytes == modest[2].bytes);
+    }
+
     // --- nothing secret reaches the zip: a key and an address planted in every new source are hidden by the redaction every file goes through.
     {
         Redaction hide;
@@ -413,7 +471,7 @@ int main() {
                                  "run/emulator.env", "run/server.env", "run/boot/server-environment.txt", "run/boot/relay-session.txt", "run/boot/guest-files/x/crash_info.txt",
                                  "run/boot/emulator-exit.log", "run/emulator.log", "run-sibling/play-1/launcher.log", "run-sibling/play-1.console",
                                  "previous-1/launcher.log", "previous-1/boot/boot.err", "previous-2/emulator.log", "run/settings-play-1.env", "launcher/destiny-launcher-events.log",
-                                 "launcher/destiny-launcher-events.prev.log", "launcher/destiny-launcher.log"}) {
+                                 "launcher/destiny-launcher-events.prev.log", "launcher/destiny-launcher.log", "run/playtrace.txt", "run-sibling/play-1/playtrace.txt"}) {
             EXPECT(reportFileAllowed(std::string(name).substr(std::string(name).find('/') + 1)));  // every new source is on the allow-list
             sources.push_back({name, plant});
         }
