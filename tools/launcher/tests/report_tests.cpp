@@ -169,6 +169,34 @@ int main(int argc, char** argv) {
     EXPECT(reportFileAllowed("d1_crash.txt"));
     EXPECT(reportFileAllowed("user\\log\\d1_crash.txt"));
     EXPECT(std::string(kEmulatorCrashName) == "emulator/d1_crash.txt");
+    // the set-aside copy is never in a report, whatever folder it is in
+    EXPECT(!reportFileAllowed("d1_crash.previous.txt"));
+    EXPECT(!reportFileAllowed("user\\log\\d1_crash.previous.txt"));
+    EXPECT(!reportFileAllowed("emulator/d1_crash.previous.txt"));
+
+    // --- a session start sets the earlier run's d1_crash.txt aside (d1_crash.previous.txt), never deleting it.
+    {
+        namespace fs = std::filesystem;
+        const fs::path dir = fs::temp_directory_path() / "d1l-crash-rotate-test";
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+        fs::create_directories(dir / "user" / "log");
+        const auto put = [&](const char* name, const char* text) { std::ofstream(dir / "user" / "log" / name, std::ios::binary) << text; };
+        const auto get = [&](const char* name) {
+            std::ifstream f(dir / "user" / "log" / name, std::ios::binary);
+            return std::string(std::istreambuf_iterator<char>(f), {});
+        };
+        EXPECT(!rotateEmulatorCrash(dir));  // nothing to set aside
+        EXPECT(!rotateEmulatorCrash(fs::path()));
+        put("d1_crash.txt", "old run");
+        EXPECT(rotateEmulatorCrash(dir));
+        EXPECT(!fs::exists(dir / "user" / "log" / "d1_crash.txt") && get("d1_crash.previous.txt") == "old run");
+        put("d1_crash.txt", "newer run");  // an older .previous is overwritten
+        EXPECT(rotateEmulatorCrash(dir));
+        EXPECT(!fs::exists(dir / "user" / "log" / "d1_crash.txt") && get("d1_crash.previous.txt") == "newer run");
+        EXPECT(!rotateEmulatorCrash(dir) && get("d1_crash.previous.txt") == "newer run");  // a clean session keeps the previous one
+        fs::remove_all(dir, ec);
+    }
 
     // --- the report text.
     {

@@ -64,6 +64,10 @@ constexpr const char* kLiveEmulatorLogName = "emulator/shad_log.txt";
 // Windows unhandled fault summary written directly by the emulator beside shad_log.txt.
 constexpr const char* kEmulatorCrashRel = "user\\log\\d1_crash.txt";
 constexpr const char* kEmulatorCrashName = "emulator/d1_crash.txt";
+// At the start of a session the previous run's d1_crash.txt is renamed to d1_crash.previous.txt (an older one is overwritten), so a
+// clean run's report never carries an old crash site. The report never includes the .previous file (reportFileAllowed refuses it).
+// `emulatorDir` is the emulator's folder; true when there was a file and it was moved, false when there was none or it could not be.
+bool rotateEmulatorCrash(const std::filesystem::path& emulatorDir);
 // True when the live log should be added: none of the report's entries (names as in the zip) is a run's emulator.log.
 bool needsLiveEmulatorLog(const std::vector<std::string>& entryNames);
 

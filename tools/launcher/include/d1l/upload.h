@@ -9,6 +9,7 @@
 
 #include <array>
 #include <cstdint>
+#include <filesystem>
 #include <map>
 #include <optional>
 #include <string>
@@ -26,6 +27,9 @@ constexpr std::size_t kDescriptionMax = 4000;                 // characters (cod
 constexpr int kPendingMaxAttempts = 3;
 constexpr const char* kKnobAutoReports = "D1_LAUNCHER_AUTO_REPORTS";
 constexpr int kAutoPendingCap = 5;
+// Whether the meta carries "upload_uid" (the Worker's de-duplication key; website PR #7). Set false to omit it everywhere until the Worker
+// accepts it. The uid is also left out of the meta when ReportMeta::uploadUid is empty or not a UUIDv4.
+constexpr bool kSendUploadUid = true;
 
 // Whether automatic crash and run reporting is turned on (default true in tester mode; "0", "false", or "off" turns it off).
 bool autoReportsEnabled(const std::map<std::string, std::string>& knobs, std::string_view envOverride = {});
@@ -42,13 +46,14 @@ struct ReportMeta {
     std::string description;              // truncated to kDescriptionMax characters when built
     std::optional<std::string> contact;   // null when the player gave none
     std::optional<std::string> relaySession;  // null (a hosted-server mode comes later)
-    std::string tester;                       // the tester id (d1l/tester_id.h); sent as the last key only when valid, else left out
+    std::string tester;                       // the tester id (d1l/tester_id.h); sent as a key only when valid, else left out
+    std::string uploadUid;                    // a UUIDv4 made once per report (when first queued) and kept for every retry; "" = left out
 };
 // `text` cut to `maxChars` code points, never inside a UTF-8 sequence.
 std::string truncateChars(std::string_view text, std::size_t maxChars);
 // The GPU the emulator rendered on: the text after "GPU_Model: " on the first such line of its log (shadPS4 logs it as "CollectDeviceParameters: GPU_Model: <name>"), trimmed. "" when the log has none.
 std::string gpuFromEmulatorLog(std::string_view log);
-// The meta JSON, compact, keys in the contract's order, "schema":1; "tester" comes last and only when it is a valid id. An unknown kind is sent as "bug".
+// The meta JSON, compact, keys in the contract's order, "schema":1; "tester" (only when it is a valid id) and then "upload_uid" (only when kSendUploadUid and it is a UUIDv4) come last. An unknown kind is sent as "bug".
 std::string buildMetaJson(const ReportMeta& meta);
 // `meta` with every free-text field (version, release, emulator rev, os, cpu, gpu, activity, description, contact, relay session) passed
 // through redactUserPaths, so what is sent hides user folders and the PC name as the dialog says.
@@ -115,6 +120,12 @@ std::string writePendingState(int attempts);
 int parsePendingState(std::string_view text);  // 0 when it says nothing usable
 // A pending report is <stem>.zip + <stem>.json (+ <stem>.state); a stem is 32 lowercase hex digits. True for such a stem.
 bool isPendingStem(std::string_view stem);
+// Writes a pending report <dir>/<stem>.{zip,state,json} (stem: 32 lowercase hex digits). The zip and the state go first and the .json last,
+// through a temp file and a rename, so a .json is only ever whole: a crash between files leaves no entry that could be sent. Returns the
+// entry's base path (dir/stem), or an empty path on any failure (nothing is left behind then).
+std::filesystem::path savePendingEntry(const std::filesystem::path& dir, std::string_view stem, const std::string& metaJson, const std::string& zipBytes, int attempts);
+// Deletes the three files of the entry at `base`.
+void removePendingEntry(const std::filesystem::path& base);
 // The one-time notice at the next start for reports that were dropped ("" when none).
 std::string droppedNotice(int rejected, int gaveUp);
 
