@@ -1207,9 +1207,11 @@ pub struct ScriptConfig {
     pub force_phase_teleport: bool,
     /// `D1_AH_SCRIPTS_INTRO_EXIT_MOVE=1` (default off): the host moves the client out of the
     /// activity's start slice set after the intro, to the slice set of the phase that follows,
-    /// even across bubbles (live: the client left the intro's start slice set about 0.4-0.6 s
-    /// after its cinematic_finished in every intro-cinematic capture, 6 of 6; A Stranger's Call's
-    /// 161 -> 24 is the one whose two sets are in different bubbles). A later phase's move across
+    /// even across bubbles. Observed, by event order only, in each of the six private live
+    /// captures with an intro cinematic: the client leaves the start slice set shortly after its
+    /// cinematic_finished, the host leading (one capture each, so the timing is not a constant).
+    /// A Stranger's Call's 161 -> 24 is the one whose two sets are in different bubbles; in game:
+    /// lab run v184c (10 Dec 2026). A later phase's move across
     /// bubbles is still walked (F37). Also: a later phase that resolves to the start slice set by
     /// its region hash runs in that set's public twin (160 for 161), as the live host's phase 2.
     pub intro_exit_move: bool,
@@ -3797,7 +3799,7 @@ impl ScriptBridge {
                     }
                     Some((r, c)) if intro_exit_move(self.config.intro_exit_move, index, c, run.activity.start, r) => {
                         tracing::info!(
-                            "⭐ script bridge: phase {index}: the client is still in the intro's start slice set {c}; the host moves it to {r} after the intro (live: every intro-cinematic capture; D1_AH_SCRIPTS_INTRO_EXIT_MOVE)"
+                            "⭐ script bridge: phase {index}: the client is still in the intro's start slice set {c}; the host moves it to {r} after the intro (as in the live intro-cinematic captures; D1_AH_SCRIPTS_INTRO_EXIT_MOVE)"
                         );
                         None
                     }
@@ -6430,6 +6432,7 @@ mod tests {
     fn a_strangers_call_phase_two_has_a_public_twin_and_agr_stays_in_its_bubble() {
         let (a, worlds) = profile_activity(184);
         assert_eq!(a.start, Some(161));
+        // 0xc3eb_d61c: the region hash slice-sets.tsv gives both 160 and 161 (content export).
         assert_eq!(a.region_of_phase(2, 0x1234, Some(0xc3eb_d61c)), Some(161), "the region hash alone names the private variant");
         assert_eq!(a.public_twins.get(&161), Some(&160));
         assert_eq!(worlds.public_twin("act_venus_m01_engineering", 161), Some(160));
