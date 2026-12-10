@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_marathon_hunter\mission_marathon_hunter\mission_marathon_hunter_mission2.esp
+#
+# Phase 2, phase_longshot_cinematic: the cinematic after Tevis (inferred from its place in the
+# export's rows, between goto and kill). The phase holds only the cinematic pf_135d_bow and no
+# objective. Tevis's cinematic object and the bow orb are raised, the cinematic is played and
+# waited on; what it shows is not written (the playback is not observable).
+
+mission_marathon_hunter_cutscene pf_135d_bow
+encounter_handle bundle_def1e620
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    bundle_def1e620.raise_bow()
+    pf_135d_bow.play()
+    sleep_until(pf_135d_bow.done())

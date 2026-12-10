@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_marathon_hunter\mission_marathon_hunter\mission_marathon_hunter_mission3.esp
+#
+# Phase 3, phase_longshot_kill: kill the Vex (inferred from the objective's name, pf_obj_kill_vex;
+# an incoming and a completion line, no trigger of its own). The final bundle (bundle_df881839)
+# places Tevis's ambush squads, then the anchors, the second and the third ambush as the phase's
+# spawn monitors (pm_final_*_spawn, bound to the volumes of the same name; inferred from the
+# names; in game these waits would stall if nobody enters) see a player inside, each group after
+# the one before is dead (ours). The objective is done when every squad is dead. The two action
+# points, the three ambush announcement sequences and the infinite super hop-on are not written.
+
+mission_marathon_hunter_objective pf_obj_kill_vex
+encounter_handle bundle_df881839
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_obj_kill_vex.announce()
+    bundle_df881839.begin_final()
+    sleep_until(bundle_df881839.final_cleared())
+    pf_obj_kill_vex.finish()

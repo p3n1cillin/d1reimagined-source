@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_research\mission_research\mission_research_mission4.esp
+#
+# Phase 4, phase_boss: the boss and the end of the mission (inferred last: nothing follows it by
+# name). One objective, pobj_boss (an incoming and a completion line, no trigger of its own), done
+# once the boss squad, its four fodder squads and the second hawk are dead (ours). The activity is
+# completed after it: the phase waits a short time and completes the activity, and the lifetime
+# then ends the game after the results (30 follows the #506 scripts' usage, unverified; the
+# restored scripts were not read for this folder).
+
+mission_research_objective pobj_boss
+encounter_handle bundle_c7ffb218
+
+script init(): pass
+
+script complete():
+    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)  # the #506 scripts' usage (e.g. cosmo_portal_2), unverified; the restored scripts were not read
+
+script main():
+    pobj_boss.announce()
+    bundle_c7ffb218.begin_boss()
+    sleep_until(bundle_c7ffb218.boss_cleared())
+    pobj_boss.finish()
+    sleep(3)  # open value: ours
+    set_activity_complete()

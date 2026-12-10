@@ -138,8 +138,8 @@ exists but stream K's replay did not cover the world.
 | Shadow Call | 243 | quest (solo) | `quest_helium` | generated | none (start-only stub) | – | none |
 | The Prime's Path | 244, 245, 539 | quest | `quest_hydrogen` | generated | none (start-only stub) | – | none |
 | Knock Knock | 246 | quest | `quest_lithium` | generated | none (start-only stub) | – | none |
-| A Ranger Found | 247 | quest (solo) | `mission_marathon_hunter` | generated | none (start-only stub) | – | none |
-| Bound by Fire | 248 | quest (solo) | `mission_marathon_titan` | generated | none (start-only stub) | – | none |
+| A Ranger Found | 247 | quest (solo) | `mission_marathon_hunter` | generated | authored (story batch 12) | offline only, with the lab assist | none |
+| Bound by Fire | 248 | quest (solo) | `mission_marathon_titan` | generated | authored (story batch 12) | offline only, with the lab assist | none |
 | Bottle the Arc | 249 | quest (solo) | `mission_marathon_warlock` | generated | authored (story batch 11) | offline only, with the lab assist | none |
 | Fear's Embrace | 250, 251, 252 | quest | `mission_microwave` | generated | authored (story batch 11) | offline only, with the lab assist | none |
 | Blood in the Garden | 253 | quest | `quest_nitrogen` | generated | none (start-only stub) | – | none |
@@ -167,8 +167,8 @@ exists but stream K's replay did not cover the world.
 | The Iron Tomb | 395, 396, 605 | story | `mission_mutt` | generated | none (start-only stub) | – | none |
 | Bad Blood | 457 | quest | `mission_word` | generated | none (start-only stub) | – | none |
 | A Khvostov Rising | 458 | quest | `mission_memory` | generated | none (start-only stub) | – | none |
-| A Symbol of Honor | 459 | quest | `mission_research` | generated | none (start-only stub) | – | none |
-| Beauty in Delivery | 460 | quest | `mission_fireworks` | generated | none (start-only stub) | – | none |
+| A Symbol of Honor | 459 | quest | `mission_research` | generated | authored (story batch 12) | offline only, with the lab assist | none |
+| Beauty in Delivery | 460 | quest | `mission_fireworks` | generated | authored (story batch 12) | offline only, with the lab assist | none |
 
 **No world (15 story-kind activities; built: no).** Their definitions in the client's own activity
 table name no world: the five story playlists (Earth and Moon, Mars and Venus, Dark Champions, The
@@ -488,8 +488,8 @@ Every index is grouped by kind and state. Per-index evidence, next step and arch
 | patrol / offline only | 3 | 9-11 |
 | patrol / stub | 1 | 8 |
 | quest / partial | 1 | 213 |
-| quest / offline only | 5 | 226, 249-252 |
-| quest / stub | 32 | 222, 225, 227-228, 237, 243-248, 253, 256-258, 261-267, 339, 457-460, 535, 539, 541, 543-544 |
+| quest / offline only | 9 | 226, 247-252, 459-460 |
+| quest / stub | 28 | 222, 225, 227-228, 237, 243-246, 253, 256-258, 261-267, 339, 457-458, 535, 539, 541, 543-544 |
 | raid / partial | 4 | 12, 15, 160, 380 |
 | raid / offline only | 13 | 13-14, 16, 161, 381, 619-626 |
 | social / partial | 2 | 0-1 |
@@ -502,7 +502,7 @@ Every index is grouped by kind and state. Per-index evidence, next step and arch
 | strike / stub | 6 | 71, 425, 461, 483, 505, 627 |
 | strike-playlist / offline only | 33 | 280-287, 298-299, 301, 311-331, 342 |
 
-Activity counts: works in game 4, partial 71, offline only 431, stub 147, missing 0. Total 653.
+Activity counts: works in game 4, partial 71, offline only 435, stub 143, missing 0. Total 653.
 
 
 ## Summary counts

@@ -1,0 +1,23 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_marathon_titan\mission_marathon_titan\mission_marathon_titan_mission4.esp
+#
+# Phase 4, phase_solarforge_kill: kill the Vex (inferred from the objective's name,
+# pf_obj_kill_vex; an incoming and a completion line, no trigger of its own). The encounter's
+# eight ambush squads and their eight cloud squads are placed in two groups, each once the one
+# before is dead (ours); the objective is done when they are dead. The infinite super hop-on is
+# not written.
+
+mission_marathon_titan_objective pf_obj_kill_vex
+encounter_handle bundle_9bbee020
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_obj_kill_vex.announce()
+    bundle_9bbee020.begin_ambush()
+    sleep_until(bundle_9bbee020.ambush_cleared())
+    pf_obj_kill_vex.finish()
