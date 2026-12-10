@@ -60,6 +60,10 @@ bool playTraceOn(bool tester, bool accepted);
 // The launcher.env knob D1_LAUNCHER_AUTO_REPORTS=0 (or the same environment variable) still forces them off for the lab.
 bool autoReportsAllowed(bool tester, bool accepted, const std::map<std::string, std::string>& knobs, std::string_view envOverride = {});
 
+// Accepting in a tester release hands the decision to the terms: a stored D1_LAUNCHER_AUTO_REPORTS that turns reports off (the old Settings
+// switch) is removed from the knobs. True when something was removed (the caller then rewrites launcher.env). Other keys are untouched.
+bool clearAutoReportsOff(std::map<std::string, std::string>& knobs);
+
 // The line on the locked Home screen.
 constexpr const char* kTermsLockedLine = "You need to accept the tester terms to play.";
 // The text of the confirm dialog of Withdraw.

@@ -303,6 +303,10 @@ void acceptTerms() {
         return;
     }
     app.termsDeclined = false;
+    if (d1l_wizard::testerMode() && !settingsFile().empty()) {  // the old Settings switch is gone: the terms decide, so a stored "off" goes
+        auto knobs = d1l::parseKnobs(readFile(settingsFile()));
+        if (d1l::clearAutoReportsOff(knobs) && d1lw::writeFile(settingsFile(), d1l::writeKnobs(knobs))) d1_events::write(L"terms: removed D1_LAUNCHER_AUTO_REPORTS=0 from launcher.env");
+    }
     d1_events::write(L"terms: accepted, version " + widen(app.terms.version));
     refreshTerms();
 }

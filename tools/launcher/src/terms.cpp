@@ -124,4 +124,11 @@ bool autoReportsAllowed(bool tester, bool accepted, const std::map<std::string, 
     return tester && accepted && autoReportsEnabled(knobs, envOverride);
 }
 
+bool clearAutoReportsOff(std::map<std::string, std::string>& knobs) {
+    const auto it = knobs.find(kKnobAutoReports);
+    if (it == knobs.end() || autoReportsEnabled(knobs)) return false;  // none, or not one that turns them off
+    knobs.erase(it);
+    return true;
+}
+
 }  // namespace d1l
