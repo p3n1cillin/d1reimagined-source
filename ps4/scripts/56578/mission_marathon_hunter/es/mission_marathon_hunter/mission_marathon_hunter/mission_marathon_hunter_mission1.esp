@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_marathon_hunter\mission_marathon_hunter\mission_marathon_hunter_mission1.esp
+#
+# Phase 1, phase_longshot_goto: the start (inferred from its name, goto, and the order of the
+# export's rows), so once the party is ready the activity goes live here. One objective,
+# pf_obj_tevis_interact (an incoming and a completion line, no trigger of its own). The push
+# bundle (bundle_def1e620) places the squads between the party and Tevis in the order of their
+# names (ours), each group after the one before is dead; nine of them wait for the spawn trigger
+# of the same name (pt_push_<name>_spawn, inferred from the names; in game these waits would stall
+# if the triggers never fire) and the last two wait for pt_tevis_guards01. The disable triggers
+# are not written. Once the push is dead Tevis's interaction (an object with an interactable) is
+# armed and the objective is done when a player has used it (ours).
+
+mission_marathon_hunter_objective pf_obj_tevis_interact
+encounter_handle bundle_def1e620
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    pf_obj_tevis_interact.announce()
+    bundle_def1e620.begin_push()
+    sleep_until(bundle_def1e620.push_cleared())
+    bundle_def1e620.arm_tevis()
+    sleep_until(bundle_def1e620.tevis_used())
+    pf_obj_tevis_interact.finish()
