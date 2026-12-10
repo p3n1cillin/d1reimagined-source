@@ -29,7 +29,11 @@ python -m tools.playtrace compare <file1> <file2> ... [--json]
   every file are compared. Per segment: `best` is the fastest, `fast` is within 10% of the best,
   `slow` is the slowest (more than 10% off), `mid` is anything between. A run that is best on some
   segment and slow on another is `mixed` overall; otherwise the overall label comes from the total
-  time over the common segments.
+  time over the play segments. Play segments are the common `activity:in_world` ones (menus and
+  Orbit waiting are left out of the overall); with none in common, every common segment is used and
+  the output says so. `--all-segments` always uses every common segment. Runs with equal totals
+  share a rank. In `summary`, `t_backwards` counts times `t` went back by more than 1 s (first line
+  number given), and the duration is taken from the last `t`.
 
 A truncated last line (a crash mid-write) is dropped and reported, never an error. Unknown `#` lines,
 line types and `E` kinds are ignored. A file whose first line is not `# d1-playtrace 1` is rejected.

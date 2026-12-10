@@ -13,6 +13,8 @@ STICK_DEFLECT = 20   # distance from centre (128) that counts as pad stick input
 STICK_CENTRE = 128
 FAST_WITHIN = 0.10
 SHADER_LIST_CAP = 20
+BACKWARDS_MS = 1000     # t going back by more than this is a clock problem
+PLAY_STATE = "activity:in_world"
 
 
 class Motion(NamedTuple):
@@ -37,6 +39,9 @@ class Tracker:
         self.samples = 0
         self.first_t: Optional[int] = None
         self.last_t = 0
+        self._prev_t: Optional[int] = None
+        self.t_backwards = 0
+        self.t_backwards_line = 0
         self.first_sample_t: Optional[int] = None
         self.last_sample_t = 0
         self.stop: Optional[str] = None
@@ -58,9 +63,13 @@ class Tracker:
     def cur(self) -> dict:
         return self.segments[-1]
 
-    def feed(self, rec) -> Optional[Motion]:
-        if rec.t > self.last_t:
-            self.last_t = rec.t
+    def feed(self, rec, line: int = 0) -> Optional[Motion]:
+        if self._prev_t is not None and rec.t < self._prev_t - BACKWARDS_MS:
+            self.t_backwards += 1
+            if not self.t_backwards_line:
+                self.t_backwards_line = line
+        self._prev_t = rec.t
+        self.last_t = rec.t
         if self.first_t is None:
             self.first_t = rec.t
         self.cur['end_ms'] = max(self.cur['end_ms'], rec.t)
@@ -159,7 +168,7 @@ def summarize(path) -> dict:
     info = ReadInfo()
     tr = Tracker()
     for rec in iter_records(path, info):
-        tr.feed(rec)
+        tr.feed(rec, info.lines)
     segs = tr.finish()
     dur = (tr.last_t - (tr.first_t or 0)) / 1000.0
     span = (tr.last_sample_t - (tr.first_sample_t or 0)) / 1000.0
@@ -194,6 +203,8 @@ def summarize(path) -> dict:
         'ended': ended,
         'stop': tr.stop,
         'truncated': info.truncated,
+        't_backwards': tr.t_backwards,
+        't_backwards_first_line': tr.t_backwards_line or None,
         'bad_lines': info.bad_lines,
         'bad_examples': info.bad_examples,
         'states': tr.states,
@@ -276,30 +287,40 @@ def _keyed(summary: dict) -> Dict[tuple, dict]:
     return out
 
 
-def compare(summaries: List[dict]) -> dict:
-    """Per common segment (state name + occurrence number) times and labels; overall labels."""
+def compare(summaries: List[dict], all_segments: bool = False) -> dict:
+    """Per common segment (state name + occurrence number) times and labels. The overall label, rank
+    and mixed tally use the common `activity:in_world` segments only (menus and waiting are noise),
+    falling back to every common segment when there are none, or with all_segments."""
     runs = [s['file'] if s['file'] else 'run%d' % (i + 1) for i, s in enumerate(summaries)]
     runs = ['%d:%s' % (i + 1, r) for i, r in enumerate(runs)]
     keyed = [_keyed(s) for s in summaries]
     common = [k for k in keyed[0] if all(k in kd for kd in keyed[1:])]
+    play = [k for k in common if k[0] == PLAY_STATE]
+    if all_segments:
+        scope, scoped = 'all segments (--all-segments)', set(common)
+    elif play:
+        scope, scoped = PLAY_STATE + ' segments only', set(play)
+    else:
+        scope, scoped = 'all common segments (no common %s segment)' % PLAY_STATE, set(common)
     rows = []
     tally = {r: {'best': 0, 'slow': 0} for r in runs}
     total = {r: 0.0 for r in runs}
     for k in common:
         times = {r: keyed[i][k]['time_s'] for i, r in enumerate(runs)}
         labels = label_runs(times)
-        for r in runs:
-            total[r] += times[r]
-            if labels[r] in tally[r]:
-                tally[r][labels[r]] += 1
-        rows.append({'segment': k[0] if k[1] == 1 else '%s#%d' % k, 'times_s': times, 'labels': labels})
+        if k in scoped:
+            for r in runs:
+                total[r] += times[r]
+                if labels[r] in tally[r]:
+                    tally[r][labels[r]] += 1
+        rows.append({'segment': k[0] if k[1] == 1 else '%s#%d' % k, 'times_s': times, 'labels': labels,
+                     'in_overall': k in scoped})
     overall_t = {r: round(total[r], 3) for r in runs}
     labels = label_runs(overall_t) if common else {}
-    ranked = sorted(runs, key=lambda r: overall_t[r])
+    rank = {r: 1 + sum(1 for o in runs if overall_t[o] < overall_t[r]) for r in runs}
     for r in runs:
         if tally[r]['best'] and tally[r]['slow']:
             labels[r] = 'mixed'
     return {'runs': runs, 'segments': rows,
-            'overall': {'times_s': overall_t, 'labels': labels,
-                        'rank': {r: ranked.index(r) + 1 for r in runs}},
+            'overall': {'scope': scope, 'times_s': overall_t, 'labels': labels, 'rank': rank},
             'not_common': sorted({'%s#%d' % k for kd in keyed for k in kd if k not in common})}

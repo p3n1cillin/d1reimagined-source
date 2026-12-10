@@ -280,6 +280,81 @@ class CliTests(Base):
             code, _ = self.run_cli('summary', str(self.write(['nope'])))
         self.assertEqual(code, 2)
 
+def with_states(names_secs):
+    """A trace with the given (state, seconds) sequence."""
+    lines, t = list(HEADER), 0
+    for name, d in names_secs:
+        lines.append('E %d state %s' % (t, name))
+        lines += walk(t, t + int(d * 1000))
+        t += int(d * 1000)
+    lines.append('E %d stop clean' % t)
+    return lines
+
+
+class ReviewFixTests(Base):
+    def test_overall_uses_in_world_only(self):
+        # run a loses 100 s in Orbit but walks faster in the world; b is the other way round
+        a = analysis.summarize(self.write(with_states([('setup:orbit', 150), ('activity:in_world', 10)]), 'a.txt'))
+        b = analysis.summarize(self.write(with_states([('setup:orbit', 50), ('activity:in_world', 20)]), 'b.txt'))
+        r = analysis.compare([a, b])
+        ra, rb = r['runs']
+        self.assertIn('activity:in_world', r['overall']['scope'])
+        self.assertEqual(r['overall']['times_s'][ra], 10.0)
+        self.assertEqual(r['overall']['labels'][ra], 'best')
+        self.assertEqual(r['overall']['rank'], {ra: 1, rb: 2})
+        self.assertEqual(r['segments'][0]['labels'][ra], 'slow')    # per-segment labels unchanged
+        self.assertFalse(r['segments'][0]['in_overall'])
+        r = analysis.compare([a, b], all_segments=True)
+        self.assertEqual(r['overall']['times_s'][ra], 160.0)
+        self.assertEqual(r['overall']['rank'], {ra: 2, rb: 1})
+        self.assertIn('--all-segments', r['overall']['scope'])
+
+    def test_overall_falls_back_and_says_so(self):
+        a = analysis.summarize(self.write(segmented([10, 10]), 'a.txt'))
+        b = analysis.summarize(self.write(segmented([20, 20]), 'b.txt'))
+        r = analysis.compare([a, b])
+        self.assertIn('no common', r['overall']['scope'])
+        self.assertEqual(r['overall']['times_s'][r['runs'][0]], 20.0)
+
+    def test_in_world_matched_by_occurrence(self):
+        a = analysis.summarize(self.write(with_states(
+            [('activity:in_world', 5), ('setup:orbit', 5), ('activity:in_world', 5)]), 'a.txt'))
+        b = analysis.summarize(self.write(with_states([('activity:in_world', 7)]), 'b.txt'))
+        r = analysis.compare([a, b])
+        self.assertEqual([x['segment'] for x in r['segments']], ['activity:in_world'])
+        self.assertEqual(r['overall']['times_s'][r['runs'][0]], 5.0)
+        self.assertEqual(r['not_common'], ['activity:in_world#2', 'setup:orbit#1'])
+
+    def test_cli_all_segments_flag(self):
+        p = str(self.write(with_states([('setup:orbit', 5), ('activity:in_world', 5)])))
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            cli.main(['compare', p, p, '--all-segments', '--json'])
+        self.assertIn('--all-segments', json.loads(out.getvalue())['overall']['scope'])
+
+    def test_bom_is_read(self):
+        p = Path(self._tmp.name) / 'bom.txt'
+        p.write_bytes(b'\xef\xbb\xbf' + '\n'.join(HEADER + [S(0, (1, 2, 3))]).encode() + b'\n')
+        info, samples, _ = reader.read_trace(p)
+        self.assertEqual(info.header['d1-playtrace'], '1')
+        self.assertEqual(len(samples), 1)
+
+    def test_time_going_backwards(self):
+        lines = HEADER + walk(0, 5000) + walk(1000, 3000)    # t jumps back 4 s at one line
+        s = analysis.summarize(self.write(lines))
+        self.assertEqual(s['t_backwards'], 1)
+        self.assertEqual(s['t_backwards_first_line'], len(HEADER) + 50 + 1)
+        self.assertAlmostEqual(s['duration_s'], 2.9, places=1)   # last t (2.9 s), not the running max
+        small = analysis.summarize(self.write(HEADER + [S(2000, (0, 0, 0)), S(1500, (0, 0, 0))]))
+        self.assertEqual(small['t_backwards'], 0)    # within 1000 ms is not counted
+
+    def test_equal_totals_share_a_rank(self):
+        a = analysis.summarize(self.write(segmented([10, 10]), 'a.txt'))
+        b = analysis.summarize(self.write(segmented([10, 10]), 'b.txt'))
+        c = analysis.summarize(self.write(segmented([30, 30]), 'c.txt'))
+        r = analysis.compare([a, b, c])
+        self.assertEqual(sorted(r['overall']['rank'].values()), [1, 1, 3])
+
 
 if __name__ == '__main__':
     unittest.main()
