@@ -64,10 +64,25 @@ use std::time::{Duration, Instant};
 /// as live: only a host we saw end is treated as gone.
 struct LiveHosts {
     live: Vec<(u64, usize)>,
-    ended: Vec<u64>,
+    ended: std::collections::VecDeque<u64>,
 }
 
-static LIVE_HOSTS: std::sync::Mutex<LiveHosts> = std::sync::Mutex::new(LiveHosts { live: Vec::new(), ended: Vec::new() });
+/// How many ended host ids are remembered; the oldest is dropped past this. A bound we chose, not
+/// from the game. An evicted id counts as live again, which only matters for a session on that
+/// host that was forgotten long ago.
+const ENDED_HOSTS_CAP: usize = 4096;
+
+impl LiveHosts {
+    fn mark_ended(&mut self, id: u64) {
+        if self.ended.len() >= ENDED_HOSTS_CAP {
+            self.ended.pop_front();
+        }
+        self.ended.push_back(id);
+    }
+}
+
+static LIVE_HOSTS: std::sync::Mutex<LiveHosts> =
+    std::sync::Mutex::new(LiveHosts { live: Vec::new(), ended: std::collections::VecDeque::new() });
 
 fn live_hosts() -> std::sync::MutexGuard<'static, LiveHosts> {
     LIVE_HOSTS.lock().unwrap_or_else(|e| e.into_inner())
@@ -110,7 +125,7 @@ impl Drop for LiveHost {
             if h.live[pos].1 == 0 {
                 h.live.swap_remove(pos);
                 if !self.moved_on || self.was_ended {
-                    h.ended.push(self.id);
+                    h.mark_ended(self.id);
                 }
             }
         }
@@ -3429,6 +3444,8 @@ mod tests {
         i.on_client_message(&join_request([1, 2, 3, 4]), now);
         i.set_pah_region(56, 0, 1);
         const TARGET: usize = 0x158;
+        // Reserved for this test: no lib test may create and drop an instance with this id (the
+        // live-host set is process-wide, and an ended id is never advertised).
         let public_host = 0xD1A0_0000_0000_0002u64;
         let mut session = vec![0u8; ReplicateMembership::PAH_ADVERTISED_SESSION_LEN];
         session[0] = 0x4E;
@@ -3556,6 +3573,21 @@ mod tests {
         drop(c);
         assert!(LiveHost::has_ended(id + 11));
         assert!(!LiveHost::has_ended(0xD1A0_0000_0153_0099), "an id never served counts as live");
+    }
+
+    /// The ended list is bounded: past the cap the oldest id is forgotten (counts as live again),
+    /// the newest stays. (A local set: the process-wide one is shared with other tests.)
+    #[test]
+    fn the_ended_host_list_is_bounded() {
+        let base = 0xD1A0_0000_0154_0000u64;
+        let mut h = LiveHosts { live: Vec::new(), ended: std::collections::VecDeque::new() };
+        for n in 0..=ENDED_HOSTS_CAP as u64 {
+            h.mark_ended(base + n);
+        }
+        assert!(!h.ended.contains(&base), "the oldest end was evicted");
+        assert!(h.ended.contains(&(base + 1)));
+        assert!(h.ended.contains(&(base + ENDED_HOSTS_CAP as u64)), "the newest end is kept");
+        assert_eq!(h.ended.len(), ENDED_HOSTS_CAP);
     }
 
     /// The entity-slot handover, live layout and synthetic set: 25 is answered with 23 and 26
