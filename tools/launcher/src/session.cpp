@@ -401,4 +401,12 @@ std::map<std::string, std::string> settingsToKnobs(const LauncherSettings& s) {
     return k;
 }
 
+void setKnobsFromPanel(std::map<std::string, std::string>& knobs, int width, int height, int fps) {
+    if (width > 0 && height > 0) {
+        knobs[kKnobWidth] = std::to_string(width);
+        knobs[kKnobHeight] = std::to_string(height);
+    }
+    if (fps >= 0) knobs["D1_FPS"] = std::to_string(fps);
+}
+
 }  // namespace d1l
