@@ -2,7 +2,7 @@
 <#
 .SYNOPSIS
   The geared Guardian's profile with the new-character completion flags set, so that the
-  character screen draws the Guardian and the primary weapon slot opens.
+  character screen draws the Guardian and every weapon slot opens.
 .DESCRIPTION
   With characters/profile-geared-385-director-c.bin the character screen never draws the Guardian
   (a spinner stays where the model goes) and all three weapon slots are padlocked. With the
@@ -15,7 +15,8 @@
   This script decodes both, sets in the geared profile every completion flag the mission-route
   profile has (nothing else: gear, level and progress stay the geared Guardian's), re-encodes it
   with the client's own encoder and checks that it decodes back identically. Serve the result with
-  D1_PROFILE_FILE. The flag array is found from the data, not from a fixed offset.
+  D1_PROFILE_FILE. The flag array is found from the data, not from a fixed offset; the padlock
+  completions are the 56578 table (+0x53C0, the subs dress_guardian.py lists), so use the 56578 eboot.
 
   Needs the owned 56578 executable (the build registry's eboot, as d1-oracle reads it) and a
   d1-oracle build. Writes only to the staging folder.
@@ -79,10 +80,24 @@ for ($i = $first; $i -le $last; $i++) {
     if ($route[$i] -eq 2 -and $geared[$i] -ne 2) { $geared[$i] = 2; $set++ }
     if ($route[$i] -ne 2 -and $geared[$i] -eq 2) { $kept++ }
 }
+# The character screen's padlocks: the route profile opens only the primary slot, so a Guardian at
+# level 40 would still have special and heavy padlocked. Set the padlock completions as
+# tools/item_manager/dress_guardian.py does (UNLOCK_SUBS, read from the running 56578 client's
+# unlock-flag table with tools/ps4_setup/d1-flagtable.py): completions are one byte per sub from
+# +0x53C0, 2 = completed.
+$completions = 0x53C0
+$slotSubs = [ordered]@{ 614 = 'heavy slot (flag 2502)'; 615 = 'primary slot (flag 2503)'; 616 = 'special slot (flag 2504)'
+    1182 = 'bottom-right slot (flag 4998)'; 609 = 'flag 2497'; 610 = 'flag 2498'; 613 = 'flag 2501' }
+$slots = 0
+foreach ($sub in $slotSubs.Keys) {
+    $at = $completions + $sub
+    if ($at -ge $geared.Length -or $geared[$at] -gt 2) { throw ('Completion {0} (+0x{1:x}) is outside the flag array' -f $sub, $at) }
+    if ($geared[$at] -ne 2) { $geared[$at] = 2; $slots++ }
+}
 $newObj = Join-Path $stage 'geared-unlocked.obj'
 [IO.File]::WriteAllBytes($newObj, $geared)
 [void](Invoke-Oracle @('object', '--tag', $tag, '--obj-file', $newObj, '--out', $OutFile))
 $check = Join-Path $stage 'check.obj'
 [void](Invoke-Oracle @('object', '--tag', $tag, '--decode-file', $OutFile, '--out-obj', $check))
 if ((Get-FileHash $check).Hash -ne (Get-FileHash $newObj).Hash) { throw 'The new profile does not decode back to what was encoded.' }
-"Geared profile: $set completion flags added (array +0x$('{0:x}' -f $first)..+0x$('{0:x}' -f $last); $kept geared-only flags kept); written to $OutFile"
+"Geared profile: $set completion flags added, $slots slot padlocks opened (array +0x$('{0:x}' -f $first)..+0x$('{0:x}' -f $last); $kept geared-only flags kept); written to $OutFile"
