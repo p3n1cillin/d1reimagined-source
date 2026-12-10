@@ -53,6 +53,15 @@ int main() {
         EXPECT(!g.applyVideoSize(1920, 1080, err) && err.empty() && !g.active() && slurp(cfg) == original);
         EXPECT(!fs::exists(g.backupPath()) && !fs::exists(g.metaPath()));
     }
+    // A size the F10 panel saved earlier does not beat the chosen default 1920x1080: it is set for the session and restored.
+    {
+        const std::string saved = "{\"D1Video\":{\"fps\":60,\"width\":2560,\"height\":1440}}";
+        put(cfg, saved);
+        FileGuard g(cfg);
+        EXPECT(g.applyVideoSize(1920, 1080, err) && g.active() && slurp(cfg).find("1920") != std::string::npos && slurp(cfg).find("2560") == std::string::npos);
+        EXPECT(g.restore(err) && slurp(cfg) == saved && noTemps(dir));
+        put(cfg, original);
+    }
     // A size is applied for the session; the emulator rewrites the file at exit; restore brings the original back.
     {
         FileGuard g(cfg);
