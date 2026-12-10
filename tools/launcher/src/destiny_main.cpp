@@ -709,6 +709,14 @@ bool applySessionFiles(std::wstring& problem) {
             // The chosen size, 1920 x 1080 included: a size the F10 panel saved earlier must not win. config.json is left
             // alone when it already has that size (or no D1Video at the default size), else saved, edited and put back.
             if (!guard->applyVideoSize(v.width, v.height, error) && !error.empty()) {
+                if (v.width == 1920 && v.height == 1080 && !guard->active()) {
+                    // At the default size a config.json the launcher cannot read or parse (empty, cut short, edited by hand) is
+                    // left as it is and the game starts, as it did before the size was applied at 1920 x 1080 too.
+                    const std::wstring what = L"left config.json as it is (the render size could not be applied: " + widen(error) + L")";
+                    logEvent(what);
+                    app.notice = what;
+                    continue;
+                }
                 problem = L"The render size could not be applied for this session: " + widen(error) + L".";
                 app.guards.push_back(std::move(guard));
                 return false;

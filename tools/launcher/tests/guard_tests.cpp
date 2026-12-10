@@ -53,6 +53,15 @@ int main() {
         EXPECT(!g.applyVideoSize(1920, 1080, err) && err.empty() && !g.active() && slurp(cfg) == original);
         EXPECT(!fs::exists(g.backupPath()) && !fs::exists(g.metaPath()));
     }
+    // A config.json that does not parse (empty, cut short, not an object): an error, nothing written and no backup, so the
+    // launcher can leave the file as it is at the default size and still start the game.
+    for (const std::string bad : {std::string(), std::string("{\"D1Video\":{\"width\":25"), std::string("[1920, 1080]")}) {
+        put(cfg, bad);
+        FileGuard g(cfg);
+        EXPECT(!g.applyVideoSize(1920, 1080, err) && !err.empty() && !g.active() && slurp(cfg) == bad);
+        EXPECT(!fs::exists(g.backupPath()) && !fs::exists(g.metaPath()) && noTemps(dir));
+    }
+    put(cfg, original);
     // A size the F10 panel saved earlier does not beat the chosen default 1920x1080: it is set for the session and restored.
     {
         const std::string saved = "{\"D1Video\":{\"fps\":60,\"width\":2560,\"height\":1440}}";
