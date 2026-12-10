@@ -8,12 +8,14 @@
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <map>
 #include <string>
 #include <vector>
 
 #include "d1l/account.h"
 #include "d1l/bindings.h"
+#include "d1l/file_guard.h"
 #include "d1l/hosted.h"
 #include "d1l/json.h"
 #include "d1l/session.h"
@@ -44,7 +46,7 @@ struct Mode {
 };
 const Mode kModes[] = {{"", "Emulator default"}, {"off", "Windowed"}, {"borderless", "Borderless"}, {"exclusive", "Exclusive"}};
 // D1_FPS: -1 = unset (the session's default, 60), 0 = uncapped.
-const int kRates[] = {-1, 60, 90, 120, 144, 165, 240, 0};
+const int kRates[] = {-1, 30, 60, 90, 100, 120, 144, 165, 240, 0};
 const char* const kGuards[] = {"Off", "Quick guard", "Keep game speed"};
 
 constexpr size_t kField = 32;
@@ -61,6 +63,9 @@ struct State {
     std::string guardian, started;  // the saved account as shown (account.json): the name and "Started: fresh" ("" when none)
     bool renameRequest = false;     // "Change name..." was pressed
     int resolution = 0, mode = 0, rate = 0, guard = 0;
+    // The mouse values as loaded: a change here beats what the F10 panel kept (d1video.json) for that value.
+    std::string loadedLook, loadedAim;
+    bool loadedInvert = false;
     char floorFps[kField] = "", lookSens[kField] = "", aimSens[kField] = "";
     bool showFps = false, towerNpcs = false, pcLayout = false, prompts = false, invertY = false;
     std::map<std::string, std::string> keys;   // action id -> key name
@@ -138,6 +143,9 @@ void applyValues(const d1l::LauncherSettings& v) {
     s.prompts = v.kbmPrompts;
     copyTo(s.lookSens, v.lookSens);
     copyTo(s.aimSens, v.adsSens);
+    s.loadedLook = v.lookSens;
+    s.loadedAim = v.adsSens;
+    s.loadedInvert = v.invertY;
 }
 
 void refreshAccountFields() {
@@ -197,6 +205,21 @@ std::string save() {
     v.adsSens = aim;
 
     std::string problems;
+    // The emulator uses the F10 panel's saved sensitivities and invert Y only when the knobs are unset, so a value changed
+    // here must not be put back by d1video.json at the next start: the kept value is dropped.
+    const bool dropLook = look != s.loadedLook, dropAim = aim != s.loadedAim, dropInvert = s.invertY != s.loadedInvert;
+    if ((dropLook || dropAim || dropInvert) && !settingsPath().empty()) {
+        const std::wstring base = settingsPath();
+        const std::wstring keep = base.substr(0, base.find_last_of(L'\\')) + L"\\d1video.json";
+        const std::string kept = d1lw::readFile(keep);
+        if (!kept.empty()) {
+            const std::string left = d1l::withoutMouseKeys(kept, dropLook, dropAim, dropInvert);
+            if (left != kept && !d1l::writeDurable(std::filesystem::path(keep), left)) problems += "The F10 panel's kept values could not be updated.\n";
+        }
+    }
+    s.loadedLook = look;
+    s.loadedAim = aim;
+    s.loadedInvert = s.invertY;
     // The knobs: what was in the file, with the ones this window owns replaced.
     std::map<std::string, std::string> knobs = s.knobs;
     for (const auto& [k, val] : d1l::settingsToKnobs(v)) knobs[k] = val;

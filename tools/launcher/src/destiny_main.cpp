@@ -97,6 +97,8 @@ constexpr UINT kMsgAccount = WM_APP + 3;  // the request for the account (GET, o
 enum class Phase { Choose, Checking, Starting, Playing, Waiting, Updating };
 
 struct App {
+    bool configSnapped = false;  // configAtStart holds user\config.json as the launcher left it for this session
+    std::string configAtStart;
     std::wstring root;      // the repository (the folder above tools\launcher)
     std::wstring pwsh;      // PowerShell 7
     std::wstring logPath;   // what the start script wrote
@@ -387,8 +389,45 @@ void maybeAutoReport(const char* kind, const char* reason, bool blocking = false
     d1l_wizard::autoSubmitReport(app.root, kind, desc, blocking);
 }
 
+// %APPDATA%\d1reimagined\d1video.json: the F10 panel's field of view, sensitivities, invert Y and stats mode, kept between sessions.
+std::filesystem::path panelFile() {
+    const std::wstring appdata = d1lw::envVar(L"APPDATA");
+    return appdata.empty() ? std::filesystem::path() : std::filesystem::path(appdata) / L"d1reimagined" / L"d1video.json";
+}
+
+// Before the config.json guard restores: what the F10 panel saved during the session is carried to the next start (size and rate to
+// launcher.env, the rest to d1video.json). Nothing is carried when the live file does not parse; a failure is logged and the restore goes on.
+void keepPanelSettings() {
+    if (!app.configSnapped || app.emulatorDir.empty()) return;
+    app.configSnapped = false;
+    std::string live;
+    if (!d1l::readFileBytes(std::filesystem::path(app.emulatorDir) / L"user" / L"config.json", live)) return;
+    d1l::PanelKept kept;
+    std::string error;
+    if (!d1l::panelKept(live, app.configAtStart, kept, error)) {
+        logEvent(L"did not keep the F10 panel's settings (config.json does not parse: " + widen(error) + L")");
+        return;
+    }
+    if (!kept.any()) return;
+    bool ok = true;
+    if (kept.width != 0 || kept.fps >= 0) {
+        const std::wstring file = settingsFile();
+        auto knobs = d1l::parseKnobs(readFile(file));
+        d1l::setKnobsFromPanel(knobs, kept.width, kept.height, kept.fps);
+        ok = !file.empty() && d1l::writeDurable(std::filesystem::path(file), d1l::writeKnobs(knobs));
+    }
+    if (!kept.extras.empty()) {
+        const std::filesystem::path p = panelFile();
+        std::error_code ec;
+        if (!p.empty()) std::filesystem::create_directories(p.parent_path(), ec);
+        ok = !p.empty() && d1l::writeDurable(p, kept.extras + "\n") && ok;
+    }
+    logEvent(ok ? L"kept the F10 panel's settings: " + widen(kept.summary) : L"could not keep the F10 panel's settings: " + widen(kept.summary));
+}
+
 // Puts the emulator's files back to their original bytes (checked by length and hash) after a session changed them.
 void restoreFiles() {
+    keepPanelSettings();
     std::wstring problems;
     for (auto& g : app.guards) {
         std::string error;
@@ -674,6 +713,9 @@ bool applySessionFiles(std::wstring& problem) {
     for (const std::string& w : warnings) logEvent(L"settings: " + widen(w));
     if (!warnings.empty()) app.notice = L"some settings were ignored (see destiny-launcher-events.log)";
 
+    // The panel's kept settings (field of view, sensitivities, invert Y, stats), merged with the size in the same write.
+    std::string panelExtras = d1lw::readFile(panelFile().wstring());
+
     struct Target {
         std::filesystem::path file;
         std::string newBytes;  // the bytes this session wants there ("" = leave it alone)
@@ -704,7 +746,7 @@ bool applySessionFiles(std::wstring& problem) {
         if (t.wantsSize) {
             // The chosen size, 1920 x 1080 included: a size the F10 panel saved earlier must not win. config.json is left
             // alone when it already has that size (or no D1Video at the default size), else saved, edited and put back.
-            if (!guard->applyVideoSize(v.width, v.height, error) && !error.empty()) {
+            if (!guard->applyVideo(v.width, v.height, panelExtras, error) && !error.empty()) {
                 if (v.width == 1920 && v.height == 1080 && !guard->active()) {
                     // At the default size a config.json the launcher cannot read or parse (empty, cut short, edited by hand) is
                     // left as it is and the game starts, as it did before the size was applied at 1920 x 1080 too.
@@ -726,6 +768,10 @@ bool applySessionFiles(std::wstring& problem) {
         }
         if (guard->active()) app.guards.push_back(std::move(guard));
     }
+    // What the launcher left in config.json: the end of the session compares the panel's saves with it.
+    app.configAtStart.clear();
+    app.configSnapped = true;
+    d1l::readFileBytes(user / L"config.json", app.configAtStart);
     return true;
 }
 
