@@ -65,6 +65,11 @@ enum Cmd {
     },
     /// The positive controls. Exit 2 on failure.
     Control,
+    /// Stay running and run many commands, one per stdin line, so a caller pays the start-up (the
+    /// executable read, hashed and loaded) once instead of per call. Each line is a JSON object
+    /// `{"args": ["object", "--tag", …], "cwd": "<dir or null>"}`. The command's own stdout follows,
+    /// then one line `\u{1}D1-ORACLE-END <exit code> <error, if any>`. Ends at end of input.
+    Serve,
     /// Rebuild and re-verify every pinned payload.
     Vectors,
     /// The OBJECT codec (0x2C9000 / 0x2C8FF0) - QueueZ server objects.
@@ -2588,6 +2593,52 @@ fn main() -> ExitCode {
     }
 }
 
+/// The marker that ends each command's output in `serve` mode.
+const SERVE_END: &str = "\u{1}D1-ORACLE-END";
+
+/// `d1-oracle serve`: run one command per stdin line in this process (see [`Cmd::Serve`]).
+fn serve() -> anyhow::Result<ExitCode> {
+    use std::io::{BufRead, Write};
+    d1_eboot::image::cache_opened_images(true);
+    let stdin = std::io::stdin();
+    for line in stdin.lock().lines() {
+        let line = line?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        let (code, error) = match serve_one(&line) {
+            Ok(code) => (code, String::new()),
+            Err(e) => (1, e.to_string().replace(['\r', '\n'], " ")),
+        };
+        let mut out = std::io::stdout().lock();
+        writeln!(out, "{SERVE_END} {code} {error}")?;
+        out.flush()?;
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn serve_one(line: &str) -> anyhow::Result<u8> {
+    let req: serde_json::Value = serde_json::from_str(line)?;
+    let args: Vec<String> = req["args"]
+        .as_array()
+        .ok_or_else(|| anyhow::anyhow!("no args"))?
+        .iter()
+        .map(|a| a.as_str().map(str::to_owned).ok_or_else(|| anyhow::anyhow!("an argument is not a string")))
+        .collect::<anyhow::Result<_>>()?;
+    anyhow::ensure!(args.first().map(String::as_str) != Some("serve"), "serve cannot run serve");
+    if let Some(dir) = req["cwd"].as_str() {
+        std::env::set_current_dir(dir)?;
+    }
+    let cli = Cli::try_parse_from(std::iter::once("d1-oracle".to_owned()).chain(args))?;
+    // A command that panics must not take the other callers' process with it.
+    let ran = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(&cli)));
+    match ran {
+        Ok(Ok(code)) => Ok(if code == ExitCode::SUCCESS { 0 } else { 1 }),
+        Ok(Err(e)) => Err(e),
+        Err(_) => anyhow::bail!("the command panicked"),
+    }
+}
+
 fn print_controls() -> bool {
     let mut ok = true;
     match control::object_control() {
@@ -2620,6 +2671,8 @@ fn print_controls() -> bool {
 fn run(cli: &Cli) -> anyhow::Result<ExitCode> {
     match &cli.cmd {
         Cmd::Control => Ok(if print_controls() { ExitCode::SUCCESS } else { ExitCode::from(2) }),
+
+        Cmd::Serve => serve(),
 
         Cmd::Vectors => {
             if !print_controls() {

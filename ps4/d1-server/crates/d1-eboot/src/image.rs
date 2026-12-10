@@ -165,6 +165,27 @@ pub struct Image {
     /// asked the index and got FPO functions right while `xref` asked
     /// [`Image::nearest_prologue`] and got a neighbour's name (see [`crate::functions::Containment`]).
     funcs: OnceLock<crate::functions::Index>,
+    /// The file's SHA-256, worked out at most once per image (a long-lived caller may ask often).
+    sha: OnceLock<String>,
+}
+
+/// Whether [`Image::open`] keeps the last file it read (see [`cache_opened_images`]).
+static CACHE_ON: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// The last image read while caching is on: its path, length, modification time, bytes and hash.
+type Cached = (PathBuf, u64, Option<std::time::SystemTime>, Vec<u8>, String);
+static CACHE: std::sync::Mutex<Option<Cached>> = std::sync::Mutex::new(None);
+
+/// Keep the last executable [`Image::open`] read, so a long-lived process (`d1-oracle serve`) reads
+/// and hashes it once. A file whose length or modification time changed is read again. Off by
+/// default: a one-shot command has nothing to reuse.
+pub fn cache_opened_images(on: bool) {
+    CACHE_ON.store(on, std::sync::atomic::Ordering::Relaxed);
+    if !on {
+        if let Ok(mut c) = CACHE.lock() {
+            *c = None;
+        }
+    }
 }
 
 impl Image {
@@ -181,8 +202,24 @@ impl Image {
 
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let path = path.as_ref().to_path_buf();
+        if !CACHE_ON.load(std::sync::atomic::Ordering::Relaxed) {
+            let data = std::fs::read(&path)?;
+            return Self::from_bytes(path, data);
+        }
+        let meta = std::fs::metadata(&path)?;
+        let (len, modified) = (meta.len(), meta.modified().ok());
+        let mut cache = CACHE.lock().unwrap_or_else(|p| p.into_inner());
+        if let Some((p, l, m, data, sha)) = cache.as_ref() {
+            if *p == path && *l == len && *m == modified {
+                let image = Self::from_bytes(path, data.clone())?;
+                let _ = image.sha.set(sha.clone());
+                return Ok(image);
+            }
+        }
         let data = std::fs::read(&path)?;
-        Self::from_bytes(path, data)
+        let image = Self::from_bytes(path.clone(), data)?;
+        *cache = Some((path, len, modified, image.data.clone(), image.sha256()));
+        Ok(image)
     }
 
     pub fn from_bytes(path: PathBuf, data: Vec<u8>) -> Result<Self> {
@@ -211,7 +248,7 @@ impl Image {
                 align: rd_u64(48),
             });
         }
-        Ok(Self { path, data, segments, funcs: OnceLock::new() })
+        Ok(Self { path, data, segments, funcs: OnceLock::new(), sha: OnceLock::new() })
     }
 
     /// The two-pass function index - prologue-anchored **and** frame-pointer-omitted functions -
@@ -240,10 +277,14 @@ impl Image {
     }
 
     pub fn sha256(&self) -> String {
-        use sha2::{Digest, Sha256};
-        let mut h = Sha256::new();
-        h.update(&self.data);
-        h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+        self.sha
+            .get_or_init(|| {
+                use sha2::{Digest, Sha256};
+                let mut h = Sha256::new();
+                h.update(&self.data);
+                h.finalize().iter().map(|b| format!("{b:02x}")).collect()
+            })
+            .clone()
     }
 
     pub fn load_segments(&self) -> impl Iterator<Item = &Segment> {

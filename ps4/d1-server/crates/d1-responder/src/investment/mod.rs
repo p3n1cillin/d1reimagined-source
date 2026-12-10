@@ -69,7 +69,10 @@ pub fn gated(service: u16) -> bool {
     let social = crate::social_hooks::enabled();
     let rewards = crate::rewards::enabled();
     let on = match service {
-        402 | 406 | 904 => social,
+        // The lock (406) is kept whenever the store is on (D1_ITEM_LOCK=0 opts out): accepting it
+        // without keeping it left the item unlocked in game (user, 14 Nov).
+        406 => social || std::env::var("D1_ITEM_LOCK").map_or(true, |v| v != "0"),
+        402 | 904 => social,
         801 | 802 | 804 | 1801 | 1802 | 1803 => rewards,
         _ => false,
     };
