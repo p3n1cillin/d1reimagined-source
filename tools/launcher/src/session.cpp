@@ -368,6 +368,7 @@ LauncherSettings settingsFromKnobs(const std::map<std::string, std::string>& kno
     if (const char* v = get(knobs, "D1_MOUSE_LOOK_SENS")) s.lookSens = v;
     if (const char* v = get(knobs, "D1_MOUSE_ADS_SENS")) s.adsSens = v;
     s.invertY = isOn(knobs, "D1_MOUSE_INVERT_Y");
+    s.teleport = isOn(knobs, "D1_TELEPORT");
     if (const char* v = get(knobs, kKnobWidth); v && knobProblem(kKnobWidth, v).empty()) s.width = std::atoi(v);
     if (const char* v = get(knobs, kKnobHeight); v && knobProblem(kKnobHeight, v).empty()) s.height = std::atoi(v);
     s.towerNpcs = isOn(knobs, kKnobTowerNpcs);
@@ -395,6 +396,7 @@ std::map<std::string, std::string> settingsToKnobs(const LauncherSettings& s) {
     k["D1_MOUSE_LOOK_SENS"] = s.lookSens;
     k["D1_MOUSE_ADS_SENS"] = s.adsSens;
     k["D1_MOUSE_INVERT_Y"] = flag(s.invertY);
+    k["D1_TELEPORT"] = flag(s.teleport);
     k[kKnobWidth] = std::to_string(s.width);
     k[kKnobHeight] = std::to_string(s.height);
     k[kKnobTowerNpcs] = flag(s.towerNpcs);

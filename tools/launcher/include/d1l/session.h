@@ -127,6 +127,7 @@ struct LauncherSettings {
     bool kbmPrompts = false;          // D1_KBM_PROMPTS=1
     std::string lookSens, adsSens;    // D1_MOUSE_LOOK_SENS, D1_MOUSE_ADS_SENS: empty or a number above 0
     bool invertY = false;             // D1_MOUSE_INVERT_Y=1
+    bool teleport = false;            // D1_TELEPORT=1
 };
 LauncherSettings settingsFromKnobs(const std::map<std::string, std::string>& knobs);
 // Launcher-only keys in the settings file (not emulator knobs; Start-D1Session.ps1 leaves them out).
