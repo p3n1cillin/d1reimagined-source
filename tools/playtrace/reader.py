@@ -84,7 +84,7 @@ def iter_records(path, info: Optional[ReadInfo] = None) -> Iterator[Record]:
     if info is None:
         info = ReadInfo()
     magic_seen = False
-    with open(path, 'r', encoding='utf-8', errors='replace', newline='\n') as f:
+    with open(path, 'r', encoding='utf-8-sig', errors='replace', newline='\n') as f:
         for raw in f:
             info.lines += 1
             complete = raw.endswith('\n')

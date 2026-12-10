@@ -33,6 +33,8 @@ def cmd_summary(args) -> int:
     if s['crash']:
         for c in s['crash']:
             print('CRASH      %s' % c)
+    if s['t_backwards']:
+        print('clock      t went backwards %d time(s), first at line %d' % (s['t_backwards'], s['t_backwards_first_line']))
     print('distance   %.1f m   jumps over %d m: %d   teleports: %d   unreadable samples: %d' % (
         s['distance_m'], analysis.JUMP_M, s['jumps'], s['teleports'], s['unreadable_samples']))
     print('segments')
@@ -68,7 +70,7 @@ def cmd_waypoints(args) -> int:
 
 
 def cmd_compare(args) -> int:
-    c = analysis.compare([analysis.summarize(f) for f in args.files])
+    c = analysis.compare([analysis.summarize(f) for f in args.files], args.all_segments)
     if args.json:
         _dump(c)
         return 0
@@ -85,6 +87,7 @@ def cmd_compare(args) -> int:
     print('  '.join(['%-28s' % 'OVERALL'] + [
         '%-*s' % (max(w, 16), '%s %s #%d' % (_fmt_s(o['times_s'][r]), o['labels'].get(r, '?'), o['rank'][r]))
         for r in runs]))
+    print('overall scope: %s' % o['scope'])
     if c['not_common']:
         print('not in every run: ' + ', '.join(c['not_common']))
     return 0
@@ -105,6 +108,8 @@ def build_parser() -> argparse.ArgumentParser:
     w.set_defaults(fn=cmd_waypoints)
     c = sub.add_parser('compare', help='label runs best/slow/fast/mixed per common segment')
     c.add_argument('files', nargs='+')
+    c.add_argument('--all-segments', action='store_true',
+                   help='overall over every common segment, not only activity:in_world')
     c.add_argument('--json', action='store_true')
     c.set_defaults(fn=cmd_compare)
     return p
