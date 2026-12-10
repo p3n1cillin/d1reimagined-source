@@ -1720,7 +1720,7 @@ fn build_family4_delta(base: &[u8], mode: Family4Invalidate, version: u32) -> Op
                 let chr = effective_character_soid(
                     env_soid("D1_CHARACTER_SOID", 0xD100_0000_0000_0101));
                 if std::env::var("D1_ACCOUNT_RSAT").is_ok() || serves_no_characters(chr)
-                    || d1_bap::queuez_span_objects(base).is_none_or(|o| !o.iter().any(|x| x.instance_type == d1_bap::profile_instance_type()))
+                    || (character_select_enabled() && d1_bap::queuez_span_objects(base).is_none_or(|o| !o.iter().any(|x| x.instance_type == d1_bap::profile_instance_type())))
                 {
                     warn!("      ⛔ D1_FAMILY4_SERIAL={serial} REFUSED: the baseline's account object \
                            is an override, the field-3-ABSENT empty-roster form or the select-screen span without its profile, and re-encoding it \
@@ -5119,6 +5119,9 @@ async fn main() -> Result<()> {
                                                                                     family4_version = Some(version);
                                                                                     server_seq += 1;
                                                                                     family4_span = select.finish();
+                                                                                    // The delta carried the full span at a new version: that is what the
+                                                                                    // invalidation would have sent, and a second one at baseline+1 would repeat a version.
+                                                                                    family4_invalidated = true;
                                                                                 }
                                                                             }
                                                                         }

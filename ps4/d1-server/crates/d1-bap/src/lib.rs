@@ -3874,8 +3874,8 @@ mod queuez_tests {
         assert_eq!(c1, vec![SEL_CHR], "the character list survives (count >= 1)");
         assert_eq!(tail1, tail0, "every later field is bit-identical");
 
-        // The same bytes the absent-form builder would give for this prefix: 93 - 1 + ... i.e.
-        // character list bits, field 2 absent, field 3 absent, then the unchanged tail.
+        // The bytes the absent-form builder would give for this prefix: the character list bits,
+        // field 2 absent, field 3 absent, then the unchanged tail.
         let mut want = character_list_bits(SEL_ACCT, &[SEL_CHR]);
         want.push(false);
         want.push(false);
