@@ -46,6 +46,8 @@ struct ReportMeta {
 };
 // `text` cut to `maxChars` code points, never inside a UTF-8 sequence.
 std::string truncateChars(std::string_view text, std::size_t maxChars);
+// The GPU the emulator rendered on: the text after "GPU_Model: " on the first such line of its log (shadPS4 logs it as "CollectDeviceParameters: GPU_Model: <name>"), trimmed. "" when the log has none.
+std::string gpuFromEmulatorLog(std::string_view log);
 // The meta JSON, compact, keys in the contract's order, "schema":1; "tester" comes last and only when it is a valid id. An unknown kind is sent as "bug".
 std::string buildMetaJson(const ReportMeta& meta);
 // `meta` with every free-text field (version, release, emulator rev, os, cpu, gpu, activity, description, contact, relay session) passed

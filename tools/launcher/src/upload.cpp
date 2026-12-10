@@ -93,6 +93,17 @@ std::string truncateChars(std::string_view text, std::size_t maxChars) {
     return std::string(text.substr(0, i));
 }
 
+std::string gpuFromEmulatorLog(std::string_view log) {
+    constexpr std::string_view key = "GPU_Model: ";
+    const std::size_t at = log.find(key);
+    if (at == std::string_view::npos) return {};
+    std::string_view rest = log.substr(at + key.size());
+    rest = rest.substr(0, rest.find_first_of("\r\n"));
+    while (!rest.empty() && (rest.back() == ' ' || rest.back() == '\t')) rest.remove_suffix(1);
+    while (!rest.empty() && (rest.front() == ' ' || rest.front() == '\t')) rest.remove_prefix(1);
+    return truncateChars(rest, 200);
+}
+
 std::string buildMetaJson(const ReportMeta& m) {
     const bool kindOk = m.kind == "crash" || m.kind == "log" || m.kind == "bug";
     Json j = Json::object();
