@@ -457,6 +457,23 @@ class SessionDryRun(unittest.TestCase):
         lab = self.dry('tower', 'D1_SERVERS=hosted\nD1_RELAY_URL=wss://relay.example/ws\n')
         self.assertIn('d1-full-game.ps1', lab.stdout + lab.stderr)
         self.assertNotIn('session mission1', lab.stdout + lab.stderr)
+        # #660 A tester release on This PC servers: the same route as our servers' tower session, with no relay. Mission 1 skipped
+        # to its completion (the quick schedule), steps held in slice loads, the post-game watch started here.
+        pc = self.dry('tower', 'D1_SERVERS=local\n', env={'D1_GAME': str(game)})
+        pc_out = pc.stdout + pc.stderr
+        self.assertEqual(pc.returncode, 0, pc_out)
+        self.assertIn('session mission1', pc_out)
+        self.assertIn('the Tower on This PC', pc_out)
+        self.assertIn('lab-agr-quick-only-steps.txt', pc_out)
+        self.assertNotIn('agr-steps-hand-played.txt', pc_out)
+        self.assertIn('D1_AH_HOLD_STEPS_IN_SLICE_LOAD=1', pc_out)
+        self.assertIn('d1-agr-postgame-watch.ps1', pc_out)
+        self.assertNotIn('d1-full-game.ps1', pc_out)
+        self.assertNotIn('-RelaySession', pc_out)
+        # Mission 1 itself stays hand-played
+        m1 = self.dry('mission1', 'D1_SERVERS=local\n', env={'D1_GAME': str(game)})
+        self.assertIn('agr-steps-hand-played.txt', m1.stdout + m1.stderr)
+        self.assertNotIn('D1_AH_HOLD_STEPS_IN_SLICE_LOAD', m1.stdout + m1.stderr)
 
     def test_the_hand_played_session_starts_the_relay_through_its_own_scripts(self):
         self.key()

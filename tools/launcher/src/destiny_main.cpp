@@ -241,14 +241,10 @@ void saveLastSession(d1l::Session s) {
     d1lw::writeFile(file, d1l::formatLastSession(s, app.activity, app.activityPick));  // best effort: a failure only loses the default tile
 }
 
-// Tester mode with This PC servers: the Tower needs inputs a release does not ship (on our servers it plays the hosted set).
-bool towerBlocked() { return d1l_wizard::testerMode() && d1_hosted::servers(true) != d1l::Servers::Hosted; }
-
-// The tile of the last session, when it is a visible one (the Tower is greyed out in the tester release with This PC servers).
+// The tile of the last session, when it is a visible one.
 void selectLastSessionTile() {
     d1l::Session last = d1l::Session::Orbit;
     if (!d1l::parseLastSession(readFile(stateFile()), last)) return;
-    if (last == d1l::Session::Tower && towerBlocked()) return;
     int index = last == d1l::Session::Orbit ? 0 : last == d1l::Session::Mission1 ? 1 : 2;
     // The last start was an activity from the list: its tile (4th, tester release on our servers only).
     int lastActivity = 0;
@@ -841,12 +837,6 @@ void launch() {
 void beginChecks(d1l::Session s);
 
 void start(d1l::Session s, int activity = 0) {
-    if (s == d1l::Session::Tower && towerBlocked()) {  // This PC servers: the release does not bring the Tower's setup
-        logEvent(L"Play pressed: the Tower; dialog shown: The Tower is coming later");
-        d1ui::modalShow("The Tower is coming later", "The Tower needs extra setup that a tester release does not ship yet.", {{"OK", 1, true}});
-        invalidate();
-        return;
-    }
     if (app.phase != Phase::Choose || app.checking.load()) return;
     if (d1_hosted::underWine() && d1l_wizard::testerMode() && d1_hosted::servers(true) == d1l::Servers::Local) {
         logEvent(L"Play pressed: not started, This PC servers need Windows (Wine)");  // the saved choice cannot run here: say so instead of starting

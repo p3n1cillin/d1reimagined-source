@@ -39,11 +39,10 @@ std::vector<Tile> tilesFor(const HomeModel& m) {
                  "Your Guardian above Earth, with the Director open. Choose a destination, look at your gear and the Tower vendors' stock."});
     t.push_back({"Mission 1", "Ready", Icon::Flag, d1l::Session::Mission1, false, false, "STORY", "A Guardian Rises",
                  "The first mission, played by hand: the Cosmodrome, the Wall and the hangar. Parts still stop; that is what your reports are for."});
-    // A tester release plays the Tower only on our servers (the hosted set); with This PC's servers it needs inputs a release cannot ship.
-    const bool towerOff = m.tester && !m.hosted;
-    t.push_back({"The Tower", towerOff ? "Coming later" : m.tester ? "Ready" : "Developer", Icon::Tower, d1l::Session::Tower, false, towerOff, "SOCIAL SPACE", "The Tower",
-                 m.tester && m.hosted ? "On our servers: a short run of Mission 1 that finishes by itself after a few minutes, then hold CONTINUE on the rewards screen to go to the Tower."
-                                      : "Needs Blam Network's mission scripts and a content export, which a tester release cannot ship yet."});
+    // #660 A tester release plays the Tower as our servers' tower session does, on either servers: Mission 1 skipped to its end, then CONTINUE.
+    t.push_back({"The Tower", m.tester ? "Ready" : "Developer", Icon::Tower, d1l::Session::Tower, false, false, "SOCIAL SPACE", "The Tower",
+                 m.tester ? "A short run of Mission 1 that finishes by itself after a few minutes, then hold CONTINUE on the rewards screen to go to the Tower."
+                          : "Needs Blam Network's mission scripts and a content export (the lab's start-phase route)."});
     // Missions & strikes: the Mission 1 session with the activity the tester picks; our servers only (a tester release lacks the content export and scripts table).
     if (m.tester) {
         const bool off = !m.hosted;
