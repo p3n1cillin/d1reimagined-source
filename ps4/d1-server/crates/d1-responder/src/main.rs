@@ -1169,6 +1169,94 @@ fn serves_no_characters(chr: u64) -> bool {
         || std::env::var("D1_EMPTY_ROSTER").is_ok_and(|v| !v.is_empty() && v != "0")
 }
 
+/// `D1_CHARACTER_SELECT=1`: a returning account stops at the character SELECT screen until the
+/// client sends 504. Only `1` is on - unset, empty and anything else are off.
+fn character_select_enabled() -> bool {
+    std::env::var("D1_CHARACTER_SELECT").is_ok_and(|v| v == "1")
+}
+
+/// ⭐ THE SELECT INTERLOCK, per connection `[C]`.
+///
+/// A family-4 delivery that carries the profile (account field 3 = the profile SOID, plus the 4/1
+/// object) fills `character:signin`'s slot B at once, ladder `0x78C5F0` returns 6 and `signin` reads
+/// that as done ONE tick before the select/create branch `0x78C9F0` is evaluated - so a returning
+/// account never sees its card (see `d1_bap::account_rsat`). Under `D1_CHARACTER_SELECT=1` the
+/// sign-in delivery withholds both, keeps the FULL span here, and the 504 the client sends when the
+/// player presses cross releases it as a family-4 delta (`delta`/`finish`).
+#[derive(Debug)]
+struct SelectState {
+    /// The select has not been passed yet on this connection (and the knob was on at its start).
+    pending: bool,
+    /// A 504 arrived: the next primary-connection echo pushes the profile.
+    select_due: bool,
+    /// The family-4 span as `build_family_body_inner` built it, profile included.
+    family4_full_span: Option<Vec<u8>>,
+}
+
+impl SelectState {
+    fn new() -> Self {
+        SelectState { pending: character_select_enabled(), select_due: false, family4_full_span: None }
+    }
+
+    /// Whether this delivery is the one that withholds: knob on, still pending for this
+    /// connection, family 4, not the empty-roster path (the caller has handled it), no 501 answered
+    /// in this process, and this connection is the knobs' own player (not another identity).
+    fn applies(&self, family: u32) -> bool {
+        self.pending
+            && family == d1_bap::QUEUEZ_FAMILY_ACCOUNT
+            && !CHARACTER_CREATED.load(std::sync::atomic::Ordering::Relaxed)
+            && !players::current_is_other()
+    }
+
+    /// The client sent 504 (`login_character`, cross on a card): release the profile on the next
+    /// echo, if there is something to release.
+    fn on_504(&mut self) {
+        if self.pending && self.family4_full_span.is_some() {
+            self.select_due = true;
+        }
+    }
+
+    /// A 501 was answered: creation delivers the full baseline, so there is no select left to pass.
+    fn on_501(&mut self) {
+        self.pending = false;
+        self.select_due = false;
+        self.family4_full_span = None;
+    }
+
+    /// The release: FULL re-stamped as a DELTA at `family4_version + 1` (else the baseline's own
+    /// version + 1). Nothing is changed until [`SelectState::finish`], so a refused or unsent push
+    /// is retried on the next echo.
+    fn delta(&self, family4_version: Option<u32>) -> Option<(u32, Vec<u8>)> {
+        if !self.select_due {
+            return None;
+        }
+        let full = self.family4_full_span.as_ref()?;
+        let version = family4_version
+            .or_else(|| d1_bap::queuez_span_version(full))
+            .unwrap_or(0)
+            .wrapping_add(1);
+        Some((version, d1_bap::queuez_span_as_delta(full, version)?))
+    }
+
+    /// The delta went out: the select is over, and the recorded family-4 span is FULL from now on.
+    fn finish(&mut self) -> Option<Vec<u8>> {
+        self.select_due = false;
+        self.pending = false;
+        self.family4_full_span.take()
+    }
+}
+
+/// FULL → WIRE: account field 3 cut from the account object and the 4/1 object dropped.
+/// `None` if the span is not the account + profile shape (an override, say).
+fn withhold_profile(full: &[u8]) -> Option<Vec<u8>> {
+    let account_type = d1_bap::account_instance_type();
+    let objs = d1_bap::queuez_span_objects(full)?;
+    let (idx, obj) = objs.iter().enumerate().find(|(_, o)| o.instance_type == account_type)?;
+    let payload = d1_bap::account_payload_without_field3(&full[obj.payload.0..obj.payload.1])?;
+    let no_field3 = d1_bap::queuez_span_replace_object_payload(full, idx, account_type, &payload)?;
+    d1_bap::queuez_span_drop_object(&no_field3, d1_bap::profile_instance_type())
+}
+
 /// A 501 was answered: latch it in the process, for the player whose connection it is. Under
 /// `D1_CREATE_IF_NEW` another player's 501 must not make the own player look created (each store
 /// decides for its player); with the knob off the latch stays process-wide, as it always was.
@@ -1482,6 +1570,11 @@ const FETCH_FAMILY_SERVED: [u32; 2] =
 /// `D1_206_BODY=<hex>` still overrides the whole body, but **only when the span it carries is for
 /// the family that was actually asked for** - see the guard below.
 fn message_206_body(args: &[u8]) -> Vec<u8> {
+    message_206_body_sel(args, None)
+}
+
+/// [`message_206_body`] with the connection's [`SelectState`] (`D1_CHARACTER_SELECT`).
+fn message_206_body_sel(args: &[u8], select: Option<&mut SelectState>) -> Vec<u8> {
     let req = d1_bap::fetch_family_request(args);
     match req {
         Some(r) => warn!(
@@ -1540,7 +1633,7 @@ fn message_206_body(args: &[u8]) -> Vec<u8> {
 
     let acct = env_soid("D1_ACCOUNT_SOID", 0xD100_0000_0000_0001);
     let chr = env_soid("D1_CHARACTER_SOID", 0xD100_0000_0000_0101);
-    let span = build_family_body(r.family, acct, chr, "");
+    let span = build_family_body_sel(r.family, acct, chr, "", select);
     // object_count lives at span[21..25] - `queuez_family_header_for` is
     // `u32 family_count | u32 family | u64 root | u32 version | u8 flags | u32 object_count`.
     warn!("      -> message-206 family-{} span ({}B, object_count {}) - answering the family the \
@@ -1626,9 +1719,11 @@ fn build_family4_delta(base: &[u8], mode: Family4Invalidate, version: u32) -> Op
                 // baseline did, which is precisely the drift the re-stamp design exists to avoid.
                 let chr = effective_character_soid(
                     env_soid("D1_CHARACTER_SOID", 0xD100_0000_0000_0101));
-                if std::env::var("D1_ACCOUNT_RSAT").is_ok() || serves_no_characters(chr) {
+                if std::env::var("D1_ACCOUNT_RSAT").is_ok() || serves_no_characters(chr)
+                    || (character_select_enabled() && d1_bap::queuez_span_objects(base).is_none_or(|o| !o.iter().any(|x| x.instance_type == d1_bap::profile_instance_type())))
+                {
                     warn!("      ⛔ D1_FAMILY4_SERIAL={serial} REFUSED: the baseline's account object \
-                           is an override or the field-3-ABSENT empty-roster form, and re-encoding it \
+                           is an override, the field-3-ABSENT empty-roster form or the select-screen span without its profile, and re-encoding it \
                            would change more than the serial. Sending the verbatim re-stamp instead.");
                     base.to_vec()
                 } else {
@@ -1658,6 +1753,11 @@ fn build_family4_delta(base: &[u8], mode: Family4Invalidate, version: u32) -> Op
 }
 
 fn build_family_body(family: u32, acct: u64, chr: u64, probe: &str) -> Vec<u8> {
+    build_family_body_sel(family, acct, chr, probe, None)
+}
+
+/// [`build_family_body`] with the connection's [`SelectState`], when it has one: see `D1_CHARACTER_SELECT`.
+fn build_family_body_sel(family: u32, acct: u64, chr: u64, probe: &str, select: Option<&mut SelectState>) -> Vec<u8> {
     let chr = effective_character_soid(chr);
     if serves_no_characters(chr) {
         if family == d1_bap::QUEUEZ_FAMILY_CHARACTER {
@@ -1691,7 +1791,24 @@ fn build_family_body(family: u32, acct: u64, chr: u64, probe: &str) -> Vec<u8> {
                character CREATION *and stay in it*");
         return d1_bap::queuez_family4_account_only_body(acct);
     }
-    build_family_body_inner(family, acct, chr, probe)
+    let full = build_family_body_inner(family, acct, chr, probe);
+    // ⭐ D1_CHARACTER_SELECT: the sign-in delivery of a returning account withholds the profile
+    // (see `SelectState`). Everything sign-in delivers goes through here, so this is the one gate.
+    match select {
+        Some(sel) if probe != "empty" && sel.applies(family) => match withhold_profile(&full) {
+            Some(wire) => {
+                warn!("      ⭐ character select: profile withheld (field 3 + 4/1 object) until 504");
+                sel.family4_full_span = Some(full);
+                wire
+            }
+            None => {
+                warn!("      ⛔ character select: the family-4 span is not account + profile in the \
+                       shape the strip expects - sending it FULL, as without the knob");
+                full
+            }
+        },
+        _ => full,
+    }
 }
 
 fn build_family_body_inner(family: u32, acct: u64, chr: u64, probe: &str) -> Vec<u8> {
@@ -2442,6 +2559,7 @@ const KNOBS: &[(&str, &str, &str)] = &[
     ("D1_FAMILY4_VERSION", "<baseline version + 1>", "the delta's family version. 0x56AF60 accepts only prev+1 and NAMES the value it expected when it refuses"),
     ("D1_FAMILY4_SERIAL", "0", "⚠ objects mode only: account field [2] (+0x60) = N, which makes 0x56B5F0's memcmp differ so the object is announced as an UPDATE. NOT needed for the invalidation; +0x60's inertness is [U]"),
     ("D1_EMPTY_ROSTER", "<unset>", "⭐⭐ roster with 0 characters AND an account-only family 4 (no profile object, +0x68 ABSENT) - client offers CREATION and STAYS in it. ⭐ D1_CHARACTER_SOID=0 does the same"),
+    ("D1_CHARACTER_SELECT", "<unset>", "⭐ 1 = a returning account stops at the character select screen: the sign-in family 4 withholds the profile (account field 3 + the 4/1 object) until the client sends 504, then delivers it as a delta. Empty roster and post-501 unchanged"),
     ("D1_NO_ROSTER", "<unset>", "family 3 = character only"),
     ("D1_CHARACTER_LIFECYCLE", "1", "⭐ answer investment 501/502/505/506 (create/delete/signout/customize). DEFAULT ON since 2026-08-10 - measured: the proven route never SENDS them. =0 opts out"),
     ("D1_CREATED_CHARACTER_SOID", "0xD100000000000101", "SOID minted in the 501 create_character reply, then served as family 3/1 + 4/1"),
@@ -3308,6 +3426,8 @@ async fn main() -> Result<()> {
                                     // task-8 bug happened, and a memcpy cannot drop a field.
                                     let mut family4_span: Option<Vec<u8>> = None;
                                     let mut family4_invalidated = false;
+                                    // ⭐ D1_CHARACTER_SELECT: this connection's select state (profile withheld until 504).
+                                    let mut select = SelectState::new();
                                     // The family-4 version the client last accepted from us (the
                                     // baseline's, then each delta's): a delta must carry it + 1.
                                     let mut family4_version: Option<u32> = None;
@@ -3864,6 +3984,7 @@ async fn main() -> Result<()> {
                                                                             // one-shot invalidation must both re-arm with it.
                                                                             family4_span = None;
                                                                             family4_invalidated = false;
+                                                                            select.on_501();
                                                                             warn!("      ⭐ 501 answered - account now reports 1 character; family push re-armed");
                                                                         }
                                                                         Some(d1_bap::investment_message_response_with_body(
@@ -3948,6 +4069,18 @@ async fn main() -> Result<()> {
                                                                         warn!("      -> native-oracle 504 login_character response \
                                                                                body ({}B): {}", b.len(),
                                                                               b.iter().map(|x| format!("{x:02x}")).collect::<String>());
+                                                                        // ⭐ D1_CHARACTER_SELECT: the card was chosen. The reply above stays
+                                                                        // as it always was; the profile follows on the next echo.
+                                                                        if select.pending {
+                                                                            let served = effective_character_soid(
+                                                                                env_soid("D1_CHARACTER_SOID", 0xD100_0000_0000_0101));
+                                                                            match d1_bap::character_lifecycle::character_soid_argument(plain.get(8..).unwrap_or(&[])) {
+                                                                                Some(s) if s == served => warn!("      ⭐ character select: 504 names character {s:#018x}"),
+                                                                                Some(s) => warn!("      ⚠ character select: 504 names character {s:#018x}, but we served {served:#018x}"),
+                                                                                None => warn!("      ⚠ character select: 504 carries no readable character SOID"),
+                                                                            }
+                                                                            select.on_504();
+                                                                        }
                                                                         Some(b)
                                                                     } else if id == 701 {
                                                                         // D1_ACCOUNT_USER_DATA: keep the account user data this
@@ -4221,7 +4354,7 @@ async fn main() -> Result<()> {
                                                                             Some(d1_bap::investment_message_response_with_body(
                                                                                 i.sequence, d1_bap::INVESTMENT_MESSAGE_ID_206, st, &body))
                                                                         } else {
-                                                                            let body = message_206_body(plain.get(8..).unwrap_or(&[]));
+                                                                            let body = message_206_body_sel(plain.get(8..).unwrap_or(&[]), Some(&mut select));
                                                                             Some(d1_bap::investment_message_response_with_body(
                                                                                 i.sequence, d1_bap::INVESTMENT_MESSAGE_ID_206, st, &body))
                                                                         }
@@ -4281,6 +4414,7 @@ async fn main() -> Result<()> {
                                                                                     pushed_character = false;
                                                                                     family4_span = None;
                                                                                     family4_invalidated = false;
+                                                                                    select.on_501();
                                                                                     warn!("      ⭐ 501 answered - roster now reports 1 character; family push re-armed");
                                                                                 }
                                                                                 Some(d1_bap::investment_message_response_with_body(
@@ -4635,7 +4769,7 @@ async fn main() -> Result<()> {
                                                                     // destroys what it just delivered.
                                                                     let fbody = match class {
                                                                         d1_bap::QUEUEZ_FAMILY_ACCOUNT | d1_bap::QUEUEZ_FAMILY_CHARACTER =>
-                                                                            build_family_body(class, acct, chr, ""),
+                                                                            build_family_body_sel(class, acct, chr, "", Some(&mut select)),
                                                                                                                                                 // ⭐ D1_ROSTER_DIR (default OFF) - real family-2 objects so the orbit
                                                                         //    nameplate BINDS. Unset/empty falls through to EXACTLY the previous
                                                                         //    behaviour for both families.
@@ -4771,7 +4905,7 @@ async fn main() -> Result<()> {
                                                                 let chr = env_soid("D1_CHARACTER_SOID", 0xD100_0000_0000_0101);
                                                                 let fbody = match class {
                                                                     d1_bap::QUEUEZ_FAMILY_ACCOUNT | d1_bap::QUEUEZ_FAMILY_CHARACTER =>
-                                                                        build_family_body(class, acct, chr, ""),
+                                                                        build_family_body_sel(class, acct, chr, "", Some(&mut select)),
                                                                                                                                         // ⭐ D1_ROSTER_DIR (default OFF) - real family-2 objects so the orbit
                                                                     //    nameplate BINDS. Unset/empty falls through to EXACTLY the previous
                                                                     //    behaviour for both families.
@@ -4964,6 +5098,38 @@ async fn main() -> Result<()> {
                                                                                    VALID and the plane will not rebuild.", base.len());
                                                                         }
                                                                     }
+                                                                }
+                                                            }
+
+                                                            // ⭐ D1_CHARACTER_SELECT: after 504 the profile the sign-in withheld goes out
+                                                            // as a family-4 DELTA (FULL re-stamped at version + 1), on the next echo, as
+                                                            // the loot grant below does.
+                                                            if select.select_due
+                                                                && players::is_primary(conn_index, PRIMARY_BAP_CONNECTION.load(Ordering::SeqCst))
+                                                                && inner_type == Some(d1_bap::TYPE_ECHO_REQUEST)
+                                                            {
+                                                                if let Some((version, b)) = select.delta(family4_version) {
+                                                                    match conv.push_with_sequence(d1_bap::TYPE_QUEUEZ_OBJECT, server_seq, &b) {
+                                                                        Ok(push) => {
+                                                                            let sn = nonces.peek(d1_bap::Direction::ServerToClient);
+                                                                            if let Ok(f) = d1_bap::seal_channel_frame(key, sn, &push) {
+                                                                                nonces.advance(d1_bap::Direction::ServerToClient);
+                                                                                if sock.write_all(&f).await.is_ok() {
+                                                                                    warn!("      ⭐ character select: 504 → family-4 delta v{version} with the profile");
+                                                                                    family4_version = Some(version);
+                                                                                    server_seq += 1;
+                                                                                    family4_span = select.finish();
+                                                                                    // The delta carried the full span at a new version: that is what the
+                                                                                    // invalidation would have sent, and a second one at baseline+1 would repeat a version.
+                                                                                    family4_invalidated = true;
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                        Err(e) => warn!("      [conv] ⛔ character-select delta REFUSED by the push accept-set: {e}"),
+                                                                    }
+                                                                } else {
+                                                                    warn!("      ⛔ character select: 504 seen but the full family-4 span could not be re-stamped as a delta");
+                                                                    select.select_due = false;
                                                                 }
                                                             }
 
@@ -5183,7 +5349,7 @@ async fn main() -> Result<()> {
                                                                     .filter_map(|v| v.trim().parse().ok())
                                                                     .collect();
                                                                 for family in families {
-                                                                let body = build_family_body(family, acct, chr, &probe);
+                                                                let body = build_family_body_sel(family, acct, chr, &probe, Some(&mut select));
                                                                 // R5, through the client's own 13-entry accept-set. Frame is
                                                                 // byte-identical to the old hand-written one (class 4, 6-byte
                                                                 // header, no status) - asserted in d1-bap's own tests.
@@ -6042,5 +6208,114 @@ mod character_lifecycle_dispatch_tests {
         assert_eq!(effective_character_soid(7), 0xD100_0000_0000_0101);
         assert_eq!(effective_character_soid(0), 0xD100_0000_0000_0101);
         CREATED_CHARACTER_SOID.store(0, std::sync::atomic::Ordering::Relaxed);
+    }
+
+    // ── D1_CHARACTER_SELECT ──────────────────────────────────────────────────────────────────────
+
+    const SEL_ACCT: u64 = 0xD100_0000_0000_0001;
+    const SEL_CHR: u64 = 0xD100_0000_0000_0101;
+
+    fn select_reset() {
+        CHARACTER_CREATED.store(false, std::sync::atomic::Ordering::Relaxed);
+        CREATED_CHARACTER_SOID.store(0, std::sync::atomic::Ordering::Relaxed);
+        std::env::remove_var("D1_EMPTY_ROSTER");
+        std::env::remove_var("D1_CHARACTER_SELECT");
+    }
+
+    fn span_profile_count(span: &[u8]) -> usize {
+        d1_bap::queuez_span_objects(span).unwrap().iter()
+            .filter(|o| o.instance_type == d1_bap::profile_instance_type()).count()
+    }
+
+    fn span_account_payload(span: &[u8]) -> Vec<u8> {
+        let objs = d1_bap::queuez_span_objects(span).unwrap();
+        let a = objs.iter().find(|o| o.instance_type == d1_bap::account_instance_type()).unwrap();
+        span[a.payload.0..a.payload.1].to_vec()
+    }
+
+    #[test]
+    fn character_select_knob_off_serves_todays_body() {
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        select_reset();
+        for v in ["", "0", "yes", "true"] {
+            std::env::set_var("D1_CHARACTER_SELECT", v);
+            assert!(!character_select_enabled(), "{v:?} is off");
+        }
+        std::env::remove_var("D1_CHARACTER_SELECT");
+        let today = build_family_body(d1_bap::QUEUEZ_FAMILY_ACCOUNT, SEL_ACCT, SEL_CHR, "");
+        let mut sel = SelectState::new();
+        let got = build_family_body_sel(d1_bap::QUEUEZ_FAMILY_ACCOUNT, SEL_ACCT, SEL_CHR, "", Some(&mut sel));
+        assert_eq!(got, today);
+        assert!(sel.family4_full_span.is_none());
+        assert_eq!(span_profile_count(&today), 1);
+    }
+
+    #[test]
+    fn character_select_withholds_the_profile_for_a_returning_account() {
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        select_reset();
+        let full = build_family_body(d1_bap::QUEUEZ_FAMILY_ACCOUNT, SEL_ACCT, SEL_CHR, "");
+        std::env::set_var("D1_CHARACTER_SELECT", "1");
+        let mut sel = SelectState::new();
+        assert!(sel.pending);
+        let wire = build_family_body_sel(d1_bap::QUEUEZ_FAMILY_ACCOUNT, SEL_ACCT, SEL_CHR, "", Some(&mut sel));
+        assert_eq!(span_profile_count(&wire), 0, "no 4/1 object");
+        assert_eq!(d1_bap::queuez_span_object_count(&wire), Some(d1_bap::queuez_span_object_count(&full).unwrap() - 1));
+        let want = d1_bap::account_payload_without_field3(&span_account_payload(&full)).unwrap();
+        assert_eq!(span_account_payload(&wire), want, "account field 3 removed, nothing else");
+        assert_eq!(sel.family4_full_span.as_deref(), Some(&full[..]));
+        // family 3 is not touched by the knob
+        let f3 = build_family_body(d1_bap::QUEUEZ_FAMILY_CHARACTER, SEL_ACCT, SEL_CHR, "");
+        assert_eq!(build_family_body_sel(d1_bap::QUEUEZ_FAMILY_CHARACTER, SEL_ACCT, SEL_CHR, "", Some(&mut sel)), f3);
+
+        // 504 -> due -> the next echo's delta is FULL at baseline + 1, with the profile
+        assert_eq!(sel.delta(None), None, "nothing before 504");
+        sel.on_504();
+        let (v, delta) = sel.delta(None).unwrap();
+        assert_eq!(v, d1_bap::queuez_span_version(&full).unwrap() + 1);
+        assert_eq!(d1_bap::queuez_span_version(&delta), Some(v));
+        assert_eq!(d1_bap::queuez_span_flags(&delta), Some(d1_bap::QUEUEZ_FLAG_DELTA));
+        assert_eq!(span_profile_count(&delta), 1, "the profile is in the delta");
+        assert_eq!(span_account_payload(&delta), span_account_payload(&full), "with field 3");
+        // a family-4 version already advanced on this connection wins over the baseline's
+        assert_eq!(sel.delta(Some(7)).unwrap().0, 8);
+        let kept = sel.finish().unwrap();
+        assert_eq!(kept, full, "family4_span is FULL from now on");
+        assert!(!sel.select_due && !sel.pending);
+        assert_eq!(sel.delta(None), None);
+        // and a later delivery is today's full body
+        assert_eq!(build_family_body_sel(d1_bap::QUEUEZ_FAMILY_ACCOUNT, SEL_ACCT, SEL_CHR, "", Some(&mut sel)), full);
+        select_reset();
+    }
+
+    #[test]
+    fn character_select_leaves_the_empty_roster_and_the_created_guardian_alone() {
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        select_reset();
+        std::env::set_var("D1_CHARACTER_SELECT", "1");
+        // empty roster: identical to today's empty-roster body
+        std::env::set_var("D1_EMPTY_ROSTER", "1");
+        let today = build_family_body(d1_bap::QUEUEZ_FAMILY_ACCOUNT, SEL_ACCT, SEL_CHR, "");
+        let mut sel = SelectState::new();
+        assert_eq!(build_family_body_sel(d1_bap::QUEUEZ_FAMILY_ACCOUNT, SEL_ACCT, SEL_CHR, "", Some(&mut sel)), today);
+        assert_eq!(today, d1_bap::queuez_family4_account_only_body(SEL_ACCT));
+        assert!(sel.family4_full_span.is_none());
+        std::env::remove_var("D1_EMPTY_ROSTER");
+        // after a 501: the full body
+        latch_created(Some(SEL_CHR));
+        let mut sel = SelectState::new();
+        let got = build_family_body_sel(d1_bap::QUEUEZ_FAMILY_ACCOUNT, SEL_ACCT, SEL_CHR, "", Some(&mut sel));
+        assert_eq!(span_profile_count(&got), 1);
+        assert_eq!(got, build_family_body(d1_bap::QUEUEZ_FAMILY_ACCOUNT, SEL_ACCT, SEL_CHR, ""));
+        assert!(sel.family4_full_span.is_none());
+        // a 501 on a connection that withheld ends the select
+        select_reset();
+        std::env::set_var("D1_CHARACTER_SELECT", "1");
+        let mut sel = SelectState::new();
+        build_family_body_sel(d1_bap::QUEUEZ_FAMILY_ACCOUNT, SEL_ACCT, SEL_CHR, "", Some(&mut sel));
+        sel.on_504();
+        sel.on_501();
+        assert!(!sel.pending && !sel.select_due && sel.family4_full_span.is_none());
+        select_reset();
     }
 }
