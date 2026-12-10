@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_memory\mission_memory\mission_memory_mission4.esp
+#
+# Phase 4, phase_combatbreach: the fight in the breach (inferred from its name, combat; placed in
+# the breach region because its rows are the breach's). Two objectives in the order of their names
+# (ours: the combat, then the stash), pobj_combatbreach and pobj_stashbreach (each an incoming and
+# a completion line, no trigger of its own). The breach bundle (bundle_d04b35d2) places the ambush
+# (snipers, fodder, bouncers, pipe squads and the dropships in waves, then the servitors and the
+# captain), each wave once the one before is dead (ours); then the fallen stash is raised and the
+# second objective is done when the phase's trigger pt_breach_treasure has fired (inferred; in
+# game this wait would stall if the trigger never fires). The nav point is not written.
+
+mission_memory_objective pobj_combatbreach
+mission_memory_objective pobj_stashbreach
+object o_fallen_stash
+encounter_handle bundle_d04b35d2
+trigger_volume tv_breach_treasure
+player_trigger pt_breach_treasure bind(tv_breach_treasure)
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pobj_combatbreach.announce()
+    bundle_d04b35d2.begin_ambush()
+    sleep_until(bundle_d04b35d2.ambush_cleared())
+    pobj_combatbreach.finish()
+    pobj_stashbreach.announce()
+    o_fallen_stash.create()
+    sleep_until(pt_breach_treasure.is_triggered())
+    pobj_stashbreach.finish()

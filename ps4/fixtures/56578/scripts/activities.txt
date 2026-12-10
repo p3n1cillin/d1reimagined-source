@@ -5,12 +5,12 @@
 # 473 activities; 27 more have no world yet (listed at the end).
 # 249 of them name a world no restored script starts: the sidecar serves those as
 # start-only stubs on their content bundles ("no script" below).
+# Vault of Glass (ACTIVITY_TYPE_RAID, world cross-checked)
+12 venus_raid_1 0x4786c0e0 @generated start=224 hash=0x9e80e7c7 type=0x79cbded5 type2=0x79cbded5 place=0xe6bbd7c8
 # Vault of Glass (ACTIVITY_TYPE_RAID, world generated)
-12 venus_raid_1 0x4786c0e0 @generated start=120 hash=0x9e80e7c7 type=0x79cbded5 type2=0x79cbded5 place=0xe6bbd7c8
+13 venus_raid_1 0x4786c0e0 @generated start=224 hash=0x9e80e7c4 type=0x79cbded5 type2=0x79cbded5 place=0xe6bbd7c8
 # Vault of Glass (ACTIVITY_TYPE_RAID, world generated)
-13 venus_raid_1 0x4786c0e0 @generated start=120 hash=0x9e80e7c4 type=0x79cbded5 type2=0x79cbded5 place=0xe6bbd7c8
-# Vault of Glass (ACTIVITY_TYPE_RAID, world generated)
-14 venus_raid_1 0x4786c0e0 @generated start=120 hash=0x9e80e7c5 type=0x79cbded5 type2=0x79cbded5 place=0xe6bbd7c8
+14 venus_raid_1 0x4786c0e0 @generated start=224 hash=0x9e80e7c5 type=0x79cbded5 type2=0x79cbded5 place=0xe6bbd7c8
 # Crota's End (RAID_MOON1, world cross-checked; no script: a start-only stub)
 15 moon_raid_1 0x24c67333 @generated start=16 hash=0x6d7cc3bc type=0x31ef6850 type2=0x31ef6850 place=0xba7b60b2
 # Crota's End (RAID_MOON1, world generated; no script: a start-only stub)
@@ -35,9 +35,9 @@
 25 venus_portal_1 0xf29221f5 @generated start=120 hash=0xde63ee77 type=0x224e8c03 type2=0x224e8c03 place=0xe6bbd7c8
 # Weekly Nightfall Strike (Strike, world generated)
 26 cosmo_portal_2 0x4786c0e0 @generated start=88 hash=0x115da802 type=0x224e8c03 type2=0x224e8c03 place=0xdf617463
-# Prison of Elders (ARENA, world generated; no script: a start-only stub)
+# Prison of Elders (ARENA, world cross-checked; no script: a start-only stub)
 27 arena_champion 0x24c67333 @generated start=8 hash=0xca475a4c type=0x288be48a type2=0x288be48a place=0x95c17d0f
-# The Forever Eater (ARENA_CHALLENGE, world generated; no script: a start-only stub)
+# The Forever Eater (ARENA_CHALLENGE, world cross-checked; no script: a start-only stub)
 28 arena_champion 0x24c67333 @generated start=8 hash=0x7ba82b47 type=0xdce0dab4 type2=0xdce0dab4 place=0x95c17d0f
 # The Forever Eater (ARENA_CHALLENGE, world generated; no script: a start-only stub)
 29 arena_champion 0x24c67333 @generated start=8 hash=0x7ba82b44 type=0xdce0dab4 type2=0xdce0dab4 place=0x95c17d0f
@@ -47,7 +47,7 @@
 31 arena_champion 0x24c67333 @generated start=8 hash=0xf32a659e type=0xdce0dab4 type2=0xdce0dab4 place=0x95c17d0f
 # Machine Wrath (ARENA_CHALLENGE, world generated; no script: a start-only stub)
 32 arena_champion 0x24c67333 @generated start=8 hash=0x4801f56c type=0xdce0dab4 type2=0xdce0dab4 place=0x95c17d0f
-# Machine Wrath (ARENA_CHALLENGE, world generated; no script: a start-only stub)
+# Machine Wrath (ARENA_CHALLENGE, world cross-checked; no script: a start-only stub)
 33 arena_champion 0x24c67333 @generated start=8 hash=0x4801f56f type=0xdce0dab4 type2=0xdce0dab4 place=0x95c17d0f
 # Cult of the Worm (ARENA_CHALLENGE, world generated; no script: a start-only stub)
 34 arena_champion 0x24c67333 @generated start=8 hash=0xd119cfe9 type=0xdce0dab4 type2=0xdce0dab4 place=0x95c17d0f
@@ -57,7 +57,7 @@
 36 arena_champion 0x24c67333 @generated start=8 hash=0x55ea7c27 type=0xdce0dab4 type2=0xdce0dab4 place=0x95c17d0f
 # Urrox's Grudge (ARENA_CHALLENGE, world generated; no script: a start-only stub)
 37 arena_champion 0x24c67333 @generated start=8 hash=0x55ea7c24 type=0xdce0dab4 type2=0xdce0dab4 place=0x95c17d0f
-# Skolas's Revenge (ARENA_CHALLENGE, world generated; no script: a start-only stub)
+# Skolas's Revenge (ARENA_CHALLENGE, world cross-checked; no script: a start-only stub)
 38 arena_champion 0x24c67333 @generated start=8 hash=0x8aa7cde7 type=0xdce0dab4 type2=0xdce0dab4 place=0x95c17d0f
 # Weekly Heroic Strike (Strike, world generated)
 41 venus_portal_2 0x4786c0e0 @generated start=24 hash=0x610c8e85 type=0x224e8c03 type2=0x224e8c03 place=0xe6bbd7c8
@@ -120,11 +120,11 @@
 # Weekly Heroic Strike (STRIKE_WEEKLY, world generated)
 70 venus_portal_2 0x4786c0e0 @generated start=24 hash=0x2a1be882 type=0xf83a5103 type2=0xf83a5103 place=0xe6bbd7c8
 # Fallen S.A.B.E.R. (Strike, world generated; no script: a start-only stub)
-72 strike_reliquary 0xf29221f5 @generated start=8 hash=0xb70aca6c type=0x224e8c03 type2=0x224e8c03 place=0xdf617463
+72 strike_reliquary 0xf29221f5 @generated start=88 hash=0xb70aca6c type=0x224e8c03 type2=0x224e8c03 place=0xdf617463
 # The Sunless Cell (Strike, world generated; no script: a start-only stub)
-73 strike_pandora 0xf29221f5 @generated start=0 hash=0xab4b382b type=0x224e8c03 type2=0x224e8c03 place=0x23938e94
+73 strike_pandora 0xf29221f5 @generated start=152 hash=0xab4b382b type=0x224e8c03 type2=0x224e8c03 place=0x23938e94
 # Shield Brothers (Strike, world generated; no script: a start-only stub)
-74 strike_overlord 0xf29221f5 @generated start=0 hash=0x152bedd1 type=0x224e8c03 type2=0x224e8c03 place=0x23938e94
+74 strike_overlord 0xf29221f5 @generated start=152 hash=0x152bedd1 type=0x224e8c03 type2=0x224e8c03 place=0x23938e94
 # Dust Palace (Strike, world generated; no script: a start-only stub)
 75 mars_portal_1_com01 0x4786c0e0 @generated start=0 hash=0x494032b9 type=0x224e8c03 type2=0x224e8c03 place=0xa776c5b6
 # Cerberus Vae III (Strike, world generated; no script: a start-only stub)
@@ -150,11 +150,11 @@
 # Winter's Run (Strike, world generated)
 86 venus_portal_2 0x4786c0e0 @generated start=24 hash=0xaca2e829 type=0x224e8c03 type2=0x224e8c03 place=0xe6bbd7c8
 # Blighted Chalice (Strike, world generated; no script: a start-only stub)
-87 strike_kingpin 0x4786c0e0 @generated start=24 hash=0x75aaf5c8 type=0x224e8c03 type2=0x224e8c03 place=0xba7b60b2
+87 strike_kingpin 0x4786c0e0 @generated start=112 hash=0x75aaf5c8 type=0x224e8c03 type2=0x224e8c03 place=0xba7b60b2
 # Winter's Run (Strike, world generated; no script: a start-only stub)
 88 venus_portal_2_redux 0x4786c0e0 @generated start=0 hash=0xaa934392 type=0x224e8c03 type2=0x224e8c03 place=0xe6bbd7c8
 # Echo Chamber (Strike, world generated; no script: a start-only stub)
-89 strike_tracker 0x4786c0e0 @generated start=0 hash=0xbc7afc7a type=0x224e8c03 type2=0x224e8c03 place=0xe6bbd7c8
+89 strike_tracker 0x4786c0e0 @generated start=224 hash=0xbc7afc7a type=0x224e8c03 type2=0x224e8c03 place=0xe6bbd7c8
 # The Wretched Eye (Strike, world generated; no script: a start-only stub)
 90 strike_oath 0x4786c0e0 @generated start=0 hash=0x3148876e type=0x224e8c03 type2=0x224e8c03 place=0xdf617463
 # Sepiks Perfected (Strike, world generated; no script: a start-only stub)
@@ -287,14 +287,14 @@
 223 quest_safari 0x4786c0e0 @generated start=80 hash=0xd5230014 type=0x648999f4 type2=0x648999f4 place=0xe6bbd7c8
 # Wolves' Gambit (ACTIVITY_TYPE_STORY, world generated)
 224 quest_safari 0x4786c0e0 @generated start=80 hash=0x4e0d9a1e type=0x648999f4 type2=0x648999f4 place=0xe6bbd7c8
-# Tenebrous Tunnels (QUEST, world generated; no script: a start-only stub)
-225 quest_apollo 0x4786c0e0 @generated start=0 hash=0x69ab63e9 type=0x6b5d0665 type2=0x6b5d0665 place=0xa776c5b6
-# Shadows at Twilight (QUEST_SOLO, world generated; no script: a start-only stub)
+# Tenebrous Tunnels (QUEST, world cross-checked; no script: a start-only stub)
+225 quest_apollo 0x4786c0e0 @generated start=192 hash=0x69ab63e9 type=0x6b5d0665 type2=0x6b5d0665 place=0xa776c5b6
+# Shadows at Twilight (QUEST_SOLO, world cross-checked; no script: a start-only stub)
 226 pvp_city_defense_carbon 0x4786c0e0 @generated start=0 hash=0x076413cb type=0xabbfb255 type2=0xabbfb255 place=0xdf617463
+# Entropy's Pinnacle (QUEST, world cross-checked; no script: a start-only stub)
+227 quest_catalyst 0x4786c0e0 @generated start=24 hash=0xdd0fe691 type=0x6b5d0665 type2=0x6b5d0665 place=0xe6bbd7c8
 # Entropy's Pinnacle (QUEST, world generated; no script: a start-only stub)
-227 quest_catalyst 0x4786c0e0 @generated start=0 hash=0xdd0fe691 type=0x6b5d0665 type2=0x6b5d0665 place=0xe6bbd7c8
-# Entropy's Pinnacle (QUEST, world generated; no script: a start-only stub)
-228 quest_catalyst 0x4786c0e0 @generated start=0 hash=0x8ea9471d type=0x6b5d0665 type2=0x6b5d0665 place=0xe6bbd7c8
+228 quest_catalyst 0x4786c0e0 @generated start=24 hash=0x8ea9471d type=0x6b5d0665 type2=0x6b5d0665 place=0xe6bbd7c8
 # Hangar Stakes (CREDITS, world cross-checked)
 229 cine_hangar 0x4786c0e0 @generated start=17 hash=0x0f0a84cb kind=cinematic type=0x648999f4 type2=0x833234ad place=0xdf617463
 # Lost to Light (STORY_CINEMATIC, world generated; no script: a start-only stub)
@@ -309,74 +309,74 @@
 237 quest_deadflower 0x4786c0e0 @generated start=8 hash=0x7c3c011b type=0x6b5d0665 type2=0x6b5d0665 place=0x23938e94
 # Lost to Light (ACTIVITY_TYPE_STORY, world cross-checked; no script: a start-only stub)
 238 mission_deja 0x4786c0e0 @generated start=40 hash=0x4f2ca5ee type=0x648999f4 type2=0x648999f4 place=0xba7b60b2
-# Lost to Light (ACTIVITY_TYPE_STORY, world generated; no script: a start-only stub)
+# Lost to Light (ACTIVITY_TYPE_STORY, world cross-checked; no script: a start-only stub)
 239 mission_deja 0x4786c0e0 @generated start=40 hash=0x9b45060c type=0x648999f4 type2=0x648999f4 place=0xba7b60b2
-# Summoner's Circle (ACTIVITY_TYPE_STORY, world generated; no script: a start-only stub)
-240 mission_destroyer 0x4786c0e0 @generated start=0 hash=0xadfb06fb type=0x648999f4 type2=0x648999f4 place=0x23938e94
+# Summoner's Circle (ACTIVITY_TYPE_STORY, world cross-checked; no script: a start-only stub)
+240 mission_destroyer 0x4786c0e0 @generated start=8 hash=0xadfb06fb type=0x648999f4 type2=0x648999f4 place=0x23938e94
 # Cayde's Stash (ACTIVITY_TYPE_STORY, world cross-checked)
 241 mission_elevator 0x4786c0e0 @generated start=16 hash=0xf3a68342 type=0x648999f4 type2=0x648999f4 place=0xdf617463
 # Cayde's Stash (ACTIVITY_TYPE_STORY, world generated)
 242 mission_elevator 0x4786c0e0 @generated start=16 hash=0x49205c00 type=0x648999f4 type2=0x648999f4 place=0xdf617463
-# Shadow Call (QUEST_SOLO, world generated; no script: a start-only stub)
+# Shadow Call (QUEST_SOLO, world cross-checked; no script: a start-only stub)
 243 quest_helium 0x4786c0e0 @generated start=8 hash=0xdd6fb356 type=0xabbfb255 type2=0xabbfb255 place=0xdf617463
+# The Prime's Path (QUEST, world cross-checked; no script: a start-only stub)
+244 quest_hydrogen 0x4786c0e0 @generated start=112 hash=0xb8e934e8 type=0x6b5d0665 type2=0x6b5d0665 place=0xa776c5b6
 # The Prime's Path (QUEST, world generated; no script: a start-only stub)
-244 quest_hydrogen 0x4786c0e0 @generated start=0 hash=0xb8e934e8 type=0x6b5d0665 type2=0x6b5d0665 place=0xa776c5b6
-# The Prime's Path (QUEST, world generated; no script: a start-only stub)
-245 quest_hydrogen 0x4786c0e0 @generated start=0 hash=0x8cf11842 type=0x6b5d0665 type2=0x6b5d0665 place=0xa776c5b6
-# Knock Knock (QUEST, world generated; no script: a start-only stub)
-246 quest_lithium 0x4786c0e0 @generated start=0 hash=0xd4897180 type=0x6b5d0665 type2=0x6b5d0665 place=0xa776c5b6
+245 quest_hydrogen 0x4786c0e0 @generated start=112 hash=0x8cf11842 type=0x6b5d0665 type2=0x6b5d0665 place=0xa776c5b6
+# Knock Knock (QUEST, world cross-checked; no script: a start-only stub)
+246 quest_lithium 0x4786c0e0 @generated start=8 hash=0xd4897180 type=0x6b5d0665 type2=0x6b5d0665 place=0xa776c5b6
 # A Ranger Found (QUEST_SOLO, world generated; no script: a start-only stub)
 247 mission_marathon_hunter 0x4786c0e0 @generated start=0 hash=0xdcdb0713 type=0xabbfb255 type2=0xabbfb255 place=0xa776c5b6
 # Bound by Fire (QUEST_SOLO, world generated; no script: a start-only stub)
 248 mission_marathon_titan 0x4786c0e0 @generated start=0 hash=0x3a82b685 type=0xabbfb255 type2=0xabbfb255 place=0x4b18ad98
 # Bottle the Arc (QUEST_SOLO, world generated; no script: a start-only stub)
 249 mission_marathon_warlock 0x4786c0e0 @generated start=0 hash=0x9eb5b770 type=0xabbfb255 type2=0xabbfb255 place=0xa776c5b6
+# Fear's Embrace (QUEST, world cross-checked; no script: a start-only stub)
+250 mission_microwave 0x4786c0e0 @generated start=8 hash=0x8b1a7813 type=0x6b5d0665 type2=0x6b5d0665 place=0xb9a03798
 # Fear's Embrace (QUEST, world generated; no script: a start-only stub)
-250 mission_microwave 0x4786c0e0 @generated start=0 hash=0x8b1a7813 type=0x6b5d0665 type2=0x6b5d0665 place=0xb9a03798
+251 mission_microwave 0x4786c0e0 @generated start=8 hash=0x9bf38b3d type=0x6b5d0665 type2=0x6b5d0665 place=0xb9a03798
 # Fear's Embrace (QUEST, world generated; no script: a start-only stub)
-251 mission_microwave 0x4786c0e0 @generated start=0 hash=0x9bf38b3d type=0x6b5d0665 type2=0x6b5d0665 place=0xb9a03798
-# Fear's Embrace (QUEST, world generated; no script: a start-only stub)
-252 mission_microwave 0x4786c0e0 @generated start=0 hash=0xf12e5790 type=0x6b5d0665 type2=0x6b5d0665 place=0xb9a03798
-# Blood in the Garden (QUEST, world generated; no script: a start-only stub)
-253 quest_nitrogen 0x4786c0e0 @generated start=0 hash=0x3fac5eaa type=0x6b5d0665 type2=0x6b5d0665 place=0xa776c5b6
+252 mission_microwave 0x4786c0e0 @generated start=8 hash=0xf12e5790 type=0x6b5d0665 type2=0x6b5d0665 place=0xb9a03798
+# Blood in the Garden (QUEST, world cross-checked; no script: a start-only stub)
+253 quest_nitrogen 0x4786c0e0 @generated start=200 hash=0x3fac5eaa type=0x6b5d0665 type2=0x6b5d0665 place=0xa776c5b6
 # Enemy of My Enemy (ACTIVITY_TYPE_STORY, world cross-checked; no script: a start-only stub)
 254 mission_omen 0x4786c0e0 @generated start=8 hash=0xece80ead type=0x648999f4 type2=0x648999f4 place=0x23938e94
 # Enemy of My Enemy (ACTIVITY_TYPE_STORY, world generated; no script: a start-only stub)
 255 mission_omen 0x4786c0e0 @generated start=8 hash=0xbec09a19 type=0x648999f4 type2=0x648999f4 place=0x23938e94
+# A New Den (QUEST, world cross-checked; no script: a start-only stub)
+256 quest_oxygen 0x4786c0e0 @generated start=208 hash=0x64834dbc type=0x6b5d0665 type2=0x6b5d0665 place=0xa776c5b6
 # A New Den (QUEST, world generated; no script: a start-only stub)
-256 quest_oxygen 0x4786c0e0 @generated start=0 hash=0x64834dbc type=0x6b5d0665 type2=0x6b5d0665 place=0xa776c5b6
-# A New Den (QUEST, world generated; no script: a start-only stub)
-257 quest_oxygen 0x4786c0e0 @generated start=0 hash=0x224a73f6 type=0x6b5d0665 type2=0x6b5d0665 place=0xa776c5b6
+257 quest_oxygen 0x4786c0e0 @generated start=208 hash=0x224a73f6 type=0x6b5d0665 type2=0x6b5d0665 place=0xa776c5b6
 # A Spark in Shadow (QUEST_SOLO, world generated; no script: a start-only stub)
 258 quest_paper 0x4786c0e0 @generated start=0 hash=0xc5994c42 type=0xabbfb255 type2=0xabbfb255 place=0xa776c5b6
-# Paradox (ACTIVITY_TYPE_STORY, world generated; no script: a start-only stub)
-259 mission_paradox 0x4786c0e0 @generated start=0 hash=0x999ad287 type=0x648999f4 type2=0x648999f4 place=0xe6bbd7c8
-# Paradox (ACTIVITY_TYPE_STORY, world generated; no script: a start-only stub)
-260 mission_paradox 0x4786c0e0 @generated start=0 hash=0x884b2e37 type=0x648999f4 type2=0x648999f4 place=0xe6bbd7c8
+# Paradox (ACTIVITY_TYPE_STORY, world cross-checked; no script: a start-only stub)
+259 mission_paradox 0x4786c0e0 @generated start=224 hash=0x999ad287 type=0x648999f4 type2=0x648999f4 place=0xe6bbd7c8
+# Paradox (ACTIVITY_TYPE_STORY, world cross-checked; no script: a start-only stub)
+260 mission_paradox 0x4786c0e0 @generated start=224 hash=0x884b2e37 type=0x648999f4 type2=0x648999f4 place=0xe6bbd7c8
+# Blighted Coven (QUEST, world cross-checked; no script: a start-only stub)
+261 quest_peekaboo 0x4786c0e0 @generated start=56 hash=0xcc05aeb6 type=0x6b5d0665 type2=0x6b5d0665 place=0xdf617463
 # Blighted Coven (QUEST, world generated; no script: a start-only stub)
-261 quest_peekaboo 0x4786c0e0 @generated start=8 hash=0xcc05aeb6 type=0x6b5d0665 type2=0x6b5d0665 place=0xdf617463
-# Blighted Coven (QUEST, world generated; no script: a start-only stub)
-262 quest_peekaboo 0x4786c0e0 @generated start=8 hash=0x9c71a784 type=0x6b5d0665 type2=0x6b5d0665 place=0xdf617463
-# The First Firewall (QUEST, world generated; no script: a start-only stub)
-263 quest_radium 0x4786c0e0 @generated start=8 hash=0x3bf1dac0 type=0x6b5d0665 type2=0x6b5d0665 place=0xdf617463
+262 quest_peekaboo 0x4786c0e0 @generated start=56 hash=0x9c71a784 type=0x6b5d0665 type2=0x6b5d0665 place=0xdf617463
+# The First Firewall (QUEST, world cross-checked; no script: a start-only stub)
+263 quest_radium 0x4786c0e0 @generated start=88 hash=0x3bf1dac0 type=0x6b5d0665 type2=0x6b5d0665 place=0xdf617463
 # A March of Fire (QUEST_SOLO, world generated; no script: a start-only stub)
 264 quest_rock 0x4786c0e0 @generated start=0 hash=0xa17126d7 type=0xabbfb255 type2=0xabbfb255 place=0xe6bbd7c8
 # A Ranger Lost (QUEST_SOLO, world generated; no script: a start-only stub)
 265 quest_scissors 0x4786c0e0 @generated start=0 hash=0x549b33c5 type=0xabbfb255 type2=0xabbfb255 place=0xe6bbd7c8
+# Kings of Decay (QUEST, world cross-checked; no script: a start-only stub)
+266 quest_sightline 0x4786c0e0 @generated start=160 hash=0x77b7b95d type=0x6b5d0665 type2=0x6b5d0665 place=0xdf617463
 # Kings of Decay (QUEST, world generated; no script: a start-only stub)
-266 quest_sightline 0x4786c0e0 @generated start=8 hash=0x77b7b95d type=0x6b5d0665 type2=0x6b5d0665 place=0xdf617463
-# Kings of Decay (QUEST, world generated; no script: a start-only stub)
-267 quest_sightline 0x4786c0e0 @generated start=8 hash=0x82fdf349 type=0x6b5d0665 type2=0x6b5d0665 place=0xdf617463
+267 quest_sightline 0x4786c0e0 @generated start=160 hash=0x82fdf349 type=0x6b5d0665 type2=0x6b5d0665 place=0xdf617463
 # Last Rites (ACTIVITY_TYPE_STORY, world cross-checked; no script: a start-only stub)
 268 mission_souvenir 0x4786c0e0 @generated start=32 hash=0x953d15fb type=0x648999f4 type2=0x648999f4 place=0xba7b60b2
 # Last Rites (ACTIVITY_TYPE_STORY, world generated; no script: a start-only stub)
 269 mission_souvenir 0x4786c0e0 @generated start=32 hash=0x3ca9164b type=0x648999f4 type2=0x648999f4 place=0xba7b60b2
+# Outbound Signal (ACTIVITY_TYPE_STORY, world cross-checked; no script: a start-only stub)
+270 mission_toaster 0x4786c0e0 @generated start=8 hash=0xc74679d0 type=0x648999f4 type2=0x648999f4 place=0x23938e94
 # Outbound Signal (ACTIVITY_TYPE_STORY, world generated; no script: a start-only stub)
-270 mission_toaster 0x4786c0e0 @generated start=0 hash=0xc74679d0 type=0x648999f4 type2=0x648999f4 place=0x23938e94
+271 mission_toaster 0x4786c0e0 @generated start=8 hash=0x9c8cdca0 type=0x648999f4 type2=0x648999f4 place=0x23938e94
 # Outbound Signal (ACTIVITY_TYPE_STORY, world generated; no script: a start-only stub)
-271 mission_toaster 0x4786c0e0 @generated start=0 hash=0x9c8cdca0 type=0x648999f4 type2=0x648999f4 place=0x23938e94
-# Outbound Signal (ACTIVITY_TYPE_STORY, world generated; no script: a start-only stub)
-272 mission_toaster 0x4786c0e0 @generated start=0 hash=0x957806ba type=0x648999f4 type2=0x648999f4 place=0x23938e94
+272 mission_toaster 0x4786c0e0 @generated start=8 hash=0x957806ba type=0x648999f4 type2=0x648999f4 place=0x23938e94
 # Regicide (ACTIVITY_TYPE_STORY, world cross-checked; no script: a start-only stub)
 273 mission_topknot 0x4786c0e0 @generated start=8 hash=0xc280b997 type=0x648999f4 type2=0x648999f4 place=0x23938e94
 # Regicide (ACTIVITY_TYPE_STORY, world generated; no script: a start-only stub)
@@ -394,35 +394,35 @@
 # The Will of Crota (ACTIVITY_TYPE_STRIKE_PLAYLIST, world generated)
 282 cosmo_portal_2 0x4786c0e0 @generated start=88 hash=0xb8a7dd09 type=0xac34f818 type2=0xac34f818 place=0xdf617463
 # Fallen S.A.B.E.R. (ACTIVITY_TYPE_STRIKE_PLAYLIST, world generated; no script: a start-only stub)
-283 strike_reliquary 0xf29221f5 @generated start=8 hash=0xcc45a218 type=0xac34f818 type2=0xac34f818 place=0xdf617463
+283 strike_reliquary 0xf29221f5 @generated start=88 hash=0xcc45a218 type=0xac34f818 type2=0xac34f818 place=0xdf617463
 # The Sunless Cell (ACTIVITY_TYPE_STRIKE_PLAYLIST, world generated; no script: a start-only stub)
-284 strike_pandora 0xf29221f5 @generated start=0 hash=0x7c3a7eb1 type=0xac34f818 type2=0xac34f818 place=0x23938e94
+284 strike_pandora 0xf29221f5 @generated start=152 hash=0x7c3a7eb1 type=0xac34f818 type2=0xac34f818 place=0x23938e94
 # Shield Brothers (ACTIVITY_TYPE_STRIKE_PLAYLIST, world generated; no script: a start-only stub)
-285 strike_overlord 0xf29221f5 @generated start=0 hash=0xf012232b type=0xac34f818 type2=0xac34f818 place=0x23938e94
+285 strike_overlord 0xf29221f5 @generated start=152 hash=0xf012232b type=0xac34f818 type2=0xac34f818 place=0x23938e94
 # Echo Chamber (ACTIVITY_TYPE_STRIKE_PLAYLIST, world generated; no script: a start-only stub)
-286 strike_tracker 0x4786c0e0 @generated start=0 hash=0x8bc019da type=0xac34f818 type2=0xac34f818 place=0xe6bbd7c8
+286 strike_tracker 0x4786c0e0 @generated start=224 hash=0x8bc019da type=0xac34f818 type2=0xac34f818 place=0xe6bbd7c8
 # The Shadow Thief (ACTIVITY_TYPE_STRIKE_PLAYLIST, world generated)
 287 strike_vampire 0xf29221f5 @generated start=24 hash=0x06f291fc type=0xac34f818 type2=0xac34f818 place=0xba7b60b2
+# Fallen S.A.B.E.R. (ACTIVITY_TYPE_STRIKE, world cross-checked; no script: a start-only stub)
+288 strike_reliquary 0xf29221f5 @generated start=88 hash=0x020bca3c type=0xf502dd07 type2=0xf502dd07 place=0xdf617463
 # Fallen S.A.B.E.R. (ACTIVITY_TYPE_STRIKE, world generated; no script: a start-only stub)
-288 strike_reliquary 0xf29221f5 @generated start=8 hash=0x020bca3c type=0xf502dd07 type2=0xf502dd07 place=0xdf617463
+289 strike_reliquary 0xf29221f5 @generated start=88 hash=0x31a01db8 type=0xf502dd07 type2=0xf502dd07 place=0xdf617463
 # Fallen S.A.B.E.R. (ACTIVITY_TYPE_STRIKE, world generated; no script: a start-only stub)
-289 strike_reliquary 0xf29221f5 @generated start=8 hash=0x31a01db8 type=0xf502dd07 type2=0xf502dd07 place=0xdf617463
-# Fallen S.A.B.E.R. (ACTIVITY_TYPE_STRIKE, world generated; no script: a start-only stub)
-290 strike_reliquary 0xf29221f5 @generated start=8 hash=0x2d231990 type=0xf502dd07 type2=0xf502dd07 place=0xdf617463
+290 strike_reliquary 0xf29221f5 @generated start=88 hash=0x2d231990 type=0xf502dd07 type2=0xf502dd07 place=0xdf617463
+# The Sunless Cell (ACTIVITY_TYPE_STRIKE, world cross-checked; no script: a start-only stub)
+291 strike_pandora 0xf29221f5 @generated start=152 hash=0x920d685b type=0xf502dd07 type2=0xf502dd07 place=0x23938e94
 # The Sunless Cell (ACTIVITY_TYPE_STRIKE, world generated; no script: a start-only stub)
-291 strike_pandora 0xf29221f5 @generated start=0 hash=0x920d685b type=0xf502dd07 type2=0xf502dd07 place=0x23938e94
+292 strike_pandora 0xf29221f5 @generated start=152 hash=0x8529c59a type=0xf502dd07 type2=0xf502dd07 place=0x23938e94
 # The Sunless Cell (ACTIVITY_TYPE_STRIKE, world generated; no script: a start-only stub)
-292 strike_pandora 0xf29221f5 @generated start=0 hash=0x8529c59a type=0xf502dd07 type2=0xf502dd07 place=0x23938e94
-# The Sunless Cell (ACTIVITY_TYPE_STRIKE, world generated; no script: a start-only stub)
-293 strike_pandora 0xf29221f5 @generated start=0 hash=0x40a5ff3e type=0xf502dd07 type2=0xf502dd07 place=0x23938e94
+293 strike_pandora 0xf29221f5 @generated start=152 hash=0x40a5ff3e type=0xf502dd07 type2=0xf502dd07 place=0x23938e94
+# Shield Brothers (ACTIVITY_TYPE_STRIKE, world cross-checked; no script: a start-only stub)
+294 strike_overlord 0xf29221f5 @generated start=152 hash=0xbdbb8a41 type=0xf502dd07 type2=0xf502dd07 place=0x23938e94
 # Shield Brothers (ACTIVITY_TYPE_STRIKE, world generated; no script: a start-only stub)
-294 strike_overlord 0xf29221f5 @generated start=0 hash=0xbdbb8a41 type=0xf502dd07 type2=0xf502dd07 place=0x23938e94
+295 strike_overlord 0xf29221f5 @generated start=152 hash=0xd51e1dca type=0xf502dd07 type2=0xf502dd07 place=0x23938e94
 # Shield Brothers (ACTIVITY_TYPE_STRIKE, world generated; no script: a start-only stub)
-295 strike_overlord 0xf29221f5 @generated start=0 hash=0xd51e1dca type=0xf502dd07 type2=0xf502dd07 place=0x23938e94
-# Shield Brothers (ACTIVITY_TYPE_STRIKE, world generated; no script: a start-only stub)
-296 strike_overlord 0xf29221f5 @generated start=0 hash=0x60dabc09 type=0xf502dd07 type2=0xf502dd07 place=0x23938e94
-# Echo Chamber (ACTIVITY_TYPE_STRIKE, world generated; no script: a start-only stub)
-297 strike_tracker 0x4786c0e0 @generated start=0 hash=0x4328fcca type=0xf502dd07 type2=0xf502dd07 place=0xe6bbd7c8
+296 strike_overlord 0xf29221f5 @generated start=152 hash=0x60dabc09 type=0xf502dd07 type2=0xf502dd07 place=0x23938e94
+# Echo Chamber (ACTIVITY_TYPE_STRIKE, world cross-checked; no script: a start-only stub)
+297 strike_tracker 0x4786c0e0 @generated start=224 hash=0x4328fcca type=0xf502dd07 type2=0xf502dd07 place=0xe6bbd7c8
 # Dust Palace (ACTIVITY_TYPE_STRIKE_PLAYLIST, world generated; no script: a start-only stub)
 298 mars_portal_1_com01 0x4786c0e0 @generated start=0 hash=0xa218af73 type=0xac34f818 type2=0xac34f818 place=0xa776c5b6
 # Cerberus Vae III (ACTIVITY_TYPE_STRIKE_PLAYLIST, world generated; no script: a start-only stub)
@@ -470,13 +470,13 @@
 # The Will of Crota (ACTIVITY_TYPE_STRIKE_PLAYLIST, world generated)
 321 cosmo_portal_2 0x4786c0e0 @generated start=88 hash=0x440b2150 type=0xac34f818 type2=0xac34f818 place=0xdf617463
 # Fallen S.A.B.E.R. (ACTIVITY_TYPE_STRIKE_PLAYLIST, world generated; no script: a start-only stub)
-322 strike_reliquary 0xf29221f5 @generated start=8 hash=0x96f423a5 type=0xac34f818 type2=0xac34f818 place=0xdf617463
+322 strike_reliquary 0xf29221f5 @generated start=88 hash=0x96f423a5 type=0xac34f818 type2=0xac34f818 place=0xdf617463
 # The Sunless Cell (ACTIVITY_TYPE_STRIKE_PLAYLIST, world generated; no script: a start-only stub)
-323 strike_pandora 0xf29221f5 @generated start=0 hash=0xa9a7de7a type=0xac34f818 type2=0xac34f818 place=0x23938e94
+323 strike_pandora 0xf29221f5 @generated start=152 hash=0xa9a7de7a type=0xac34f818 type2=0xac34f818 place=0x23938e94
 # Shield Brothers (ACTIVITY_TYPE_STRIKE_PLAYLIST, world generated; no script: a start-only stub)
-324 strike_overlord 0xf29221f5 @generated start=0 hash=0xb47b3ff6 type=0xac34f818 type2=0xac34f818 place=0x23938e94
+324 strike_overlord 0xf29221f5 @generated start=152 hash=0xb47b3ff6 type=0xac34f818 type2=0xac34f818 place=0x23938e94
 # Echo Chamber (ACTIVITY_TYPE_STRIKE_PLAYLIST, world generated; no script: a start-only stub)
-325 strike_tracker 0x4786c0e0 @generated start=0 hash=0x9ce51d2b type=0xac34f818 type2=0xac34f818 place=0xe6bbd7c8
+325 strike_tracker 0x4786c0e0 @generated start=224 hash=0x9ce51d2b type=0xac34f818 type2=0xac34f818 place=0xe6bbd7c8
 # Dust Palace (ACTIVITY_TYPE_STRIKE_PLAYLIST, world generated; no script: a start-only stub)
 326 mars_portal_1_com01 0x4786c0e0 @generated start=0 hash=0x0961959c type=0xac34f818 type2=0xac34f818 place=0xa776c5b6
 # Cerberus Vae III (ACTIVITY_TYPE_STRIKE_PLAYLIST, world generated; no script: a start-only stub)
@@ -486,7 +486,7 @@
 # The Shadow Thief (ACTIVITY_TYPE_STRIKE_PLAYLIST, world generated)
 329 strike_vampire 0xf29221f5 @generated start=24 hash=0x8df84c41 type=0xac34f818 type2=0xac34f818 place=0xba7b60b2
 # Blighted Chalice (ACTIVITY_TYPE_STRIKE_PLAYLIST, world generated; no script: a start-only stub)
-330 strike_kingpin 0x4786c0e0 @generated start=24 hash=0x7b8b5941 type=0xac34f818 type2=0xac34f818 place=0xba7b60b2
+330 strike_kingpin 0x4786c0e0 @generated start=112 hash=0x7b8b5941 type=0xac34f818 type2=0xac34f818 place=0xba7b60b2
 # Winter's Run (ACTIVITY_TYPE_STRIKE_PLAYLIST, world generated; no script: a start-only stub)
 331 venus_portal_2_redux 0x4786c0e0 @generated start=0 hash=0x8258ae75 type=0xac34f818 type2=0xac34f818 place=0xe6bbd7c8
 # Prison of Elders (ARENA, world generated; no script: a start-only stub)
@@ -497,12 +497,12 @@
 337 arena_angelfish 0x24c67333 @generated start=8 hash=0x8d99aeef type=0xdce0dab4 type2=0xdce0dab4 place=0x95c17d0f
 # Challenge of the Elders (ARENA_CHALLENGE, world generated; no script: a start-only stub)
 338 arena_angelfish 0x24c67333 @generated start=8 hash=0x833a166f type=0xdce0dab4 type2=0xdce0dab4 place=0x95c17d0f
-# Pretender to the Throne (QUEST, world generated; no script: a start-only stub)
-339 mission_rook 0x4786c0e0 @generated start=0 hash=0x25b75587 type=0x6b5d0665 type2=0x6b5d0665 place=0x23938e94
+# Pretender to the Throne (QUEST, world cross-checked; no script: a start-only stub)
+339 mission_rook 0x4786c0e0 @generated start=152 hash=0x25b75587 type=0x6b5d0665 type2=0x6b5d0665 place=0x23938e94
+# Blighted Chalice (ACTIVITY_TYPE_STRIKE, world cross-checked; no script: a start-only stub)
+340 strike_kingpin 0x4786c0e0 @generated start=112 hash=0x78882a7c type=0xf502dd07 type2=0xf502dd07 place=0xba7b60b2
 # Blighted Chalice (ACTIVITY_TYPE_STRIKE, world generated; no script: a start-only stub)
-340 strike_kingpin 0x4786c0e0 @generated start=24 hash=0x78882a7c type=0xf502dd07 type2=0xf502dd07 place=0xba7b60b2
-# Blighted Chalice (ACTIVITY_TYPE_STRIKE, world generated; no script: a start-only stub)
-341 strike_kingpin 0x4786c0e0 @generated start=24 hash=0xacb681d8 type=0xf502dd07 type2=0xf502dd07 place=0xba7b60b2
+341 strike_kingpin 0x4786c0e0 @generated start=112 hash=0xacb681d8 type=0xf502dd07 type2=0xf502dd07 place=0xba7b60b2
 # Winter's Run (ACTIVITY_TYPE_STRIKE_PLAYLIST, world generated; no script: a start-only stub)
 342 venus_portal_2_redux 0x4786c0e0 @generated start=0 hash=0xb9fa7e3e type=0xac34f818 type2=0xac34f818 place=0xe6bbd7c8
 # Wrath of the Machine (ACTIVITY_TYPE_RAID, world generated; no script: a start-only stub)
@@ -556,21 +556,21 @@
 # The Will of Crota (ACTIVITY_TYPE_STRIKE, world generated)
 436 cosmo_portal_2 0x4786c0e0 @generated start=88 hash=0x64773cdf type=0xf502dd07 type2=0xf502dd07 place=0xdf617463
 # Fallen S.A.B.E.R. (Strike, world generated; no script: a start-only stub)
-437 strike_reliquary 0xf29221f5 @generated start=8 hash=0x5b011a54 type=0x8d8d4498 type2=0x8d8d4498 place=0xdf617463
+437 strike_reliquary 0xf29221f5 @generated start=88 hash=0x5b011a54 type=0x8d8d4498 type2=0x8d8d4498 place=0xdf617463
 # Fallen S.A.B.E.R. (ACTIVITY_TYPE_STRIKE, world generated; no script: a start-only stub)
-438 strike_reliquary 0xf29221f5 @generated start=8 hash=0x1122fdca type=0xf502dd07 type2=0xf502dd07 place=0xdf617463
+438 strike_reliquary 0xf29221f5 @generated start=88 hash=0x1122fdca type=0xf502dd07 type2=0xf502dd07 place=0xdf617463
 # The Sunless Cell (Strike, world generated; no script: a start-only stub)
-439 strike_pandora 0xf29221f5 @generated start=0 hash=0x97cf8f2d type=0x8d8d4498 type2=0x8d8d4498 place=0x23938e94
+439 strike_pandora 0xf29221f5 @generated start=152 hash=0x97cf8f2d type=0x8d8d4498 type2=0x8d8d4498 place=0x23938e94
 # The Sunless Cell (ACTIVITY_TYPE_STRIKE, world generated; no script: a start-only stub)
-440 strike_pandora 0xf29221f5 @generated start=0 hash=0x14f2dbbf type=0xf502dd07 type2=0xf502dd07 place=0x23938e94
+440 strike_pandora 0xf29221f5 @generated start=152 hash=0x14f2dbbf type=0xf502dd07 type2=0xf502dd07 place=0x23938e94
 # Shield Brothers (Strike, world generated; no script: a start-only stub)
-441 strike_overlord 0xf29221f5 @generated start=0 hash=0x637eeb07 type=0x8d8d4498 type2=0x8d8d4498 place=0x23938e94
+441 strike_overlord 0xf29221f5 @generated start=152 hash=0x637eeb07 type=0x8d8d4498 type2=0x8d8d4498 place=0x23938e94
 # Shield Brothers (ACTIVITY_TYPE_STRIKE, world generated; no script: a start-only stub)
-442 strike_overlord 0xf29221f5 @generated start=0 hash=0xa9545781 type=0xf502dd07 type2=0xf502dd07 place=0x23938e94
+442 strike_overlord 0xf29221f5 @generated start=152 hash=0xa9545781 type=0xf502dd07 type2=0xf502dd07 place=0x23938e94
 # Echo Chamber (Strike, world generated; no script: a start-only stub)
-443 strike_tracker 0x4786c0e0 @generated start=0 hash=0x224b8c3e type=0x8d8d4498 type2=0x8d8d4498 place=0xe6bbd7c8
+443 strike_tracker 0x4786c0e0 @generated start=224 hash=0x224b8c3e type=0x8d8d4498 type2=0x8d8d4498 place=0xe6bbd7c8
 # Echo Chamber (ACTIVITY_TYPE_STRIKE, world generated; no script: a start-only stub)
-444 strike_tracker 0x4786c0e0 @generated start=0 hash=0x075eca24 type=0xf502dd07 type2=0xf502dd07 place=0xe6bbd7c8
+444 strike_tracker 0x4786c0e0 @generated start=224 hash=0x075eca24 type=0xf502dd07 type2=0xf502dd07 place=0xe6bbd7c8
 # The Shadow Thief (Strike, world generated)
 445 strike_vampire 0xf29221f5 @generated start=24 hash=0x06f66688 type=0x8d8d4498 type2=0x8d8d4498 place=0xba7b60b2
 # The Shadow Thief (ACTIVITY_TYPE_STRIKE, world generated)
@@ -588,9 +588,9 @@
 # The Undying Mind (ACTIVITY_TYPE_STRIKE, world generated; no script: a start-only stub)
 452 mars_portal_3_com01 0xf29221f5 @generated start=0 hash=0x09e2abb3 type=0xf502dd07 type2=0xf502dd07 place=0xa776c5b6
 # Blighted Chalice (Strike, world generated; no script: a start-only stub)
-453 strike_kingpin 0x4786c0e0 @generated start=24 hash=0xc749d1a8 type=0x8d8d4498 type2=0x8d8d4498 place=0xba7b60b2
+453 strike_kingpin 0x4786c0e0 @generated start=112 hash=0xc749d1a8 type=0x8d8d4498 type2=0x8d8d4498 place=0xba7b60b2
 # Blighted Chalice (ACTIVITY_TYPE_STRIKE, world generated; no script: a start-only stub)
-454 strike_kingpin 0x4786c0e0 @generated start=24 hash=0x85d13126 type=0xf502dd07 type2=0xf502dd07 place=0xba7b60b2
+454 strike_kingpin 0x4786c0e0 @generated start=112 hash=0x85d13126 type=0xf502dd07 type2=0xf502dd07 place=0xba7b60b2
 # Winter's Run (Strike, world generated; no script: a start-only stub)
 455 venus_portal_2_redux 0x4786c0e0 @generated start=0 hash=0xe842eb0e type=0x8d8d4498 type2=0x8d8d4498 place=0xe6bbd7c8
 # Winter's Run (ACTIVITY_TYPE_STRIKE, world generated; no script: a start-only stub)
@@ -604,11 +604,11 @@
 # Beauty in Delivery (QUEST, world generated; no script: a start-only stub)
 460 mission_fireworks 0x4786c0e0 @generated start=0 hash=0xa32ec731 type=0x6b5d0665 type2=0x6b5d0665 place=0xdf617463
 # Fallen S.A.B.E.R. (Strike, world generated; no script: a start-only stub)
-462 strike_reliquary 0xf29221f5 @generated start=8 hash=0x22287890 type=0x224e8c03 type2=0x224e8c03 place=0xdf617463
+462 strike_reliquary 0xf29221f5 @generated start=88 hash=0x22287890 type=0x224e8c03 type2=0x224e8c03 place=0xdf617463
 # The Sunless Cell (Strike, world generated; no script: a start-only stub)
-463 strike_pandora 0xf29221f5 @generated start=0 hash=0x643a5a4f type=0x224e8c03 type2=0x224e8c03 place=0x23938e94
+463 strike_pandora 0xf29221f5 @generated start=152 hash=0x643a5a4f type=0x224e8c03 type2=0x224e8c03 place=0x23938e94
 # Shield Brothers (Strike, world generated; no script: a start-only stub)
-464 strike_overlord 0xf29221f5 @generated start=0 hash=0x17044d35 type=0x224e8c03 type2=0x224e8c03 place=0x23938e94
+464 strike_overlord 0xf29221f5 @generated start=152 hash=0x17044d35 type=0x224e8c03 type2=0x224e8c03 place=0x23938e94
 # Dust Palace (Strike, world generated; no script: a start-only stub)
 465 mars_portal_1_com01 0x4786c0e0 @generated start=0 hash=0x9f1899ed type=0x224e8c03 type2=0x224e8c03 place=0xa776c5b6
 # Cerberus Vae III (Strike, world generated; no script: a start-only stub)
@@ -634,11 +634,11 @@
 # Winter's Run (Strike, world generated)
 476 venus_portal_2 0x4786c0e0 @generated start=24 hash=0x26f1ccbd type=0x224e8c03 type2=0x224e8c03 place=0xe6bbd7c8
 # Blighted Chalice (Strike, world generated; no script: a start-only stub)
-477 strike_kingpin 0x4786c0e0 @generated start=24 hash=0xa0a761dc type=0x224e8c03 type2=0x224e8c03 place=0xba7b60b2
+477 strike_kingpin 0x4786c0e0 @generated start=112 hash=0xa0a761dc type=0x224e8c03 type2=0x224e8c03 place=0xba7b60b2
 # Winter's Run (Strike, world generated; no script: a start-only stub)
 478 venus_portal_2_redux 0x4786c0e0 @generated start=0 hash=0xdf091676 type=0x224e8c03 type2=0x224e8c03 place=0xe6bbd7c8
 # Echo Chamber (Strike, world generated; no script: a start-only stub)
-479 strike_tracker 0x4786c0e0 @generated start=0 hash=0x267ff846 type=0x224e8c03 type2=0x224e8c03 place=0xe6bbd7c8
+479 strike_tracker 0x4786c0e0 @generated start=224 hash=0x267ff846 type=0x224e8c03 type2=0x224e8c03 place=0xe6bbd7c8
 # The Wretched Eye (Strike, world generated; no script: a start-only stub)
 480 strike_oath 0x4786c0e0 @generated start=0 hash=0xd3e6bb02 type=0x224e8c03 type2=0x224e8c03 place=0xdf617463
 # Sepiks Perfected (Strike, world generated; no script: a start-only stub)
@@ -646,11 +646,11 @@
 # The Abomination Heist (Strike, world generated; no script: a start-only stub)
 482 strike_turtle_dlc03 0xf29221f5 @generated start=24 hash=0x62efe275 type=0x224e8c03 type2=0x224e8c03 place=0xba7b60b2
 # Fallen S.A.B.E.R. (ACTIVITY_TYPE_NIGHTFALL, world generated; no script: a start-only stub)
-484 strike_reliquary 0xf29221f5 @generated start=8 hash=0x0f7d7140 type=0x148adb33 type2=0x148adb33 place=0xdf617463
+484 strike_reliquary 0xf29221f5 @generated start=88 hash=0x0f7d7140 type=0x148adb33 type2=0x148adb33 place=0xdf617463
 # The Sunless Cell (ACTIVITY_TYPE_NIGHTFALL, world generated; no script: a start-only stub)
-485 strike_pandora 0xf29221f5 @generated start=0 hash=0x5b6aea9f type=0x148adb33 type2=0x148adb33 place=0x23938e94
+485 strike_pandora 0xf29221f5 @generated start=152 hash=0x5b6aea9f type=0x148adb33 type2=0x148adb33 place=0x23938e94
 # Shield Brothers (ACTIVITY_TYPE_NIGHTFALL, world generated; no script: a start-only stub)
-486 strike_overlord 0xf29221f5 @generated start=0 hash=0x5d5c5b85 type=0x148adb33 type2=0x148adb33 place=0x23938e94
+486 strike_overlord 0xf29221f5 @generated start=152 hash=0x5d5c5b85 type=0x148adb33 type2=0x148adb33 place=0x23938e94
 # Dust Palace (ACTIVITY_TYPE_NIGHTFALL, world generated; no script: a start-only stub)
 487 mars_portal_1_com01 0x4786c0e0 @generated start=0 hash=0x0c0cd45d type=0x148adb33 type2=0x148adb33 place=0xa776c5b6
 # Cerberus Vae III (ACTIVITY_TYPE_NIGHTFALL, world generated; no script: a start-only stub)
@@ -676,11 +676,11 @@
 # Winter's Run (ACTIVITY_TYPE_NIGHTFALL, world generated)
 498 venus_portal_2 0x4786c0e0 @generated start=24 hash=0x6184a42d type=0x148adb33 type2=0x148adb33 place=0xe6bbd7c8
 # Blighted Chalice (ACTIVITY_TYPE_NIGHTFALL, world generated; no script: a start-only stub)
-499 strike_kingpin 0x4786c0e0 @generated start=24 hash=0xbab6abcc type=0x148adb33 type2=0x148adb33 place=0xba7b60b2
+499 strike_kingpin 0x4786c0e0 @generated start=112 hash=0xbab6abcc type=0x148adb33 type2=0x148adb33 place=0xba7b60b2
 # Winter's Run (ACTIVITY_TYPE_NIGHTFALL, world generated; no script: a start-only stub)
 500 venus_portal_2_redux 0x4786c0e0 @generated start=0 hash=0x0c7a54e6 type=0x148adb33 type2=0x148adb33 place=0xe6bbd7c8
 # Echo Chamber (ACTIVITY_TYPE_NIGHTFALL, world generated; no script: a start-only stub)
-501 strike_tracker 0x4786c0e0 @generated start=0 hash=0xcadc5836 type=0x148adb33 type2=0x148adb33 place=0xe6bbd7c8
+501 strike_tracker 0x4786c0e0 @generated start=224 hash=0xcadc5836 type=0x148adb33 type2=0x148adb33 place=0xe6bbd7c8
 # The Wretched Eye (ACTIVITY_TYPE_NIGHTFALL, world generated; no script: a start-only stub)
 502 strike_oath 0x4786c0e0 @generated start=0 hash=0x4f43c012 type=0x148adb33 type2=0x148adb33 place=0xdf617463
 # Sepiks Perfected (ACTIVITY_TYPE_NIGHTFALL, world generated; no script: a start-only stub)
@@ -690,13 +690,13 @@
 # The Will of Crota (Strike, world generated)
 506 cosmo_portal_2 0x4786c0e0 @generated start=88 hash=0xf45afe84 type=0x8d8d4498 type2=0x8d8d4498 place=0xdf617463
 # Fallen S.A.B.E.R. (Strike, world generated; no script: a start-only stub)
-507 strike_reliquary 0xf29221f5 @generated start=8 hash=0x59860e81 type=0x8d8d4498 type2=0x8d8d4498 place=0xdf617463
+507 strike_reliquary 0xf29221f5 @generated start=88 hash=0x59860e81 type=0x8d8d4498 type2=0x8d8d4498 place=0xdf617463
 # The Sunless Cell (Strike, world generated; no script: a start-only stub)
-508 strike_pandora 0xf29221f5 @generated start=0 hash=0xe50f2b06 type=0x8d8d4498 type2=0x8d8d4498 place=0x23938e94
+508 strike_pandora 0xf29221f5 @generated start=152 hash=0xe50f2b06 type=0x8d8d4498 type2=0x8d8d4498 place=0x23938e94
 # Shield Brothers (Strike, world generated; no script: a start-only stub)
-509 strike_overlord 0xf29221f5 @generated start=0 hash=0x14706342 type=0x8d8d4498 type2=0x8d8d4498 place=0x23938e94
+509 strike_overlord 0xf29221f5 @generated start=152 hash=0x14706342 type=0x8d8d4498 type2=0x8d8d4498 place=0x23938e94
 # Echo Chamber (Strike, world generated; no script: a start-only stub)
-510 strike_tracker 0x4786c0e0 @generated start=0 hash=0x62205d5f type=0x8d8d4498 type2=0x8d8d4498 place=0xe6bbd7c8
+510 strike_tracker 0x4786c0e0 @generated start=224 hash=0x62205d5f type=0x8d8d4498 type2=0x8d8d4498 place=0xe6bbd7c8
 # Dust Palace (Strike, world generated; no script: a start-only stub)
 511 mars_portal_1_com01 0x4786c0e0 @generated start=0 hash=0xfd7bdb98 type=0x8d8d4498 type2=0x8d8d4498 place=0xa776c5b6
 # Cerberus Vae III (Strike, world generated; no script: a start-only stub)
@@ -706,7 +706,7 @@
 # The Shadow Thief (Strike, world generated)
 514 strike_vampire 0xf29221f5 @generated start=24 hash=0xd587e05d type=0x8d8d4498 type2=0x8d8d4498 place=0xba7b60b2
 # Blighted Chalice (Strike, world generated; no script: a start-only stub)
-515 strike_kingpin 0x4786c0e0 @generated start=24 hash=0xc90c912d type=0x8d8d4498 type2=0x8d8d4498 place=0xba7b60b2
+515 strike_kingpin 0x4786c0e0 @generated start=112 hash=0xc90c912d type=0x8d8d4498 type2=0x8d8d4498 place=0xba7b60b2
 # Winter's Run (Strike, world generated; no script: a start-only stub)
 516 venus_portal_2_redux 0x4786c0e0 @generated start=0 hash=0xdb245fb1 type=0x8d8d4498 type2=0x8d8d4498 place=0xe6bbd7c8
 # The Wretched Eye (Strike, world generated; no script: a start-only stub)
@@ -746,7 +746,7 @@
 # Queen's Ransom (ACTIVITY_TYPE_STORY, world generated)
 534 mission_traitor 0x4786c0e0 @generated start=224 hash=0x4924bd0c type=0x648999f4 type2=0x648999f4 place=0xe6bbd7c8
 # Entropy's Pinnacle (QUEST, world generated; no script: a start-only stub)
-535 quest_catalyst 0x4786c0e0 @generated start=0 hash=0x09384a28 type=0x6b5d0665 type2=0x6b5d0665 place=0xe6bbd7c8
+535 quest_catalyst 0x4786c0e0 @generated start=24 hash=0x09384a28 type=0x6b5d0665 type2=0x6b5d0665 place=0xe6bbd7c8
 # The Coming War (ACTIVITY_TYPE_STORY, world generated)
 536 mission_darksnow 0x4786c0e0 @generated start=25 hash=0xd7516884 type=0x648999f4 type2=0x648999f4 place=0xb9a03798
 # Lost to Light (ACTIVITY_TYPE_STORY, world generated; no script: a start-only stub)
@@ -754,21 +754,21 @@
 # Cayde's Stash (ACTIVITY_TYPE_STORY, world generated)
 538 mission_elevator 0x4786c0e0 @generated start=16 hash=0x228d88e9 type=0x648999f4 type2=0x648999f4 place=0xdf617463
 # The Prime's Path (QUEST, world generated; no script: a start-only stub)
-539 quest_hydrogen 0x4786c0e0 @generated start=0 hash=0x45fff2f7 type=0x6b5d0665 type2=0x6b5d0665 place=0xa776c5b6
+539 quest_hydrogen 0x4786c0e0 @generated start=112 hash=0x45fff2f7 type=0x6b5d0665 type2=0x6b5d0665 place=0xa776c5b6
 # Enemy of My Enemy (ACTIVITY_TYPE_STORY, world generated; no script: a start-only stub)
 540 mission_omen 0x4786c0e0 @generated start=8 hash=0x1c473528 type=0x648999f4 type2=0x648999f4 place=0x23938e94
 # A New Den (QUEST, world generated; no script: a start-only stub)
-541 quest_oxygen 0x4786c0e0 @generated start=0 hash=0x3ab6180b type=0x6b5d0665 type2=0x6b5d0665 place=0xa776c5b6
+541 quest_oxygen 0x4786c0e0 @generated start=208 hash=0x3ab6180b type=0x6b5d0665 type2=0x6b5d0665 place=0xa776c5b6
 # Paradox (ACTIVITY_TYPE_STORY, world generated; no script: a start-only stub)
-542 mission_paradox 0x4786c0e0 @generated start=0 hash=0xa4c5cd3c type=0x648999f4 type2=0x648999f4 place=0xe6bbd7c8
+542 mission_paradox 0x4786c0e0 @generated start=224 hash=0xa4c5cd3c type=0x648999f4 type2=0x648999f4 place=0xe6bbd7c8
 # Blighted Coven (QUEST, world generated; no script: a start-only stub)
-543 quest_peekaboo 0x4786c0e0 @generated start=8 hash=0x9e704fa5 type=0x6b5d0665 type2=0x6b5d0665 place=0xdf617463
+543 quest_peekaboo 0x4786c0e0 @generated start=56 hash=0x9e704fa5 type=0x6b5d0665 type2=0x6b5d0665 place=0xdf617463
 # Kings of Decay (QUEST, world generated; no script: a start-only stub)
-544 quest_sightline 0x4786c0e0 @generated start=8 hash=0x90695286 type=0x6b5d0665 type2=0x6b5d0665 place=0xdf617463
+544 quest_sightline 0x4786c0e0 @generated start=160 hash=0x90695286 type=0x6b5d0665 type2=0x6b5d0665 place=0xdf617463
 # Last Rites (ACTIVITY_TYPE_STORY, world generated; no script: a start-only stub)
 545 mission_souvenir 0x4786c0e0 @generated start=32 hash=0xf955e946 type=0x648999f4 type2=0x648999f4 place=0xba7b60b2
 # Outbound Signal (ACTIVITY_TYPE_STORY, world generated; no script: a start-only stub)
-546 mission_toaster 0x4786c0e0 @generated start=0 hash=0x55cc8db9 type=0x648999f4 type2=0x648999f4 place=0x23938e94
+546 mission_toaster 0x4786c0e0 @generated start=8 hash=0x55cc8db9 type=0x648999f4 type2=0x648999f4 place=0x23938e94
 # Regicide (ACTIVITY_TYPE_STORY, world generated; no script: a start-only stub)
 547 mission_topknot 0x4786c0e0 @generated start=8 hash=0xd4ab968c type=0x648999f4 type2=0x648999f4 place=0x23938e94
 # The Dreadnaught (ACTIVITY_TYPE_STORY, world generated)
@@ -888,7 +888,7 @@
 # Exclusion Zone (ACTIVITY_TYPE_STORY, world generated)
 618 act_mars_m01_valley 0x4786c0e0 @generated start=145 hash=0xac92c9b6 type=0x648999f4 type2=0x648999f4 place=0xa776c5b6
 # Vault of Glass (ACTIVITY_TYPE_RAID, world generated)
-619 venus_raid_1 0x4786c0e0 @generated start=120 hash=0xf0b9a0dd type=0x79cbded5 type2=0x79cbded5 place=0xe6bbd7c8
+619 venus_raid_1 0x4786c0e0 @generated start=224 hash=0xf0b9a0dd type=0x79cbded5 type2=0x79cbded5 place=0xe6bbd7c8
 # Crota's End (RAID_MOON1, world generated; no script: a start-only stub)
 620 moon_raid_1 0x24c67333 @generated start=16 hash=0x8a903625 type=0x31ef6850 type2=0x31ef6850 place=0xba7b60b2
 # King's Fall (ACTIVITY_TYPE_RAID, world generated; no script: a start-only stub)
@@ -896,7 +896,7 @@
 # Wrath of the Machine (ACTIVITY_TYPE_RAID, world generated; no script: a start-only stub)
 622 raid_promise 0x24c67333 @generated start=0 hash=0x19a3bc56 type=0x79cbded5 type2=0x79cbded5 place=0xdf617463
 # Vault of Glass (ACTIVITY_TYPE_RAID, world generated)
-623 venus_raid_1 0x4786c0e0 @generated start=120 hash=0x33133b22 type=0x79cbded5 type2=0x79cbded5 place=0xe6bbd7c8
+623 venus_raid_1 0x4786c0e0 @generated start=224 hash=0x33133b22 type=0x79cbded5 type2=0x79cbded5 place=0xe6bbd7c8
 # Crota's End (RAID_MOON1, world generated; no script: a start-only stub)
 624 moon_raid_1 0x24c67333 @generated start=16 hash=0xee787c8a type=0x31ef6850 type2=0x31ef6850 place=0xba7b60b2
 # King's Fall (ACTIVITY_TYPE_RAID, world generated; no script: a start-only stub)
@@ -904,11 +904,11 @@
 # Wrath of the Machine (ACTIVITY_TYPE_RAID, world generated; no script: a start-only stub)
 626 raid_promise 0x24c67333 @generated start=0 hash=0xc80c4bbf type=0x79cbded5 type2=0x79cbded5 place=0xdf617463
 # Fallen S.A.B.E.R. (ACTIVITY_TYPE_NIGHTFALL, world generated; no script: a start-only stub)
-628 strike_reliquary 0xf29221f5 @generated start=8 hash=0xf9392a87 type=0x148adb33 type2=0x148adb33 place=0xdf617463
+628 strike_reliquary 0xf29221f5 @generated start=88 hash=0xf9392a87 type=0x148adb33 type2=0x148adb33 place=0xdf617463
 # The Sunless Cell (ACTIVITY_TYPE_NIGHTFALL, world generated; no script: a start-only stub)
-629 strike_pandora 0xf29221f5 @generated start=0 hash=0xb5e29f18 type=0x148adb33 type2=0x148adb33 place=0x23938e94
+629 strike_pandora 0xf29221f5 @generated start=152 hash=0xb5e29f18 type=0x148adb33 type2=0x148adb33 place=0x23938e94
 # Shield Brothers (ACTIVITY_TYPE_NIGHTFALL, world generated; no script: a start-only stub)
-630 strike_overlord 0xf29221f5 @generated start=0 hash=0xc3613d78 type=0x148adb33 type2=0x148adb33 place=0x23938e94
+630 strike_overlord 0xf29221f5 @generated start=152 hash=0xc3613d78 type=0x148adb33 type2=0x148adb33 place=0x23938e94
 # Dust Palace (ACTIVITY_TYPE_NIGHTFALL, world generated; no script: a start-only stub)
 631 mars_portal_1_com01 0x4786c0e0 @generated start=0 hash=0x109d97c6 type=0x148adb33 type2=0x148adb33 place=0xa776c5b6
 # Cerberus Vae III (ACTIVITY_TYPE_NIGHTFALL, world generated; no script: a start-only stub)
@@ -934,11 +934,11 @@
 # Winter's Run (ACTIVITY_TYPE_NIGHTFALL, world generated)
 642 venus_portal_2 0x4786c0e0 @generated start=24 hash=0x2ade06c8 type=0x148adb33 type2=0x148adb33 place=0xe6bbd7c8
 # Blighted Chalice (ACTIVITY_TYPE_NIGHTFALL, world generated; no script: a start-only stub)
-643 strike_kingpin 0x4786c0e0 @generated start=24 hash=0xc9b5f003 type=0x148adb33 type2=0x148adb33 place=0xba7b60b2
+643 strike_kingpin 0x4786c0e0 @generated start=112 hash=0xc9b5f003 type=0x148adb33 type2=0x148adb33 place=0xba7b60b2
 # Winter's Run (ACTIVITY_TYPE_NIGHTFALL, world generated; no script: a start-only stub)
 644 venus_portal_2_redux 0x4786c0e0 @generated start=0 hash=0x724e51b3 type=0x148adb33 type2=0x148adb33 place=0xe6bbd7c8
 # Echo Chamber (ACTIVITY_TYPE_NIGHTFALL, world generated; no script: a start-only stub)
-645 strike_tracker 0x4786c0e0 @generated start=0 hash=0x7d782e65 type=0x148adb33 type2=0x148adb33 place=0xe6bbd7c8
+645 strike_tracker 0x4786c0e0 @generated start=224 hash=0x7d782e65 type=0x148adb33 type2=0x148adb33 place=0xe6bbd7c8
 # The Wretched Eye (ACTIVITY_TYPE_NIGHTFALL, world generated; no script: a start-only stub)
 646 strike_oath 0x4786c0e0 @generated start=0 hash=0xb4a78e87 type=0x148adb33 type2=0x148adb33 place=0xdf617463
 # Sepiks Perfected (ACTIVITY_TYPE_NIGHTFALL, world generated; no script: a start-only stub)

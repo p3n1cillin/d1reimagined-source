@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\quest_rock\quest_rock\quest_rock_mission3.esp
+#
+# Phase 3, phase_engineering_get_cache: the antenna (inferred from the objective's name,
+# pf_obj_find_antenna; an incoming and a completion line, no trigger of its own). The engineering
+# bundle (bundle_7e4ce41d, slice set 56) raises the antenna and its light, places the antenna's
+# three squads, the upstairs squads (on the spawn trigger pt_eng_upstairs_spawn, inferred from the
+# name) and arms the antenna's interaction (pf_placement_find_antenna, an object with an
+# interactable): the objective is done once a player has used it and the squads that leave (on
+# pt_eng_leaving_spawn, inferred) are dead. The order is ours. The nav point is not written.
+
+quest_rock_objective pf_obj_find_antenna
+encounter_handle bundle_7e4ce41d
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_obj_find_antenna.announce()
+    bundle_7e4ce41d.raise_antenna()
+    bundle_7e4ce41d.begin_antenna()
+    sleep_until(bundle_7e4ce41d.antenna_cleared())
+    bundle_7e4ce41d.begin_upstairs()
+    sleep_until(bundle_7e4ce41d.upstairs_cleared())
+    bundle_7e4ce41d.arm_antenna()
+    sleep_until(bundle_7e4ce41d.antenna_used())
+    bundle_7e4ce41d.begin_leaving()
+    sleep_until(bundle_7e4ce41d.leaving_cleared())
+    pf_obj_find_antenna.finish()

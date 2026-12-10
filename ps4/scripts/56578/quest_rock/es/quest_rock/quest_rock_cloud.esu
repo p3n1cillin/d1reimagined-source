@@ -1,0 +1,15 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es${world}${name}.esu
+#
+# A Vex cloud as the bundle keeps it (rows vex_cloud[i]._cloud_squad). The script places the
+# squad; the cloud's own members are not written. Our name for the class.
+
+squad _cloud_squad
+
+def place_all():
+    _cloud_squad.place()
+
+def dead():
+    return _cloud_squad.alive_count() == 0

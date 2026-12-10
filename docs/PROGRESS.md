@@ -14,8 +14,8 @@ The tables under each image carry the same numbers as the image.
 | --- | --- | --- | --- | --- |
 | works in game | 4 | 0.6 | 3 | 5.6 |
 | partial | 77 | 11.8 | 26 | 48.1 |
-| offline only | 431 | 66 | 12 | 22.2 |
-| stub | 141 | 21.6 | 13 | 24.1 |
+| offline only | 434 | 66.5 | 12 | 22.2 |
+| stub | 138 | 21.1 | 13 | 24.1 |
 | missing | 0 | 0 | 0 | 0 |
 | total | 653 | 100 | 54 | 100 |
 
@@ -32,7 +32,7 @@ The tables under each image carry the same numbers as the image.
 | Patrols (`patrol`) | 10 | 0 (0%) | 6 (60%) | 3 (30%) | 1 (10%) | 0 (0%) |
 | Social spaces (`social`) | 20 | 0 (0%) | 2 (10%) | 18 (90%) | 0 (0%) | 0 (0%) |
 | Cinematics (`cinematic`) | 12 | 3 (25%) | 2 (16.7%) | 2 (16.7%) | 5 (41.7%) | 0 (0%) |
-| Quests (`quest`) | 38 | 0 (0%) | 7 (18.4%) | 5 (13.2%) | 26 (68.4%) | 0 (0%) |
+| Quests (`quest`) | 38 | 0 (0%) | 7 (18.4%) | 8 (21.1%) | 23 (60.5%) | 0 (0%) |
 | Strike playlists (`strike-playlist`) | 33 | 0 (0%) | 0 (0%) | 33 (100%) | 0 (0%) | 0 (0%) |
 | Arenas (`arena`) | 19 | 0 (0%) | 0 (0%) | 16 (84.2%) | 3 (15.8%) | 0 (0%) |
 | Credits (`credits`) | 8 | 1 (12.5%) | 0 (0%) | 0 (0%) | 7 (87.5%) | 0 (0%) |
@@ -64,7 +64,7 @@ One row per date, taken from ps4/status/progress-history.tsv. `A` columns count 
 | 2026-12-05 | #528 | 3 | 51 | 430 | 169 | 0 | 3 | 25 | 13 | 13 | 0 |
 | 2026-12-06 | #543 | 4 | 65 | 432 | 152 | 0 | 3 | 25 | 13 | 13 | 0 |
 | 2026-12-07 | #590 | 4 | 71 | 426 | 152 | 0 | 3 | 26 | 12 | 13 | 0 |
-| 2026-12-10 | #693 | 4 | 77 | 431 | 141 | 0 | 3 | 26 | 12 | 13 | 0 |
+| 2026-12-10 | #696 | 4 | 77 | 434 | 138 | 0 | 3 | 26 | 12 | 13 | 0 |
 
 ## What the states mean
 
