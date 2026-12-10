@@ -124,10 +124,10 @@ exists but stream K's replay did not cover the world.
 | The Ruling House | 216, 217, 533, 591 | story | `mission_pact` | cross-checked | written | 5/5, ends (one thread failure: a BullShcript hash collision) | none |
 | Queen's Ransom | 218, 219, 534, 592 | story | `mission_traitor` | cross-checked | written | 2/6, no end | whole in game with the lab assist, 32 releases (mw218h, 5 Dec) |
 | The Silent Fang | 220, 221, 614 | story | `quest_infidel` | cross-checked | written | 3/4, no end | none |
-| The Archon-Slayer | 222 | quest | `quest_nightcrawler` | generated | authored (story batch 13) | offline only, with the lab assist | none |
+| The Archon-Slayer | 222 | quest | `quest_nightcrawler` | generated | authored (story batch 13) | offline only, with the lab assist | phases 0 to 2 and the script's completion in game with the lab assist; results screen not seen (qb12c, 10 Dec) |
 | Wolves' Gambit | 223, 224, 615 | story | `quest_safari` | cross-checked | written | 3/5, no end | whole in game with the lab assist (mw223d, 4 Dec) |
 | Tenebrous Tunnels | 225 | quest | `quest_apollo` | generated | none (start-only stub) | – | none |
-| Shadows at Twilight | 226 | quest (solo) | `pvp_city_defense_carbon` | generated | authored (story batch 11) | offline only, with the lab assist | none |
+| Shadows at Twilight | 226 | quest (solo) | `pvp_city_defense_carbon` | generated | authored (story batch 11) | offline only, with the lab assist | whole in game with the lab assist (qb11c, 10 Dec) |
 | Entropy's Pinnacle | 227, 228, 535 | quest | `quest_catalyst` | generated | none (start-only stub) | – | none |
 | Hangar Stakes | 229 | credits | `cine_hangar` | cross-checked | written | 1/1, ends | whole in game, launched by the client from the Director and ended on its own cinematic incidents, no lab assist in its part of the run (one run, dc166c, 6 Dec; build 56578, emulator fork d1 5fc3a74b) |
 | Lost to Light | 230, 238, 239, 537, 594 | cinematic | `mission_deja` | cross-checked | none | – | none |
@@ -140,8 +140,8 @@ exists but stream K's replay did not cover the world.
 | Knock Knock | 246 | quest | `quest_lithium` | generated | none (start-only stub) | – | none |
 | A Ranger Found | 247 | quest (solo) | `mission_marathon_hunter` | generated | authored (story batch 12) | offline only, with the lab assist | none |
 | Bound by Fire | 248 | quest (solo) | `mission_marathon_titan` | generated | authored (story batch 12) | offline only, with the lab assist | none |
-| Bottle the Arc | 249 | quest (solo) | `mission_marathon_warlock` | generated | authored (story batch 11) | offline only, with the lab assist | none |
-| Fear's Embrace | 250, 251, 252 | quest | `mission_microwave` | generated | authored (story batch 11) | offline only, with the lab assist | none |
+| Bottle the Arc | 249 | quest (solo) | `mission_marathon_warlock` | generated | authored (story batch 11) | offline only, with the lab assist | refused at the permission gate (flag 2516, qb11b, 10 Dec) |
+| Fear's Embrace | 250, 251, 252 | quest | `mission_microwave` | generated | authored (story batch 11) | offline only, with the lab assist | whole in game with the lab assist (250 only: qb11a, 10 Dec) |
 | Blood in the Garden | 253 | quest | `quest_nitrogen` | generated | none (start-only stub) | – | none |
 | Enemy of My Enemy | 254, 255, 540, 596 | story | `mission_omen` | cross-checked | none | – | none |
 | A New Den | 256, 257, 541 | quest | `quest_oxygen` | generated | none (start-only stub) | – | none |
@@ -165,10 +165,10 @@ exists but stream K's replay did not cover the world.
 | The Plaguelands | 391, 392, 603 | story | `mission_hound` | generated | none (start-only stub) | – | none |
 | Download Complete | 393, 394, 604 | story | `mission_pitbull` | generated | none (start-only stub) | – | none |
 | The Iron Tomb | 395, 396, 605 | story | `mission_mutt` | generated | none (start-only stub) | – | none |
-| Bad Blood | 457 | quest | `mission_word` | generated | authored (story batch 13) | offline only, with the lab assist | none |
+| Bad Blood | 457 | quest | `mission_word` | generated | authored (story batch 13) | offline only, with the lab assist | whole in game with the lab assist (qb12d, 10 Dec) |
 | A Khvostov Rising | 458 | quest | `mission_memory` | generated | none (start-only stub) | – | none |
-| A Symbol of Honor | 459 | quest | `mission_research` | generated | authored (story batch 12) | offline only, with the lab assist | none |
-| Beauty in Delivery | 460 | quest | `mission_fireworks` | generated | authored (story batch 12) | offline only, with the lab assist | none |
+| A Symbol of Honor | 459 | quest | `mission_research` | generated | authored (story batch 12) | offline only, with the lab assist | whole in game with the lab assist (qb12a, 10 Dec) |
+| Beauty in Delivery | 460 | quest | `mission_fireworks` | generated | authored (story batch 12) | offline only, with the lab assist | whole in game with the lab assist (qb12b, 10 Dec) |
 
 **No world (15 story-kind activities; built: no).** Their definitions in the client's own activity
 table name no world: the five story playlists (Earth and Moon, Mars and Venus, Dark Champions, The
@@ -487,8 +487,8 @@ Every index is grouped by kind and state. Per-index evidence, next step and arch
 | patrol / partial | 6 | 93-97, 424 |
 | patrol / offline only | 3 | 9-11 |
 | patrol / stub | 1 | 8 |
-| quest / partial | 1 | 213 |
-| quest / offline only | 11 | 222, 226, 247-252, 457, 459-460 |
+| quest / partial | 7 | 213, 222, 226, 250, 457, 459-460 |
+| quest / offline only | 5 | 247-249, 251-252 |
 | quest / stub | 26 | 225, 227-228, 237, 243-246, 253, 256-258, 261-267, 339, 458, 535, 539, 541, 543-544 |
 | raid / partial | 4 | 12, 15, 160, 380 |
 | raid / offline only | 13 | 13-14, 16, 161, 381, 619-626 |
@@ -502,7 +502,7 @@ Every index is grouped by kind and state. Per-index evidence, next step and arch
 | strike / stub | 6 | 71, 425, 461, 483, 505, 627 |
 | strike-playlist / offline only | 33 | 280-287, 298-299, 301, 311-331, 342 |
 
-Activity counts: works in game 4, partial 71, offline only 437, stub 141, missing 0. Total 653.
+Activity counts: works in game 4, partial 77, offline only 431, stub 141, missing 0. Total 653.
 
 
 ## Summary counts
