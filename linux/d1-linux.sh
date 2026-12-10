@@ -7,20 +7,21 @@
 #   hosted    the game plays on our servers through d1-relay and your tester key (hosted)
 #
 #   d1-linux.sh prepare [hosted]  plain ELF + served manifest from your dump (once); "prepare hosted" writes only the client patch
-#   d1-linux.sh net-up [ports]    only for an emulator without its own contained network: lo alias 10.77.0.2 + hosts redirects +
+#   d1-linux.sh net-up [ports]    the lab network, needed by run (and hosted on an emulator without a contained network): lo alias 10.77.0.2 + hosts redirects +
 #                                 ports below 1024 for ordinary programs (sudo). "net-up ports" does only the ports part.
 #   d1-linux.sh net-down          undo net-up (sudo)
 #   d1-linux.sh config            emulator config.json + users.json: local shadNet on (backs both up first)
 #   d1-linux.sh run [orbit|mission1|PROFILE]  servers + activity host + emulator on This PC, as the launcher's Orbit (default)
 #                                 or Mission 1 (A Guardian Rises) tile; Ctrl-C or closing the game stops all
-#   d1-linux.sh hosted [orbit|mission1 [ACTIVITY]]  the same on our servers: d1-relay + emulator, no local servers
+#   d1-linux.sh hosted [orbit|mission1 [ACTIVITY]|tower]  the same on our servers: d1-relay + emulator, no local servers
 #   d1-linux.sh perfcheck         while the game runs (second terminal): where the time goes (needs perf)
 #   d1-linux.sh status            what is set up and what is listening
 #
 # Per-run knobs (environment or linux.env):
 #   D1_LINUX_EMU_ENV="K=V K=V"  extra emulator knobs after the profile's, e.g. "D1_FPS=30 D1_DRAW_STATS=1"
-#   D1_LINUX_NET=auto|contained|lab  which network the emulator uses (default auto: the emulator's own contained network when
-#                               its binary has one, else the lab network that net-up makes)
+#   D1_LINUX_NET=auto|contained|lab  which network the emulator uses. auto: run uses the lab network that net-up makes (the
+#                               contained network for This PC is untested: opt in with contained); hosted uses the emulator's
+#                               own contained network when its binary has one, else the lab network
 #
 # Settings come from the environment or ${XDG_CONFIG_HOME:-~/.config}/d1reimagined/linux.env (KEY=VALUE lines):
 #   D1_GAME        the base dump folder (holds eboot.bin, sce_sys, packages)
@@ -32,7 +33,8 @@
 #
 # Hosted play also needs, in ${XDG_CONFIG_HOME:-~/.config}/d1reimagined/:
 #   tester-key     your tester key, one line (mode 600; /tester-key in our Discord). It is only ever handed to d1-relay as a file.
-#   launcher.env   a line D1_RELAY_URL=... (the release's launcher.env), or set D1_LAUNCHER_RELAY_URL for one run. The address
+#   launcher.env   a line D1_RELAY_URL=... (also looked for in $D1_SRC and the folder above this script), or set
+#                  D1_LAUNCHER_RELAY_URL for one run. The address
 #                  is never printed, logged or put in a file by this script; only d1-relay's own command line carries it.
 #
 # Containment: nothing here talks to any public service. With the emulator's contained network the guest sees 10.77.0.2, the
@@ -88,8 +90,9 @@ emu_has() { [[ -f "${D1_EMU:-}/shadps4" ]] && grep -aq -- "$1" "$D1_EMU/shadps4"
 
 # Which network the emulator runs on: contained (its own, no root) or lab (alias + hosts redirects, net-up).
 NET=lab; OFFSET=0; HOST_IP="$LAB_IP"
-choose_net() {
-    local want="${D1_LINUX_NET:-auto}"
+choose_net() { # $1 = local (This PC: auto means lab) or hosted (auto means contained when the emulator has it)
+    local want="${D1_LINUX_NET:-auto}" kind="${1:-local}"
+    [[ "$want" != auto || "$kind" != local ]] || want=lab
     case "$want" in auto|contained|lab) ;; *) say "d1-linux: D1_LINUX_NET must be auto, contained or lab" >&2; return 1 ;; esac
     if [[ "$want" != lab ]] && emu_has D1_NET_CONTAINED; then
         NET=contained; HOST_IP="$CONTAINED_HOST"
@@ -301,7 +304,8 @@ cmd_run() {
     for s in shadnet-server d1-responder d1-activity-host; do [[ -x "$bin/$s" ]] || die "missing $bin/$s: cd $D1_SRC/ps4/d1-server && cargo build --release"; done
     [[ -x "$D1_EMU/shadps4" ]] || die "no $D1_EMU/shadps4: build the emulator (linux/README.md)"
     has_cmd openssl || die "openssl is needed (a short-lived certificate for the sign-on names)"
-    choose_net || exit 1
+    choose_net local || exit 1
+    [[ "$NET" != contained ]] || say "NOTE: This PC on the emulator's contained network is untested (D1_LINUX_NET=contained); the lab network is the tried route."
     check_net
     # Leftovers of an earlier run that ended without its cleanup (terminal closed): only this project's own servers,
     # matched by their exact program paths.
@@ -409,18 +413,22 @@ EOF
 # The relay's address, from the environment (D1_LAUNCHER_RELAY_URL) or launcher.env's D1_RELAY_URL (last line wins; blanks and a
 # BOM tolerated). Printed, logged or written nowhere by this script.
 read_relay_url() {
-    local u="${D1_LAUNCHER_RELAY_URL:-}"
-    if [[ -z "$u" && -f "$CONF_DIR/launcher.env" ]]; then
-        u="$(sed 's/^\xEF\xBB\xBF//; s/\r$//' "$CONF_DIR/launcher.env" |
+    local u="${D1_LAUNCHER_RELAY_URL:-}" f
+    # The config folder first, then the release root (the tester folder), then the folder above this script.
+    for f in "$CONF_DIR/launcher.env" "${D1_SRC:-/nonexistent}/launcher.env" "$HERE/../launcher.env"; do
+        [[ -z "$u" && -f "$f" ]] || continue
+        u="$(sed 's/^\xEF\xBB\xBF//; s/\r$//' "$f" |
              awk -F= '{k=$1; gsub(/^[ \t]+|[ \t]+$/, "", k)} k=="D1_RELAY_URL"{v=substr($0, index($0,"=")+1); gsub(/^[ \t]+|[ \t]+$/, "", v)} END{print v}')"
-    fi
+    done
     printf '%s' "$u"
 }
 
 cmd_hosted() { # $1 = orbit | mission1, $2 = an activity index (mission1 only)
     need D1_GAME; need D1_SRC; need D1_EMU
     local session="${1:-orbit}" activity="${2:-}" bin; bin="$(bin_dir)"
-    case "$session" in orbit|mission1) ;; *) die "hosted plays orbit or mission1 (the Tower is Mission 1's own start on our servers; not offered here)" ;; esac
+    # tower: on our servers the Tower is Mission 1's own start; the hosted set plays it and goes on to the Tower. Start-D1Session.ps1
+    # (hostedTower, relay session = -Session) gives the relay --session tower and the same session-base.env emulator profile.
+    case "$session" in orbit|mission1|tower) ;; *) die "hosted plays orbit, mission1 or tower" ;; esac
     if [[ -n "$activity" ]]; then
         [[ "$session" == mission1 && "$activity" =~ ^[0-9]+$ ]] && (( activity >= 1 && activity <= 65535 )) ||
             die "an activity index (1-65535, tools/launcher/activities.tsv) goes only with: hosted mission1 INDEX"
@@ -438,7 +446,7 @@ cmd_hosted() { # $1 = orbit | mission1, $2 = an activity index (mission1 only)
     unset key1
     [[ "$(stat -c %a "$keyfile" 2>/dev/null)" =~ ^[0-7]00$ ]] || say "NOTE: $keyfile can be read by other users: chmod 600 it"
     local url; url="$(read_relay_url)"
-    [[ -n "$url" ]] || die "no relay address: add D1_RELAY_URL=... to $CONF_DIR/launcher.env (it comes with the release), or set D1_LAUNCHER_RELAY_URL for one run"
+    [[ -n "$url" ]] || die "no relay address: add D1_RELAY_URL=... to $CONF_DIR/launcher.env, or set D1_LAUNCHER_RELAY_URL for one run"
     # Nothing else may carry the address, the key or an ambient D1_SERVERS/D1_RELAY_* setting on to the emulator.
     unset D1_LAUNCHER_RELAY_URL D1_RELAY_URL D1_RELAY_KEY D1_SERVERS
     local v; for v in $(compgen -e | grep '^D1_RELAY_' || true); do unset "$v"; done
@@ -454,7 +462,7 @@ cmd_hosted() { # $1 = orbit | mission1, $2 = an activity index (mission1 only)
         if [[ -f "$rel" ]]; then release="$(head -n 1 "$rel" | sed -n 's/.*tester release \([^[:space:]]*\).*/\1/p')"; break; fi
     done
 
-    choose_net || exit 1
+    choose_net hosted || exit 1
     # With the lab network the relay listens on the lab address (its default), as the Windows boot does without a contained emulator.
     check_net
     if pgrep -x shadps4 >/dev/null || pgrep -x d1-relay >/dev/null; then
@@ -533,8 +541,8 @@ cmd_status() {
     has_hosts && say "hosts redirects: present" || say "hosts redirects: missing (only needed without the contained network)"
     say "ports below 1024 for ordinary programs: $( low_ports_ok && echo yes || echo "no (start $(port_start))" ) (only needed for the lab network)"
     if [[ -n "${D1_EMU:-}" && -f "$D1_EMU/shadps4" ]]; then
-        choose_net 2>/dev/null || true
-        say "emulator: $D1_EMU/shadps4; network it would use: $NET$( (( OFFSET > 0 )) && echo ", ports 80/443 at +$OFFSET" )"
+        choose_net hosted 2>/dev/null || true
+        say "emulator: $D1_EMU/shadps4; network for hosted: $NET$( (( OFFSET > 0 )) && echo ", ports 80/443 at +$OFFSET" ); for run (This PC): $( [[ "${D1_LINUX_NET:-auto}" == contained ]] && echo "contained (untested)" || echo lab )"
     else
         say "emulator: not found (set D1_EMU to the folder holding shadps4; linux/README.md says how to build it)"
     fi

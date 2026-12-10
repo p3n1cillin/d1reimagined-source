@@ -97,7 +97,7 @@ Environment variables or `${XDG_CONFIG_HOME:-~/.config}/d1reimagined/linux.env` 
 | `D1_DATA` | generated files and run folders (default `${XDG_DATA_HOME:-~/.local/share}/D1Reimagined`) |
 | `D1_SERVER_BIN` | the server programs, if not `$D1_SRC/ps4/d1-server/target/release` |
 | `D1_LINUX_EMU_ENV` | extra emulator knobs for one run, e.g. `"D1_FPS=30"` |
-| `D1_LINUX_NET` | `auto` (default), `contained` or `lab`; see below |
+| `D1_LINUX_NET` | `auto` (default: lab for `run`, contained for `hosted` when the emulator has it), `contained` or `lab`; see below |
 | `D1_PLAYER_NAME` | your Guardian's name for `config` (3 to 16 letters, digits, `_` or `-`; default `D1Guardian`) |
 
 ## Play on This PC
@@ -119,21 +119,28 @@ A folder for the run, with every log, is under `$D1_DATA/runs/`. Press X at the 
 ```sh
 ./linux/d1-linux.sh prepare hosted   # once: writes only the client patch (no ELF or manifest: our servers have their own)
 ./linux/d1-linux.sh config           # once
-./linux/d1-linux.sh hosted           # Orbit; or: hosted mission1 [ACTIVITY]
+./linux/d1-linux.sh hosted           # Orbit; or: hosted mission1 [ACTIVITY], hosted tower
 ```
+
+`hosted tower` is the Windows launcher's Tower session: on our servers the Tower is Mission 1's own start (the hosted set plays
+a short Mission 1, then Activity Rewards, hold CONTINUE, Tower North). The Windows launcher gives the relay `--session tower`
+and the same emulator profile as the other sessions (`tools/launcher/Start-D1Session.ps1` `hostedTower`, the relay session is
+`-Session`; `Start-D1ContainedBoot.ps1` takes tower as a relay session). The steps file `lab-agr-quick-only-steps.txt` and the
+post-game watch belong to local servers (`d1-agr-run.ps1`) and are not used: the hosted servers run their own copy.
 
 Put these in `${XDG_CONFIG_HOME:-~/.config}/d1reimagined/`:
 
 - `tester-key`: your key on one line, `chmod 600`. The script only checks that the file is not empty; it never prints or copies
   the key and hands it to `d1-relay` as the file's path (`--key-file`).
-- `launcher.env`: a line `D1_RELAY_URL=...` as the release's own `launcher.env` has it. You can instead set
-  `D1_LAUNCHER_RELAY_URL` for one run. The script never prints, logs or writes this address. Only `d1-relay`'s own command line
+- `launcher.env`: a line `D1_RELAY_URL=...`. The tester release does not ship one (the Windows launcher passes the address to
+  its session itself), so ask for the address with your key. The script also looks for a `launcher.env` in `D1_SRC` and in the
+  folder above `linux/`. You can instead set `D1_LAUNCHER_RELAY_URL` for one run. The script never prints, logs or writes this address. Only `d1-relay`'s own command line
   carries it (as on Windows), and the script takes it, the key and any `D1_RELAY_*` setting out of the environment before the
   emulator starts. `d1-relay`'s own logs in the run folder can name our servers: do not post `relay.log` or `relay.err.log` as
   they are.
 
 How it starts (the same as the Windows boot, `tools/ps4_setup/Start-D1ContainedBoot.ps1 -Hosted`): no local server starts.
-`d1-relay client --url ... --key-file ... --install-id ... --release ... --session orbit|mission1` listens on the game's local
+`d1-relay client --url ... --key-file ... --install-id ... --release ... --session orbit|mission1|tower` listens on the game's local
 ports and carries them to our servers. The script waits for its `ready` line (up to 5 minutes for a cold set) and shows
 its exact refusals (`server full`, `unknown key`, a port it could not bind), then starts the emulator on the contained network.
 The install id is a UUID made once in `install-id` beside your key. The release is the first line of `RELEASE.txt`
@@ -141,10 +148,11 @@ when the folder has one.
 
 On a full set, `hosted` ends with exit code 75: wait a little and start again.
 
-## The network: contained first, the lab network as a fallback
+## The network: the lab network for This PC, the contained one for hosted
 
-**Decision: with an emulator that has its own contained network, nothing is set up on the system, for This PC and for hosted
-play.** The emulator (fork `src/core/net/d1_contained.cpp`, `d1_contained.h`) shows the game `10.77.0.2`, reaches the servers
+**Decision: hosted play uses the emulator's own contained network when it has one, and then nothing is set up on the system.
+This PC (`run`) uses the lab network (`net-up`) unless you opt in to the contained one with `D1_LINUX_NET=contained`, which is
+untested.** The emulator (fork `src/core/net/d1_contained.cpp`, `d1_contained.h`) shows the game `10.77.0.2`, reaches the servers
 on `127.77.0.2` (all of `127.0.0.0/8` is loopback on Linux, so no alias is needed), resolves only the names in
 `tools/ps4_setup/d1-hosts.txt` (no `/etc/hosts` change) and refuses every other destination. With
 `D1_NET_LOW_PORT_OFFSET` it moves the game's ports 80 and 443 to 20080 and 20443 on the host, which is why no root, no
@@ -159,10 +167,12 @@ The script reads the emulator's binary for `D1_NET_CONTAINED` and `D1_NET_LOW_PO
 | has `D1_NET_CONTAINED` only | contained, ports 80 and 443 as they are | `net-up ports` once |
 | neither (an older build) | the lab network: `10.77.0.2` on `lo` and `/etc/hosts` redirects | `net-up` once |
 
-`D1_LINUX_NET=lab` forces the last row. This PC on the contained network is not what the Windows boot does today (it uses the
-contained network for hosted play only), so treat it as new: if it fails, `D1_LINUX_NET=lab` plus `net-up` is the older route.
+That table is `hosted` with `auto`. `run` with `auto` always takes the last row (the lab network, `net-up` first; it stops with
+that hint when `net-up` has not been run), because the contained network for local servers is **untested**: the Windows boot
+uses it for hosted play only (`Start-D1ContainedBoot.ps1:315`), and the tester who reached Orbit on Linux used the lab network.
+`D1_LINUX_NET=contained` opts `run` in to the first two rows; `D1_LINUX_NET=lab` forces the last row for `hosted` too.
 
-### The fallback: `net-up` and `net-down`
+### `net-up` and `net-down` (the lab network)
 
 ```sh
 ./linux/d1-linux.sh net-up           # sudo: the lab address on lo, the hosts redirects, ports below 1024
