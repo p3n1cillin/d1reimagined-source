@@ -207,7 +207,7 @@ std::string Command::line() const {
 }
 
 Command sessionCommand(Session s, std::string_view pwsh, std::string_view script, std::string_view name,
-                       std::string_view settingsFile, bool dryRun, int activity) {
+                       std::string_view settingsFile, bool dryRun, int activity, bool playTrace) {
     Command c;
     c.words = {std::string(pwsh), "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", std::string(script),
                "-Session", sessionId(s), "-Name", std::string(name)};
@@ -219,6 +219,7 @@ Command sessionCommand(Session s, std::string_view pwsh, std::string_view script
         c.words.push_back("-Activity");
         c.words.push_back(std::to_string(activity));
     }
+    if (playTrace) c.words.push_back("-PlayTrace");
     if (dryRun) c.words.push_back("-DryRun");
     return c;
 }

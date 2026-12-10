@@ -296,6 +296,27 @@ an already exited one of them, created after the session started, is held by han
 the session ends (servers first, the emulator last); an event-log line names them. In tester mode the Starting screen has
 **Save bug report** next to Cancel; it does not stop the session.
 
+## Tester terms and the play trace
+
+A tester release shows its terms (`tools/launcher/terms.txt`; read them there or in the launcher, they are the text that counts) before Play, and
+Play stays locked until they are accepted. **Accept and play** turns on everything at once; there are no separate switches:
+
+- **A play trace** of every session (Orbit, Mission 1, the Tower, on our servers and on This PC): your pad, keyboard and mouse input as the game
+  receives it, where your Guardian is and which way it faces, and which screen or activity you are in with timings, frame rate and hitches. Nothing
+  outside the game window. The emulator writes `playtrace.txt` when `D1_PLAYTRACE=<path>` is set; the launcher sets it for each session (Orbit and
+  the Tower into the run folder beside the emulator log, Mission 1 into its session folder) exactly while the terms are accepted
+  (`Start-D1Session.ps1 -PlayTrace`).
+- **Automatic reports** at the end of a session and on a crash, with the trace in the report: `playtrace.txt` is on the report allow-list,
+  deflated like the other files; when the report would pass the upload limit the trace is the first thing cut (its first 2 MB and last 8 MB stay,
+  with the line `E 0 note trimmed <n> bytes` between them). **Save bug report** includes the newest session's trace too.
+
+**Don't accept** keeps the launcher usable for Setup, Known issues, Save bug report and reading the terms, but Play is locked ("You need to accept
+the tester terms to play.") and nothing is recorded or sent automatically. **Settings > Servers > Tester terms** has **Read** and **Withdraw**;
+Withdraw asks first and then clears the stored acceptance. The acceptance is two lines of `%APPDATA%/d1reimagined/launcher-state.txt`
+(`terms_accepted_version=<version>`, `terms_accepted_utc`); it counts only while its version equals the `version` line of `terms.txt`, so a changed
+version asks again. The lab (a developer checkout) has no gate and records nothing unless a `D1_PLAYTRACE` setting asks.
+`Destiny.exe --snapshot <folder> --terms <terms.txt>` draws the terms screens from that file.
+
 ## Settings
 
 The Settings screen writes `%APPDATA%/d1reimagined/launcher.env`, next to the lab's `paths.json`: one
@@ -392,6 +413,7 @@ keeps a line for it, for a settings value that was ignored, and for a restore th
 |---|---|
 | `src/destiny_main.cpp` | the window and frame loop, the checks, the job object, the game-window watch, `--dry-run` |
 | `src/home_ui.cpp`, `src/setup_wizard.cpp` | the home and progress screens, the Setup screen and its worker threads (find the dump, prepare, network, install PowerShell, the guided run) |
+| `src/terms.cpp`, `src/terms_ui.cpp`, `terms.txt` | the tester terms: the parser and the acceptance rules (portable, `tests/terms_tests.cpp`), the terms screen, and the text |
 | `src/snapshot.cpp` | `--snapshot`: every screen from sample data into PNG files (WIC), no window shown |
 | `src/bug_report.cpp`, `src/report.cpp`, `src/deflate.cpp` | the bug report: the Windows side (files, Desktop) and the portable core (redaction, exclusion list, zip) |
 | `src/diag.cpp`, `src/diag_win.cpp`, `src/event_log.cpp` | the detail of a report: the summary, the PC facts (`system.txt`), the Windows records (`windows-events.txt`), the known fatal lines, the staged trimming (portable core in `diag.cpp`, unit tested) and the launcher timeline (`destiny-launcher-events.log`) |

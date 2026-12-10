@@ -14,6 +14,7 @@ namespace d1snap {
 
 struct Options {
     std::wstring outDir;
+    std::wstring termsFile;   // --terms <file>: the terms text the terms screens are drawn from (tools/launcher/terms.txt); empty: a short sample
     struct Size {
         int w = 1280, h = 720;
     };

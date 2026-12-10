@@ -146,6 +146,23 @@ class WindowsSide(unittest.TestCase):
         self.assertIn('maybeAutoReport(', main)
         self.assertIn('waitForAutoSubmit(', main)
 
+    def test_the_play_trace_goes_in_the_report_only_while_the_terms_are_accepted(self):
+        # Auto reports and "Save bug report" gather through the same collect(): the trace is read there (head and tail when it is huge),
+        # never counted against the logs' share, and left out unless the launcher said the tester terms are accepted.
+        self.assertIn('readTrace(', self.src)
+        self.assertIn('isPlaytraceName(', self.src)
+        self.assertIn('joinPlaytraceEnds(', self.src)
+        self.assertIn('if (d1l::isPlaytraceName(s.name) && !includeTrace) continue;', self.src)
+        self.assertIn('run-sibling/" + c.name + "/playtrace.txt"', self.src)   # a mission1 session records beside its launcher.log
+        self.assertIn('"playtrace.txt"', self.core)                             # on the allow-list
+        diag = (LAUNCHER / 'src' / 'diag.cpp').read_text(encoding='utf-8')
+        self.assertIn('E 0 note trimmed ', diag)                                # the marker line of the contract
+        self.assertIn('kTraceKeepHead = 2u * 1024u * 1024u', (LAUNCHER / 'include' / 'd1l' / 'diag.h').read_text(encoding='utf-8'))
+        self.assertIn('kTraceKeepTail = 8u * 1024u * 1024u', (LAUNCHER / 'include' / 'd1l' / 'diag.h').read_text(encoding='utf-8'))
+        main = (LAUNCHER / 'src' / 'destiny_main.cpp').read_text(encoding='utf-8')
+        self.assertIn('setIncludePlayTrace(termsInForce())', main)
+        self.assertIn('autoReportsAllowed(d1l_wizard::testerMode(), app.termsAccepted', main)   # accepted terms = automatic reports on
+
 
 if __name__ == '__main__':
     unittest.main()

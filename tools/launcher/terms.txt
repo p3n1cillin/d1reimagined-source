@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# The tester terms the launcher shows before Play (tools/launcher). "version" is what the launcher stores on Accept;
+# change it whenever the meaning changes, and every tester is asked again. "## Heading" starts a section; other lines are text.
+version 2026-12-10
+## D1 Reimagined tester terms
+These terms are for the D1 Reimagined tester release. D1 Reimagined is a volunteer, non-commercial preservation project. It is not made, endorsed or supported by Bungie, Activision or Sony. Please read them; you need to accept them to play.
+## What we record while you play
+To find bugs and to teach automated test players how people play the missions, the game records a play trace of each session:
+- your controller, keyboard and mouse input as the game receives it, about 30 times a second;
+- your Guardian's position and facing in the world;
+- which screen or activity you are in, with timings, frame rate and hitches.
+It records nothing outside the game window: no screen video, no audio, no microphone, no text you type elsewhere.
+## What we send, and where
+When a session ends, and whenever the game crashes, the launcher sends the play trace to our servers together with the session's logs and system details (operating system, CPU, GPU, memory). Accepting these terms turns all of this on; there are no separate switches. Not accepting, or withdrawing later, is how you opt out, and then the game can't be played.
+Everything is tied to an anonymous install id and your tester key, never to your name or e-mail. Your Guardian's name can appear in the logs.
+## How long we keep it
+Play traces and reports are kept for up to 180 days, then deleted. Routes we work out from many traces (positions and inputs only, with no id) may be kept longer and may be published as part of the project.
+## Your choices
+You can read these terms again or withdraw at any time in Settings. Withdrawing stops all recording and reports, and Play stays locked until you accept again. To have your recordings deleted, ask in the project's Discord (#help) with your tester id.
+## The rules
+- Play with your own legally obtained copy of the game.
+- Keep your tester key to yourself.
+- Don't attack, overload or probe our servers, and don't use the release for anything commercial.
+- You must be at least 16, or have a parent's or guardian's permission.
+This is test software: it can crash, lose progress or behave oddly. It comes with no warranty, and you use it at your own risk.
+## Changes
+If these terms change, the launcher shows them again and asks before you can play.

@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "d1l/first_playthrough.h"
+#include "d1l/terms.h"
 #include "d1l/what_works.h"
 #include "items_launch.h"  // ITEMS-BUTTON
 #include "ui_controls.h"
@@ -182,7 +183,9 @@ HomeAct drawHome(HomeState& st, const HomeModel& m, ImVec2 size, float dt, bool&
     const bool stepPending = m.tester && m.setup.state == d1l_wizard::Summary::State::Needed && step != d1l::NextStep::Play &&
                              step != d1l::NextStep::Unknown && step != d1l::NextStep::None && step != d1l::NextStep::FixRelease;
     // What Play starts: the first story until it has been through, Orbit after (d1l::sessionForPlay); a pending next step runs first.
+    const bool needTerms = !stepPending && m.firstRun == FirstRun::Terms;  // the tester terms are not accepted: Play is locked
     const auto play = [&] {
+        if (needTerms) return;
         if (stepPending) {
             act.kind = HomeKind::OpenSetup;
             act.step = step;
@@ -203,7 +206,10 @@ HomeAct drawHome(HomeState& st, const HomeModel& m, ImVec2 size, float dt, bool&
     std::string hint;
     float hintH = 0;
     const bool needName = !stepPending && m.firstRun == FirstRun::Name;  // Setup is done: the account name comes before Play
-    if (needName) {
+    if (needTerms) {
+        hint = d1l::kTermsLockedLine;
+        hintH = S(10) + paragraphHeight(fonts.inter500, ds::bodySm, hint.c_str(), textW, 1.45f);
+    } else if (needName) {
         hint = "Next: choose your account name. This is the name other players see, like your PSN name.";
         hintH = S(10) + paragraphHeight(fonts.inter500, ds::bodySm, hint.c_str(), textW, 1.45f);
     } else if (stepPending) {
@@ -211,7 +217,7 @@ HomeAct drawHome(HomeState& st, const HomeModel& m, ImVec2 size, float dt, bool&
         hintH = S(10) + paragraphHeight(fonts.inter500, ds::bodySm, hint.c_str(), textW, 1.45f);
     }
     // After the first story (Orbit is what Play does): how to play it again, as in the original game (A Guardian Rises has no Director node afterwards).
-    const char* helpText = (!m.firstTime && !needName && !stepPending)
+    const char* helpText = (!m.firstTime && !needName && !stepPending && !needTerms)
                                ? "To play A Guardian Rises again, create a new Guardian in an empty character slot at character select, as in the original game."
                                : "";
     const float helpH = *helpText ? S(10) + paragraphHeight(fonts.inter400, ds::bodySm, helpText, textW, 1.45f) : 0.0f;
@@ -234,13 +240,13 @@ HomeAct drawHome(HomeState& st, const HomeModel& m, ImVec2 size, float dt, bool&
         y += titleH + S(6);
         drawParagraph(dl, fonts.inter400, ds::body, ImVec2(x, y), colour::secondary, playText, textW, Align::Left, 1.5f);
         y += bodyH;
-        if (!hint.empty()) drawParagraph(dl, fonts.inter500, ds::bodySm, ImVec2(x, y + S(10)), colour::gold, hint.c_str(), textW, Align::Left, 1.45f);
+        if (!hint.empty()) drawParagraph(dl, fonts.inter500, ds::bodySm, ImVec2(x, y + S(10)), needTerms ? colour::warnText : colour::gold, hint.c_str(), textW, Align::Left, 1.45f);
         if (*helpText) drawParagraph(dl, fonts.inter400, ds::bodySm, ImVec2(x, y + S(10)), colour::muted, helpText, textW, Align::Left, 1.45f);
         const std::string label = stepPending ? d1l::nextStepLabel(step) : needName ? std::string("Choose your name") : std::string("Play");
         const Icon icon = stepPending ? Icon::Checklist : Icon::Play;
         const float pw = std::max(S(200), buttonWidth(label.c_str(), bh, icon));
         // The button sits at the card's bottom edge.
-        if (button("Play", ImVec2(x, cmax.y - pad - bh), ImVec2(pw, bh), label.c_str(), ButtonKind::Primary, true, icon, ring(kPlay)).pressed) play();
+        if (button("Play", ImVec2(x, cmax.y - pad - bh), ImVec2(pw, bh), label.c_str(), ButtonKind::Primary, !needTerms, icon, ring(kPlay)).pressed) play();
     }
     if (!m.whatWorks.empty()) {
         const float px = side + leftW + gapX;
@@ -259,6 +265,7 @@ HomeAct drawHome(HomeState& st, const HomeModel& m, ImVec2 size, float dt, bool&
             return pressed;
         };
         if (next("Options", "Options", ButtonKind::Outline, ring(kOptions))) act.kind = HomeKind::OpenSettings;
+        if (m.firstRun == FirstRun::Terms && next("Read the terms", "Read the terms", ButtonKind::GoldOutline, false)) act.kind = HomeKind::ReadTerms;
         if (m.tester) {
             // Setup, with how many of its checks pass once they ran ("Setup  11 of 11").
             std::string setup = "Setup";
