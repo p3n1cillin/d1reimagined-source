@@ -591,12 +591,40 @@ class OrbitProfileParity(unittest.TestCase):
         for key in ('D1_SCRIPTS_DIR', 'D1_TIGER_DIR', 'D1_BUNDLES_DIR', 'D1_AH_OBJECTIVE_INCOMING_MODE'):
             self.assertNotIn(key, keys)
 
+    def test_orbit_values_are_resolved_and_not_lab_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = Layout(tmp)
+            orbit = self.resolve(lay, SESSION_PROFILE)
+            self.assertEqual(self.unresolved(orbit, [REPO, REPO.resolve(), Path(tmp), Path(tmp).resolve(), Path(norm(tmp))]), [])
+
+    def unresolved(self, orbit, roots):
+        """Set [server]/[sidecar] values that are an unresolved placeholder or a lab path (the checkout and run folders are the player's own)."""
+        bad = []
+        for (section, key), value in sorted(orbit.items()):
+            if section not in ('server', 'sidecar'):
+                continue
+            rest = value
+            for root in roots:
+                for form in {str(root), str(root).replace('\\', '/'), str(root).replace('/', '\\')}:
+                    rest = re.sub(re.escape(form), '', rest, flags=re.I)
+            if '<unresolved' in rest or re.search(r'[A-Za-z]:[\\/]', rest) or re.search(r'(?i)d1preservation|public-work', rest):
+                bad.append(f'{key}={value}')
+        return bad
+
+    def test_the_resolved_check_bites(self):
+        self.assertEqual(self.unresolved({('server', 'D1_OK'): 'plain', ('launch', 'NODE'): 'C:\\x'}, []), [])
+        for value in ('<unresolved Root>\\x', 'F:\\d1\\x', 'a/public-work/b', 'x/d1preservation/y'):
+            self.assertEqual(self.unresolved({('sidecar', 'D1_X'): value}, []), [f'D1_X={value}'])
+        self.assertEqual(self.unresolved({('server', 'D1_X'): 'C:\\repo\\f.tsv'}, [Path('C:\\repo')]), [])
+
+
     def test_lab_only_names_are_full_game_keys(self):
         text = self.FULL_GAME_PROFILE.read_text(encoding='utf-8')
         listed = set(re.findall(r'^\??(D1_[A-Z0-9_]+)=', text, re.M))
         self.assertEqual(sorted(k for k in self.LAB_ONLY if k not in listed), [], 'LAB_ONLY names a key full-game.env no longer has')
 
 
+@unittest.skipUnless(PWSH, 'pwsh is not installed')
 class TesterSetup(unittest.TestCase):
     def run_setup(self, lay, *args, env=None):
         return pwsh(['-File', str(TESTER_SETUP), *args], env or lay.env())
