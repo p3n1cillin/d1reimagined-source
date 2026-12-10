@@ -1388,7 +1388,7 @@ fn character_lifecycle_reply(id: u16, args: &[u8], wire_body: &[u8]) -> Option<V
             match &decoded {
                 Ok(r) => player_store::apply_created_look(r.look_image(), generation),
                 // No look to write: persist the mark now.
-                Err(_) if generation.is_some() => player_store::mark_created(),
+                Err(_) if generation.is_some() => player_store::persist_created(),
                 Err(_) => {}
             }
             Some(cl::create_character_response_body(soid))
