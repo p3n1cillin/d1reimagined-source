@@ -416,6 +416,11 @@ int main() {
         EXPECT(joinPlaytraceEnds("a\nb", "x\ny\n", 100, false) == "a\nE 0 note trimmed 96 bytes\ny\n");  // the tail piece began inside a line
         EXPECT(joinPlaytraceEnds("a\n", "x\ny\n", 10, true) == "a\nE 0 note trimmed 4 bytes\nx\ny\n");
 
+        // The marker carries the last time of the kept start (S or E line), so the trace never goes back in time.
+        EXPECT(joinPlaytraceEnds("# h\nS 100 1\nE 250 state x\nS 300 2\n", "S 900 9\n", 500, true) == "# h\nS 100 1\nE 250 state x\nS 300 2\nE 300 note trimmed 458 bytes\nS 900 9\n");
+        EXPECT(joinPlaytraceEnds("S 12 1\nS 4", "S 900 9\n", 100, true) == "S 12 1\nE 12 note trimmed 85 bytes\nS 900 9\n");  // a partial last line goes first
+        EXPECT(joinPlaytraceEnds("# h\nS x 1\nS 1x 2\n", "S 9\n", 100, true) == "# h\nS x 1\nS 1x 2\nE 0 note trimmed 79 bytes\nS 9\n");  // no usable time: 0
+
         const std::size_t mb = 1024 * 1024;
         const std::string header = "# d1-playtrace 1\n# start_utc 2030-01-01T00:00:00.000Z\n";
         const std::string last = "E 123456 stop clean\n";

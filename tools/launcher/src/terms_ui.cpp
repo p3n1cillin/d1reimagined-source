@@ -53,7 +53,7 @@ TermsAct drawTerms(const d1l::Terms& terms, TermsView& view, bool gate, ImVec2 s
     drawSpaced(dl, fonts.inter600, 12, ImVec2(x0 + S(30 + 14), top + S(15) - capMid(fonts.inter600, 12)), colour::gold, "TESTER TERMS", 2.4f);
     y += S(30 + 22);
     y += drawText(dl, fonts.sg700, ds::title, ImVec2(x0, y), colour::text, gate ? "Before you play" : "Tester terms") + S(2);
-    std::string sub = gate ? "Read these terms. You need to accept them to play." : "The terms you accepted.";
+    std::string sub = gate ? "Read these terms. Accepting turns on play traces and automatic reports; you can play either way." : "The terms you accepted.";
     if (!terms.version.empty()) sub += "  Version " + terms.version + ".";
     drawTextMid(dl, fonts.inter400, ds::body - 1, x0, y + S(12), colour::muted, sub.c_str());
     y += S(36);
@@ -102,10 +102,10 @@ TermsAct drawTerms(const d1l::Terms& terms, TermsView& view, bool gate, ImVec2 s
     // The buttons.
     const float bh = S(ds::large), gap = S(12);
     if (gate) {
-        const char* acceptLabel = "Accept and play";
+        const char* acceptLabel = "Accept";
         const char* declineLabel = "Don't accept";
-        const float aw = std::max(S(200), buttonWidth(acceptLabel, bh, Icon::Play)), dw = std::max(S(180), buttonWidth(declineLabel, bh));
-        if (button("##terms-accept", ImVec2(x0, barY), ImVec2(aw, bh), acceptLabel, ButtonKind::Primary, terms.valid(), Icon::Play).pressed) act = TermsAct::Accept;
+        const float aw = std::max(S(200), buttonWidth(acceptLabel, bh)), dw = std::max(S(180), buttonWidth(declineLabel, bh));
+        if (button("##terms-accept", ImVec2(x0, barY), ImVec2(aw, bh), acceptLabel, ButtonKind::Primary, terms.valid(), Icon::None).pressed) act = TermsAct::Accept;
         if (button("##terms-decline", ImVec2(x0 + aw + gap, barY), ImVec2(dw, bh), declineLabel, ButtonKind::Outline, true).pressed) act = TermsAct::Decline;
         const char* hint = maxScroll > 0 && view.scroll < maxScroll ? "Scroll to read it all." : "";
         if (*hint) drawTextMidRight(dl, fonts.inter400, ds::caption, right, barY + bh * 0.5f, colour::muted, hint);

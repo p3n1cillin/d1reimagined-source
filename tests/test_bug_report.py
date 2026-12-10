@@ -156,12 +156,27 @@ class WindowsSide(unittest.TestCase):
         self.assertIn('run-sibling/" + c.name + "/playtrace.txt"', self.src)   # a mission1 session records beside its launcher.log
         self.assertIn('"playtrace.txt"', self.core)                             # on the allow-list
         diag = (LAUNCHER / 'src' / 'diag.cpp').read_text(encoding='utf-8')
-        self.assertIn('E 0 note trimmed ', diag)                                # the marker line of the contract
+        self.assertIn('" note trimmed "', diag)                                  # the marker line of the contract: E <t> note trimmed <n> bytes
+        self.assertIn('lastPlaytraceTime(head)', diag)                          # t = the last time of the kept start, never 0 after real lines
+        # a trace over head + tail (10 MB) is always cut when read, not only when the zip is over the cap
+        self.assertIn('kTraceReadMax = d1l::kTraceKeepHead + d1l::kTraceKeepTail', self.src)
         self.assertIn('kTraceKeepHead = 2u * 1024u * 1024u', (LAUNCHER / 'include' / 'd1l' / 'diag.h').read_text(encoding='utf-8'))
         self.assertIn('kTraceKeepTail = 8u * 1024u * 1024u', (LAUNCHER / 'include' / 'd1l' / 'diag.h').read_text(encoding='utf-8'))
         main = (LAUNCHER / 'src' / 'destiny_main.cpp').read_text(encoding='utf-8')
         self.assertIn('setIncludePlayTrace(termsInForce())', main)
         self.assertIn('autoReportsAllowed(d1l_wizard::testerMode(), app.termsAccepted', main)   # accepted terms = automatic reports on
+
+    def test_queued_reports_follow_the_terms(self):
+        up = (LAUNCHER / 'src' / 'report_upload.cpp').read_text(encoding='utf-8')
+        main = (LAUNCHER / 'src' / 'destiny_main.cpp').read_text(encoding='utf-8')
+        retry = up[up.index('void retryPending(HWND notify) {'):]
+        # the quiet retry skips an automatic report, or one holding a play trace, unless the terms are accepted; before the count is written or anything is sent
+        self.assertLess(retry.index('d1l::pendingMaySend(meta, zip, termsInForce)'), retry.index('writePendingState(before + 1)'))
+        self.assertIn('int purgePendingForDecline()', up)
+        self.assertIn('d1l::pendingMaySend(meta, zip, false)', up)                # the purge deletes exactly what may not be sent
+        # a decline or a withdraw purges the queue, and the retry is told whether the terms are in force
+        self.assertIn('d1_upload::purgePendingForDecline()', main)
+        self.assertIn('d1_upload::setTermsInForce(termsInForce())', main)
 
 
 if __name__ == '__main__':

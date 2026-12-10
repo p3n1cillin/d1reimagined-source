@@ -66,6 +66,20 @@ bool autoReportsEnabled(const std::map<std::string, std::string>& knobs, std::st
     return true;
 }
 
+bool isAutoReportMeta(std::string_view metaJson) {
+    Json j;
+    std::string err;
+    if (!Json::parse(metaJson, j, err)) return false;
+    const Json* d = j.find("description");
+    return d && d->asString().rfind("[auto] ", 0) == 0;
+}
+
+bool zipHoldsPlaytrace(std::string_view zipBytes) { return zipBytes.find("playtrace.txt") != std::string_view::npos; }  // names are stored plain in a zip's headers
+
+bool pendingMaySend(std::string_view metaJson, std::string_view zipBytes, bool termsInForce) {
+    return termsInForce || !(isAutoReportMeta(metaJson) || zipHoldsPlaytrace(zipBytes));
+}
+
 std::string autoReportDescription(std::string_view reason, std::string_view session, std::string_view outcome) {
     std::string s = "[auto] ";
     s.append(reason.empty() ? "session ended" : reason);

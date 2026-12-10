@@ -23,7 +23,7 @@ bool isOpen();
 bool takeKeyRequest();
 // The tester terms (Servers tab, tester release): the caller tells the screen whether they are accepted (and which version) before it opens and
 // after every change; the screen shows Read and Withdraw (Withdraw only while accepted). Each take...() is true once after its button was pressed:
-// Read: the caller shows the terms; Withdraw: the caller asks to confirm ("Recording and reports stop, and Play is locked until you accept again").
+// Read: the caller shows the terms (with Accept when they are not accepted); Withdraw: the caller asks to confirm (d1l::kTermsWithdrawEffect).
 void setTermsStatus(bool accepted, const std::string& version);
 bool takeTermsReadRequest();
 bool takeTermsWithdrawRequest();

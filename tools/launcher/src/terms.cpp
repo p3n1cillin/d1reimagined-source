@@ -29,7 +29,7 @@ std::vector<std::string_view> splitLines(std::string_view text) {
 bool isAcceptanceLine(std::string_view line) {
     line = trim(line);
     if (line.substr(0, 3) == "\xEF\xBB\xBF") line.remove_prefix(3);
-    for (const std::string_view key : {std::string_view(kTermsVersionKey), std::string_view(kTermsUtcKey)}) {
+    for (const std::string_view key : {std::string_view(kTermsVersionKey), std::string_view(kTermsUtcKey), std::string_view(kTermsDeclinedVersionKey), std::string_view(kTermsDeclinedUtcKey)}) {
         if (line.size() > key.size() && line.substr(0, key.size()) == key && line[key.size()] == '=') return true;
     }
     return false;
@@ -87,6 +87,13 @@ std::string withTermsAccepted(std::string_view stateText, std::string_view versi
     return out;
 }
 
+std::string withTermsDeclined(std::string_view stateText, std::string_view version, std::string_view utcIso) {
+    std::string out = withoutTermsAccepted(stateText);
+    out += std::string(kTermsDeclinedVersionKey) + "=" + std::string(version) + "\n";
+    out += std::string(kTermsDeclinedUtcKey) + "=" + std::string(utcIso) + "\n";
+    return out;
+}
+
 std::string termsAcceptedLines(std::string_view stateText) {
     std::string out;
     for (const std::string_view raw : splitLines(stateText)) {
@@ -99,8 +106,11 @@ std::string termsAcceptedLines(std::string_view stateText) {
     return out;
 }
 
-std::string storedTermsVersion(std::string_view stateText) {
-    const std::string key = std::string(kTermsVersionKey) + "=";
+namespace {
+
+// The last value of `key` ("" when none).
+std::string lastValue(std::string_view stateText, const char* keyName) {
+    const std::string key = std::string(keyName) + "=";
     std::string found;
     for (const std::string_view raw : splitLines(stateText)) {
         std::string_view line = trim(raw);
@@ -110,13 +120,25 @@ std::string storedTermsVersion(std::string_view stateText) {
     return found;
 }
 
-bool termsAccepted(std::string_view stateText, const Terms& terms) {
-    if (!terms.valid()) return false;
-    const std::string stored = storedTermsVersion(stateText);
-    return !stored.empty() && stored == terms.version;
+}  // namespace
+
+std::string storedTermsVersion(std::string_view stateText) { return lastValue(stateText, kTermsVersionKey); }
+
+TermsDecision termsDecision(std::string_view stateText, const Terms& terms) {
+    if (!terms.valid()) return TermsDecision::None;
+    const bool acc = lastValue(stateText, kTermsVersionKey) == terms.version;
+    const bool dec = lastValue(stateText, kTermsDeclinedVersionKey) == terms.version;
+    if (acc && dec) {  // both for this version (a hand-edited file): the later one wins, a tie is a decline
+        return lastValue(stateText, kTermsUtcKey) > lastValue(stateText, kTermsDeclinedUtcKey) ? TermsDecision::Accepted : TermsDecision::Declined;
+    }
+    if (acc) return TermsDecision::Accepted;
+    if (dec) return TermsDecision::Declined;
+    return TermsDecision::None;
 }
 
-bool playLocked(bool tester, bool accepted) { return tester && !accepted; }
+bool termsAccepted(std::string_view stateText, const Terms& terms) { return termsDecision(stateText, terms) == TermsDecision::Accepted; }
+
+bool termsDeclined(std::string_view stateText, const Terms& terms) { return termsDecision(stateText, terms) == TermsDecision::Declined; }
 
 bool playTraceOn(bool tester, bool accepted) { return tester && accepted; }
 

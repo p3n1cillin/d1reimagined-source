@@ -17,7 +17,7 @@ struct TermsView {
 enum class TermsAct { None, Accept, Decline, Close };
 
 // The terms, in a scrollable panel (mouse wheel, Up/Down, PageUp/PageDown, Home/End) under a header, in the launcher's fonts and colours.
-// `gate`: "Accept and play" and "Don't accept" (Accept is greyed out when the terms are not valid(), with a line saying the file is missing);
+// `gate`: "Accept" and "Don't accept" (Play is never locked by the terms; Accept is greyed out when the terms are not valid(), with a line saying the file is missing);
 // else only "Close" (the terms read again from Settings). Draws inside the full-window ImGui window; call between gfxBegin and gfxEnd.
 TermsAct drawTerms(const d1l::Terms& terms, TermsView& view, bool gate, ImVec2 size);
 
