@@ -69,15 +69,21 @@ std::string emulatorLogForFailure(const std::wstring& runFolder, const std::wstr
 // True when this run's own copy of the emulator log (the run folder's emulator.log or boot\emulator.log, copied when the emulator ends) shows the first
 // story reaching the Tower (d1l::TowerMatcher). Never reads the live log.
 bool emulatorRunLogReachedTower(const std::wstring& runFolder);
-// The live emulator log, <emulator folder>\user\log\shad_log.txt, for a session that is running: the bytes after `offset` (advanced by what was read; at
+// The live emulator log, <emulator folder>\user\log\shad_log.txt, for a session that is running: the bytes after `cursor.offset` (advanced by what was read; at
 // most 8 MB a call). Used only when the file was written at or after `notBefore` (a FILETIME: the start of this session's emulator process), so an earlier
-// session's log is never read. `restarted`: the file was shorter than `offset` (the log began again): offset was set to 0, start a new matcher.
+// session's log is never read. `restarted`: the file was shorter than the offset, or is not the file the cursor was on (the log began again): the offset was set to 0, start a new matcher.
+// Where the next read starts, and which file that was (creation time and index): when the file changes, the read starts at 0 again.
+struct LiveLogCursor {
+    unsigned long long offset = 0;
+    bool known = false;
+    unsigned long long created = 0, index = 0;
+};
 struct LiveLogRead {
     bool usable = false;
     bool restarted = false;
     std::string bytes;
 };
-LiveLogRead readLiveEmulatorLog(const std::wstring& root, unsigned long long& offset, unsigned long long notBefore);
+LiveLogRead readLiveEmulatorLog(const std::wstring& root, LiveLogCursor& cursor, unsigned long long notBefore);
 
 // The previous start log's path for a start log's path: destiny-launcher.log -> destiny-launcher.prev.log.
 std::wstring previousLogPath(const std::wstring& launcherLog);

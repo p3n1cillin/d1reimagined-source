@@ -170,7 +170,8 @@ struct App {
     bool retryPlayAsked = false;       // Retry was pressed: Play again (run after the frame)
     // The first story's Tower, watched live in the emulator's log while the game runs (d1l::TowerMatcher; written to first-playthrough.txt at once).
     d1l::TowerMatcher towerMatcher;
-    unsigned long long towerOffset = 0;      // how far of the live log was read
+    d1_report::LiveLogCursor towerCursor;    // how far of the live log was read, and which file
+    bool startOverChosen = false;            // "Start over" was confirmed during this session: it must not write the marker afterwards
     ULONGLONG towerEmuCreated = 0;           // FILETIME of this session's emulator process whose log is read
     ULONGLONG towerLastPoll = 0;             // GetTickCount64 of the last poll
     bool firstStoryWritten = true;           // the marker is there (or this session does not play the first story): nothing to watch
@@ -924,7 +925,9 @@ void start(d1l::Session s, int activity = 0) {
     facts.lastOutcome = "the start was requested";
     app.firstStoryWritten = d1l_settings::firstPlaythroughDone() || s != d1l::Session::Mission1 || activity != 0;  // watch the log only for the first story
     app.towerMatcher.reset();
-    app.towerOffset = 0;
+    app.towerCursor = {};
+    app.startOverChosen = false;
+    app.startOverAsked = false;
     app.towerEmuCreated = 0;
     app.towerLastPoll = 0;
     app.account = {};      // nor the account: this Play asks for it again (a failed answer leaves it empty: D1Guardian)
@@ -1314,6 +1317,12 @@ std::wstring lastLogLine() {
 // closes (the launcher may be closed or the game may crash there). The live log is read only for an emulator process of this session that started at or
 // after the session did (its start time is the floor for the file's last write), so an earlier session's log is never taken for this one.
 void markFirstStory(const wchar_t* from) {
+    // Not when "Start over" was confirmed while this session ran: it would bring back what the player just cleared.
+    if (!d1l::mayWriteFirstStoryMarker(true, app.firstStoryWritten, app.startOverChosen)) {
+        if (app.startOverChosen) logEvent(L"first story: the Tower was reached, but Start over was confirmed during this session: the marker is not written");
+        app.firstStoryWritten = true;  // nothing more to watch for this session
+        return;
+    }
     d1l_settings::markFirstPlaythrough();
     app.firstStoryWritten = true;
     logEvent(std::wstring(L"first story: the client reached the Tower (") + from + L"); Play goes to Orbit from now on");
@@ -1333,11 +1342,11 @@ void pollFirstStory(const std::vector<DWORD>& emulators, bool ended) {
     }
     if (created != 0 && created != app.towerEmuCreated) {  // a (new) emulator of this session: its own log from the start
         app.towerEmuCreated = created;
-        app.towerOffset = 0;
+        app.towerCursor = {};
         app.towerMatcher.reset();
     }
     if (app.towerEmuCreated == 0) return;  // no emulator of this session seen yet
-    d1_report::LiveLogRead r = d1_report::readLiveEmulatorLog(app.root, app.towerOffset, app.towerEmuCreated);
+    d1_report::LiveLogRead r = d1_report::readLiveEmulatorLog(app.root, app.towerCursor, app.towerEmuCreated);
     if (r.restarted) app.towerMatcher.reset();
     if (!r.bytes.empty()) app.towerMatcher.feed(r.bytes);
     if (ended) app.towerMatcher.finish();
@@ -1807,6 +1816,7 @@ void renderFrame() {
         if (pressed == 2 && app.keyDialog) app.openKeyBox = true;
         if (pressed == 3 && app.startOverAsked) {  // "Start over as a new Guardian" confirmed: the next Play is a first playthrough
             d1l_settings::clearFirstPlaythrough();
+            app.startOverChosen = true;  // a first-story session that is running must not write the marker again
             logEvent(L"first story: marker cleared (Start over as a new Guardian)");
         }
         if (pressed == 4 && app.accountRetryOffered) app.retryPlayAsked = true;

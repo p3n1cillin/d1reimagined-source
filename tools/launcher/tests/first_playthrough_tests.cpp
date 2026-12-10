@@ -3,7 +3,10 @@
 //
 // Unit tests for what Play starts: the first-playthrough marker, the session rule and the in_world counter. Run: build.ps1 -Test
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <string>
+#include <vector>
 
 #include "d1l/first_playthrough.h"
 
@@ -104,6 +107,53 @@ int main() {
             EXPECT(!c.reached() && c.stage() == 0);
         }
     }
+
+    // A run folder with the real layout: the contained boot's own folder holds emulator.log; a start that names the folder above it has boot/emulator.log.
+    // (Start-D1ContainedBoot.ps1 copies shad_log.txt to <run>\emulator.log.) The files hold only the Tower lines of the rev11 log.
+    {
+        namespace fs = std::filesystem;
+        const std::string prefix = "[Tty] <Info> (job #0/4) logger.cpp:62 log_flush: [stdout] world_controller:";
+        const std::string agr = prefix + "activity_manager: 'PRIVATE CURRENT' activity client requesting activity host startup [activity HASH(0x6e0dae89) (activity_index=164, insertion_point_index=-1)][override activity ][reservation count 1].\n";
+        const std::string tower = prefix + "activity_manager: 'PRIVATE CURRENT' activity client requesting activity host startup [activity HASH(0xdf283afb) (activity_index=1, insertion_point_index=-1)][override activity ][reservation count 1].\n";
+        const std::string inWorld = prefix + "state_manager: Entering state 'activity:in_world' for reason 'normal_flow'.\n";
+        const std::string journey = agr + inWorld + inWorld + tower + inWorld;
+        const std::string partial = agr + inWorld + inWorld;
+
+        EXPECT((runLogFiles() == std::vector<std::string>{"emulator.log", "boot/emulator.log"}));
+        const fs::path base = fs::temp_directory_path() / "d1l-first-playthrough-test";
+        fs::remove_all(base);
+        const auto write = [](const fs::path& p, const std::string& text) {
+            fs::create_directories(p.parent_path());
+            std::ofstream(p, std::ios::binary) << text;
+        };
+        // the folder the contained boot named: <run>/emulator.log
+        write(base / "boot-named" / "emulator.log", journey);
+        EXPECT(runFolderReachedTower(base / "boot-named"));
+        // the folder above it (the orbit and tower starts): <run>/boot/emulator.log
+        write(base / "above" / "boot" / "emulator.log", journey);
+        EXPECT(runFolderReachedTower(base / "above"));
+        // not the Tower: AGR only, no log at all, an empty folder name
+        write(base / "agr-only" / "emulator.log", partial);
+        EXPECT(!runFolderReachedTower(base / "agr-only"));
+        fs::create_directories(base / "empty");
+        EXPECT(!runFolderReachedTower(base / "empty") && !runFolderReachedTower(base / "missing") && !runFolderReachedTower(fs::path()));
+        // the first file without the Tower does not hide the second one
+        write(base / "both" / "emulator.log", partial);
+        write(base / "both" / "boot" / "emulator.log", journey);
+        EXPECT(runFolderReachedTower(base / "both"));
+        // a large log with the Tower far into it, read in pieces
+        write(base / "big" / "emulator.log", agr + std::string(3u << 20, 'x') + "\n" + inWorld + tower + inWorld);
+        EXPECT(runFolderReachedTower(base / "big"));
+        // the reader's permission hook can refuse a file
+        EXPECT(!runFolderReachedTower(base / "boot-named", [](const fs::path&) { return false; }));
+        fs::remove_all(base);
+    }
+
+    // The marker is not written by a session that was running when "Start over" was confirmed.
+    EXPECT(mayWriteFirstStoryMarker(true, false, false));
+    EXPECT(!mayWriteFirstStoryMarker(true, false, true));    // Start over chosen during this session
+    EXPECT(!mayWriteFirstStoryMarker(true, true, false));    // already written
+    EXPECT(!mayWriteFirstStoryMarker(false, false, false));  // the Tower was not seen
 
     if (failures == 0) std::printf("first_playthrough_tests: all passed\n");
     return failures == 0 ? 0 : 1;

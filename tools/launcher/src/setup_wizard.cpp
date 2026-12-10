@@ -376,7 +376,7 @@ void appendSkuCheck(std::vector<d1l::CheckResult>& checks) {
     if (!g || !g->isString() || g->asString().empty()) return;
     const d1l::DumpPick pick = d1l::pickDumpFolderText(g->asString());
     if (!pick.ok) return;
-    bool exists = false;
+    bool exists = false, readable = true;
     unsigned long long size = 0;
     std::string head;
     for (const std::string& dir : {pick.update, pick.folder}) {
@@ -386,14 +386,18 @@ void appendSkuCheck(std::vector<d1l::CheckResult>& checks) {
         if (!std::filesystem::is_regular_file(file, ec)) continue;
         exists = true;
         size = std::filesystem::file_size(file, ec);
-        if (ec) size = 0;
         std::ifstream in(file, std::ios::binary);
         char buf[8] = {};
+        if (ec || !in) {  // it is there but cannot be read: the check says so as a note
+            readable = false;
+            break;
+        }
         in.read(buf, sizeof buf);
         head.assign(buf, static_cast<size_t>(in.gcount()));
+        if (head.size() < 8 && size >= 8) readable = false;  // a short read of a longer file
         break;
     }
-    checks.push_back(d1l::skuConfigCheck(exists, size, head));
+    checks.push_back(d1l::skuConfigCheck(exists, readable, size, head));
 }
 
 void workCheck(JobState& j) {
