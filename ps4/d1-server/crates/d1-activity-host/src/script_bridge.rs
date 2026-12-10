@@ -233,6 +233,16 @@ pub fn relist_private_slices_knob() -> bool {
     std::env::var("D1_AH_SCRIPTS_RELIST_PRIVATE_SLICES").is_ok_and(|v| v.trim() == "1")
 }
 
+/// `D1_AH_SCRIPTS_SKIP_STOP` (only `1` is on): a skipped cinematic (incident 1726) first gets its
+/// stop row sent to the client; the scripts move on at the client's 891 (A Guardian Rises' order).
+pub fn skip_stop_knob() -> bool {
+    std::env::var("D1_AH_SCRIPTS_SKIP_STOP").is_ok_and(|v| v.trim() == "1")
+}
+
+/// How long a skipped cinematic waits for the client's 891 before the scripts move on anyway.
+/// A stand-in bound (not from the game's data).
+const SKIP_STOP_WAIT: Duration = Duration::from_secs(5);
+
 /// `D1_AH_SCRIPTS_PUBLIC_INCIDENTS` (only `1` is on): incidents the client reports on a public
 /// instance's connection also reach the mission bridge its join named.
 pub fn public_incidents_knob() -> bool {
@@ -1860,6 +1870,9 @@ struct Run {
     public_slice_logged: Vec<u32>,
     /// The slice set the latest mission phase resolved to (`D1_AH_SCRIPTS_PUBLIC_START_LIST`).
     phase_slice: Option<u32>,
+    /// `D1_AH_SCRIPTS_SKIP_STOP`: the held `cinematic_skipped`, its row (bundle, type index) and the
+    /// time it goes to the scripts anyway.
+    pending_skip: Option<(HostMsg, (u32, i16), Instant)>,
     /// The public start slice set's relist went out (`D1_AH_SCRIPTS_PUBLIC_START_LIST`).
     start_relisted: bool,
     /// When the first full list went out: the start cushion counts from here without the udt 6
@@ -1972,6 +1985,8 @@ pub struct ScriptBridge {
     public_incidents: bool,
     /// `D1_AH_SCRIPTS_RELIST_PRIVATE_SLICES`: see [`relist_private_slices_knob`].
     relist_private_slices: bool,
+    /// `D1_AH_SCRIPTS_SKIP_STOP`: see [`skip_stop_knob`].
+    skip_stop: bool,
     incident_link: Option<(u64, IncidentQueue)>,
     pub frames_sent: u64,
     /// `D1_AH_HARD_WIPE=1` (default off): the live host's timed wipe sequence ([`Wipe`]).
@@ -2158,6 +2173,7 @@ impl ScriptBridge {
             ready_link: None,
             public_incidents: public_incidents_knob(),
             relist_private_slices: relist_private_slices_knob(),
+            skip_stop: skip_stop_knob(),
             incident_link: None,
             frames_sent: 0,
             hard_wipe: hard_wipe_knob(),
@@ -2316,6 +2332,11 @@ impl ScriptBridge {
             run.ready_keys.push(k);
         }
         self.send_players();
+    }
+
+    /// Lab/tests: replaces the knob (`D1_AH_SCRIPTS_SKIP_STOP`).
+    pub fn set_skip_stop(&mut self, on: bool) {
+        self.skip_stop = on;
     }
 
     /// Lab/tests: replaces the knob (`D1_AH_SCRIPTS_RELIST_PRIVATE_SLICES`).
@@ -2815,6 +2836,7 @@ impl ScriptBridge {
             list_slice: start,
             public_slice_logged: Vec::new(),
             phase_slice: None,
+            pending_skip: None,
             start_relisted: false,
             full_at: None,
             last_full_at: None,
@@ -2882,9 +2904,69 @@ impl ScriptBridge {
                 }
             }
             let msg = self.translate_incident(t, image);
-            if let Some(m) = msg {
-                self.send(m);
+            match msg {
+                Some(m @ HostMsg::CinematicSkipped { .. }) if self.skip_stop => self.hold_skip(m, now),
+                Some(m) => {
+                    if let HostMsg::CinematicFinished { bundle, type_index } = &m {
+                        let held = self.run.as_ref().and_then(|r| r.pending_skip.as_ref()).is_some_and(|(_, row, _)| *row == (*bundle, *type_index));
+                        if held {
+                            if let Some(run) = self.run.as_mut() {
+                                run.pending_skip = None;
+                            }
+                            tracing::info!("⭐ script bridge: the client's 891 after the skip; the scripts continue (D1_AH_SCRIPTS_SKIP_STOP)");
+                        }
+                    }
+                    self.send(m);
+                }
+                None => {}
             }
+        }
+    }
+
+    /// `D1_AH_SCRIPTS_SKIP_STOP`: the client skipped a cinematic. As in A Guardian Rises, the host
+    /// first writes the cinematic's stop row (the client ends the cinematic and reports 891); the
+    /// `cinematic_skipped` waits for it, or for [`SKIP_STOP_WAIT`].
+    fn hold_skip(&mut self, msg: HostMsg, now: Instant) {
+        let HostMsg::CinematicSkipped { bundle, type_index, .. } = &msg else { return };
+        let row = (*bundle, *type_index);
+        let Some(run) = self.run.as_mut() else { return };
+        if run.pending_skip.is_some() {
+            tracing::debug!("script bridge: a second skip while one waits for the client's 891; ignored (D1_AH_SCRIPTS_SKIP_STOP)");
+            return;
+        }
+        run.pending_skip = Some((msg.clone(), row, now + SKIP_STOP_WAIT));
+        // The stop is the change a sidecar's `{kind: "cinematic", state: {}}` would make.
+        self.apply_change(
+            ItemChange {
+                item: ItemRef { bundle: row.0, type_id: crate::row_encoders::KIND_CINEMATIC, type_index: row.1 },
+                kind: "cinematic".into(),
+                state: serde_json::json!({}),
+                initial: false,
+                wire: None,
+            },
+            now,
+        );
+        tracing::info!(
+            "⭐ script bridge: cinematic {:#010x}/{} skipped → stop row sent; waiting for the client's 891 (D1_AH_SCRIPTS_SKIP_STOP)",
+            row.0,
+            row.1
+        );
+    }
+
+    /// `D1_AH_SCRIPTS_SKIP_STOP`: no 891 in time: the scripts move on as without the knob.
+    fn skip_due(&mut self, now: Instant) {
+        let due = self.run.as_ref().and_then(|r| r.pending_skip.as_ref()).is_some_and(|(_, _, at)| now >= *at);
+        if !due {
+            return;
+        }
+        if let Some((msg, row, _)) = self.run.as_mut().and_then(|r| r.pending_skip.take()) {
+            tracing::warn!(
+                "script bridge: no 891 for skipped cinematic {:#010x}/{} within {:?}; the scripts continue (D1_AH_SCRIPTS_SKIP_STOP)",
+                row.0,
+                row.1,
+                SKIP_STOP_WAIT
+            );
+            self.send(msg);
         }
     }
 
@@ -3046,6 +3128,9 @@ impl ScriptBridge {
                     Some(n) => item(n),
                     None => match self.encoders.playing_cinematics().as_slice() {
                         [only] => item((only.group, only.kind, only.index as u16)),
+                        // D1_AH_SCRIPTS_SKIP_STOP: the skipped cinematic's stop row ended it, so an
+                        // unnamed 891 is the held row's.
+                        [] if t == known::CINEMATIC_FINISHED.index && run.pending_skip.is_some() => run.pending_skip.as_ref().map(|p| p.1).expect("checked"),
                         playing => {
                             tracing::warn!(
                                 "script bridge: incident {t} names no cinematic and {} are playing; not passed on",
@@ -4122,6 +4207,7 @@ impl ScriptBridge {
         self.link_interactions();
         self.link_ready();
         self.link_incidents();
+        self.skip_due(now);
         self.devices_due(now);
         self.list_retry_due(now);
         self.drive(now);
@@ -4831,7 +4917,7 @@ mod tests {
                     self.stage_at = if self.stage == 1 { *now } else { self.stage_at };
                     reply(SidecarMsg::TickDone { now: *now });
                 }
-                HostMsg::CinematicFinished { type_index: 0, .. } if self.stage == 1 => {
+                HostMsg::CinematicFinished { type_index: 0, .. } | HostMsg::CinematicSkipped { type_index: 0, .. } if self.stage == 1 => {
                     self.stage = 2;
                     reply(SidecarMsg::Rows { changes: vec![playing(0, false)] });
                     reply(phase(1, "cine_107_twr_phase"));
@@ -6550,6 +6636,86 @@ mod tests {
         );
     }
 
+    /// Starts the synthetic cinematic activity and runs to the first cinematic's playing hold.
+    fn skip_bridge(skip_stop: bool) -> (ScriptBridge, Arc<Mutex<Shared>>, Instant) {
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let mut b = bridge(&shared, false);
+        b.set_skip_stop(skip_stop);
+        let mut t = Instant::now();
+        let mut wire = Vec::new();
+        b.on_client_message(&join(7), 165, HOST, t);
+        run_for(&mut b, &mut t, 0.75, &mut wire);
+        assert_eq!(b.take_region_request(), Some(25));
+        b.on_client_message(&slice(25), 165, HOST, t);
+        run_for(&mut b, &mut t, 3.0, &mut wire);
+        assert_eq!(cinematic_of_row(b.rows().get(&RowKey { group: CINE, kind: 6, index: 0 }).unwrap()).map(|c| (c.1, c.2)), Some((2, 1)), "playing");
+        (b, shared, t)
+    }
+
+    fn cine_state(b: &ScriptBridge) -> Option<(u32, u8)> {
+        cinematic_of_row(b.rows().get(&RowKey { group: CINE, kind: 6, index: 0 }).unwrap()).map(|c| (c.1, c.2))
+    }
+
+    fn skip_msgs(shared: &Arc<Mutex<Shared>>) -> (usize, usize) {
+        let s = shared.lock().unwrap();
+        (
+            s.sent.iter().filter(|m| matches!(m, HostMsg::CinematicSkipped { .. })).count(),
+            s.sent.iter().filter(|m| matches!(m, HostMsg::CinematicFinished { .. })).count(),
+        )
+    }
+
+    /// `D1_AH_SCRIPTS_SKIP_STOP`: the stop row goes out first; the scripts move on at the 891.
+    #[test]
+    fn a_skipped_cinematic_is_stopped_for_the_client_before_the_scripts_move_on() {
+        let (mut b, shared, mut t) = skip_bridge(true);
+        let mut wire = Vec::new();
+        b.on_client_message(&incident(1726, Some((CINE, 6, 0))), 165, HOST, t);
+        run_for(&mut b, &mut t, 0.3, &mut wire);
+        assert_eq!(cine_state(&b), Some((3, 0)), "counter + 1, playing 0");
+        assert!(cinematic_of(shared.lock().unwrap().frames.last().unwrap(), 0).is_some_and(|c| (c.1, c.2) == (3, 0)), "in the next delta");
+        assert_eq!(skip_msgs(&shared), (0, 0), "the scripts wait");
+        assert_eq!(b.take_region_request(), None);
+        b.on_client_message(&incident(891, Some((CINE, 6, 0))), 165, HOST, t);
+        run_for(&mut b, &mut t, 0.5, &mut wire);
+        assert_eq!(skip_msgs(&shared), (0, 1));
+        assert_eq!(b.take_region_request(), Some(26), "the phase moves on");
+    }
+
+    #[test]
+    fn an_unnamed_891_after_a_skip_uses_the_held_row() {
+        let (mut b, shared, mut t) = skip_bridge(true);
+        let mut wire = Vec::new();
+        b.on_client_message(&incident(1726, Some((CINE, 6, 0))), 165, HOST, t);
+        // A second skip while one is held is ignored.
+        b.on_client_message(&incident(1726, Some((CINE, 6, 0))), 165, HOST, t);
+        run_for(&mut b, &mut t, 0.3, &mut wire);
+        b.on_client_message(&incident(891, None), 165, HOST, t);
+        run_for(&mut b, &mut t, 0.5, &mut wire);
+        assert_eq!(skip_msgs(&shared), (0, 1));
+        assert_eq!(b.take_region_request(), Some(26));
+    }
+
+    #[test]
+    fn a_skip_with_no_891_moves_the_scripts_on_after_the_wait() {
+        let (mut b, shared, mut t) = skip_bridge(true);
+        let mut wire = Vec::new();
+        b.on_client_message(&incident(1726, Some((CINE, 6, 0))), 165, HOST, t);
+        run_for(&mut b, &mut t, 4.0, &mut wire);
+        assert_eq!(skip_msgs(&shared), (0, 0), "still waiting");
+        run_for(&mut b, &mut t, 1.5, &mut wire);
+        assert_eq!(skip_msgs(&shared), (1, 0), "the skip goes to the scripts");
+        assert_eq!(b.take_region_request(), Some(26));
+    }
+
+    #[test]
+    fn with_the_knob_off_a_skip_goes_straight_to_the_scripts() {
+        let (mut b, shared, mut t) = skip_bridge(false);
+        b.on_client_message(&incident(1726, Some((CINE, 6, 0))), 165, HOST, t);
+        assert_eq!(skip_msgs(&shared), (1, 0));
+        run_for(&mut b, &mut t, 0.5, &mut Vec::new());
+        assert_eq!(b.take_region_request(), Some(26));
+    }
+
     #[test]
     fn activity_complete_without_manifest_hashes_is_not_sent() {
         let shared = Arc::new(Mutex::new(Shared::default()));
@@ -7036,6 +7202,7 @@ mod tests {
         b.on_client_message(&join(1), 165, MISSION, t);
         run_for(&mut b, &mut t, 1.0, &mut Vec::new());
         shared.lock().unwrap().sent.clear();
+        // The same values as the translation test's 3403 (synthetic).
         let image = image_of(incident(3403, Some((0x992B_B471, 0x1D, 34))));
         assert!(interaction_links().deliver_incidents(MISSION, &image));
         run_for(&mut b, &mut t, 0.5, &mut Vec::new());
