@@ -1189,6 +1189,25 @@ impl ActivityInstance {
                 Some(Err(e)) => tracing::warn!("⚠ public instance: no sensor list served: {e}"),
                 None => {}
             }
+            // D1_AH_PUBLIC_GROW: the client's CURRENT became the region (its grown full list), or left it.
+            match self.public.as_mut().and_then(|p| p.on_current_entered(struct_image, now)) {
+                Some(Ok(frame)) => {
+                    if let Some((region, grown, first)) = self.public.as_ref().and_then(|p| p.grow_counts()) {
+                        if self.public.as_ref().is_some_and(|p| p.serving_grown()) {
+                            tracing::info!("⭐ public instance {:#x}: the client is in region {region}: serving its grown list ({grown} rows, was {first}) (D1_AH_PUBLIC_GROW)", self.ah_id);
+                        } else {
+                            tracing::info!("⭐ public instance {:#x}: the client left region {region}: serving its first list again ({first} rows) (D1_AH_PUBLIC_GROW)", self.ah_id);
+                        }
+                    }
+                    // Each full list resets the client's rows: sensor_due sends it and re-queues the routed ones.
+                    self.sensor_payload = Some(frame);
+                    self.sensor_sent = false;
+                    self.sensor_last_sent = None;
+                    self.frames_installed += 1;
+                }
+                Some(Err(e)) => tracing::warn!("⚠ public instance: no grown list served: {e}"),
+                None => {}
+            }
         }
         // ⭐ udt 18 incidents: {u32 count, u32 types[count], ...}. Kept for incident-driven steps.
         if let ClientMessage::Other { user_defined_type: 18, struct_image } = msg {
