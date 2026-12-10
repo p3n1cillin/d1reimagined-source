@@ -239,9 +239,12 @@ so keep it inside the checkout (or set `D1_REPO` to it). A shortcut works from a
 The sessions, and the scripts behind each (all in `tools/launcher/Start-D1Session.ps1`):
 
 - **orbit**: `tools/ps4_setup/d1-full-game.ps1 -Profile tools/launcher/session-base.env`. That profile is
-  `ps4/profiles/lab-base.env` (the geared Guardian, vendors, the Activity Host following the launched
-  activity) with the PC client's emulator knobs `full-game.env` also gives the emulator. It needs none of the script
-  bridge's inputs. The geared profile is first given its missing completion flags once with
+  `ps4/profiles/full-game.env` (the geared Guardian, vendors, the Activity Host following the launched
+  activity, and the gameplay subsystems it switches on: multiplayer and matchmaking, the activity framework,
+  social, rewards, the player store, the unlock clock) with the PC client's emulator knobs, so a new full-game
+  knob reaches testers by default. It turns off only the script bridge, whose inputs a release folder lacks (node,
+  the tiger checkout, the bundle export), and the emulator's measurement knobs; `tests/test_tester_mode.py`
+  (`OrbitProfileParity`) names each exclusion. The player store keeps its own default folder. The geared profile is first given its missing completion flags once with
   `tools/ps4_setup/d1-geared-profile-flags.ps1` (so the character screen draws the Guardian); if that cannot be
   built, the stock geared profile is served. The first start builds the servers (cargo on `PATH`), which takes a while.
 - **mission1**: `tools/ps4_setup/d1-agr-run.ps1` with `ps4/fixtures/56578/mission/agr-steps-hand-played.txt`, and
