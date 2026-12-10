@@ -209,12 +209,28 @@ impl Character {
     /// Real play is on this character, so creation is not offered over it. Not `current`,
     /// `completions`, `started`, `summary` or `progress`: `adopt_object` writes them from the seeded
     /// profile at a new account's sign-on. `played` is set by the event paths (`Store::set_profile`
-    /// with a vendor, loot, control or push profile, and every control command); the rest are what a
-    /// record from before `played` shows, fields only commands and the activity host write.
+    /// with a vendor, loot, control or push profile, and every control command that succeeded on this
+    /// store); a record written before `played` existed gets it at open from
+    /// [`Character::legacy_progress`]. The rest are fields only commands and the activity host write.
     pub fn has_progress(&self) -> bool {
         self.played || !self.checkpoints.is_empty() || !self.lockouts.is_empty() || !self.bounties.is_empty()
             || matches!(self.profile_source.as_str(), "vendor" | "loot" | "control" | "push")
     }
+
+    /// A character saved by a responder from before `played`: any sign of play counts, the adopted
+    /// fields included, because that responder served this character as the player's own (it never
+    /// offered creation over it), so treating it as new would put creation over a played Guardian.
+    pub fn legacy_progress(&self) -> bool {
+        self.has_progress() || self.current.is_some() || !self.completions.is_empty() || !self.started.is_empty()
+            || !(self.profile_source.is_empty() || self.profile_source.starts_with("seed"))
+    }
+}
+
+/// The character keys of a raw record whose character has no `played` member: saved before it existed.
+fn characters_without_played(v: &Value) -> Vec<String> {
+    v.get("characters").and_then(Value::as_object).map_or_else(Vec::new, |chars| {
+        chars.iter().filter(|(_, c)| c.get("played").is_none()).map(|(k, _)| k.clone()).collect()
+    })
 }
 
 /// A hand-off the activity host reported: the next activity, and the one that led to it.
@@ -656,8 +672,14 @@ impl Store {
             if let Some(r) = &recovered {
                 tracing::warn!("      ⛔⛔ player store: {r}");
             }
-            let r = migrate(v).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
+            let legacy = characters_without_played(&v);
+            let mut r = migrate(v).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))?;
             anyhow::ensure!(r.account_soid == account, "{} holds account {:#x}, not {account:#x}", path.display(), r.account_soid);
+            for key in &legacy {
+                if let Some(c) = r.characters.get_mut(key) {
+                    c.played = c.legacy_progress();
+                }
+            }
             r
         } else {
             seeded = true;
@@ -3019,13 +3041,35 @@ pub fn edit_profile(obj: &mut [u8], cmd: &Command, store: &Store) -> anyhow::Res
     }
 }
 
+/// The store a command plays on: the target player's for the commands that name one, the current
+/// player's otherwise, none for `start-over`. Resolved before the command runs, marked after it
+/// succeeded, so a refused command and another player's event never mark this player as played.
+fn played_store(cmd: &Command) -> Option<&'static Mutex<Store>> {
+    match cmd {
+        Command::StartOver => None,
+        Command::Grant(g) => target_store(&g.target).ok().map(|(m, _)| m),
+        Command::HandOff(h) => target_store(&h.target).ok().map(|(m, _)| m),
+        Command::Completed(t, ..) | Command::Started(t, ..) | Command::Ended(t, ..) => target_store(t).ok().map(|(m, _)| m),
+        _ => current_store(),
+    }
+}
+
 fn run_command(cmd: Command) -> anyhow::Result<String> {
-    let m = current_store().ok_or_else(|| anyhow::anyhow!("the store is off"))?;
-    if cmd != Command::StartOver {
+    let played = played_store(&cmd);
+    let out = run_command_inner(cmd)?;
+    if let Some(m) = played {
         if let Ok(mut s) = m.lock() {
-            s.chr_mut().played = true; // a real event; the command's own save writes it
+            if !s.chr().played {
+                s.chr_mut().played = true; // a real play event on this store
+                s.save("played")?;
+            }
         }
     }
+    Ok(out)
+}
+
+fn run_command_inner(cmd: Command) -> anyhow::Result<String> {
+    let m = current_store().ok_or_else(|| anyhow::anyhow!("the store is off"))?;
     match &cmd {
         Command::StartOver => {
             anyhow::ensure!(create_if_new(), "start-over refused: D1_CREATE_IF_NEW is off, nothing changed");
@@ -5089,6 +5133,56 @@ mod tests {
         TEST_STORE.with(|t| t.set(None));
         std::env::remove_var("D1_CREATE_IF_NEW");
         assert_eq!(offered, Some(true));
+    }
+
+    /// A record saved before `played` existed: the same adopted fields that are not play on a new
+    /// record are play on a legacy one (that responder served the character as the player's own).
+    #[test]
+    fn a_record_from_before_played_with_play_counts_as_created() {
+        let src = lab_sources();
+        let d = tempdir("legacy");
+        let mut s = open(&d.0, &src);
+        let mut active = profile_object();
+        progression::start_activity(&mut active, 164).unwrap();
+        s.set_profile(b"seed", "seed:D1_PROFILE_FILE");
+        s.adopt_object(b"seed", active).unwrap();
+        s.save("signon").unwrap();
+        let path = s.path().unwrap().to_path_buf();
+        assert!(!open(&d.0, &src).any_created(), "a new-format record: adopted fields are not play");
+        let mut v: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        for c in v["characters"].as_object_mut().unwrap().values_mut() {
+            c.as_object_mut().unwrap().remove("played");
+        }
+        std::fs::write(&path, serde_json::to_vec(&v).unwrap()).unwrap();
+        assert!(open(&d.0, &src).any_created(), "a legacy record with an activity on it was played");
+        // A legacy record that only ever held its seed is still a new account.
+        let d2 = tempdir("legacy-fresh");
+        let mut fresh = open(&d2.0, &src);
+        fresh.save("seeded").unwrap();
+        let p2 = fresh.path().unwrap().to_path_buf();
+        let mut v2: Value = serde_json::from_slice(&std::fs::read(&p2).unwrap()).unwrap();
+        for c in v2["characters"].as_object_mut().unwrap().values_mut() {
+            c.as_object_mut().unwrap().remove("played");
+        }
+        std::fs::write(&p2, serde_json::to_vec(&v2).unwrap()).unwrap();
+        assert!(!open(&d2.0, &src).any_created());
+    }
+
+    /// `played` is set after a command succeeded, never by one that was refused.
+    #[test]
+    fn only_a_command_that_succeeded_marks_the_store_played() {
+        let src = lab_sources();
+        let d = tempdir("played-after");
+        let m: &'static Mutex<Store> = Box::leak(Box::new(Mutex::new(open(&d.0, &src))));
+        TEST_STORE.with(|t| t.set(Some(m)));
+        let refused = run_command(Command::Started(crate::rewards::remote::GrantTarget::Key(CHR), 0xDEAD_BEEF));
+        let after_refused = m.lock().unwrap().chr().played;
+        let ok = run_command(Command::Checkpoint(164, "step".into()));
+        TEST_STORE.with(|t| t.set(None));
+        assert!(refused.is_err());
+        assert!(!after_refused, "a refused command is not play");
+        ok.unwrap();
+        assert!(m.lock().unwrap().chr().played, "a checkpoint is play");
     }
 
     #[test]
