@@ -940,12 +940,18 @@ mod tests {
             // The table is generated; a checkout without it must not fail the whole suite.
             Err(_) => return,
         };
-        assert_eq!(t.len(), COUNT);
-        for (h, want, name) in PINNED {
-            assert_eq!(t.index_of(h), Some(want), "{name}");
-        }
+        // D1: the selected build's count (56578's committed fixture loads on a fresh checkout).
+        assert_eq!(t.len(), source().count);
         for (h, name) in NOT_ITEMS {
             assert_eq!(t.index_of(h), None, "{name} must NOT be an item");
+        }
+        // The pinned content indices are 01.29's; other builds move them.
+        if !std::ptr::eq(source(), &SOURCE_0129) {
+            eprintln!("SKIP: the 01.29 index pins (selected build {})", d1_build::selected().id);
+            return;
+        }
+        for (h, want, name) in PINNED {
+            assert_eq!(t.index_of(h), Some(want), "{name}");
         }
     }
 
