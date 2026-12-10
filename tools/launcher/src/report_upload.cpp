@@ -516,7 +516,7 @@ const char* const kIncluded =
     "Windows' own crash records of our programs from the last 14 days, and the logs of the last three runs.";
 
 const char* const kPrivacy =
-    "Logs can contain details about your PC. User folders and the PC name are replaced before sending. Reports are kept for 90 days; "
+    "Logs can contain details about your PC. User folders and the PC name are replaced before sending. Reports are kept for 180 days; "
     "quote the report id to have one deleted.";
 
 }  // namespace
@@ -776,7 +776,7 @@ bool draw(ImVec2 size) {
                     s.copied = true;
                 }
                 drawParagraph(dl, fonts.inter400, ds::caption, ImVec2(cx, cy + S(222)), colour::muted,
-                              "Keep this id. Reports are kept for 90 days; quote the id to have one deleted.", wrap, Align::Centre, 1.45f);
+                              "Keep this id. Reports are kept for 180 days; quote the id to have one deleted.", wrap, Align::Centre, 1.45f);
             }
         } else if (s.phase == Phase::Queued) {
             drawBadge(dl, ImVec2(cx, cy), S(22), Badge::Ok);
