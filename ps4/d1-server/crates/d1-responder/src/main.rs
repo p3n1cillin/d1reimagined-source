@@ -2156,7 +2156,7 @@ fn build_family_body_inner(family: u32, acct: u64, chr: u64, probe: &str) -> Vec
                                                                         // (every created one) is served the card its f0t1 roster
                                                                         // card describes, derived now and never stored. Off: unchanged.
                                                                         let derived = if character_select_enabled() && matches!(viewed, Some(None)) {
-                                                                            player_store::select_card_from_roster().inspect(|c|
+                                                                            player_store::select_card_from_roster(chr).inspect(|c|
                                                                                 warn!("      ⭐ character select: 3/1 card from the stored f0t1 roster card ({} B)", c.len()))
                                                                         } else { None };
                                                                         let raw_char = match derived.map(Some).or(viewed) {

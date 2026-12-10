@@ -2752,12 +2752,18 @@ fn select_card_from_cards(oracle: &str, soid: u64, cards: &[(String, Vec<u8>)]) 
 
 /// The 3/1 card for the CURRENT store character, derived at serve time from its f0t1 roster card
 /// (so a character stored before this existed is fixed too, and nothing is cached into
-/// `Character.character`). None without a store, or when the derivation fails.
-pub fn select_card_from_roster() -> Option<Vec<u8>> {
+/// `Character.character`). `serving` is the character SOID the family-3 body is keyed by: the card
+/// is derived only when it is the store's character. None without a store, on a mismatch, or when
+/// the derivation fails.
+pub fn select_card_from_roster(serving: u64) -> Option<Vec<u8>> {
     let Some(soid) = view(|s| s.character_soid()).filter(|s| *s != 0) else {
         tracing::warn!("      ⛔ character select: no store character; the 3/1 card stays as it was");
         return None;
     };
+    if soid != serving {
+        tracing::warn!("      ⛔ character select: the store's character is {soid:#x} but family 3 is served for {serving:#x}; the 3/1 card stays as it was");
+        return None;
+    }
     let cards = roster_cards()?;
     select_card_from_cards(&crate::vendor::oracle_path(), soid, &cards)
 }
@@ -4156,6 +4162,47 @@ mod tests {
         assert!(card_with_emblem(oracle, "f0t1-d100000000000501.bin", &new0, emblem).unwrap().is_none());
     }
 
+    /// The family-3 body as served for a store character: knob off is today's bytes, a store
+    /// character served under another SOID is never given its card, and (with the eboot) knob on
+    /// serves the card its f0t1 roster card describes.
+    #[test]
+    fn the_family3_body_derives_the_card_only_for_the_stores_character() {
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        crate::reset_created_state();
+        std::env::remove_var("D1_CREATE_IF_NEW");
+        std::env::remove_var("D1_EMPTY_ROSTER");
+        // The store's character is the one the fixture's f0t1 card is named for.
+        const CREATED: u64 = 0xD100_0000_0000_0501;
+        let src = lab_sources();
+        let d = tempdir("select-card-body");
+        let m: &'static Mutex<Store> = Box::leak(Box::new(Mutex::new(Store::open(&d.0, ACCT, CREATED, PROF, &src).unwrap())));
+        TEST_STORE.with(|t| t.set(Some(m)));
+        assert!(m.lock().unwrap().chr().character.is_none(), "a created character has no stored 3/1 card");
+        let body = |chr: u64| crate::build_family_body(d1_bap::QUEUEZ_FAMILY_CHARACTER, ACCT, chr, "");
+        let today = body(CREATED);
+        std::env::remove_var("D1_CHARACTER_SELECT");
+        assert_eq!(body(CREATED), today);
+        std::env::set_var("D1_CHARACTER_SELECT", "0");
+        assert_eq!(body(CREATED), today, "knob 0");
+        // Knob on, family 3 served under a different SOID than the store's: no derived card.
+        std::env::set_var("D1_CHARACTER_SELECT", "1");
+        assert!(select_card_from_roster(CREATED + 1).is_none());
+        if std::env::var_os("D1_EBOOT").is_some_and(|p| Path::new(&p).exists()) {
+            let on = body(CREATED);
+            assert_ne!(on, today, "knob 1 serves the derived card");
+            let objs = d1_bap::queuez_span_objects(&on).unwrap();
+            let o = objs.iter().find(|o| o.instance_type == d1_bap::CHARACTER_INSTANCE_TYPE).expect("the 3/1 object");
+            let card = d1_rsat::decode(0x8080_1954, &on[o.payload.0..o.payload.1]).expect("native decode").object;
+            let f0 = m.lock().unwrap().chr().roster.iter().find(|c| c.name.starts_with("f0t1-")).unwrap().payload.clone();
+            let peer = d1_rsat::decode(0x8080_17FD, &f0).expect("native decode").object;
+            assert_eq!([card[8], card[9], card[0xA]], [peer[8], peer[9], peer[0xA]], "race, gender, class");
+        } else {
+            eprintln!("SKIP (knob-on half): set D1_EBOOT to the owned build 56578 executable");
+        }
+        std::env::remove_var("D1_CHARACTER_SELECT");
+        TEST_STORE.with(|t| t.set(None));
+    }
+
     #[test]
     fn the_select_card_is_the_peer_card_re_laid() {
         let peer: Vec<u8> = (0..PEER_STRUCT).map(|i| (i % 251) as u8 | 1).collect();
@@ -4191,6 +4238,9 @@ mod tests {
         let decode = |tag: &str, p: &[u8]| d1_rsat::decode(u32::from_str_radix(&tag[2..], 16).unwrap(), p).expect("native decode").object;
         let peer = decode(PEER_VIEW_TAG, &f0);
         let soid = u64::from_le_bytes(peer[..8].try_into().unwrap());
+        // Observations of this one fixture card (its SOID, the identity bytes at +8/+9/+0xA, the level
+        // word and the emblem slot offsets), used as test targets for the re-lay, not as constants
+        // of the game: every value below is compared with what the same card decodes to.
         assert_eq!(soid, 0xD100_0000_0000_0501);
         let cards = vec![(name.to_string(), f0)];
         let payload = select_card_from_cards("unused: native codec", soid, &cards).expect("derived");
