@@ -181,9 +181,9 @@ int main() {
     const LauncherSettings back = settingsFromKnobs(k);
     EXPECT(back.fps == 144 && back.guard == 2 && back.floorFps == 24 && back.fullscreen == "borderless" && back.showFps);
     EXPECT(back.pcLayout && !back.kbmPrompts && back.lookSens == "0.8");
-    // Defaults: the lab's own (video controls off, the title's rate, no guard) and the layout on.
+    // Defaults: the video controls on at 1920x1080 too, the title's rate, no guard, and the layout on.
     const auto d = settingsToKnobs(LauncherSettings{});
-    EXPECT(d.at("D1_VIDEO") == "0" && d.at("D1_FPS").empty() && d.at("D1_FPS_FAST_GUARD").empty());
+    EXPECT(d.at("D1_VIDEO") == "1" && d.at("D1_FPS").empty() && d.at("D1_FPS_FAST_GUARD").empty());
     EXPECT(settingsFromKnobs({}).pcLayout && settingsFromKnobs({}).fps == -1);
     // Layout off unsets everything it brings, and uncapped is 0 (not unset).
     LauncherSettings off;
