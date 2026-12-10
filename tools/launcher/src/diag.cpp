@@ -666,6 +666,31 @@ std::string cutMiddle(std::string_view text, std::size_t head, std::size_t tail)
     return out;
 }
 
+bool isPlaytraceName(std::string_view entryName) {
+    const std::size_t slash = entryName.find_last_of("/\\");
+    const std::string_view base = slash == std::string_view::npos ? entryName : entryName.substr(slash + 1);
+    return base == "playtrace.txt";
+}
+
+std::string joinPlaytraceEnds(std::string_view head, std::string_view tail, std::size_t totalBytes, bool tailStartsLine) {
+    if (const std::size_t nl = head.rfind('\n'); nl != std::string_view::npos) head = head.substr(0, nl + 1);
+    else head = std::string_view();
+    if (!tailStartsLine) {  // the cut fell inside a line: that partial line goes
+        if (const std::size_t nl = tail.find('\n'); nl != std::string_view::npos) tail.remove_prefix(nl + 1);
+        else tail = std::string_view();
+    }
+    const std::size_t kept = head.size() + tail.size();
+    std::string out(head);
+    out += "E 0 note trimmed " + std::to_string(totalBytes > kept ? totalBytes - kept : 0) + " bytes\n";
+    out += tail;
+    return out;
+}
+
+std::string cutPlaytrace(std::string_view trace, std::size_t head, std::size_t tail) {
+    if (trace.size() <= head + tail) return std::string(trace);
+    return joinPlaytraceEnds(trace.substr(0, head), trace.substr(trace.size() - tail), trace.size(), trace[trace.size() - tail - 1] == '\n');
+}
+
 namespace {
 
 bool isEmulatorLogName(const std::string& n) { return n == "run/emulator.log" || n == kLiveEmulatorLogName; }
@@ -709,6 +734,14 @@ StagedTrim trimReportFilesStaged(std::vector<ReportFile> files, std::size_t maxZ
         files.erase(files.begin() + static_cast<std::ptrdiff_t>(i));
         if (hasReport && i < reportAt) --reportAt;
     };
+
+    // 0. the play trace's middle, first of all: its start and its end (the last lines say how the run ended) stay.
+    for (ReportFile& f : files) {
+        if (fits()) break;
+        if (!isPlaytraceName(f.name) || f.bytes.size() <= kTraceKeepHead + kTraceKeepTail) continue;
+        f.bytes = cutPlaytrace(f.bytes);
+        r.shortened.push_back(f.name + " (the middle was left out; the start and the end are both kept)");
+    }
 
     // 1. the previous runs, the older first.
     for (const char* prefix : {"previous-2/", "previous-1/"}) {

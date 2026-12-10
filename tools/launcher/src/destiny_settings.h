@@ -21,6 +21,12 @@ void open();
 bool isOpen();
 // True once after "Change key" (Servers tab) was pressed: the caller opens Setup at the key box.
 bool takeKeyRequest();
+// The tester terms (Servers tab, tester release): the caller tells the screen whether they are accepted (and which version) before it opens and
+// after every change; the screen shows Read and Withdraw (Withdraw only while accepted). Each take...() is true once after its button was pressed:
+// Read: the caller shows the terms; Withdraw: the caller asks to confirm ("Recording and reports stop, and Play is locked until you accept again").
+void setTermsStatus(bool accepted, const std::string& version);
+bool takeTermsReadRequest();
+bool takeTermsWithdrawRequest();
 // True once after "Change name..." (Servers tab) was pressed: the caller opens the Guardian name dialog.
 bool takeRenameRequest();
 // The name now shown (account.json), for the dialog's box; "" when there is none.

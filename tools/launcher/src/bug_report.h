@@ -39,6 +39,10 @@ std::wstring writeTo(const std::wstring& root, const std::string& releaseLabel, 
 // fills it as a session goes; the report's summary and system.txt read it. UI thread only.
 d1l::SessionFacts& sessionFacts();
 
+// Whether a report holds the session's play trace (playtrace.txt, from the run folder or, for a mission1 session, its sibling folder). The
+// launcher sets it from the tester terms: true exactly while they are accepted. Off at start.
+void setIncludePlayTrace(bool include);
+
 // What the report hides on this PC: the user's folders (%USERPROFILE%, %LOCALAPPDATA%, %APPDATA%, %HOMESHARE%, OneDrive, and
 // Desktop, Documents and Downloads when they are elsewhere), the user name and the computer name, each also in the ANSI code page.
 d1l::Redaction thisPcRedaction();

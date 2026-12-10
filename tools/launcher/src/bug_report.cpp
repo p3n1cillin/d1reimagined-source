@@ -9,6 +9,7 @@
 #include <shlobj.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <cstring>
 #include <filesystem>
@@ -41,6 +42,10 @@ constexpr size_t kTotal = 48 * 1024 * 1024;           // everything read; the zi
 constexpr size_t kMaxFiles = 120;
 constexpr size_t kMaxVisited = 20000;                 // directory entries looked at in one run folder
 constexpr DWORD kFactsSeconds = 10;                   // how long system.txt and windows-events.txt may take
+
+// Whether a report may hold the play trace: only while the tester terms are accepted (setIncludePlayTrace). A trace left by an earlier
+// session stays out of a report made after the terms were withdrawn.
+std::atomic<bool> includeTrace{false};
 
 // A file to read: its name in the zip, where it is, how much of its end to keep.
 struct Source {
@@ -82,6 +87,42 @@ std::string readTail(const fs::path& p, size_t maxBytes) {
     std::string text = d1l::toUtf8Text(raw, encoding);
     if (began) text = d1l::dropFirstPartialLine(text);
     return d1l::tailBytes(text, maxBytes);
+}
+
+// The play trace (playtrace.txt) as read for a report: the whole file up to kTraceReadMax, else (the cap is 200 MB) its first and last
+// bytes with the marker line "E 0 note trimmed <n> bytes" between them (d1l::cutPlaytrace), so the start and the end of the run both
+// survive. A trace is UTF-8 text with LF ends; it is read as it is. "" for an online-only or unreadable file.
+constexpr size_t kTraceReadMax = 32 * 1024 * 1024;
+std::string readTrace(const fs::path& p) {
+    if (!d1l::mayOpenForReport(GetFileAttributesW(p.c_str()))) return {};
+    HANDLE f = CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return {};
+    LARGE_INTEGER size{};
+    GetFileSizeEx(f, &size);
+    const unsigned long long total = static_cast<unsigned long long>(size.QuadPart);
+    const auto readN = [&](unsigned long long want) {
+        std::string out;
+        char buf[65536];
+        DWORD got = 0;
+        while (want && ReadFile(f, buf, static_cast<DWORD>(std::min<unsigned long long>(want, sizeof buf)), &got, nullptr) && got) {
+            out.append(buf, got);
+            want -= got;
+        }
+        return out;
+    };
+    std::string text;
+    if (total <= kTraceReadMax) {
+        text = readN(total);
+    } else {
+        const std::string head = readN(d1l::kTraceKeepHead);
+        LARGE_INTEGER to{};
+        to.QuadPart = static_cast<long long>(total - d1l::kTraceKeepTail);
+        SetFilePointerEx(f, to, nullptr, FILE_BEGIN);
+        const std::string tail = readN(d1l::kTraceKeepTail);
+        text = d1l::joinPlaytraceEnds(head, tail, static_cast<size_t>(total), false);
+    }
+    CloseHandle(f);
+    return text;
 }
 
 std::wstring desktopFolder() {
@@ -429,6 +470,8 @@ void setEmulatorFolder(const std::wstring& folder) {
     emulatorFolderStore() = folder;
 }
 
+void setIncludePlayTrace(bool include) { includeTrace = include; }
+
 void openFolder(const std::wstring& folder) {
     if (folder.empty()) return;
     ShellExecuteW(nullptr, L"open", folder.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
@@ -482,6 +525,9 @@ std::wstring collect(const std::wstring& root, const std::string& releaseLabel, 
                 if (isPlainFolder(c.dir) && insideRoots(c.dir) && isPlainFile(c.dir / L"launcher.log")) {
                     sources.push_back({"run-sibling/" + c.name + "/launcher.log", c.dir / L"launcher.log", kLogMax});
                     any = true;
+                    // A mission1 session records its play trace in this folder (Start-D1Session.ps1: the contained boot's own folder is not known when
+                    // the emulator's environment is set); the orbit and tower sessions record into the run folder, collected above.
+                    if (isPlainFile(c.dir / L"playtrace.txt")) sources.push_back({"run-sibling/" + c.name + "/playtrace.txt", c.dir / L"playtrace.txt", kSmallMax});
                 }
                 if (isPlainFile(c.console) && insideRoots(c.console) && d1l::reportFileAllowed(narrow(c.console.filename().wstring()))) {
                     sources.push_back({"run-sibling/" + c.name + ".console", c.console, kLogMax});
@@ -559,13 +605,15 @@ std::wstring collect(const std::wstring& root, const std::string& releaseLabel, 
             notes.push_back(d1l::onlineOnlyNote(d1l::redactUserPaths(s.name, hide)));
             continue;
         }
-        std::string bytes = readTail(s.path, s.maxBytes);
+        std::string bytes = d1l::isPlaytraceName(s.name) ? readTrace(s.path) : readTail(s.path, s.maxBytes);
         if (bytes.empty()) continue;  // missing or empty: nothing to say
-        if (total + bytes.size() > kTotal) {
+        if (d1l::isPlaytraceName(s.name) && !includeTrace) continue;
+        const bool trace = d1l::isPlaytraceName(s.name);  // the play trace has its own cut (d1l::cutPlaytrace) and does not use up the logs' share
+        if (!trace && total + bytes.size() > kTotal) {
             notes.push_back(s.name + " was left out: the report already holds " + std::to_string(total / (1024 * 1024)) + " MB of logs, which is as much as is read");
             continue;
         }
-        total += bytes.size();
+        if (!trace) total += bytes.size();
         if (!fromPrevious && s.name.size() >= 17 && s.name.compare(0, 4, "run/") == 0 && s.name.compare(s.name.size() - 17, 17, "emulator-exit.log") == 0 && exitLogText.empty()) exitLogText = bytes;
         if (!fromPrevious && (s.name == "run/emulator.log" || s.name == d1l::kLiveEmulatorLogName) && emulatorLogText.empty()) emulatorLogText = bytes;
         logs.push_back({d1l::redactUserPaths(s.name, hide), d1l::redactUserPaths(bytes, hide)});  // the entry's name is redacted like its text

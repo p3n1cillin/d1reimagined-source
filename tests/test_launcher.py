@@ -252,7 +252,7 @@ class SessionScript(unittest.TestCase):
         rows = [l for l in table.splitlines() if l.startswith("164 act_cosmo_m0_highway ") and "start=113" in l]
         self.assertTrue(rows and all("regions=" not in l for l in rows))
 
-    def _dry_raw(self, session, settings_bytes, lab_name="lab"):
+    def _dry_raw(self, session, settings_bytes, lab_name="lab", extra=()):
         env = dict(os.environ)
         with tempfile.TemporaryDirectory() as tmp:
             lab = Path(tmp) / lab_name
@@ -262,10 +262,40 @@ class SessionScript(unittest.TestCase):
             settings.write_bytes(settings_bytes)
             out = subprocess.run(
                 [PWSH, "-NoProfile", "-File", str(LAUNCHER / "Start-D1Session.ps1"), "-Session", session, "-Name", "t-" + session,
-                 "-Settings", str(settings), "-DryRun"], capture_output=True, text=True, env=env, timeout=180)
+                 "-Settings", str(settings), *extra, "-DryRun"], capture_output=True, text=True, env=env, timeout=180)
             self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
             self.assertFalse((LAUNCHER / ".generated" / ("settings-t-" + session + ".env")).exists(), "the generated profile was left behind")
             return out.stdout + out.stderr
+
+    @unittest.skipUnless(os.name == "nt", "the lab scripts' dry runs are Windows paths")
+    def test_a_session_started_with_the_terms_accepted_records_a_play_trace(self):
+        # The launcher passes -PlayTrace exactly while the tester terms are accepted: every session then sets D1_PLAYTRACE=<folder>\playtrace.txt.
+        for session in ("orbit", "mission1", "tower"):
+            on = self._dry_raw(session, b"", extra=("-PlayTrace",))
+            if session == "mission1":   # the session's own folder, beside its launcher.log (the boot's folder is named only when it starts)
+                self.assertRegex(on, r"D1_PLAYTRACE\s+\S*t-mission1[\\/]playtrace\.txt", session)
+            else:                       # the run folder, beside the emulator log: the run's ${RUN} placeholder, which the lab launcher expands
+                self.assertIn(r"play trace: D1_PLAYTRACE=<run folder>\boot\playtrace.txt", on, session)
+                self.assertRegex(on, r"unchecked D1_PLAYTRACE\s+=\s+\S+", session)                 # an emulator knob of the generated profile (value cut by the table)
+                self.assertIn("Destiny.exe tester terms: D1_PLAYTRACE", on, session)
+            self.assertNotIn("D1_LAUNCHER", on)
+
+    @unittest.skipUnless(os.name == "nt", "the lab scripts' dry runs are Windows paths")
+    def test_without_the_terms_there_is_no_play_trace_unless_a_setting_asks(self):
+        for session in ("orbit", "mission1", "tower"):
+            self.assertNotIn("D1_PLAYTRACE", self._dry_raw(session, b""), session)          # the lab: not forced
+        for session in ("orbit", "mission1", "tower"):
+            text = self._dry_raw(session, b"D1_PLAYTRACE=lab-chosen.txt\n")                 # a lab setting still works
+            self.assertIn("lab-chosen.txt", text, session)
+
+    def test_the_session_script_takes_play_trace_as_a_switch_and_the_launcher_passes_it_from_the_terms(self):
+        script = (LAUNCHER / "Start-D1Session.ps1").read_text(encoding="utf-8")
+        self.assertRegex(script, r"\[switch\]\$PlayTrace")
+        cmd = (LAUNCHER / "src" / "session.cpp").read_text(encoding="utf-8")
+        self.assertIn('"-PlayTrace"', cmd)
+        main = (LAUNCHER / "src" / "destiny_main.cpp").read_text(encoding="utf-8")
+        self.assertEqual(main.count("app.activity, termsInForce())"), 2)   # the real start and the readiness check both ask the same question
+        self.assertIn("playTraceOn(d1l_wizard::testerMode(), app.termsAccepted)", main)
 
     @unittest.skipUnless(os.name == "nt", "the lab scripts' dry runs are Windows paths")
     def test_settings_file_is_read_tolerantly(self):
@@ -289,6 +319,68 @@ class SessionScript(unittest.TestCase):
                 # the generated profile includes the session profile by a relative name (the lab's @include takes no blanks)
                 self.assertIn("@include ../session-" + ("tower" if session == "tower" else "base") + ".env", text)
                 self.assertRegex(text, r"D1_FPS\s+=\s+120")           # d1-full-game.ps1 read the generated profile
+
+
+class LauncherTerms(unittest.TestCase):
+    """The tester terms before Play (offline: the rules are unit-tested in tests/terms_tests.cpp; here the file and where the launcher uses them)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.main = (LAUNCHER / "src" / "destiny_main.cpp").read_text(encoding="utf-8")
+        cls.settings = (LAUNCHER / "src" / "destiny_settings.cpp").read_text(encoding="utf-8")
+        cls.readme = (LAUNCHER / "README.md").read_text(encoding="utf-8")
+
+    def test_the_terms_file_has_a_version_sections_and_bullets_after_its_licence_header(self):
+        text = (LAUNCHER / "terms.txt").read_text(encoding="utf-8")
+        lines = text.splitlines()
+        self.assertTrue(lines[0].startswith("# SPDX-FileCopyrightText:") and lines[1].startswith("# SPDX-License-Identifier: GPL-2.0-or-later"))
+        versions = [l for l in lines if re.fullmatch(r"version \S+", l)]
+        self.assertEqual(len(versions), 1, versions)
+        self.assertLess(lines.index(versions[0]), next(i for i, l in enumerate(lines) if l.startswith("## ")))   # the version is in the header
+        self.assertGreaterEqual(sum(1 for l in lines if l.startswith("## ")), 5)
+        self.assertGreaterEqual(sum(1 for l in lines if l.startswith("- ")), 5)
+
+    def test_the_launcher_reads_the_terms_from_that_file_and_stores_the_answer_beside_the_last_session(self):
+        self.assertIn(r'L"\\tools\\launcher\\terms.txt"', self.main)
+        core = (LAUNCHER / "src" / "terms.cpp").read_text(encoding="utf-8")
+        header = (LAUNCHER / "include" / "d1l" / "terms.h").read_text(encoding="utf-8")
+        self.assertIn('kTermsVersionKey = "terms_accepted_version"', header)
+        self.assertIn('kTermsUtcKey = "terms_accepted_utc"', header)
+        self.assertIn("stored == terms.version", core)                    # equal exactly, not a prefix or a later version
+        self.assertIn("d1l::termsAcceptedLines(readFile(file))", self.main)  # "last session" never drops it
+
+    def test_play_is_locked_until_accepted_in_tester_mode_only(self):
+        self.assertIn("bool termsLocked() { return d1l::playLocked(d1l_wizard::testerMode(), app.termsAccepted); }", self.main)
+        start = self.main[self.main.index("void start(d1l::Session s, int activity = 0) {"):]
+        self.assertLess(start.index("if (termsLocked())"), start.index("beginChecks(s)"))     # before any check or request
+        self.assertIn("termsLocked() && !app.termsDeclined", self.main)                        # Home shows the terms screen first
+        self.assertIn("kTermsLockedLine", (LAUNCHER / "src" / "home_ui.cpp").read_text(encoding="utf-8"))
+        self.assertIn("HomeKind::ReadTerms", (LAUNCHER / "src" / "home_ui.cpp").read_text(encoding="utf-8"))
+        ui = (LAUNCHER / "src" / "terms_ui.cpp").read_text(encoding="utf-8")
+        self.assertIn('"Accept and play"', ui)
+        self.assertIn('"Don\'t accept"', ui)
+
+    def test_settings_reads_and_withdraws_and_has_no_auto_report_switch(self):
+        self.assertIn('"Tester terms"', self.settings)
+        self.assertIn('"Read"', self.settings)
+        self.assertIn('"Withdraw"', self.settings)
+        self.assertNotIn("autoreports", self.settings)
+        self.assertNotIn("kKnobAutoReports", self.settings)
+        self.assertNotIn("Send crash and run reports automatically", self.settings)
+        self.assertIn("kTermsWithdrawEffect", self.main)                                       # the confirm names the effect
+        header = (LAUNCHER / "include" / "d1l" / "terms.h").read_text(encoding="utf-8")
+        self.assertIn("Recording and reports stop, and Play is locked until you accept again", header)
+
+    def test_the_auto_report_knob_still_forces_reports_off_for_the_lab_but_is_not_documented_for_testers(self):
+        upload = (LAUNCHER / "include" / "d1l" / "upload.h").read_text(encoding="utf-8")
+        self.assertIn('kKnobAutoReports = "D1_LAUNCHER_AUTO_REPORTS"', upload)
+        self.assertIn('narrow(d1lw::envVar(L"D1_LAUNCHER_AUTO_REPORTS"))', self.main)
+        self.assertNotIn("D1_LAUNCHER_AUTO_REPORTS", self.readme)
+
+    def test_the_readme_tells_testers_what_is_recorded_and_points_to_the_terms(self):
+        self.assertIn("terms.txt", self.readme)
+        self.assertRegex(self.readme, r"(?i)play trace")
+        self.assertIn("Settings", self.readme)
 
 
 if __name__ == "__main__":

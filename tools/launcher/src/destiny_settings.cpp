@@ -20,6 +20,7 @@
 #include "d1l/hosted.h"
 #include "d1l/json.h"
 #include "d1l/session.h"
+#include "d1l/terms.h"
 #include "d1l/upload.h"
 #include "hosted_win.h"
 #include "setup_wizard.h"
@@ -52,13 +53,18 @@ const char* const kGuards[] = {"Off", "Quick guard", "Keep game speed"};
 
 constexpr size_t kField = 32;
 
+// The tester terms as the caller last told (setTermsStatus); kept when the screen is opened again.
+bool termsAcceptedNow = false;
+std::string termsVersionNow;
+
 struct State {
     bool open = false;
     bool preview = false;
     int tab = 0;  // 0 Display, 1 Controls, 2 Keys, 3 Servers (tester release only)
     bool tester = false;       // a tester release: the Servers tab shows
     int servers = 0;           // 0 our servers (D1_SERVERS=hosted), 1 this PC (local)
-    bool autoReports = true;   // D1_LAUNCHER_AUTO_REPORTS (tester release): send crash and run reports automatically
+    bool termsReadRequest = false;      // "Read" on the Tester terms row was pressed
+    bool termsWithdrawRequest = false;  // "Withdraw" was pressed (the caller confirms first)
     bool firstDone = false;    // the first-playthrough marker is there (Play then signs in to Orbit)
     bool keyRequest = false;   // "Change key" was pressed: Setup opens at the key box when this screen closes
     std::string keyMasked;     // the saved key as shown ("" when none)
@@ -175,7 +181,6 @@ void load() {
         s.servers = d1l::serversFor(it == s.knobs.end() ? std::string_view() : std::string_view(it->second), true) == d1l::Servers::Hosted ? 0 : 1;
         s.keyMasked = d1_hosted::keyState().masked;
         refreshAccountFields();
-        s.autoReports = d1l::autoReportsEnabled(s.knobs);
         s.firstDone = firstPlaythroughDone();
     }
 }
@@ -235,7 +240,6 @@ std::string save() {
     // Which servers (a tester release only): written whichever is chosen, so the choice stays when a later release changes the default.
     if (s.tester) {
         knobs[d1l::kKnobServers] = d1l::serversKnobValue(s.servers == 0 ? d1l::Servers::Hosted : d1l::Servers::Local);
-        knobs[d1l::kKnobAutoReports] = s.autoReports ? "1" : "0";
     }
     const std::wstring file = settingsPath();
     bool ok = !file.empty();
@@ -482,11 +486,22 @@ float serversPage(ImDrawList* dl, ImVec2 min, ImVec2) {
                                 : "Your first Play is A Guardian Rises, then the Tower. After that, Play goes to Orbit.");
         y += S(kRowH) + S(16);
     }
-    y += S(4);
-    const float w = S(560);
-    const char* hint = "Sends redacted logs when a session fails or ends (turn off to send only by hand)";
-    toggle("##autoreports", ImVec2(x, y), w, "Send crash and run reports automatically", hint, s.autoReports);
-    return y + toggleHeight(hint, w) + S(4);
+    // The tester terms: accepting them turns on the play trace and the automatic reports (there is no separate switch); withdrawing turns them off and
+    // locks Play until they are accepted again. The caller confirms a withdraw (takeTermsWithdrawRequest).
+    {
+        const float tcy = y + h * 0.5f;
+        drawTextMid(dl, fonts.inter600, ds::body - 1, x, tcy, colour::text, "Tester terms");
+        const float bw = S(140), bh = S(ds::medium), by = tcy - bh * 0.5f;
+        if (button("##readterms", ImVec2(fx, by), ImVec2(bw, bh), "Read", ButtonKind::Outline).pressed && !s.preview) s.termsReadRequest = true;
+        if (button("##withdrawterms", ImVec2(fx + bw + S(12), by), ImVec2(bw, bh), "Withdraw", ButtonKind::Outline, termsAcceptedNow).pressed && !s.preview) {
+            s.termsWithdrawRequest = true;
+        }
+        const std::string note = termsAcceptedNow ? "Accepted (version " + termsVersionNow + "). Recording and reports are on."
+                                                  : std::string(d1l::kTermsLockedLine);
+        drawTextMid(dl, fonts.inter400, ds::caption, fx, tcy + S(36), colour::muted, note.c_str());
+        y += S(kRowH) + S(16);
+    }
+    return y + S(4);
 }
 
 }  // namespace
@@ -539,6 +554,23 @@ std::string guardianName() { return s.guardian; }
 
 void refreshAccount() { refreshAccountFields(); }
 
+void setTermsStatus(bool accepted, const std::string& version) {
+    termsAcceptedNow = accepted;
+    termsVersionNow = version;
+}
+
+bool takeTermsReadRequest() {
+    const bool asked = s.termsReadRequest;
+    s.termsReadRequest = false;
+    return asked;
+}
+
+bool takeTermsWithdrawRequest() {
+    const bool asked = s.termsWithdrawRequest;
+    s.termsWithdrawRequest = false;
+    return asked;
+}
+
 bool takeKeyRequest() {
     const bool asked = s.keyRequest;
     s.keyRequest = false;
@@ -569,6 +601,7 @@ void preview(int tab, int capturing, bool scrolledToEnd) {
         s.guardian = "SampleGuardian";
         s.started = "Started: fresh";
         s.firstDone = true;
+        setTermsStatus(true, "2026-12-10");  // a made-up accepted state
     }
     s.pcInfo = "Sample CPU, 8 cores\nSample graphics card\nDisplay: 1920 \xC3\x97 1080 at 60 Hz";
     s.capturing = capturing;

@@ -73,8 +73,9 @@ This PC" below.)
    controller, or **A** on an Xbox controller. With the legacy keyboard layout, press **Numpad 2**.
 
 **Settings** (the gear at the top right, or **Options**) has four tabs: Display, Controls, Keys and **Servers**. On Servers you
-choose **Our servers (recommended)** or **This PC**, change your key, and toggle **Send crash and run reports automatically**. **Save** keeps your changes and **Cancel** leaves
-without saving.
+choose **Our servers (recommended)** or **This PC**, change your key, and read or withdraw the **Tester terms**. **Save** keeps your changes and **Cancel** leaves
+without saving. The first time, the launcher shows the tester terms before Play: **Accept and play** turns on the play trace and the automatic
+reports together; **Don't accept**, or withdrawing later, turns them off and locks Play until you accept again (see the launcher README).
 
 ## Playing on This PC
 
@@ -329,7 +330,7 @@ first line, a URL to a server other than ours is replaced by `(hidden)`, and so 
 the encoded forms a URL uses. A file Windows keeps only online (OneDrive and the like) is never opened; the report says it was not
 read. The window keeps drawing while the report is gathered.
 **Logs folder** and **Data folder** (Setup window) open the last run's folder and your data folder.
-**Send report…** (home screen) sends the same redacted report to the project by hand after you read it and press **Send**: it shows the files that go, lets you open the zip first, and gives you a report id to quote if you want it deleted (reports are kept for 90 days). In tester releases, redacted crash and run reports are also submitted automatically when a start fails, the game crashes or closes unexpectedly, or a session ends (you can turn this off under **Settings -> Servers**). If the network is down, saved reports try again at the next start (up to 3 tries).
+**Send report…** (home screen) sends the same redacted report to the project by hand after you read it and press **Send**: it shows the files that go, lets you open the zip first, and gives you a report id to quote if you want it deleted (reports are kept for 90 days). In tester releases, redacted crash and run reports are also submitted automatically when a start fails, the game crashes or closes unexpectedly, or a session ends (accepting the tester terms turns this on, with the play trace; withdrawing them under **Settings -> Servers** turns it off and locks Play). If the network is down, saved reports try again at the next start (up to 3 tries).
 
 Open a [tester report](https://github.com/p3n1cillin/d1reimagined-source/issues/new?template=tester-report.yml).
 Fill in every field. Please attach:

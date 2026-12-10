@@ -20,8 +20,10 @@
 #include "destiny_settings.h"
 #include "activity_picker.h"
 #include "d1l/activities.h"
+#include "d1l/terms.h"
 #include "d1l/what_works.h"
 #include "home_ui.h"
+#include "terms_ui.h"
 #include "report_upload.h"
 #include "setup_wizard.h"
 #include "ui_controls.h"
@@ -139,6 +141,15 @@ const char* const kSampleWhatWorks =
     "- Crucible, public events, Prison of Elders.\n"
     "- Activities from The Taken King, The Dark Below and House of Wolves can show \"Requirements Not Met\".\n";
 
+// The terms the terms screens are drawn from: --terms <file> (the shipped tools/launcher/terms.txt), else this short sample.
+const char* const kSampleTerms =
+    "version sample\n"
+    "## Sample terms\n"
+    "These are made-up terms for the design review: the snapshot was started without --terms <file>.\n"
+    "- A bullet line.\n"
+    "- Another bullet line.\n";
+d1l::Terms g_terms;
+
 struct Shot {
     std::string name;
     std::function<void(ImVec2 size)> draw;
@@ -181,6 +192,27 @@ std::vector<Shot> screens() {
     home("home-setup-complete", 0, true, summaryFor(ok));
     home("home-setup-unchecked", 0, true, summaryFor({}, false));
     home("home-developer", 0, false, summaryFor({}, false));
+    // The tester terms: the screen shown before Play, the same read again from Settings, and Home locked after "Don't accept".
+    list.push_back({"terms-gate", [](ImVec2 size) {
+                        d1ui::TermsView view;
+                        d1ui::drawTerms(g_terms, view, true, size);
+                    }});
+    list.push_back({"terms-gate-end", [](ImVec2 size) {  // scrolled to the end
+                        d1ui::TermsView view;
+                        view.scroll = 100000.0f;
+                        d1ui::drawTerms(g_terms, view, true, size);
+                    }});
+    list.push_back({"terms-read", [](ImVec2 size) {
+                        d1ui::TermsView view;
+                        d1ui::drawTerms(g_terms, view, false, size);
+                    }});
+    list.push_back({"home-terms-locked", [](ImVec2 size) {
+                        d1ui::HomeState st;
+                        d1ui::HomeModel m = homeModel(true, summaryFor(allPassing()));
+                        m.firstRun = d1ui::FirstRun::Terms;
+                        bool animating = false;
+                        d1ui::drawHome(st, m, size, 0.016f, animating);
+                    }});
 
     const auto setup = [&list](const std::string& name, d1l_wizard::Preview p) {
         list.push_back({name, [p](ImVec2 size) {
@@ -495,6 +527,7 @@ bool parseSizes(const std::wstring& text, std::vector<Options::Size>& out) {
 int run(HINSTANCE instance, const Options& options, std::string& log) {
     if (options.outDir.empty()) return 2;
     d1lw::makeDirs(options.outDir);
+    g_terms = d1l::parseTerms(options.termsFile.empty() ? std::string(kSampleTerms) : d1lw::readFile(options.termsFile));
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     WNDCLASSW wc{};
     wc.lpfnWndProc = plainProc;

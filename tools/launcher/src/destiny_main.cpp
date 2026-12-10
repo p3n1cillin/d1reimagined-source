@@ -50,6 +50,7 @@
 #include "d1l/file_guard.h"
 #include "d1l/session.h"
 #include "d1l/session_track.h"
+#include "d1l/terms.h"
 #include "d1l/upload.h"
 #include "d1l/what_works.h"
 #ifdef D1L_WEBVIEW_UI
@@ -68,6 +69,7 @@
 #include "resource.h"
 #include "setup_wizard.h"
 #include "snapshot.h"
+#include "terms_ui.h"
 #include "ui_controls.h"
 #include "ui_draw.h"
 #include "ui_gfx.h"
@@ -192,6 +194,15 @@ struct App {
     bool retryUpdateAsked = false;
     bool updatingRestart = false;
     bool autoReportSent = false;
+    // The tester terms (tester release only; d1l/terms.h): the text of tools/launcher/terms.txt, whether the stored acceptance matches its version,
+    // "Don't accept" was pressed (Home is then locked, with a button to read them again), and the read-only screen over everything (from Settings).
+    d1l::Terms terms;
+    bool termsAccepted = false;
+    bool termsDeclined = false;
+    bool termsReadOnly = false;
+    bool withdrawAsked = false;  // the Withdraw confirm is on screen (button 3 withdraws)
+    d1ui::TermsAct termsAct = d1ui::TermsAct::None;  // what the last frame's terms screen asked for (run after the frame)
+    d1ui::TermsView termsView;
 #ifdef D1L_WEBVIEW_UI
     std::unique_ptr<d1ui::WebViewHost> webUi;
 #endif
@@ -255,7 +266,56 @@ void saveLastSession(d1l::Session s) {
     const std::wstring file = stateFile();
     if (file.empty()) return;
     d1lw::makeDirs(file.substr(0, file.find_last_of(L'\\')));
-    d1lw::writeFile(file, d1l::formatLastSession(s, app.activity, app.activityPick));  // best effort: a failure only loses the default tile
+    // The tester terms' acceptance lives in this file too: carried over, never dropped by a new "last session".
+    d1lw::writeFile(file, d1l::formatLastSession(s, app.activity, app.activityPick) + d1l::termsAcceptedLines(readFile(file)));  // best effort: a failure only loses the default tile
+}
+
+// --- the tester terms (d1l/terms.h) ------------------------------------------------------------------------------------------------
+constexpr wchar_t kTermsRel[] = L"\\tools\\launcher\\terms.txt";
+
+// True when the terms apply (a tester release) and are not accepted: Play is locked. The lab is never locked.
+bool termsLocked() { return d1l::playLocked(d1l_wizard::testerMode(), app.termsAccepted); }
+// True when recording and automatic reports are in force.
+bool termsInForce() { return d1l::playTraceOn(d1l_wizard::testerMode(), app.termsAccepted); }
+
+// Reads the acceptance again (the state file against the terms' version) and tells whoever shows or uses it.
+void refreshTerms() {
+    app.termsAccepted = d1l::termsAccepted(readFile(stateFile()), app.terms);
+    d1l_settings::setTermsStatus(app.termsAccepted, app.terms.version);
+    d1_report::setIncludePlayTrace(termsInForce());
+}
+
+void loadTerms() {
+    app.terms = d1l::parseTerms(readFile(app.root + kTermsRel));
+    if (d1l_wizard::testerMode() && !app.terms.valid()) d1_events::write(L"terms: tools\\launcher\\terms.txt is missing or has no version: Play stays locked");
+    refreshTerms();
+}
+
+// "Accept and play": stores the version and the time; recording and reports are on from here.
+void acceptTerms() {
+    if (!app.terms.valid()) return;
+    const std::wstring file = stateFile();
+    if (file.empty()) return;
+    d1lw::makeDirs(file.substr(0, file.find_last_of(L'\\')));
+    if (!d1lw::writeFile(file, d1l::withTermsAccepted(readFile(file), app.terms.version, d1_events::nowUtcIso()))) {
+        d1_events::write(L"terms: the acceptance could not be saved");
+        d1ui::modalShow("Could not save your answer", "Destiny could not write its state file, so the terms cannot be accepted. Check that your user folder is writable.", {{"OK", 1, true}});
+        return;
+    }
+    app.termsDeclined = false;
+    d1_events::write(L"terms: accepted, version " + widen(app.terms.version));
+    refreshTerms();
+}
+
+// "Withdraw" (after its confirm): the stored acceptance is removed; recording and reports stop and Play is locked.
+void withdrawTerms() {
+    const std::wstring file = stateFile();
+    if (!file.empty() && exists(file)) d1lw::writeFile(file, d1l::withoutTermsAccepted(readFile(file)));
+    d1_events::write(L"terms: withdrawn");
+    refreshTerms();
+    if (app.termsAccepted) {  // the write failed: say so, it is still accepted
+        d1ui::modalShow("Could not withdraw", "Destiny could not write its state file, so the terms are still accepted.", {{"OK", 1, true}});
+    }
 }
 
 constexpr wchar_t kWhatWorksRel[] = L"\\tools\\launcher\\what-works.txt";
@@ -284,7 +344,7 @@ std::string nowName() {
 
 d1l::Command commandFor(d1l::Session s, bool dryRun) {
     return d1l::sessionCommand(s, narrow(app.pwsh.empty() ? L"pwsh.exe" : app.pwsh), narrow(app.root + kScriptRel), nowName(),
-                               exists(settingsFile()) ? narrow(settingsFile()) : std::string(), dryRun, app.activity);
+                               exists(settingsFile()) ? narrow(settingsFile()) : std::string(), dryRun, app.activity, termsInForce());
 }
 
 struct ProcessEntry {
@@ -385,10 +445,11 @@ const wchar_t* phaseName(Phase p) {
 // What the report's summary says of the last outcome (see d1l::SessionFacts).
 void setOutcome(const std::wstring& text) { d1_report::sessionFacts().lastOutcome = narrow(text); }
 
+// Automatic reports (with the play trace) are on exactly when the tester terms are accepted. launcher.env's D1_LAUNCHER_AUTO_REPORTS=0 (or the
+// same environment variable) still forces them off for the lab; there is no switch for it in Settings.
 bool autoReportsOn() {
-    if (!d1l_wizard::testerMode()) return false;
     const auto knobs = d1l::parseKnobs(readFile(settingsFile()));
-    return d1l::autoReportsEnabled(knobs, narrow(d1lw::envVar(L"D1_LAUNCHER_AUTO_REPORTS")));
+    return d1l::autoReportsAllowed(d1l_wizard::testerMode(), app.termsAccepted, knobs, narrow(d1lw::envVar(L"D1_LAUNCHER_AUTO_REPORTS")));
 }
 
 void maybeAutoReport(const char* kind, const char* reason, bool blocking = false) {
@@ -659,7 +720,7 @@ std::wstring dryRunChecks(d1l::Session s, std::wstring root, std::wstring pwsh) 
     // The session's own dry run lists every input it needs and says MISSING or NOT READY for the ones it lacks.
     logEvent(L"dry run started");
     const d1l::Command dry = d1l::sessionCommand(s, narrow(pwsh), narrow(root + kScriptRel), nowName(),
-                                                 exists(settingsFile()) ? narrow(settingsFile()) : std::string(), true, app.activity);
+                                                 exists(settingsFile()) ? narrow(settingsFile()) : std::string(), true, app.activity, termsInForce());
     // On the hosted servers the script's own dry run is given the address too (its environment alone), as the real start is.
     std::wstring hostedEnv = app.hosted ? d1_hosted::childEnvironment(app.relayUrl, app.account.name) : std::wstring();
     const bool dryFinished = d1lw::runCapture(widen(dry.line()), root, 240000, out, code, nullptr, app.hosted ? &hostedEnv : nullptr);
@@ -898,6 +959,11 @@ void beginChecks(d1l::Session s);
 
 void start(d1l::Session s, int activity = 0) {
     if (app.phase != Phase::Choose || app.checking.load()) return;
+    if (termsLocked()) {  // the tester terms are not accepted (also for a --orbit / --mission1 / --tower start): nothing starts, nothing is sent
+        logEvent(L"Play pressed: not started, the tester terms are not accepted");
+        invalidate();
+        return;
+    }
     if (d1_hosted::underWine() && d1l_wizard::testerMode() && d1_hosted::servers(true) == d1l::Servers::Local) {
         logEvent(L"Play pressed: not started, This PC servers need Windows (Wine)");  // the saved choice cannot run here: say so instead of starting
         d1ui::modalShow("This PC needs Windows", d1l::kThisPcNeedsWindows, {{"OK", 1, true}});
@@ -1677,7 +1743,7 @@ void loadDiscordState() {
 }
 
 // The first-run flow on the home screen, in order: Setup (the next-step button, drawn by home_ui), then the terms, then the account name, then Play.
-// Terms: a separate change adds a step here. Return d1ui::FirstRun::Terms while the terms are not accepted; home_ui then needs the matching button.
+// Terms: not decided here: renderFrame shows the terms screen, or the locked Home, while termsLocked() (the answer changes at once, this one is read once a second).
 // The name is asked only before the first story, on our servers (where the name exists); it is the existing Create-your-Guardian dialog that Play opens
 // when the servers have no account for the key yet.
 d1ui::FirstRun firstRunStep(bool hosted) {
@@ -1722,7 +1788,9 @@ void renderFrame() {
     bool animating = false;
     const bool blocked = d1ui::modalOpen();  // a message is up: the screen behind it takes no input
     if (blocked) ImGui::BeginDisabled();
-    if (d1_upload::isOpen()) {  // "Send report" is over everything, also over Setup
+    if (app.termsReadOnly) {  // the terms read again from Settings: over everything
+        if (d1ui::drawTerms(app.terms, app.termsView, false, size) == d1ui::TermsAct::Close) app.termsAct = d1ui::TermsAct::Close;
+    } else if (d1_upload::isOpen()) {  // "Send report" is over everything, also over Setup
         animating = d1_upload::draw(size);
     } else if (d1l_wizard::isOpen()) {
         animating = d1l_wizard::draw(size);
@@ -1769,6 +1837,9 @@ void renderFrame() {
         if (act == d1ui::UpdateAct::Retry) app.retryUpdateAsked = true;
         if (act == d1ui::UpdateAct::Close) PostMessageW(app.window, WM_CLOSE, 0, 0);
         animating = st.phase != d1_update::Phase::Failed;
+    } else if (app.phase == Phase::Choose && termsLocked() && !app.termsDeclined) {  // the tester terms come before Play
+        const d1ui::TermsAct termsAct = d1ui::drawTerms(app.terms, app.termsView, true, size);
+        if (termsAct != d1ui::TermsAct::None) app.termsAct = termsAct;
     } else if (app.phase == Phase::Choose && app.pickerOpen) {
         app.pickerPending = d1ui::drawActivityPicker(app.picker, app.activities, size);
     } else if (app.phase == Phase::Choose) {
@@ -1789,6 +1860,7 @@ void renderFrame() {
             model.firstTime = !firstDone;
             model.firstRun = firstRun;
         }
+        if (termsLocked()) model.firstRun = d1ui::FirstRun::Terms;  // after "Don't accept": Play is locked, with a button to read the terms again
         model.releaseLabel = app.releaseLabel;
         model.whatWorks = app.whatWorks;
         model.discordOn = app.discordOn;
@@ -1819,8 +1891,13 @@ void renderFrame() {
             app.startOverChosen = true;  // a first-story session that is running must not write the marker again
             logEvent(L"first story: marker cleared (Start over as a new Guardian)");
         }
+        if (pressed == 3 && app.withdrawAsked) {  // "Withdraw" confirmed: recording and reports stop, Play is locked
+            withdrawTerms();
+            app.termsDeclined = false;  // Home then shows the terms screen again
+        }
         if (pressed == 4 && app.accountRetryOffered) app.retryPlayAsked = true;
         app.accountRetryOffered = false;
+        app.withdrawAsked = false;
         app.startOverAsked = false;
         app.crashOffered = false;
         app.keyDialog = false;
@@ -1852,6 +1929,27 @@ void runPending() {
         invalidate();
     }
     if (app.phase == Phase::Choose && !app.relayUrl.empty()) clearRelay();  // the address is kept only while a Play is under way
+    if (const d1ui::TermsAct termsAct = app.termsAct; termsAct != d1ui::TermsAct::None) {  // the terms screen: Accept, Don't accept, Close
+        app.termsAct = d1ui::TermsAct::None;
+        app.termsView = {};
+        if (termsAct == d1ui::TermsAct::Accept) acceptTerms();
+        if (termsAct == d1ui::TermsAct::Decline) {
+            app.termsDeclined = true;
+            logEvent(L"terms: not accepted, Play stays locked");
+        }
+        if (termsAct == d1ui::TermsAct::Close) app.termsReadOnly = false;
+        invalidate();
+    }
+    if (d1l_settings::takeTermsReadRequest()) {  // Settings > Tester terms > Read
+        app.termsReadOnly = true;
+        app.termsView = {};
+        invalidate();
+    }
+    if (d1l_settings::takeTermsWithdrawRequest()) {  // Settings > Tester terms > Withdraw: asks first, naming the effect
+        app.withdrawAsked = true;
+        d1ui::modalShow("Withdraw from the tester terms?", std::string(d1l::kTermsWithdrawEffect) + ".", {{"Cancel", 1, true}, {"Withdraw", 3, false}});
+        invalidate();
+    }
     if (d1l_settings::takeRenameRequest() && !d1l_account::isOpen()) {  // "Change name..." on Settings' Servers tab
         app.accountForPlay = false;
         d1l_account::open(d1l_account::Mode::Rename, d1l_settings::guardianName());
@@ -1923,6 +2021,10 @@ void runPending() {
     case d1ui::HomeKind::BugReport: d1l_wizard::bugReport(app.window, app.root); break;
     case d1ui::HomeKind::SendReport: d1l_wizard::sendReport(app.window, app.root, "bug"); break;
     case d1ui::HomeKind::OpenSettings: openSettings(); break;
+    case d1ui::HomeKind::ReadTerms:  // the locked Home's "Read the terms": the terms screen again, with Accept
+        app.termsDeclined = false;
+        app.termsView = {};
+        break;
     case d1ui::HomeKind::KnownIssues:  // the project's page, in the default browser (a .md file has no reliable program to open it)
         ShellExecuteW(nullptr, L"open", L"https://github.com/p3n1cillin/d1reimagined-source/blob/main/docs/KNOWN-ISSUES.md", nullptr, nullptr, SW_SHOWNORMAL);
         break;
@@ -2114,6 +2216,16 @@ int dryRun(const std::vector<d1l::Session>& sessions) {
     out += "settings file:     " + narrow(settingsFile()) + (exists(settingsFile()) ? "" : "  (not written yet: the profile's own values)") + "\n";
     out += "start log:         " + narrow(logFile()) + "\n";
     out += "job object:        every process the command starts is put in one job, killed when the game window closes\n";
+    {   // the tester terms: read only (nothing is written)
+        const bool tester = d1l_wizard::testerMode();
+        app.terms = d1l::parseTerms(app.root.empty() ? std::string() : readFile(app.root + kTermsRel));
+        app.termsAccepted = d1l::termsAccepted(readFile(stateFile()), app.terms);
+        out += "tester terms:     ";
+        if (!tester) out += "not a tester release: no gate, no play trace unless a D1_PLAYTRACE setting asks\n";
+        else if (!app.terms.valid()) out += "tools\\launcher\\terms.txt is missing or has no version: Play is locked\n";
+        else if (!app.termsAccepted) out += "version " + app.terms.version + " not accepted: Play is locked, no play trace, no automatic reports\n";
+        else out += "version " + app.terms.version + " accepted: every session gets -PlayTrace (D1_PLAYTRACE=<run folder>\\playtrace.txt), automatic reports (with the trace) are on\n";
+    }
     if (app.root.empty()) {
         emit(out);
         return 1;
@@ -2186,6 +2298,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             if (_wcsicmp(argv[i], L"--report") == 0 && i + 1 < argc) reportFile = argv[i + 1];
             if (_wcsicmp(argv[i], L"--dry-run") == 0) wantDry = true;
             if (_wcsicmp(argv[i], L"--snapshot") == 0 && i + 1 < argc) { wantSnapshot = true; snapshot.outDir = argv[++i]; }
+            if (_wcsicmp(argv[i], L"--terms") == 0 && i + 1 < argc) snapshot.termsFile = argv[++i];
             if (_wcsicmp(argv[i], L"--size") == 0 && i + 1 < argc) badSnapshotArgs |= !d1snap::parseSizes(argv[++i], snapshot.sizes);
             if (_wcsicmp(argv[i], L"--scale") == 0 && i + 1 < argc) {
                 snapshot.scale = static_cast<float>(_wtof(argv[++i]));
@@ -2228,6 +2341,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
             return 1;
         }
         d1l_wizard::setReleaseLabel(releaseLabel());
+        app.terms = d1l::parseTerms(readFile(app.root + kTermsRel));  // the play trace goes in the file only while the terms are accepted
+        d1_report::setIncludePlayTrace(d1l::playTraceOn(d1l_wizard::testerMode(), d1l::termsAccepted(readFile(stateFile()), app.terms)));
         const std::wstring problem = d1l_wizard::bugReportTo(app.root, reportFile);
         emit(problem.empty() ? "report written: " + narrow(reportFile) + "\n" : narrow(problem) + "\n");
         return problem.empty() ? 0 : 1;
@@ -2304,6 +2419,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     if (d1_hosted::underWine()) logEvent(L"Wine detected");
     loadActivities();
     loadWhatWorks();
+    loadTerms();
     selectLastSessionTile();
     loadDiscordState();
     d1l_wizard::reloadServers();  // launcher.env D1_SERVERS and the key file, once
