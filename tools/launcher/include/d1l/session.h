@@ -142,6 +142,10 @@ std::string knobProblem(const std::string& key, const std::string& value);
 // states them all. Keys outside that set (anything else already in the file) are kept by the caller.
 std::map<std::string, std::string> settingsToKnobs(const LauncherSettings& s);
 
+// The Settings the F10 panel's changes become for the next start: width and height (0 = leave) as the render size, fps
+// (-1 = leave; 0 = uncapped) as D1_FPS. The same keys and formats the Settings screen writes.
+void setKnobsFromPanel(std::map<std::string, std::string>& knobs, int width, int height, int fps);
+
 // A sensitivity box: empty, or a number above 0 and up to 100.
 bool validSensitivity(const std::string& v);
 

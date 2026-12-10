@@ -3,6 +3,7 @@
 #include "d1l/file_guard.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -130,6 +131,132 @@ std::string withVideoSize(std::string_view text, int width, int height, bool& ch
     return root.dump() + "\n";
 }
 
+namespace {
+const char* const kExtraKeys[] = {"fov", "look_sensitivity", "ads_sensitivity", "invert_y", "stats"};
+
+bool numberValue(const Json& j, double& out) {
+    if (j.type() != Json::Type::Number) return false;
+    char* end = nullptr;
+    out = std::strtod(j.asString().c_str(), &end);
+    return end != j.asString().c_str() && *end == '\0' && std::isfinite(out);
+}
+
+// The member of D1Video that the reader accepts for `key` (same ranges as the fork's reader), or nullptr.
+bool validExtra(std::string_view key, const Json& v) {
+    double d = 0;
+    if (key == "invert_y") return v.type() == Json::Type::Bool;
+    if (!numberValue(v, d)) return false;
+    if (key == "fov") return d >= 0 && d <= 360;
+    if (key == "stats") return d == 0 || d == 1 || d == 2;
+    return d >= 0.05 && d <= 10;  // look_sensitivity, ads_sensitivity
+}
+
+bool sameValue(const Json& a, const Json& b) {
+    if (a.type() != b.type()) return false;
+    if (a.type() == Json::Type::Bool) return a.asBool() == b.asBool();
+    return a.asString() == b.asString();
+}
+
+bool parseObject(std::string_view text, Json& root, std::string& error) {
+    if (text.size() >= 3 && text.substr(0, 3) == "\xEF\xBB\xBF") text.remove_prefix(3);
+    if (!Json::parse(text, root, error)) return false;
+    if (!root.isObject()) {
+        error = "config.json is not a JSON object";
+        return false;
+    }
+    return true;
+}
+
+bool validSize(long long w, long long h) {
+    return (w == 1920 && h == 1080) || (w == 2560 && h == 1440) || (w == 3840 && h == 2160);
+}
+}  // namespace
+
+bool panelKept(std::string_view live, std::string_view atStart, PanelKept& out, std::string& error) {
+    out = PanelKept{};
+    error.clear();
+    Json now, was;
+    if (!parseObject(live, now, error)) return false;
+    if (atStart.empty()) was = Json::object();
+    else if (!parseObject(atStart, was, error)) return false;
+    const Json* nv = now.find("D1Video");
+    if (!nv || !nv->isObject()) return true;
+    const Json* wv = was.find("D1Video");
+    const auto member = [&](const Json* obj, const char* k) { return obj && obj->isObject() ? obj->find(k) : nullptr; };
+    std::string summary;
+    const auto add = [&](const std::string& s) { summary += (summary.empty() ? "" : ", ") + s; };
+
+    const Json* nw = member(nv, "width");
+    const Json* nh = member(nv, "height");
+    if (nw && nh && nw->type() == Json::Type::Number && nh->type() == Json::Type::Number) {
+        const Json* ww = member(wv, "width");
+        const Json* wh = member(wv, "height");
+        const long long w = nw->asInt(0), h = nh->asInt(0);
+        const long long w0 = ww ? ww->asInt(1920) : 1920, h0 = wh ? wh->asInt(1080) : 1080;
+        if ((w != w0 || h != h0) && validSize(w, h)) {
+            out.width = static_cast<int>(w);
+            out.height = static_cast<int>(h);
+            add("size " + std::to_string(w) + "x" + std::to_string(h));
+        }
+    }
+    if (const Json* nf = member(nv, "fps"); nf && nf->type() == Json::Type::Number) {
+        const Json* wf = member(wv, "fps");
+        const long long f = nf->asInt(-1);
+        if ((!wf || wf->asInt(-1) != f) && (f == 0 || (f >= 10 && f <= 1000))) {
+            out.fps = static_cast<int>(f);
+            add(f == 0 ? std::string("fps uncapped") : "fps " + std::to_string(f));
+        }
+    }
+    Json extras = Json::object();
+    bool differs = false;
+    for (const char* k : kExtraKeys) {
+        const Json* n = member(nv, k);
+        if (!n || !validExtra(k, *n)) continue;
+        extras[k] = *n;
+        const Json* w0 = member(wv, k);
+        if (!w0 || !sameValue(*w0, *n)) {
+            differs = true;
+            add(std::string(k) + " " + (n->type() == Json::Type::Bool ? (n->asBool() ? "on" : "off") : n->asString()));
+        }
+    }
+    if (differs) out.extras = extras.dump(0);
+    if (out.any()) out.summary = summary;
+    return true;
+}
+
+std::string withoutMouseKeys(std::string_view extras, bool look, bool ads, bool invertY) {
+    Json in;
+    std::string error;
+    if (!Json::parse(extras, in, error) || !in.isObject()) return std::string(extras);
+    Json out = Json::object();
+    for (const auto& [k, v] : in.members()) {
+        if ((look && k == "look_sensitivity") || (ads && k == "ads_sensitivity") || (invertY && k == "invert_y")) continue;
+        out[k] = v;
+    }
+    return out.dump(0) + "\n";
+}
+
+std::string withPanelSettings(std::string_view text, std::string_view extras, bool& changed, std::string& error) {
+    changed = false;
+    error.clear();
+    Json root;
+    if (!parseObject(text, root, error)) return {};
+    Json add;
+    std::string ignored;
+    if (extras.empty() || !Json::parse(extras, add, ignored) || !add.isObject()) return std::string(text);
+    for (const char* k : kExtraKeys) {
+        const Json* v = add.find(k);
+        if (!v || !validExtra(k, *v)) continue;
+        const Json* d = root.find("D1Video");
+        const Json* have = d && d->isObject() ? d->find(k) : nullptr;
+        if (have && sameValue(*have, *v)) continue;
+        root["D1Video"][k] = *v;
+        changed = true;
+    }
+    if (!changed) return std::string(text);
+    return root.dump() + "\n";
+}
+
 FileGuard::FileGuard(std::filesystem::path file) : file_(std::move(file)) {}
 
 std::filesystem::path FileGuard::backupPath() const { return sidecar(file_, ".d1launcher-backup"); }
@@ -207,7 +334,9 @@ bool FileGuard::apply(std::string_view newBytes, std::string& error) {
     return true;
 }
 
-bool FileGuard::applyVideoSize(int width, int height, std::string& error) {
+bool FileGuard::applyVideoSize(int width, int height, std::string& error) { return applyVideo(width, height, {}, error); }
+
+bool FileGuard::applyVideo(int width, int height, std::string_view extras, std::string& error) {
     error.clear();
     std::string current;
     std::error_code ec;
@@ -219,8 +348,14 @@ bool FileGuard::applyVideoSize(int width, int height, std::string& error) {
         return false;
     }
     bool changed = false;
-    const std::string edited = withVideoSize(current, width, height, changed, error);
-    if (!error.empty() || !changed) return false;
+    std::string edited = withVideoSize(current, width, height, changed, error);
+    if (!error.empty()) return false;
+    bool merged = false;
+    if (!extras.empty()) {
+        edited = withPanelSettings(edited, extras, merged, error);
+        if (!error.empty()) return false;
+    }
+    if (!changed && !merged) return false;
     return apply(edited, error);
 }
 
