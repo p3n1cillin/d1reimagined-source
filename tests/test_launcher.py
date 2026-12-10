@@ -214,6 +214,14 @@ class SessionScript(unittest.TestCase):
                 self.assertGreaterEqual(text.count(str(status)), 2, session)
 
     @unittest.skipUnless(os.name == "nt", "the lab scripts' dry runs are Windows paths")
+    def test_the_default_discord_status_file_is_an_output_the_readiness_check_does_not_demand(self):
+        # An absolute default in a per-play staging folder (not made yet) made the check say
+        # "MISSING D1_DISCORD_STATUS_FILE ... NOT READY" and refuse every orbit start on This PC.
+        for session in ("orbit", "tower", "mission1"):
+            text = self._dry(session, "")
+            self.assertNotRegex(text, r"(?i)missing\s+D1_DISCORD_STATUS_FILE", session)
+
+    @unittest.skipUnless(os.name == "nt", "the lab scripts' dry runs are Windows paths")
     def test_tower_dry_run_is_the_start_phase_route(self):
         text = self._dry("tower", "D1_FPS=120\nD1_LAUNCHER_WIDTH=2560\n")
         for expected in ("d1-full-game.ps1", "D1_AH_SCRIPTS_START_PHASE=164:6", "activities-start-phase-6.txt", "regions=5:104,6:105",
