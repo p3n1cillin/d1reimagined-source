@@ -75,6 +75,14 @@ cargo run --manifest-path ps4/d1-server/Cargo.toml --bin d1-responder -- --knobs
 | `D1_CHARACTER_FILE` | `<unset>` | oracle-encoded character object |
 | `D1_ACCOUNT_RSAT` | `<unset>` | account payload override - profile NOT sent |
 | `D1_ACCOUNT_FILE` | `<unset>` | oracle-encoded account object, served with D1_PROFILE_FILE (e.g. currencies in field [6]) |
+| `D1_PUSH_ON_IDLE` | `1` | Deliver profile/account/loadout pushes as soon as the connection is idle (0 = wait for the 5 s echo) |
+| `D1_ITEM_LOCK` | `1` | Keep an item lock (406) in the store; 0 = accept it without keeping it (the lock is lost) |
+| `D1_ORACLE_SERVE` | `1` | Run one d1-oracle process for every codec call instead of one per call (0 = one per call) |
+| `D1_ORACLE_WORKDIR` | `<unset>` | Working folder for the d1-oracle calls a live equip makes (art arrangement, default dyes, weapon stats) |
+| `D1_TALENT_NODE_TOOL` | `<unset>` | tools/item_manager/talent_node.py: a talent node chosen in game (802) is applied and pushed; unset = logged only |
+| `D1_PYTHON` | `python` | The Python that runs D1_TALENT_NODE_TOOL |
+| `D1_VEHICLE_OBJECT` | `<unset>` | Object record for an equipped sparrow whose definition names none (equipment entry 10) |
+| `D1_WEAPON_OBJECT_OVERRIDES` | `<unset>` | content=object,...: weapon object records used instead of the art table's on a live equip |
 | `D1_DISCORD_STATUS_FILE` | `<unset>` | Path of the Discord presence status file (JSON: details, state, image keys, start, updated). The responder writes it at sign-on (orbit); the activity host writes the activity it serves. Unset = off |
 | `D1_ACCOUNT_USER_DATA` | `<unset>` | 1 = keep the account user data the client saves with investment 701 (the Settings choices; player store, else session memory per account) and serve it back in the account's field [5] at sign-in and on account pushes. Needs D1_EBOOT. Unset/0 = off, as before |
 | `D1_ORBIT_DESTINATION` | `2468353467` | last_orbited_destination; 0 = unset |

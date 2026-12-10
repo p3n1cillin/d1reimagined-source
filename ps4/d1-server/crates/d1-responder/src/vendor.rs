@@ -222,7 +222,7 @@ pub(crate) fn decode_object(oracle: &str, tag: &str, payload: &[u8], name: &str)
     let obj = dir.join(format!("{name}.obj"));
     std::fs::write(&src, payload)?;
     let _ = std::fs::remove_file(&obj);
-    std::process::Command::new(oracle).args(["object", "--tag", tag, "--decode-file"]).arg(&src)
+    crate::oracle_proc::Command::new(oracle).args(["object", "--tag", tag, "--decode-file"]).arg(&src)
         .arg("--out-obj").arg(&obj).output()?;
     let o = std::fs::read(&obj).map_err(|e| anyhow::anyhow!("{tag}: the client's codec wrote no object: {e}"));
     let _ = std::fs::remove_file(&src);
@@ -246,7 +246,7 @@ pub(crate) fn encode(oracle: &str, tag: &str, obj: &[u8], name: &str) -> anyhow:
     let out = dir.join(format!("{name}.bin"));
     std::fs::write(&src, obj)?;
     let _ = std::fs::remove_file(&out);
-    let o = std::process::Command::new(oracle)
+    let o = crate::oracle_proc::Command::new(oracle)
         .args(["object", "--tag", tag, "--obj-file"]).arg(&src).arg("--out").arg(&out).output()?;
     let text = String::from_utf8_lossy(&o.stdout);
     if !text.contains("IDENTICAL") {
@@ -260,7 +260,7 @@ pub(crate) fn encode(oracle: &str, tag: &str, obj: &[u8], name: &str) -> anyhow:
 /// Decode the 901 request with the client's codec: (vendor, sale, the client's time stamp at +8).
 fn decode_request(oracle: &str, req: &[u8]) -> anyhow::Result<(u8, u16, u64)> {
     let hex: String = req.iter().map(|b| format!("{b:02x}")).collect();
-    let o = std::process::Command::new(oracle).args(["object", "--tag", "0x80801777", "--decode", &hex]).output()?;
+    let o = crate::oracle_proc::Command::new(oracle).args(["object", "--tag", "0x80801777", "--decode", &hex]).output()?;
     let text = String::from_utf8_lossy(&o.stdout);
     let w0 = text.lines().find_map(|l| {
         let l = l.trim();
@@ -317,7 +317,7 @@ pub fn on_sell(req: Vec<u8>) {
             let obj = dir.join("sell-request.obj");
             std::fs::write(&src, &req)?;
             let _ = std::fs::remove_file(&obj);
-            std::process::Command::new(&oracle)
+            crate::oracle_proc::Command::new(&oracle)
                 .args(["object", "--tag", "0x80801734", "--decode-file"]).arg(&src)
                 .arg("--out-obj").arg(&obj).output()?;
             sell_request(&std::fs::read(&obj)?).ok_or_else(|| anyhow::anyhow!("short object"))
@@ -465,9 +465,9 @@ fn apply(st: &mut State, vendor: u8, sale_index: u16) -> anyhow::Result<(String,
 /// last publish), so an op never publishes a profile that lacks them, and an instance SOID the
 /// rewards minted is never minted again. The store's profile object is used when it is decoded.
 fn sync_from_store(st: &mut State) -> anyhow::Result<()> {
-    let Some((object, slots, instances, next, refunds)) = crate::player_store::view(|s| {
+    let Some((object, payload, slots, instances, next, refunds)) = crate::player_store::view(|s| {
         let a = &s.record.account;
-        (s.chr().profile_object.clone(), a.slots.clone(), a.slot_instances.clone(), a.next_item_soid, a.refunds.clone())
+        (s.chr().profile_object.clone(), s.chr().profile.clone(), a.slots.clone(), a.slot_instances.clone(), a.next_item_soid, a.refunds.clone())
     }) else {
         anyhow::ensure!(
             !crate::players::current_is_other(),
@@ -484,6 +484,12 @@ fn sync_from_store(st: &mut State) -> anyhow::Result<()> {
                 .and_then(|v| v.profile)
                 .ok_or_else(|| anyhow::anyhow!("this player's profile is not decoded yet"))?,
         ),
+        // A profile just delivered (a grant) is decoded in the background; an op now must not
+        // start from the state's older profile, so decode the store's current one here.
+        None => match payload {
+            Some(p) => Some(decode_object(&st.oracle, "0x80801743", &p, "sync-profile")?),
+            None => None,
+        },
         o => o,
     };
     if let Some(o) = object.filter(|o| o.len() == st.profile.len()) {
@@ -513,7 +519,14 @@ fn publish(st: &State, sidecar: Option<(u64, Vec<u8>)>, what: &str, removed: Opt
     let (profile, _) = encode(&st.oracle, "0x80801743", &st.profile, "profile")?;
     // Stream O3: the player's own push files (player_store::player_file).
     if let Some(p) = crate::player_store::account_push_file() {
-        std::fs::write(&p, &account)?;
+        // An equip changes no account field: an account equal to the last one pushed is not sent
+        // again (it cost a codec run and a push per swap).
+        static LAST: Mutex<Option<Vec<u8>>> = Mutex::new(None);
+        let mut last = LAST.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
+        if last.as_deref() != Some(account.as_slice()) {
+            crate::player_store::write_push_file(&p, &account)?;
+            *last = Some(account.clone());
+        }
     }
     if let Some(p) = crate::player_store::profile_push_file() {
         // One profile push at a time: a store push not yet delivered is not overwritten
@@ -523,7 +536,7 @@ fn publish(st: &State, sidecar: Option<(u64, Vec<u8>)>, what: &str, removed: Opt
             std::fs::write(p.with_extension("item"), element)?;
             std::fs::write(p.with_extension("soid"), format!("{soid:#x}"))?;
         }
-        std::fs::write(&p, &profile)?;
+        crate::player_store::write_push_file(&p, &profile)?;
     }
     crate::player_store::note_vendor(crate::player_store::VendorCommit {
         profile_payload: profile,
@@ -566,6 +579,20 @@ pub(crate) fn account_inventory(slots: &BTreeMap<u16, (u16, u32)>, instances: &B
 /// [`publish`] and the player store's own account push (`player_store::push_account`, stream O2:
 /// the store on, the vendor state off) both build it here.
 pub(crate) fn account_payload(oracle: &str, slots: &BTreeMap<u16, (u16, u32)>, instances: &BTreeMap<u16, u64>, refunds: &[RefundRecord]) -> anyhow::Result<Vec<u8>> {
+    // The same wallet encodes to the same payload: keep the last one (a codec run is seconds).
+    static LAST: Mutex<Option<(String, Vec<u8>)>> = Mutex::new(None);
+    let key = format!("{slots:?}|{instances:?}|{refunds:?}");
+    if let Some((k, payload)) = LAST.lock().map_err(|_| anyhow::anyhow!("poisoned"))?.as_ref() {
+        if *k == key {
+            return Ok(payload.clone());
+        }
+    }
+    let payload = account_payload_uncached(oracle, slots, instances, refunds)?;
+    *LAST.lock().map_err(|_| anyhow::anyhow!("poisoned"))? = Some((key, payload.clone()));
+    Ok(payload)
+}
+
+fn account_payload_uncached(oracle: &str, slots: &BTreeMap<u16, (u16, u32)>, instances: &BTreeMap<u16, u64>, refunds: &[RefundRecord]) -> anyhow::Result<Vec<u8>> {
     let (bits, n) = encode(oracle, "0x80800fe6", &account_inventory(slots, instances), &unique_name("account-inventory"))?;
     let acct = crate::env_soid("D1_ACCOUNT_SOID", 0xD100_0000_0000_0001);
     let chr = crate::env_soid("D1_CHARACTER_SOID", 0xD100_0000_0000_0101);
@@ -782,7 +809,15 @@ pub(crate) fn equipped_index(ordinal: u8) -> Option<usize> {
         0x02..=0x04 => 6 + (ordinal - 0x02) as usize,
         0x0D => 10,
         0x0E => 11,
+        // The items' own definitions name these (the `equip_slot` column of `d1-oracle
+        // art-arrangement write`, which is also the peer card's equipment entry): every ship
+        // tested reads 9, emblem 12, shader 13, emote 14, horn 15, artifact 16 (13 Nov, 56578).
+        0x0C => 9,
         0x19 => 12,
+        0x1B => 13,
+        0x1C => 14,
+        0x1E => 15,
+        0x24 => 16,
         _ => return None,
     })
 }
@@ -805,11 +840,41 @@ fn apply_equip(profile: &mut [u8], instance: u64) -> anyhow::Result<String> {
 /// Decode a 403 request (`0x80801942`, one u64) with the client's codec.
 fn decode_instance(oracle: &str, req: &[u8]) -> anyhow::Result<u64> {
     let hex: String = req.iter().map(|b| format!("{b:02x}")).collect();
-    let o = std::process::Command::new(oracle).args(["object", "--tag", "0x80801942", "--decode", &hex]).output()?;
+    let o = crate::oracle_proc::Command::new(oracle).args(["object", "--tag", "0x80801942", "--decode", &hex]).output()?;
     let text = String::from_utf8_lossy(&o.stdout);
     text.lines().find_map(|l| l.trim().strip_prefix("+0x0000").map(|v| u64::from_str_radix(v.trim().trim_start_matches("0x"), 16)))
         .ok_or_else(|| anyhow::anyhow!("no +0x0000 in the decoded 403 request"))?
         .map_err(Into::into)
+}
+
+/// A 403 body read without the codec: the requests seen carry the instance as the first 8 bytes,
+/// big-endian, then one zero byte (`d10000000001000a00` = `0xd10000000001000a`). Taken only when
+/// that instance is in one of `profile`'s slots, so a body of another shape falls back to the codec.
+fn quick_instance(req: &[u8], profile: &[u8]) -> Option<u64> {
+    if req.len() != 9 || req[8] != 0 {
+        return None;
+    }
+    let instance = u64::from_be_bytes(req[..8].try_into().ok()?);
+    (instance != 0 && (0..340u16).any(|s| {
+        let e = PROFILE_SLOTS + 32 * s as usize;
+        profile.get(e + 8..e + 16).is_some_and(|b| u64::from_le_bytes(b.try_into().unwrap()) == instance)
+    }))
+    .then_some(instance)
+}
+
+/// The newest 403 taken: an equip that a newer one overtook while it waited is applied to the
+/// profile but not pushed, so rapid swaps push once (the newest), not each in turn.
+static LATEST_EQUIP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+/// The newest 403 already applied: an older one that reaches the state after it is dropped, so a
+/// late equip never puts back the weapon the player swapped away from.
+static DONE_EQUIP: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Marks an equip applied however its handler ends.
+struct DoneOnDrop(u64);
+impl Drop for DoneOnDrop {
+    fn drop(&mut self) {
+        DONE_EQUIP.fetch_max(self.0, std::sync::atomic::Ordering::SeqCst);
+    }
 }
 
 /// Handle a 403 request body: equip the item in the purchase state's profile and push it.
@@ -817,32 +882,78 @@ pub fn on_equip(req: Vec<u8>) {
     if state().lock().map(|s| s.is_none()).unwrap_or(true) {
         return;
     }
+    let ticket = LATEST_EQUIP.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
     spawn_as_player(move || {
+        // A profile push already waiting for the client (e.g. the item manager's grant) goes first:
+        // reading the store before it lands would push a profile without it after it (a grant that
+        // appeared and then vanished, 13 November).
+        crate::player_store::wait_for_push_taken();
         let Ok(mut guard) = state().lock() else { return };
         let Some(st) = guard.as_mut() else { return };
         if let Err(e) = sync_from_store(st) {
             tracing::warn!("      ⛔ vendor op NOT applied: {e:#}");
             return;
         }
-        let result = (|| -> anyhow::Result<String> {
-            let instance = decode_instance(&st.oracle, &req)?;
+        let superseded = || LATEST_EQUIP.load(std::sync::atomic::Ordering::SeqCst) != ticket;
+        if DONE_EQUIP.load(std::sync::atomic::Ordering::SeqCst) > ticket {
+            tracing::warn!("      equip #{ticket} dropped: a newer equip was applied first");
+            return;
+        }
+        let _done = DoneOnDrop(ticket);
+        let result = (|| -> anyhow::Result<(String, u64)> {
+            let instance = match quick_instance(&req, &st.profile) {
+                Some(i) => i,
+                None => decode_instance(&st.oracle, &req)?,
+            };
+            if superseded() && !crate::social_hooks::enabled() {
+                let mut profile = st.profile.clone();
+                let what = apply_equip(&mut profile, instance)?;
+                st.profile = profile;
+                anyhow::bail!("{what}: overtaken by a newer equip, which pushes the profile");
+            }
             // ⭐ Stream I (D1_SOCIAL=1): the game's equip rules (one exotic, class gear).
             if crate::social_hooks::enabled() {
                 let what = with_wire_store(st, |w, _| { let chr = w.character.id; crate::inventory_ops::equip(w, crate::tables::tables(), chr, instance).map_err(|e| e.to_string()) })?;
                 publish(st, None, &format!("equip: {what}"), None)?;
-                return Ok(what);
+                return Ok((what, instance));
             }
             let mut profile = st.profile.clone();
             let what = apply_equip(&mut profile, instance)?;
             st.profile = profile;
             publish(st, None, &format!("equip: {what}"), None)?;
-            Ok(what)
+            Ok((what, instance))
         })();
         match result {
-            Ok(what) => tracing::warn!("      ⭐⭐ EQUIP APPLIED: {what}; profile push written"),
+            Ok((what, instance)) => {
+                tracing::warn!("      ⭐⭐ EQUIP APPLIED: {what}; profile push written");
+                // The Guardian in the world follows the peer card and character object, not the
+                // profile: with the store on, they follow the equip too (pushed on the next echo).
+                if crate::player_store::enabled() && !superseded() {
+                    if let Some((content, index)) = equipped_entry(&st.profile, instance) {
+                        spawn_as_player(move || match crate::player_store::follow_equip(instance, content, index) {
+                            Ok(w) => tracing::warn!("      ⭐⭐ EQUIP LOADOUT: {w}"),
+                            Err(e) => tracing::warn!("      ⛔ equip: the in-world loadout did not follow ({e:#}); it follows at the next sign-on"),
+                        });
+                    }
+                }
+            }
             Err(e) => tracing::warn!("      ⛔ equip NOT applied: {e}"),
         }
     });
+}
+
+/// The content index and equipped-array entry of `instance` in a decoded profile, when it sits in a
+/// character bucket with a known entry.
+fn equipped_entry(profile: &[u8], instance: u64) -> Option<(u16, usize)> {
+    if instance == 0 {
+        return None;
+    }
+    let slot = (0..340u16).find(|s| {
+        let e = PROFILE_SLOTS + 32 * *s as usize;
+        profile.get(e + 8..e + 16).is_some_and(|b| u64::from_le_bytes(b.try_into().unwrap()) == instance)
+    })?;
+    let ordinal = BUCKETS.iter().find(|b| b.3 == 0 && b.1 <= slot && slot < b.1 + b.2).map(|b| b.0)?;
+    Some((profile_entry(profile, slot).0, equipped_index(ordinal)?))
 }
 
 /// Decode a 402 `inventory_perform_item_action` request (`0x80801767`: {bool, u64 instance, i16
@@ -851,7 +962,7 @@ pub fn on_equip(req: Vec<u8>) {
 /// `e880000000000185c7074000000000` = {1, 0xd10000000000030b, 3598} + 0.
 fn decode_item_action(oracle: &str, req: &[u8]) -> anyhow::Result<(bool, u64, u16, u32)> {
     let hex: String = req.iter().map(|b| format!("{b:02x}")).collect();
-    let o = std::process::Command::new(oracle).args(["object", "--tag", "0x80801767", "--decode", &hex]).output()?;
+    let o = crate::oracle_proc::Command::new(oracle).args(["object", "--tag", "0x80801767", "--decode", &hex]).output()?;
     let text = String::from_utf8_lossy(&o.stdout);
     let field = |at: &str| text.lines().find_map(|l| l.trim().strip_prefix(at).map(|v| u64::from_str_radix(v.trim().trim_start_matches("0x"), 16)));
     let first = field("+0x0000").ok_or_else(|| anyhow::anyhow!("no +0x0000 in the decoded 402 request"))??;
@@ -1136,6 +1247,21 @@ pub(crate) fn on_social(id: u16, req: Vec<u8>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_equip_request_is_read_without_the_codec_only_when_it_names_a_carried_item() {
+        // The 403 of the Khvostov swap (the responder log of 12 November): `d10000000001000a00`.
+        let req = [0xD1, 0, 0, 0, 0, 0x01, 0, 0x0A, 0];
+        let mut profile = vec![0u8; PROFILE_SLOTS + 32 * 340];
+        let e = PROFILE_SLOTS + 32 * 94;
+        profile[e + 8..e + 16].copy_from_slice(&0xD100_0000_0001_000Au64.to_le_bytes());
+        assert_eq!(quick_instance(&req, &profile), Some(0xD100_0000_0001_000A));
+        assert_eq!(quick_instance(&req, &vec![0u8; PROFILE_SLOTS + 32 * 340]), None, "not carried: the codec decides");
+        assert_eq!(quick_instance(&req[..8], &profile), None, "another shape: the codec decides");
+        let mut odd = req;
+        odd[8] = 1;
+        assert_eq!(quick_instance(&odd, &profile), None);
+    }
 
     const TSV: &str = "# x\n# y\n# z\nvendor\tsale\tvendor_hash\tcontent_index\tbucket\tinstanced\tcosts\n\
                        6\t23\t0x080760b4\t840\t0x19\t1\t869:570:0x1f\n";

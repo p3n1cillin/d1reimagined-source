@@ -604,6 +604,59 @@ pub fn seed(src: &Sources, account: u64, character: u64, profile_soid: u64) -> R
     }
 }
 
+// ── a created Guardian ──────────────────────────────────────────────────────────────────────
+
+const CARD_TAG: &str = "0x80801954";
+const PEER_TAG: &str = "0x808017FD";
+
+/// Decoded objects by (tag, payload): a codec run takes about two seconds, and the objects a create
+/// edits are the same fixtures every time, so they are decoded once, ahead of the 501.
+fn decoded_cache() -> &'static Mutex<std::collections::HashMap<(String, u64), Vec<u8>>> {
+    static CACHE: OnceLock<Mutex<std::collections::HashMap<(String, u64), Vec<u8>>>> = OnceLock::new();
+    CACHE.get_or_init(Default::default)
+}
+
+fn decoded(oracle: &str, tag: &str, payload: &[u8]) -> anyhow::Result<Vec<u8>> {
+    use std::hash::{Hash, Hasher};
+    let cache = decoded_cache();
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    payload.hash(&mut h);
+    let key = (tag.to_string(), h.finish());
+    if let Some(o) = cache.lock().map_err(|_| anyhow::anyhow!("poisoned"))?.get(&key) {
+        return Ok(o.clone());
+    }
+    let object = crate::vendor::decode_object(oracle, tag, payload, "created")?;
+    cache.lock().map_err(|_| anyhow::anyhow!("poisoned"))?.insert(key, object.clone());
+    Ok(object)
+}
+
+
+/// Live swaps (equips are applied with the vendor state on, `D1_VENDOR_SALES`): look up the carried
+/// items' art and decode the peer card and character object at start, in the background, so the
+/// first swap waits for neither.
+pub fn warm_loadout_cache() {
+    if std::env::var_os("D1_VENDOR_SALES").is_none() {
+        return;
+    }
+    let Some(m) = global() else { return };
+    let objects: Vec<(&'static str, Vec<u8>)> = match m.lock() {
+        Ok(s) => {
+            let c = s.chr();
+            let mut v: Vec<(&'static str, Vec<u8>)> = c.character.clone().map(|p| (CARD_TAG, p)).into_iter().collect();
+            v.extend(c.roster.iter().filter(|r| r.name.starts_with("f0t1-")).map(|r| (PEER_TAG, r.payload.clone())));
+            v
+        }
+        Err(_) => return,
+    };
+    std::thread::spawn(move || {
+        let oracle = crate::vendor::oracle_path();
+        for (tag, payload) in objects {
+            let _ = decoded(&oracle, tag, &payload);
+        }
+    });
+    warm_art_cache();
+}
+
 // ── the store ───────────────────────────────────────────────────────────────────────────────
 
 pub struct Store {
@@ -1934,6 +1987,547 @@ pub fn push_profile(what: &str) -> anyhow::Result<()> {
     write_push(&encoded)
 }
 
+/// Equipment entries (20 x 64 B: SOID, content index, pattern, art, dyes) in the peer view and in
+/// the character object.
+const CHARACTER_EQUIPMENT_AT: usize = 0x250;
+const EQUIPMENT_BYTES: usize = 20 * 64;
+
+/// A pickup's equipment change on this character's own objects: the equipment list of `grant_peer`
+/// (a peer view, e.g. the `D1_LOOT_GRANT_ROSTER` card with the rifle in the primary slot) written
+/// into the stored peer view and the stored character object, which keep everything else (the
+/// created Guardian's face among it). Returns (peer view, character), both stored.
+///
+/// The character's own list is what re-equips the live player: with only the peer cards pushed the
+/// rifle reached the HUD and stayed out of hand until the Ghost was summoned and put away.
+pub fn grant_equipment(grant_peer: &[u8]) -> anyhow::Result<(Vec<u8>, Vec<u8>)> {
+    let m = global().ok_or_else(|| anyhow::anyhow!("the store is off (D1_STORE)"))?;
+    let oracle = crate::vendor::oracle_path();
+    let source = decoded(&oracle, PEER_TAG, grant_peer)?;
+    let list = source
+        .get(PEER_EQUIPMENT_AT..PEER_EQUIPMENT_AT + EQUIPMENT_BYTES)
+        .ok_or_else(|| anyhow::anyhow!("the grant's peer view is short"))?
+        .to_vec();
+    let mut s = m.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
+    let peer_at = s.chr().roster.iter().position(|c| c.name.starts_with("f0t1-"));
+    let peer = match peer_at {
+        Some(i) => s.chr().roster[i].payload.clone(),
+        None => grant_peer.to_vec(),
+    };
+    let character = s.chr().character.clone().ok_or_else(|| anyhow::anyhow!("no stored character object"))?;
+    let mut peer_obj = decoded(&oracle, PEER_TAG, &peer)?;
+    peer_obj[PEER_EQUIPMENT_AT..PEER_EQUIPMENT_AT + EQUIPMENT_BYTES].copy_from_slice(&list);
+    let mut char_obj = decoded(&oracle, CARD_TAG, &character)?;
+    char_obj
+        .get_mut(CHARACTER_EQUIPMENT_AT..CHARACTER_EQUIPMENT_AT + EQUIPMENT_BYTES)
+        .ok_or_else(|| anyhow::anyhow!("the character object is short"))?
+        .copy_from_slice(&list);
+    let (peer, character) = std::thread::scope(|t| {
+        let p = t.spawn(|| crate::vendor::encode(&oracle, PEER_TAG, &peer_obj, &crate::vendor::unique_name("grant")));
+        let c = t.spawn(|| crate::vendor::encode(&oracle, CARD_TAG, &char_obj, &crate::vendor::unique_name("grant")));
+        (p.join(), c.join())
+    });
+    let peer = peer.map_err(|_| anyhow::anyhow!("peer encode panicked"))??.0;
+    let character = character.map_err(|_| anyhow::anyhow!("character encode panicked"))??.0;
+    if let Some(i) = peer_at {
+        s.chr_mut().roster[i].payload = peer.clone();
+    }
+    s.chr_mut().character = Some(character.clone());
+    s.save("a pickup's equipment")?;
+    Ok((peer, character))
+}
+
+/// The equipment entry the in-world loadout reads for one item: `+0x00` instance, `+0x08` content
+/// index, `+0x0A` weapon object (0 = none), `+0x0C` art arrangement (`0xFFFF` = none). The rest of
+/// the entry is kept as it was.
+pub fn write_equipment_entry(entry: &mut [u8], soid: u64, content: u16, weapon_object: u16, arrangement: u16) {
+    entry[0..8].copy_from_slice(&soid.to_le_bytes());
+    entry[8..10].copy_from_slice(&content.to_le_bytes());
+    entry[10..12].copy_from_slice(&(if weapon_object == 0xFFFF { 0 } else { weapon_object }).to_le_bytes());
+    entry[12..14].copy_from_slice(&arrangement.to_le_bytes());
+}
+
+/// `(arrangement, weapon object)` of `content` for `class`, from the game's own definitions
+/// (`d1-oracle art-arrangement write` over the item's element, as the dress step and the Khvostov
+/// grant's art row were made). Needs `D1_PKGDIR` (the packages) and `D1_ORACLE_WORKDIR` (a folder at
+/// or below the one holding `capture-rig/builds/later-56578/item-content-index.tsv`).
+fn art_numbers(oracle: &str, element: &[u8], content: u16, class: u8) -> anyhow::Result<(u16, u16)> {
+    let found = match art_cache().lock().ok().and_then(|c| c.get(&(content, class)).copied()) {
+        Some(a) => a,
+        None => art_lookup(oracle, &[element.to_vec()], class)?
+            .get(&content)
+            .copied()
+            .ok_or_else(|| anyhow::anyhow!("no art row for content {content}, class {class}"))?,
+    };
+    let overrides = std::env::var("D1_WEAPON_OBJECT_OVERRIDES").unwrap_or_default();
+    Ok(match weapon_object_override(&overrides, content) {
+        Some(object) => (found.0, object),
+        None => found,
+    })
+}
+
+/// A local experiment knob: `D1_WEAPON_OBJECT_OVERRIDES="content=object,..."` replaces the weapon
+/// object the definitions give for those items (to test whether a different object record fixes an
+/// item's in-hand behaviour). Unset, the definitions' value is used.
+fn weapon_object_override(spec: &str, content: u16) -> Option<u16> {
+    spec.split(',').find_map(|pair| {
+        let (c, o) = pair.trim().split_once('=')?;
+        (c.trim().parse::<u16>().ok()? == content).then(|| o.trim().parse::<u16>().ok()).flatten()
+    })
+}
+
+/// Art numbers already looked up: (content, class) -> (arrangement, weapon object). A lookup starts
+/// the codec and reads the packages (seconds), so an equip should not wait for one.
+fn art_cache() -> &'static Mutex<std::collections::HashMap<(u16, u8), (u16, u16)>> {
+    static C: OnceLock<Mutex<std::collections::HashMap<(u16, u8), (u16, u16)>>> = OnceLock::new();
+    C.get_or_init(Default::default)
+}
+
+/// Look up every element in one codec run; the rows found are cached. Returns content -> numbers.
+fn art_lookup(oracle: &str, elements: &[Vec<u8>], class: u8) -> anyhow::Result<std::collections::HashMap<u16, (u16, u16)>> {
+    let dir = std::env::temp_dir().join(crate::vendor::unique_name("d1-art"));
+    let inv = dir.join("inv");
+    std::fs::create_dir_all(&inv)?;
+    for (n, element) in elements.iter().enumerate() {
+        std::fs::write(inv.join(format!("{n:03}-item.bin")), element)?;
+    }
+    let out = dir.join("art.tsv");
+    let mut cmd = crate::oracle_proc::Command::new(oracle);
+    cmd.args(["art-arrangement", "write", "--inventory"]).arg(&inv).arg("--out").arg(&out);
+    if let Some(w) = std::env::var_os("D1_ORACLE_WORKDIR") {
+        cmd.current_dir(w);
+    }
+    let o = cmd.output()?;
+    let text = std::fs::read_to_string(&out).map_err(|_| {
+        anyhow::anyhow!("art lookup wrote nothing: {}", String::from_utf8_lossy(&o.stderr).lines().last().unwrap_or(""))
+    });
+    let _ = std::fs::remove_dir_all(&dir);
+    let text = text?;
+    let mut found = std::collections::HashMap::new();
+    let mut cache = art_cache().lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
+    for f in text.lines().filter(|l| !l.starts_with('#') && !l.starts_with("content_index")).map(|l| l.split('\t').collect::<Vec<_>>()) {
+        let (Some(content), Some(row_class), Some(arrangement), Some(object)) = (
+            f.first().and_then(|v| v.parse::<u16>().ok()),
+            f.get(3).and_then(|v| v.parse::<u8>().ok()),
+            f.get(4).and_then(|v| v.parse::<u16>().ok()),
+            f.get(8).and_then(|v| v.parse::<u16>().ok()),
+        ) else { continue };
+        cache.insert((content, row_class), (arrangement, object));
+        if let Some(slot) = f.get(5).and_then(|v| v.parse::<u8>().ok()) {
+            if let Ok(mut s) = art_slot_cache().lock() {
+                s.insert(content, slot);
+            }
+        }
+        if let Some(tag) = f.get(2).and_then(|v| u32::from_str_radix(v.trim_start_matches("0x"), 16).ok()) {
+            if let Ok(mut w) = world_tag_cache().lock() {
+                w.insert(content, tag);
+            }
+        }
+        if row_class == class {
+            found.insert(content, (arrangement, object));
+        }
+    }
+    Ok(found)
+}
+
+/// Content -> its definition's content tag (the art table's `world_tag`), from the lookups made.
+fn world_tag_cache() -> &'static Mutex<std::collections::HashMap<u16, u32>> {
+    static C: OnceLock<Mutex<std::collections::HashMap<u16, u32>>> = OnceLock::new();
+    C.get_or_init(Default::default)
+}
+
+/// The vehicle's equipment entry (the sparrow).
+pub const VEHICLE_ENTRY: usize = 10;
+
+/// A sparrow's definition has no weapon object (its client record is shorter than `+0x1C8`), and
+/// `+0x0A = 0` names record 0 of the object table: tag `0x80A7E218`, not a vehicle. Summoning it then
+/// built that object, asked it for a vehicle component (`0x3090D0`), got NULL and crashed at
+/// `0x7423DF` (the D1_SPARROW_PROBE capture, 14 Nov: request `+0x30 = 0x80A7E218`). `0xFFFF` is out of
+/// the table's range, so its lookup (`0x54C7B0`) answers "none", which the slot builder handles.
+///
+/// `D1_VEHICLE_OBJECT=N` (experiment, 14 Nov): use object-table record N instead. The runtime object
+/// map (emulator D1_OBJECT_MAP) shows seven objects of one class unlike any weapon (68 structure
+/// types, ~39 KB: 0x80A88DA6, ...DA3, 0x80A7F86B, 0x80A7E1E6, 0x80A6A008, 0x80A6A005, 0x80A88D92), named
+/// by the non-weapon record families (e.g. 128, 131, 136-148 -> 0x80A88DA6): the vehicle objects.
+pub fn keep_vehicle_without_object(entry: &mut [u8], index: usize, weapon_object: u16) {
+    if index == VEHICLE_ENTRY && weapon_object == 0xFFFF {
+        let object = std::env::var("D1_VEHICLE_OBJECT").ok().and_then(|v| v.trim().parse::<u16>().ok()).unwrap_or(0xFFFF);
+        entry[0x0A..0x0C].copy_from_slice(&object.to_le_bytes());
+    }
+}
+
+/// Equipment entry `+0x28`: six `{u8 channel, u8 pad, u16 dye}` (`0x808046BC` = 6 x `0x80801704`).
+/// The client's slot builders (`0x9101F0`, `0x9106F0` on 56578) look one channel up in it and
+/// resolve the dye through `investment_globals+0x320`; an unlisted channel gets no dye.
+pub const EQUIPMENT_DYES_AT: usize = 0x28;
+const DYE_SLOTS: usize = 6;
+/// The definition's default-dye list: element tag `0x8080101C`, its count 8 bytes before the tag
+/// and its 4-byte elements 8 bytes after (measured on the Lightmail, Vex and Generalist Shell
+/// definitions, 13 Nov).
+const DEFINITION_DYE_LIST: u32 = 0x8080_101C;
+
+/// The default dyes in an item definition's bytes; empty when it lists none.
+pub fn definition_dyes(def: &[u8]) -> Vec<(u8, u16)> {
+    let marker = DEFINITION_DYE_LIST.to_le_bytes();
+    let Some(at) = def.windows(4).position(|w| w == marker) else { return Vec::new() };
+    let Some(count) = at.checked_sub(8).and_then(|c| def.get(c..c + 4)).map(|b| u32::from_le_bytes(b.try_into().unwrap())) else {
+        return Vec::new();
+    };
+    (0..(count as usize).min(DYE_SLOTS))
+        .filter_map(|k| {
+            let e = at + 8 + 4 * k;
+            Some((*def.get(e)?, u16::from_le_bytes(def.get(e + 2..e + 4)?.try_into().ok()?)))
+        })
+        .collect()
+}
+
+/// Write `dyes` into an entry's dye block; unused slots are channel 0xFF (never asked for).
+pub fn write_entry_dyes(entry: &mut [u8], dyes: &[(u8, u16)]) {
+    for k in 0..DYE_SLOTS {
+        let (ch, dye) = dyes.get(k).copied().unwrap_or((0xFF, 0xFFFF));
+        let o = EQUIPMENT_DYES_AT + 4 * k;
+        entry[o] = ch;
+        entry[o + 1] = 0;
+        entry[o + 2..o + 4].copy_from_slice(&dye.to_le_bytes());
+    }
+}
+
+/// An item's default dyes from its own definition (read once per item through `d1-oracle oodle
+/// entry`), or `None` when its definition tag is not known or cannot be read.
+fn default_dyes(oracle: &str, content: u16) -> Option<Vec<(u8, u16)>> {
+    static C: OnceLock<Mutex<std::collections::HashMap<u16, Vec<(u8, u16)>>>> = OnceLock::new();
+    let cache = C.get_or_init(Default::default);
+    if let Some(d) = cache.lock().ok()?.get(&content) {
+        return Some(d.clone());
+    }
+    let tag = *world_tag_cache().lock().ok()?.get(&content)?;
+    let dir = std::env::temp_dir().join(crate::vendor::unique_name("d1-def"));
+    std::fs::create_dir_all(&dir).ok()?;
+    let out = dir.join("def.bin");
+    let mut cmd = crate::oracle_proc::Command::new(oracle);
+    cmd.args(["oodle", "entry", "--tag", &format!("{tag:#x}"), "-o"]).arg(&out);
+    if let Some(w) = std::env::var_os("D1_ORACLE_WORKDIR") {
+        cmd.current_dir(w);
+    }
+    let _ = cmd.output();
+    let def = std::fs::read(&out).ok();
+    let _ = std::fs::remove_dir_all(&dir);
+    let dyes = definition_dyes(&def?);
+    cache.lock().ok()?.insert(content, dyes.clone());
+    Some(dyes)
+}
+
+/// Content -> its equipped-array entry (the art table's `equip_slot`), from the lookups made.
+fn art_slot_cache() -> &'static Mutex<std::collections::HashMap<u16, u8>> {
+    static C: OnceLock<Mutex<std::collections::HashMap<u16, u8>>> = OnceLock::new();
+    C.get_or_init(Default::default)
+}
+
+/// Look up the art of every item the Guardian carries, in the background at start, so a swap to
+/// any of them waits for no codec run (an item given later is looked up at its first equip).
+pub fn warm_art_cache() {
+    let Some(m) = global() else { return };
+    let elements: Vec<Vec<u8>> = match m.lock() {
+        Ok(s) => s.chr().items.iter().map(|i| i.element.clone()).collect(),
+        Err(_) => return,
+    };
+    if elements.is_empty() {
+        return;
+    }
+    let class = std::env::var("D1_CHARACTER_CLASS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0u8);
+    let peer = m.lock().ok().and_then(|s| s.chr().roster.iter().find(|c| c.name.starts_with("f0t1-")).map(|c| c.payload.clone()));
+    std::thread::spawn(move || {
+        let oracle = crate::vendor::oracle_path();
+        let found = match art_lookup(&oracle, &elements, class) {
+            Ok(found) => {
+                tracing::info!("      equip art: {} items looked up ahead of any swap", found.len());
+                // And their default dyes, each read once from its definition.
+                let dyed = found.keys().filter(|c| default_dyes(&oracle, **c).is_some()).count();
+                tracing::info!("      equip dyes: {dyed} items' default dyes read ahead of any swap");
+                found
+            }
+            Err(e) => {
+                tracing::warn!("      ⛔ equip art: the lookup ahead of swaps failed ({e:#}); each swap looks its item up");
+                return;
+            }
+        };
+        // The carried weapons' stat tables too: each read through a copy of the peer view that names
+        // the weapon in its own slot.
+        let Some(peer_obj) = peer.and_then(|p| decoded(&oracle, PEER_TAG, &p).ok()) else { return };
+        let slots = art_slot_cache().lock().map(|s| s.clone()).unwrap_or_default();
+        let mut n = 0;
+        for (content, (arrangement, object)) in found {
+            let Some(slot) = slots.get(&content).and_then(|e| (*e as usize).checked_sub(6)).filter(|s| *s < 3) else { continue };
+            let at = PEER_EQUIPMENT_AT + 64 * (6 + slot);
+            let mut copy = peer_obj.clone();
+            if copy.len() < at + 64 {
+                continue;
+            }
+            write_equipment_entry(&mut copy[at..at + 64], 1, content, object, arrangement);
+            if weapon_stats(&oracle, &copy, slot, content).is_ok() {
+                n += 1;
+            }
+        }
+        tracing::info!("      equip stats: {n} carried weapons' stat tables read ahead of any swap");
+    });
+}
+
+/// Keep an object the store just encoded as the decode cache's answer for its payload, so the next
+/// edit of it (the next equip) does not decode it again.
+fn remember_decoded(tag: &str, payload: &[u8], object: &[u8]) {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    payload.hash(&mut h);
+    if let Ok(mut c) = decoded_cache().lock() {
+        c.insert((tag.to_string(), h.finish()), object.to_vec());
+    }
+}
+
+/// The peer view's three weapon stat tables (primary, special, heavy; `d1_oracle::weapon_stats::
+/// PEER_TABLES`): 16 entries of {i8 key, 3 pad, u32 value}, key `0xFF` = absent. The game takes a
+/// held weapon's behaviour and HUD from them, not from the model entry: the Vex swapped in with the
+/// Khvostov-era table showed a pistol HUD. The character object carries the same block 0x38 further
+/// on (its equipment list too: `CHARACTER_EQUIPMENT_AT - PEER_EQUIPMENT_AT`).
+const PEER_WEAPON_TABLES: [usize; 3] = [0x8B8, 0x938, 0x9B8];
+const WEAPON_TABLE_BYTES: usize = 16 * 8;
+
+/// Write one weapon stat table as `d1_oracle::weapon_stats::patch_peer` does.
+pub fn write_weapon_table(table: &mut [u8], stats: &[(u8, u32)]) {
+    table.fill(0);
+    for i in 0..WEAPON_TABLE_BYTES / 8 {
+        table[i * 8] = 0xFF;
+    }
+    for (i, (key, value)) in stats.iter().take(WEAPON_TABLE_BYTES / 8).enumerate() {
+        table[i * 8] = *key;
+        table[i * 8 + 4..i * 8 + 8].copy_from_slice(&value.to_le_bytes());
+    }
+}
+
+fn weapon_stats_cache() -> &'static Mutex<std::collections::HashMap<u16, Vec<(u8, u32)>>> {
+    static C: OnceLock<Mutex<std::collections::HashMap<u16, Vec<(u8, u32)>>>> = OnceLock::new();
+    C.get_or_init(Default::default)
+}
+
+/// A weapon's base stats from its own definition (`d1-oracle character weapon-stats`, which reads
+/// them from the item the peer view names in `slot`; its printed `stats` are used, its file not).
+/// `peer_obj` must name `content` in that slot. Cached per content.
+fn weapon_stats(oracle: &str, peer_obj: &[u8], slot: usize, content: u16) -> anyhow::Result<Vec<(u8, u32)>> {
+    if let Some(s) = weapon_stats_cache().lock().ok().and_then(|c| c.get(&content).cloned()) {
+        return Ok(s);
+    }
+    let (encoded, _) = crate::vendor::encode(oracle, PEER_TAG, peer_obj, &crate::vendor::unique_name("wstats"))?;
+    let dir = std::env::temp_dir().join(crate::vendor::unique_name("d1-wstats"));
+    std::fs::create_dir_all(&dir)?;
+    let (input, out) = (dir.join("in.bin"), dir.join("out.bin"));
+    std::fs::write(&input, &encoded)?;
+    let mut cmd = crate::oracle_proc::Command::new(oracle);
+    cmd.args(["character", "weapon-stats", "--input"]).arg(&input).arg("--out").arg(&out)
+        .args(["--slot", ["primary", "special", "heavy"][slot]]);
+    if let Some(w) = std::env::var_os("D1_ORACLE_WORKDIR") {
+        cmd.current_dir(w);
+    }
+    let o = cmd.output();
+    let _ = std::fs::remove_dir_all(&dir);
+    let o = o?;
+    let text = String::from_utf8_lossy(&o.stdout);
+    let json: Value = text.lines().rev().find_map(|l| serde_json::from_str(l.trim()).ok())
+        .ok_or_else(|| anyhow::anyhow!("weapon-stats printed no result: {}", String::from_utf8_lossy(&o.stderr).lines().last().unwrap_or("")))?;
+    anyhow::ensure!(json["content_index"].as_u64() == Some(u64::from(content)), "weapon-stats read another item: {}", json["content_index"]);
+    let stats: Vec<(u8, u32)> = json["stats"].as_array().ok_or_else(|| anyhow::anyhow!("weapon-stats printed no stats"))?
+        .iter().filter_map(|p| Some((u8::try_from(p.get(0)?.as_u64()?).ok()?, u32::try_from(p.get(1)?.as_u64()?).ok()?)))
+        .collect();
+    anyhow::ensure!(!stats.is_empty(), "weapon-stats gave no stats for content {content}");
+    weapon_stats_cache().lock().map_err(|_| anyhow::anyhow!("poisoned"))?.insert(content, stats.clone());
+    Ok(stats)
+}
+
+/// The peer card and character object an equip changed, waiting for the next echo to push them as
+/// family-0 and family-3 deltas: (peer card, its key, character object).
+fn loadout_pushes() -> &'static Mutex<Option<(Vec<u8>, u64, Vec<u8>)>> {
+    static P: OnceLock<Mutex<Option<(Vec<u8>, u64, Vec<u8>)>>> = OnceLock::new();
+    P.get_or_init(|| Mutex::new(None))
+}
+
+/// Whether anything waits to be pushed: the profile or account push file, or an equip's loadout.
+pub fn push_waiting() -> bool {
+    profile_push_file().is_some_and(|p| p.exists())
+        || account_push_file().is_some_and(|p| p.exists())
+        || loadout_pushes().lock().is_ok_and(|p| p.is_some())
+}
+
+/// The loadout an equip changed, for the connection to push (taken once).
+pub fn take_loadout_push() -> Option<(Vec<u8>, u64, Vec<u8>)> {
+    loadout_pushes().lock().ok()?.take()
+}
+
+/// An equip in the game: the in-world loadout follows. The character screen reads the profile (the
+/// vendor state pushes it), but the Guardian in the world is rebuilt from the peer card's and the
+/// character object's equipment lists, which only a loot grant changed: so the game showed the new
+/// weapon, then put the old one back in hand. This writes `instance` (`content`, equipped entry
+/// `index`) into both stored objects with its art numbers and queues them for the next echo.
+pub fn follow_equip(instance: u64, content: u16, index: usize) -> anyhow::Result<String> {
+    anyhow::ensure!(index < 20, "equipped entry {index} is out of range");
+    let m = global().ok_or_else(|| anyhow::anyhow!("the store is off (D1_STORE)"))?;
+    let oracle = crate::vendor::oracle_path();
+    let class = std::env::var("D1_CHARACTER_CLASS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0u8);
+    let (element, peer_at, peer, key, character) = {
+        let s = m.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
+        let element = s.chr().items.iter().find(|i| i.soid == instance).map(|i| i.element.clone())
+            .ok_or_else(|| anyhow::anyhow!("item {instance:#x} has no stored element"))?;
+        let peer_at = s.chr().roster.iter().position(|c| c.name.starts_with("f0t1-"))
+            .ok_or_else(|| anyhow::anyhow!("no stored peer card (f0t1)"))?;
+        let card = &s.chr().roster[peer_at];
+        let key = card.name.trim_end_matches(".bin").rsplit('-').next()
+            .and_then(|k| u64::from_str_radix(k, 16).ok())
+            .ok_or_else(|| anyhow::anyhow!("peer card name {:?} has no key", card.name))?;
+        let character = s.chr().character.clone().ok_or_else(|| anyhow::anyhow!("no stored character object"))?;
+        (element, peer_at, card.payload.clone(), key, character)
+    };
+    let (arrangement, weapon_object) = art_numbers(&oracle, &element, content, class)?;
+    let mut peer_obj = decoded(&oracle, PEER_TAG, &peer)?;
+    let mut char_obj = decoded(&oracle, CARD_TAG, &character)?;
+    let p = PEER_EQUIPMENT_AT + 64 * index;
+    let c = CHARACTER_EQUIPMENT_AT + 64 * index;
+    anyhow::ensure!(peer_obj.len() >= p + 64 && char_obj.len() >= c + 64, "the stored objects are short");
+    write_equipment_entry(&mut peer_obj[p..p + 64], instance, content, weapon_object, arrangement);
+    write_equipment_entry(&mut char_obj[c..c + 64], instance, content, weapon_object, arrangement);
+    keep_vehicle_without_object(&mut peer_obj[p..p + 64], index, weapon_object);
+    keep_vehicle_without_object(&mut char_obj[c..c + 64], index, weapon_object);
+    // The item's own default dyes; without them the previous item's (or none) stayed.
+    let dyes = default_dyes(&oracle, content);
+    if let Some(d) = &dyes {
+        write_entry_dyes(&mut peer_obj[p..p + 64], d);
+        write_entry_dyes(&mut char_obj[c..c + 64], d);
+    }
+    let mut table_note = String::new();
+    // A subclass: its abilities (the peer view's rows and perks) come from its grid's active nodes,
+    // rebuilt by the talent tool in its no-change mode (node -1); without it the old subclass's
+    // abilities stayed (item manager, 14 Nov).
+    if index == 0 {
+        match subclass_abilities_for(&element, &peer_obj) {
+            Ok(rebuilt) => {
+                let rows = 0x40..0x194; // 5 rows x 68 B (d1-character-fixup.py PEER_ROWS, ROW_SIZE)
+                let perks = 0x798..0x7D8;
+                peer_obj[rows.clone()].copy_from_slice(&rebuilt[rows]);
+                peer_obj[perks.clone()].copy_from_slice(&rebuilt[perks]);
+                table_note = ", its abilities".into();
+            }
+            Err(e) => tracing::warn!("      ⛔ equip: subclass abilities not rebuilt ({e:#})"),
+        }
+    }
+    if let Some(slot) = index.checked_sub(6).filter(|s| *s < 3) {
+        match weapon_stats(&oracle, &peer_obj, slot, content) {
+            Ok(stats) => {
+                let t = PEER_WEAPON_TABLES[slot];
+                let shift = CHARACTER_EQUIPMENT_AT - PEER_EQUIPMENT_AT;
+                if peer_obj.len() >= t + WEAPON_TABLE_BYTES && char_obj.len() >= t + shift + WEAPON_TABLE_BYTES {
+                    write_weapon_table(&mut peer_obj[t..t + WEAPON_TABLE_BYTES], &stats);
+                    write_weapon_table(&mut char_obj[t + shift..t + shift + WEAPON_TABLE_BYTES], &stats);
+                    table_note = format!(", its stat table ({} stats)", stats.len());
+                }
+            }
+            Err(e) => tracing::warn!("      ⛔ equip: weapon stat table not filled ({e:#}); the old one stays"),
+        }
+    }
+    let (peer, character) = std::thread::scope(|t| {
+        let p = t.spawn(|| crate::vendor::encode(&oracle, PEER_TAG, &peer_obj, &crate::vendor::unique_name("equip")));
+        let c = t.spawn(|| crate::vendor::encode(&oracle, CARD_TAG, &char_obj, &crate::vendor::unique_name("equip")));
+        (p.join(), c.join())
+    });
+    let peer = peer.map_err(|_| anyhow::anyhow!("peer encode panicked"))??.0;
+    let character = character.map_err(|_| anyhow::anyhow!("character encode panicked"))??.0;
+    remember_decoded(PEER_TAG, &peer, &peer_obj);
+    remember_decoded(CARD_TAG, &character, &char_obj);
+    {
+        let mut s = m.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
+        s.chr_mut().roster[peer_at].payload = peer.clone();
+        s.chr_mut().character = Some(character.clone());
+        s.save(&format!("equip {instance:#x}: the loadout follows"))?;
+    }
+    *loadout_pushes().lock().map_err(|_| anyhow::anyhow!("poisoned"))? = Some((peer, key, character));
+    Ok(format!("entry {index}: content {content}, arrangement {arrangement}, weapon object {weapon_object}{table_note}; peer card and character queued"))
+}
+
+/// The peer view (decoded) with the abilities of `element`'s grid and active nodes: the talent tool
+/// with node -1 (no change), served like the node changes.
+fn subclass_abilities_for(element: &[u8], peer_obj: &[u8]) -> anyhow::Result<Vec<u8>> {
+    let tool = std::env::var("D1_TALENT_NODE_TOOL").map_err(|_| anyhow::anyhow!("D1_TALENT_NODE_TOOL is unset"))?;
+    let python = std::env::var("D1_PYTHON").unwrap_or_else(|_| "python".into());
+    let oracle = crate::vendor::oracle_path();
+    let (peer, _) = crate::vendor::encode(&oracle, PEER_TAG, peer_obj, &crate::vendor::unique_name("sub-peer"))?;
+    let dir = std::env::temp_dir().join(crate::vendor::unique_name("d1-subclass"));
+    std::fs::create_dir_all(&dir)?;
+    let (el_in, peer_in, el_out, peer_out) = (dir.join("el.bin"), dir.join("peer.bin"), dir.join("el2.bin"), dir.join("peer2.bin"));
+    std::fs::write(&el_in, element)?;
+    std::fs::write(&peer_in, &peer)?;
+    let out = crate::oracle_proc::Command::with_prefix(&python, ["-I", tool.as_str()])
+        .arg("--element").arg(&el_in).arg("--peer").arg(&peer_in).arg("--node").arg("-1")
+        .arg("--out-element").arg(&el_out).arg("--out-peer").arg(&peer_out)
+        .output()?;
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    let result: Value = text.lines().rev().find_map(|l| serde_json::from_str(l.trim()).ok())
+        .ok_or_else(|| anyhow::anyhow!("the talent tool printed nothing"))?;
+    anyhow::ensure!(result["ok"].as_bool() == Some(true), "the talent tool refused: {}", result["error"]);
+    let rebuilt = std::fs::read(&peer_out)?;
+    let _ = std::fs::remove_dir_all(&dir);
+    decoded(&oracle, PEER_TAG, &rebuilt)
+}
+
+/// A talent node the game asked for (investment 801/802 `{u64 item, i8 node}`): the node joins the
+/// item's active set, the rest of its exclusive set leaves, and the peer view's ability rows and perks
+/// are rebuilt from the active nodes. The grid logic lives in the tools that already read the grid
+/// (`d1-talent-grid.py`, `d1-character-fixup.py`), driven by `D1_TALENT_NODE_TOOL` (a script taking
+/// `--element --peer --node --out-element --out-peer` and printing one JSON line). The item goes to
+/// the client with the next profile push, the peer view with the loadout push.
+pub fn apply_talent_node(instance: u64, node: u8) -> anyhow::Result<String> {
+    let tool = std::env::var("D1_TALENT_NODE_TOOL").map_err(|_| anyhow::anyhow!("D1_TALENT_NODE_TOOL is unset"))?;
+    let python = std::env::var("D1_PYTHON").unwrap_or_else(|_| "python".into());
+    let m = global().ok_or_else(|| anyhow::anyhow!("the store is off (D1_STORE)"))?;
+    let (element, peer_at, peer, key, character, profile) = {
+        let s = m.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
+        let element = s.chr().items.iter().find(|i| i.soid == instance).map(|i| i.element.clone())
+            .ok_or_else(|| anyhow::anyhow!("item {instance:#x} has no stored element"))?;
+        let peer_at = s.chr().roster.iter().position(|c| c.name.starts_with("f0t1-"))
+            .ok_or_else(|| anyhow::anyhow!("no stored peer card (f0t1)"))?;
+        let card = &s.chr().roster[peer_at];
+        let key = card.name.trim_end_matches(".bin").rsplit('-').next()
+            .and_then(|k| u64::from_str_radix(k, 16).ok())
+            .ok_or_else(|| anyhow::anyhow!("peer card name {:?} has no key", card.name))?;
+        let character = s.chr().character.clone().ok_or_else(|| anyhow::anyhow!("no stored character object"))?;
+        let profile = s.chr().profile.clone().ok_or_else(|| anyhow::anyhow!("no stored profile payload"))?;
+        (element, peer_at, card.payload.clone(), key, character, profile)
+    };
+    let dir = std::env::temp_dir().join(crate::vendor::unique_name("d1-talent"));
+    std::fs::create_dir_all(&dir)?;
+    let (el_in, peer_in, el_out, peer_out) = (dir.join("el.bin"), dir.join("peer.bin"), dir.join("el2.bin"), dir.join("peer2.bin"));
+    std::fs::write(&el_in, &element)?;
+    std::fs::write(&peer_in, &peer)?;
+    // Served (oracle_proc): the tool stays running between changes, so a change does not pay for
+    // starting Python and its codec (~0.7 s of the 1.3 s measured on 14 Nov).
+    let out = crate::oracle_proc::Command::with_prefix(&python, ["-I", tool.as_str()])
+        .arg("--element").arg(&el_in).arg("--peer").arg(&peer_in).arg("--node").arg(node.to_string())
+        .arg("--out-element").arg(&el_out).arg("--out-peer").arg(&peer_out)
+        .output()?;
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    let result: Value = text.lines().rev().find_map(|l| serde_json::from_str(l.trim()).ok())
+        .ok_or_else(|| anyhow::anyhow!("the talent tool printed nothing: {}", String::from_utf8_lossy(&out.stderr).lines().last().unwrap_or("")))?;
+    anyhow::ensure!(result["ok"].as_bool() == Some(true), "the talent tool refused: {}", result["error"]);
+    let (new_element, new_peer) = (std::fs::read(&el_out)?, std::fs::read(&peer_out)?);
+    let _ = std::fs::remove_dir_all(&dir);
+    {
+        let mut s = m.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
+        s.put_item(instance, &new_element);
+        s.chr_mut().roster[peer_at].payload = new_peer.clone();
+        s.save(&format!("talent node {node} of {instance:#x}"))?;
+    }
+    write_push_with_item(&profile, Some((instance, &new_element)))?;
+    // The peer view changes only for a subclass (its abilities); a weapon's node is the item alone.
+    if result["subclass"].as_bool() != Some(false) {
+        *loadout_pushes().lock().map_err(|_| anyhow::anyhow!("poisoned"))? = Some((new_peer, key, character));
+    }
+    Ok(format!("item {instance:#x} node {node}: grid {}, active {}{}", result["grid"], result["active"],
+               if result["subclass"].as_bool() == Some(false) { " (not a subclass: item only)" } else { "" }))
+}
+
 /// Whether the store's profile must be pushed: its reputation folded in, and the object edited
 /// since it was encoded. Needs no codec, so tests can drive it.
 fn profile_push_due(s: &mut Store) -> anyhow::Result<bool> {
@@ -1951,6 +2545,14 @@ fn prepare_profile_push(s: &mut Store, what: &str) -> anyhow::Result<Option<Vec<
 }
 
 /// Write a profile push for the responder to deliver, one at a time.
+/// Write a push file whole: to `<path>.part`, then renamed over `path`, so the connection (which
+/// looks for push files every tick) never reads one half-written.
+pub fn write_push_file(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let part = path.with_extension("part");
+    std::fs::write(&part, bytes)?;
+    std::fs::rename(&part, path)
+}
+
 fn write_push(encoded: &[u8]) -> anyhow::Result<()> {
     write_push_with_item(encoded, None)
 }
@@ -1958,11 +2560,11 @@ fn write_push(encoded: &[u8]) -> anyhow::Result<()> {
 /// Wait (up to 120 s) until the client took the last profile push (`D1_PROFILE_PUSH_FILE` gone).
 pub fn wait_for_push_taken() {
     if let Some(push) = profile_push_file() {
-        for _ in 0..120 {
+        for _ in 0..1200 {
             if !push.exists() {
                 break;
             }
-            std::thread::sleep(std::time::Duration::from_secs(1));
+            std::thread::sleep(std::time::Duration::from_millis(100));
         }
     }
 }
@@ -1977,7 +2579,7 @@ fn write_push_with_item(encoded: &[u8], item: Option<(u64, &[u8])>) -> anyhow::R
             std::fs::write(push.with_extension("item"), element)?;
             std::fs::write(push.with_extension("soid"), format!("{soid:#x}"))?;
         }
-        std::fs::write(&push, encoded)?;
+        write_push_file(&push, encoded)?;
     }
     Ok(())
 }
@@ -1994,8 +2596,12 @@ pub fn push_account(what: &str) -> anyhow::Result<()> {
         (a.slots.clone(), a.slot_instances.clone(), a.refunds.clone())
     };
     let payload = crate::vendor::account_payload(&crate::vendor::oracle_path(), &slots, &instances, &refunds)?;
+    // Before the player picks a character, the pushed account must not name the profile either (the
+    // sign-in settings push at 10:51:01 on 14 Nov resolved the character and left the select screen
+    // with no pick). The store keeps the full account.
+    let pushed = payload.clone();
     if let Some(p) = account_push_file() {
-        std::fs::write(&p, &payload)?;
+        write_push_file(&p, &pushed)?;
     } else {
         tracing::warn!("      ⚠ {what}: D1_ACCOUNT_PUSH_FILE is unset: the account is saved but not pushed");
     }
@@ -2812,6 +3418,20 @@ pub fn note_profile_delivered(payload: &[u8], item: Option<(u64, &[u8])>) {
     if decode {
         decode_later(payload.to_vec());
     }
+    // A new item's art and default dyes, looked up now rather than when it is first equipped
+    // (the first equip of a just-given item waited ~1.3 s for them).
+    if let Some((_, element)) = item {
+        let element = element.to_vec();
+        let class = std::env::var("D1_CHARACTER_CLASS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0u8);
+        std::thread::spawn(move || {
+            let oracle = crate::vendor::oracle_path();
+            if let Ok(found) = art_lookup(&oracle, &[element], class) {
+                for content in found.keys() {
+                    let _ = default_dyes(&oracle, *content);
+                }
+            }
+        });
+    }
 }
 
 /// An account push the client received (`D1_ACCOUNT_PUSH_FILE`).
@@ -2968,12 +3588,13 @@ pub enum Command {
     Activity(u16),
     /// XP from the server (character_level, then prestige).
     Xp(u32),
-    /// `set-xp N`: character_level progress set to N (not added), e.g. from an item manager.
+    /// `set-xp N`: character_level progress set to N (not added); the peer view's and the character
+    /// record's level follow (item manager, 14 Nov).
     SetXp(u32),
     /// `subclass-xp N`: the equipped subclass item's own progression (element +0x38) set to N.
     SubclassXp(u32),
-    /// `account-stack SLOT CONTENT N`: an account inventory slot (Glimmer 308, Silver 309,
-    /// Legendary Marks 310, ...) holds N of CONTENT (0 empties it); the account is pushed.
+    /// `account-stack SLOT CONTENT N`: an account inventory slot (Glimmer 308, Silver 309, Legendary
+    /// Marks 310, ...) holds N of CONTENT (0 empties it); the account is pushed (item manager).
     AccountStack(u16, u16, u32),
     /// The activity completes: field [6], the rewards table's subs and XP.
     Complete(u16),
@@ -2982,6 +3603,18 @@ pub enum Command {
     CompleteAside(u16),
     /// No current activity: field [6] = `ffff` (the live reset after a cinematic's 8).
     ClearActivity,
+    /// The activity's completion subs back to 0 (`progression::uncomplete`).
+    Uncomplete(u16),
+    /// `uncompleted CHARACTER ACTIVITY_HASH`: the activity no longer completed on the character
+    /// (its completion subs cleared, its completion record dropped); XP stays. The patrol launch
+    /// uses it so the sign-in launches A Guardian Rises (served as the patrol) instead of orbit.
+    Uncompleted(crate::rewards::remote::GrantTarget, u32),
+    /// The activity's completion subs set again, with no XP (`complete_aside` without the row's XP).
+    Recomplete(u16),
+    /// `recompleted CHARACTER ACTIVITY_HASH`: undo `uncompleted` - the completion subs and record
+    /// back, with no XP, reputation or unlocks (the first completion paid them). The orbit launch
+    /// uses it, so switching between orbit and patrol launches never pays a mission twice.
+    Recompleted(crate::rewards::remote::GrantTarget, u32),
     Checkpoint(u16, String),
     /// `checkpoint N -` or `clear-checkpoint N`: a full clear spends the checkpoint.
     ClearCheckpoint(u16),
@@ -3042,7 +3675,7 @@ pub fn parse_command(line: &str) -> anyhow::Result<Command> {
         }
         Some("grant") => Command::Grant(crate::rewards::remote::parse(&f[1..]).map_err(|e| anyhow::anyhow!("{line:?}: {e:#}"))?),
         Some("handoff") => Command::HandOff(crate::rewards::remote::parse_handoff(&f[1..]).map_err(|e| anyhow::anyhow!("{line:?}: {e:#}"))?),
-        Some(word @ ("completed" | "started" | "ended")) => {
+        Some(word @ ("completed" | "started" | "ended" | "uncompleted" | "recompleted")) => {
             let (who, hash, aside) = match (word, f.as_slice()) {
                 (_, [_, who, hash]) => (who, hash, false),
                 ("completed", [_, who, hash, "aside"]) => (who, hash, true),
@@ -3054,6 +3687,8 @@ pub fn parse_command(line: &str) -> anyhow::Result<Command> {
             match word {
                 "completed" => Command::Completed(target, hash, aside),
                 "started" => Command::Started(target, hash),
+                "uncompleted" => Command::Uncompleted(target, hash),
+                "recompleted" => Command::Recompleted(target, hash),
                 _ => Command::Ended(target, hash),
             }
         }
@@ -3108,6 +3743,12 @@ pub fn edit_profile(obj: &mut [u8], cmd: &Command, store: &Store) -> anyhow::Res
         }
         Command::CompleteAside(a) => progression::complete_aside(obj, &store.curves, *a, store.rewards.0.get(a)).map(|r| r.0),
         Command::ClearActivity => progression::clear_activity(obj),
+        Command::Uncomplete(a) => progression::uncomplete(obj, *a, store.rewards.0.get(a)),
+        Command::Recomplete(a) => {
+            let row = store.rewards.0.get(a).ok_or_else(|| anyhow::anyhow!("no rewards-table row for activity {a}: no completion subs to set"))?;
+            let no_xp = progression::Reward { xp: None, ..row.clone() };
+            progression::complete_aside(obj, &store.curves, *a, Some(&no_xp)).map(|r| format!("{} (no XP: restored)", r.0))
+        }
         _ => anyhow::bail!("{cmd:?} does not edit the profile"),
     }
 }
@@ -3176,6 +3817,14 @@ fn run_command_inner(cmd: Command) -> anyhow::Result<String> {
         Command::Completed(target, hash, aside) => {
             let (m, who) = target_store(target)?;
             return crate::players::run_as(who, || run_completed(m, *hash, *aside));
+        }
+        Command::Uncompleted(target, hash) => {
+            let (m, who) = target_store(target)?;
+            return crate::players::run_as(who, || run_uncompleted(m, *hash));
+        }
+        Command::Recompleted(target, hash) => {
+            let (m, who) = target_store(target)?;
+            return crate::players::run_as(who, || run_recompleted(m, *hash));
         }
         Command::Started(target, hash) => {
             let (m, who) = target_store(target)?;
@@ -3270,7 +3919,48 @@ fn run_command_inner(cmd: Command) -> anyhow::Result<String> {
         tracing::warn!("      💾 {e}");
     }
     write_push(&encoded)?;
+    if let Command::SetXp(n) = cmd {
+        let level = view(|s| s.curves.by_name(progression::CHARACTER_LEVEL).map(|c| c.level(u64::from(n)))).flatten().unwrap_or(0);
+        match set_card_level(level) {
+            Ok(w) => return Ok(format!("{what}; {w}")),
+            Err(e) => return Ok(format!("{what}; the cards' level not changed ({e:#})")),
+        }
+    }
     Ok(what)
+}
+
+/// The level on the peer view (+0x30 u32, +0x38 f32) and the character record (+0x68, +0x70), as the
+/// launch setup writes them, queued as a loadout push.
+fn set_card_level(level: u32) -> anyhow::Result<String> {
+    let m = global().ok_or_else(|| anyhow::anyhow!("the store is off"))?;
+    let oracle = crate::vendor::oracle_path();
+    let (peer_at, peer, key, character) = {
+        let s = m.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
+        let peer_at = s.chr().roster.iter().position(|c| c.name.starts_with("f0t1-"))
+            .ok_or_else(|| anyhow::anyhow!("no stored peer card"))?;
+        let card = &s.chr().roster[peer_at];
+        let key = card.name.trim_end_matches(".bin").rsplit('-').next()
+            .and_then(|k| u64::from_str_radix(k, 16).ok()).ok_or_else(|| anyhow::anyhow!("peer card has no key"))?;
+        (peer_at, card.payload.clone(), key, s.chr().character.clone().ok_or_else(|| anyhow::anyhow!("no character record"))?)
+    };
+    let mut peer_obj = decoded(&oracle, PEER_TAG, &peer)?;
+    let mut char_obj = decoded(&oracle, CARD_TAG, &character)?;
+    for (o, at) in [(&mut peer_obj, 0x30usize), (&mut char_obj, 0x68usize)] {
+        o[at..at + 4].copy_from_slice(&level.to_le_bytes());
+        o[at + 8..at + 12].copy_from_slice(&(level as f32).to_le_bytes());
+    }
+    let (peer, _) = crate::vendor::encode(&oracle, PEER_TAG, &peer_obj, &crate::vendor::unique_name("level"))?;
+    let (character, _) = crate::vendor::encode(&oracle, CARD_TAG, &char_obj, &crate::vendor::unique_name("level"))?;
+    remember_decoded(PEER_TAG, &peer, &peer_obj);
+    remember_decoded(CARD_TAG, &character, &char_obj);
+    {
+        let mut s = m.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
+        s.chr_mut().roster[peer_at].payload = peer.clone();
+        s.chr_mut().character = Some(character.clone());
+        s.save(&format!("level {level} on the cards"))?;
+    }
+    *loadout_pushes().lock().map_err(|_| anyhow::anyhow!("poisoned"))? = Some((peer, key, character));
+    Ok(format!("cards at level {level}"))
 }
 
 // Mirror d1_oracle::inventory element offsets (d1-responder deliberately avoids depending on d1-oracle).
@@ -3605,6 +4295,37 @@ fn run_completed(m: &Mutex<Store>, hash: u32, aside: bool) -> anyhow::Result<Str
     run_command(Command::Complete(index)).map(|w| format!("activity {index} ({hash:#010x}) completed at activity_complete: {w}"))
 }
 
+/// `uncompleted`: the profile's completion subs for the activity cleared (and pushed), then its
+/// completion record dropped, so neither the client nor the store counts it completed.
+fn run_uncompleted(m: &Mutex<Store>, hash: u32) -> anyhow::Result<String> {
+    let index = activity_index_of(hash).ok_or_else(|| anyhow::anyhow!("activity {hash:#010x} is not in the activity table"))?;
+    let w = run_command(Command::Uncomplete(index))?;
+    let mut s = m.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
+    if s.chr_mut().completions.remove(&index).is_some() {
+        s.save(&format!("activity {index} completion record dropped"))?;
+    }
+    Ok(format!("activity {index} ({hash:#010x}) uncompleted: {w}"))
+}
+
+/// `recompleted`: the completion subs back (no XP) and a completion record, without the record's
+/// rewards (unlocks, reputation), which the first completion already gave. Already completed: left.
+fn run_recompleted(m: &Mutex<Store>, hash: u32) -> anyhow::Result<String> {
+    let index = activity_index_of(hash).ok_or_else(|| anyhow::anyhow!("activity {hash:#010x} is not in the activity table"))?;
+    if m.lock().ok().is_some_and(|s| s.chr().completions.contains_key(&index)) {
+        return Ok(format!("activity {index} ({hash:#010x}) is already completed: left"));
+    }
+    let w = run_command(Command::Recomplete(index))?;
+    let mut s = m.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
+    let xp = s.chr().summary.as_ref().map_or(0, |x| x.xp);
+    let revision = s.record.revision + 1;
+    let entry = s.chr_mut().completions.entry(index).or_default();
+    entry.count = entry.count.max(1);
+    entry.xp_after = xp;
+    entry.revision = revision;
+    s.save(&format!("activity {index} completion restored"))?;
+    Ok(format!("activity {index} ({hash:#010x}) recompleted: {w}"))
+}
+
 /// [`Store::completed_this_run`] on a locked store.
 fn completed_this_run(m: &Mutex<Store>, index: u16) -> bool {
     m.lock().ok().is_some_and(|s| s.completed_this_run(index))
@@ -3851,6 +4572,36 @@ mod tests {
         assert!(super::set_item_content(&mut item, 709));
         assert_eq!(u16::from_le_bytes([item[0x24], item[0x25]]), 709);
         assert!(!super::set_item_content(&mut vec![0u8; 0x10], 709));
+    }
+
+    #[test]
+    fn a_definition_dye_list_is_read_and_written_into_six_slots() {
+        // count 3, tag, 4 pad, then {channel, pad, u16 dye} x 3.
+        let mut def = vec![0u8; 8];
+        def.extend_from_slice(&3u32.to_le_bytes());
+        def.extend_from_slice(&[0; 4]);
+        def.extend_from_slice(&0x8080_101Cu32.to_le_bytes());
+        def.extend_from_slice(&[0; 4]);
+        for (ch, dye) in [(0u8, 549u16), (1, 550), (2, 551)] {
+            def.extend_from_slice(&[ch, 0]);
+            def.extend_from_slice(&dye.to_le_bytes());
+        }
+        let dyes = super::definition_dyes(&def);
+        assert_eq!(dyes, [(0, 549), (1, 550), (2, 551)]);
+        assert!(super::definition_dyes(&[0u8; 40]).is_empty());
+        let mut entry = [0u8; 64];
+        super::write_entry_dyes(&mut entry, &dyes);
+        assert_eq!(&entry[0x28..0x2C], &[0, 0, 0x25, 0x02]);
+        assert_eq!(&entry[0x34..0x38], &[0xFF, 0, 0xFF, 0xFF], "unused slots are never asked for");
+        assert_eq!(&entry[..0x28], &[0u8; 0x28], "nothing before the dyes is touched");
+    }
+
+    #[test]
+    fn a_weapon_object_override_names_only_its_own_item() {
+        assert_eq!(super::weapon_object_override("10=4, 20 = 7", 20), Some(7));
+        assert_eq!(super::weapon_object_override("10=4,20=7", 30), None);
+        assert_eq!(super::weapon_object_override("", 10), None);
+        assert_eq!(super::weapon_object_override("10=x", 10), None);
     }
 
     #[test]
@@ -4678,6 +5429,30 @@ mod tests {
     }
 
     #[test]
+    fn a_weapon_table_is_written_as_the_oracles_patch_peer_writes_it() {
+        // The newer Vex's first stats from its definition (weapon-stats, 12 November): 11:0, 0:0, 28:15.
+        let mut t = [0x35u8; WEAPON_TABLE_BYTES];
+        write_weapon_table(&mut t, &[(11, 0), (0, 0), (28, 15)]);
+        assert_eq!(&t[..24], &[11, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 28, 0, 0, 0, 15, 0, 0, 0]);
+        for i in 3..16 {
+            assert_eq!(&t[i * 8..i * 8 + 8], &[0xFF, 0, 0, 0, 0, 0, 0, 0], "entry {i}: absent, stat 0 not erased");
+        }
+    }
+
+    #[test]
+    fn an_equipment_entry_names_the_item_and_keeps_the_rest() {
+        // The Breach rifle card's entry 6: 0xd100000000000401, 3598, weapon object 19, art 2364.
+        let mut e = [0xFFu8; 64];
+        e[0x20..].fill(0);
+        write_equipment_entry(&mut e, 0xD100_0000_0000_0401, 3598, 19, 2364);
+        assert_eq!(&e[..14], &[0x01, 0x04, 0, 0, 0, 0, 0, 0xD1, 0x0E, 0x0E, 0x13, 0x00, 0x3C, 0x09]);
+        assert!(e[14..0x20].iter().all(|b| *b == 0xFF) && e[0x20..].iter().all(|b| *b == 0), "the rest is kept");
+        // An item with no weapon object (armour, the Ghost) writes 0 there, as the starter cards do.
+        write_equipment_entry(&mut e, 1, 203, 0xFFFF, 191);
+        assert_eq!(&e[10..14], &[0, 0, 0xBF, 0]);
+    }
+
+    #[test]
     fn a_loot_grant_keeps_the_item_and_its_cards() {
         let d = tempdir("loot");
         let mut s = open(&d.0, &lab_sources());
@@ -5017,6 +5792,9 @@ mod tests {
         assert!(matches!(parse_command("completed 0xd100000000000101 0x6e0dae89 aside").unwrap(), Command::Completed(_, 0x6E0D_AE89, true)));
         assert!(matches!(parse_command("started 0xd100000000000101 0x6eaf0959").unwrap(), Command::Started(_, 0x6EAF_0959)));
         assert!(matches!(parse_command("ended 0xd100000000000101 0x6eaf0959").unwrap(), Command::Ended(_, 0x6EAF_0959)));
+        assert!(matches!(parse_command("uncompleted 0xd100000000000101 0x6e0dae89").unwrap(), Command::Uncompleted(_, 0x6E0D_AE89)));
+        assert!(parse_command("uncompleted 0xd100000000000101 0x6e0dae89 aside").is_err());
+        assert!(matches!(parse_command("recompleted 0xd100000000000101 0x6e0dae89").unwrap(), Command::Recompleted(_, 0x6E0D_AE89)));
         assert!(parse_command("started 0xd100000000000101 0x6eaf0959 aside").is_err(), "aside is for completed only");
         assert!(parse_command("completed 0x1").is_err());
         assert!(parse_command("completed 0x1 nothash").is_err());

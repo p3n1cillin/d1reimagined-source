@@ -764,13 +764,24 @@ def characters():
             out.append(row)
             continue
         try:
-            card = d.decode_any(d.CARD_TAG, base64.b64decode(c["character"]), "pick-card")
+            # D1: a Guardian made by character creation has no character record yet; its peer card
+            # (roster "f0t1-") holds the same identity at +0x08, its level at +0x30 and its
+            # equipment list at +0x218 (the record's +0x250 less 0x38).
+            peer = next((r for r in c.get("roster", []) if r.get("name", "").startswith("f0t1-")), None)
+            if c.get("character"):
+                card = d.decode_any(d.CARD_TAG, base64.b64decode(c["character"]), "pick-card")
+                level_at, equipment_at = 0x68, 0x250
+            elif peer is not None:
+                card = d.decode_any(d.PEER_TAG, base64.b64decode(peer["payload"]), "pick-peer")
+                level_at, equipment_at = 0x30, 0x218
+            else:
+                raise ValueError("no character record or peer card yet")
             race, gender, cls = card[0x08], card[0x09], card[0x0A]
             row.update(race=RACES.get(race, f"race {race}"), gender=GENDERS.get(gender, ""), cls=CLASSES.get(cls, f"class {cls}"),
-                       level=struct.unpack_from("<I", card, 0x68)[0])
-            light = next((struct.unpack_from("<I", card, 0x870 + 8 * i + 4)[0] for i in range(16) if card[0x870 + 8 * i] == 0), None)
-            row["light"] = light
-            emblem = struct.unpack_from("<H", card, 0x250 + 64 * 12 + 8)[0]
+                       level=struct.unpack_from("<I", card, level_at)[0])
+            if level_at == 0x68:
+                row["light"] = next((struct.unpack_from("<I", card, 0x870 + 8 * i + 4)[0] for i in range(16) if card[0x870 + 8 * i] == 0), None)
+            emblem = struct.unpack_from("<H", card, equipment_at + 64 * 12 + 8)[0]
             e = ITEMS.get(emblem, {})
             row.update(emblem=emblem, emblem_name=e.get("name", ""), emblem_icon=e.get("icon_file", ""), emblem_banner=e.get("banner_file", ""))
         except Exception as ex:  # a character without a record yet still shows
