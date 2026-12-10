@@ -414,7 +414,7 @@ void keepPanelSettings() {
         const std::wstring file = settingsFile();
         auto knobs = d1l::parseKnobs(readFile(file));
         d1l::setKnobsFromPanel(knobs, kept.width, kept.height, kept.fps);
-        ok = !file.empty() && d1lw::writeFile(file, d1l::writeKnobs(knobs));
+        ok = !file.empty() && d1l::writeDurable(std::filesystem::path(file), d1l::writeKnobs(knobs));
     }
     if (!kept.extras.empty()) {
         const std::filesystem::path p = panelFile();

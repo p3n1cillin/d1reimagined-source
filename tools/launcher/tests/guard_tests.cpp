@@ -203,6 +203,22 @@ int main() {
         EXPECT(!panelKept("{\"D1Video\": {\"width\": 25", start, k, err) && !err.empty() && !k.any());
         EXPECT(!panelKept("", start, k, err) && !k.any());
 
+        // The Settings screen changing a mouse value drops the kept one (the emulator would otherwise take the kept value back).
+        {
+            const std::string kept = "{\"fov\":85,\"look_sensitivity\":1.5,\"ads_sensitivity\":0.75,\"invert_y\":true}";
+            const std::string noInvert = withoutMouseKeys(kept, false, false, true);
+            EXPECT(noInvert.find("invert_y") == std::string::npos && noInvert.find("fov") != std::string::npos &&
+                   noInvert.find("look_sensitivity") != std::string::npos && noInvert.find("ads_sensitivity") != std::string::npos);
+            const std::string noLook = withoutMouseKeys(kept, true, true, false);
+            EXPECT(noLook.find("look_sensitivity") == std::string::npos && noLook.find("ads_sensitivity") == std::string::npos &&
+                   noLook.find("invert_y") != std::string::npos && noLook.find("fov") != std::string::npos);
+            EXPECT(withoutMouseKeys(kept, false, false, false).find("invert_y") != std::string::npos);
+            EXPECT(withoutMouseKeys("not json", true, true, true) == "not json");
+            bool ch = false;
+            std::string e2;
+            EXPECT(withPanelSettings("{}", noInvert, ch, e2).find("invert_y") == std::string::npos);
+        }
+
         // The merge at start keeps every other member, and only the five keys are taken.
         bool changed = false;
         const std::string extras = "{\"fov\": 85, \"look_sensitivity\": 1.5, \"invert_y\": true, \"stats\": 1, \"width\": 3840, \"fps\": 240, \"x\": 1}";

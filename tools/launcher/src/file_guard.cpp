@@ -224,6 +224,18 @@ bool panelKept(std::string_view live, std::string_view atStart, PanelKept& out, 
     return true;
 }
 
+std::string withoutMouseKeys(std::string_view extras, bool look, bool ads, bool invertY) {
+    Json in;
+    std::string error;
+    if (!Json::parse(extras, in, error) || !in.isObject()) return std::string(extras);
+    Json out = Json::object();
+    for (const auto& [k, v] : in.members()) {
+        if ((look && k == "look_sensitivity") || (ads && k == "ads_sensitivity") || (invertY && k == "invert_y")) continue;
+        out[k] = v;
+    }
+    return out.dump(0) + "\n";
+}
+
 std::string withPanelSettings(std::string_view text, std::string_view extras, bool& changed, std::string& error) {
     changed = false;
     error.clear();
