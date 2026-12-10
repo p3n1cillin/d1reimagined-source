@@ -345,8 +345,25 @@ std::wstring savePaths() {
 
 // --- workers (they touch only their JobState) ------------------------------------------------------------
 
+// A release that was updated or moved: paths.json (written only when Setup saves) still names the old folder's emulator and servers, so the
+// checks and the network setup would name files of a release that may be gone. Points them at the running release first (d1l::refreshReleasePathsJson;
+// best effort, a file that cannot be read or written is left as it is).
+void refreshReleasePaths() {
+    if (!testerMode()) return;
+    const std::wstring file = pathsJsonFile();
+    if (file.empty()) return;
+    std::string existing, updated;
+    bool present = false;
+    if (!readExisting(file, existing, present) || !present) return;
+    const d1l::ReleasePaths rel = d1l::releasePaths(std::filesystem::path(exeDir()));
+    if (!d1l::refreshReleasePathsJson(existing, rel.shadps4, rel.serverBin, updated)) return;
+    const std::wstring tmp = file + L".tmp";
+    if (!d1lw::writeFile(tmp, updated) || !MoveFileExW(tmp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) DeleteFileW(tmp.c_str());
+}
+
 void workCheck(JobState& j) {
     CheckingScope counting;
+    refreshReleasePaths();
     j.checks.clear();
     j.exitCode = 1;
     const std::wstring script = j.root + L"\\tools\\ps4_setup\\d1-tester-setup.ps1";

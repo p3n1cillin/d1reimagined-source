@@ -255,6 +255,9 @@ int main() {
     EXPECT(retryText(RetryKind::KeyNew, 15) ==
            "Your key is new, and the servers need about a minute to learn it. Trying again in 15 s\xE2\x80\xA6");
     EXPECT(has(retryText(RetryKind::Full, -3), "in 0 s"));
+    EXPECT(hostedWaitDetail(5, false).empty() && hostedWaitDetail(kHostedSlowSeconds - 1, false).empty());
+    EXPECT(has(hostedWaitDetail(kHostedSlowSeconds, false), "up to 5 minutes") && has(hostedWaitDetail(200, false), "Waiting for our servers"));
+    EXPECT(hostedWaitDetail(200, true).empty());
     EXPECT(!retryTitle(RetryKind::Full).empty() && !keyNewGaveUpText().empty());
     EXPECT(!has(retryText(RetryKind::Full, 5) + retryText(RetryKind::KeyNew, 5) + keyNewGaveUpText(), "!"));
 

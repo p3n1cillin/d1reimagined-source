@@ -150,7 +150,10 @@ bool draw(ImVec2 size) {
     // The name box, the rule under it.
     drawTextMid(dl, fonts.inter600, ds::caption, x, y + S(10), colour::muted, "GUARDIAN NAME");
     y += S(20);
-    if (s.focusBox && live) {
+    // The box takes the keyboard when the dialog opens and after an error, and whenever nothing else holds it (a click on the card or on the
+    // dimmed screen leaves no item active): typing, paste and backspace always reach the name. Tab to a button keeps the nav focus there, so
+    // that is left alone. (The preview, a snapshot, never takes it.)
+    if (live && !s.busy && !s.preview && (s.focusBox || (!ImGui::IsAnyItemActive() && !ImGui::IsAnyItemFocused() && !ImGui::IsMouseDown(0)))) {
         ImGui::SetKeyboardFocusHere();
         s.focusBox = false;
     }

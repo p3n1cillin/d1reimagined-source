@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# The "What works now" panel on the launcher's home screen (tools/launcher/src/home_ui.cpp). "## Heading" starts a section, "- text" is one line of it.
+## Works
+- Orbit: sign in with your Guardian and look around the Director.
+- A Guardian Rises (Mission 1), start to finish, then on to the Tower: on our servers and on This PC.
+- The Tower: Tower North, the plaza and the hangar.
+## Experimental
+- Missions & strikes (our servers): story missions and strikes run on the project's own scripts. Nobody has played them all the way through yet, and some stop while loading.
+- Launching from the Director in Orbit opens the world, but its mission does not start yet.
+## Not yet
+- Crucible, raids played by hand, public events, Prison of Elders.
+- The Taken King, The Dark Below and House of Wolves activities show "Requirements Not Met".

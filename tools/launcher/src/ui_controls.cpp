@@ -9,8 +9,23 @@
 
 namespace d1ui {
 
+namespace {
+constexpr float kToggleW = 46.0f;  // the switch
+// The hint's lines: wrapped to the room between the row's left edge and the switch.
+std::vector<std::string> hintLines(const char* hint, float width) {
+    if (!hint) return {};
+    return wrapText(fonts.inter400, ds::caption, hint, std::max(S(120), width - S(kToggleW) - S(24)));
+}
+}  // namespace
+
+float toggleHeight(const char* hint, float width) {
+    if (!hint) return S(44.0f);
+    const size_t lines = std::max<size_t>(1, hintLines(hint, width).size());
+    return S(56.0f) + S(18.0f) * static_cast<float>(lines - 1);
+}
+
 bool toggle(const char* id, ImVec2 pos, float width, const char* label, const char* hint, bool& value, bool enabled) {
-    const float h = S(hint ? 56.0f : 44.0f);
+    const float h = toggleHeight(hint, width);
     ImGui::SetCursorScreenPos(pos);
     const bool clicked = ImGui::InvisibleButton(id, ImVec2(width, h));
     const bool hovered = ImGui::IsItemHovered() && enabled;
@@ -22,14 +37,17 @@ bool toggle(const char* id, ImVec2 pos, float width, const char* label, const ch
     if (hovered) ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     ImDrawList* dl = ImGui::GetWindowDrawList();
     const float dim = enabled ? 1.0f : 0.45f;
-    const float cy = pos.y + h * 0.5f;
+    const float cy = hint ? pos.y + S(28) : pos.y + h * 0.5f;  // the switch and the label line; a long hint wraps below them
     if (hint) {
         drawTextMid(dl, fonts.inter500, ds::body, pos.x, cy - S(10), fade(colour::text, dim), label);
-        drawTextMid(dl, fonts.inter400, ds::caption, pos.x, cy + S(12), fade(colour::muted, dim), hint);
+        const std::vector<std::string> lines = hintLines(hint, width);
+        for (size_t i = 0; i < lines.size(); ++i) {
+            drawTextMid(dl, fonts.inter400, ds::caption, pos.x, cy + S(12) + S(18.0f) * static_cast<float>(i), fade(colour::muted, dim), lines[i].c_str());
+        }
     } else {
         drawTextMid(dl, fonts.inter500, ds::body, pos.x, cy, fade(colour::text, dim), label);
     }
-    const float tw = S(46), th = S(26);
+    const float tw = S(kToggleW), th = S(26);
     const ImVec2 tmin(pos.x + width - tw, cy - th * 0.5f), tmax(pos.x + width, cy + th * 0.5f);
     dl->AddRectFilled(tmin, tmax, value ? fade(colour::gold, 0.92f * dim) : rgba(255, 255, 255, (hovered ? 0.20f : 0.13f) * dim), th * 0.5f);
     if (!value) dl->AddRect(tmin, tmax, rgba(255, 255, 255, 0.22f * dim), th * 0.5f, 0, S(1));

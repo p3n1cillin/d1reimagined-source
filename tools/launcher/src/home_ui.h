@@ -6,9 +6,11 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "d1l/session.h"
 #include "imgui.h"
+#include "d1l/what_works.h"
 #include "setup_wizard.h"
 
 namespace d1ui {
@@ -21,16 +23,18 @@ struct HomeModel {
     d1l_wizard::Summary setup;      // the last setup check
     std::string note;               // a line above the footer (a setup problem, a stale-file recovery)
     std::string clockText;          // snapshot mode: a fixed clock ("" = the PC clock)
+    std::vector<d1l::WorkSection> whatWorks;  // tools/launcher/what-works.txt, parsed; empty: no panel
 };
 
 struct HomeState {
-    int selected = 0;               // index into the visible tiles
+    int selected = 0;               // index into the visible tiles (0: the Play card)
     float grow[5] = {1, 0, 0, 0, 0};   // 0..1 per tile: how selected it is (animated)
-    int focus = 0;                  // the keyboard's place: 0 tiles, 1 Play, 2 Options, 3 status pill, 4 settings
+    int focus = 0;                  // the keyboard's place: 0 tiles (the selected one), 1 Options, 2 status pill, 3 settings
+    float whatScroll = 0.0f;        // the What works now panel, scrolled when it is longer than its card
     bool focusVisible = false;
 };
 
-enum class HomeKind { None, Play, OpenSetup, OpenSettings, BugReport, SendReport, PickActivity };  // the hero's Options button is OpenSettings; PickActivity opens the Missions & strikes list
+enum class HomeKind { None, Play, OpenSetup, OpenSettings, BugReport, SendReport, PickActivity, KnownIssues };  // the Options button is OpenSettings; PickActivity opens the Missions & strikes list; KnownIssues opens the known-issues page
 struct HomeAct {
     HomeKind kind = HomeKind::None;
     d1l::Session session = d1l::Session::Orbit;  // for Play

@@ -51,6 +51,7 @@
 #include "d1l/session.h"
 #include "d1l/session_track.h"
 #include "d1l/upload.h"
+#include "d1l/what_works.h"
 #ifdef D1L_WEBVIEW_UI
 #include "d1l/ui_bridge.h"
 #endif
@@ -120,6 +121,8 @@ struct App {
     bool scriptEndLogged = false;
     std::string runFolderLogged;    // the run folder the start log named, once written to the timeline
     bool gameSeen = false;
+    HWND gameHwnd = nullptr;  // the game window last seen: the launcher comes forward only once it is gone (a frozen game leaves its window a moment)
+    ULONGLONG gameGoneWaitSince = 0;
     int exitCode = 0;
     std::atomic<bool> checking{false};
     std::wstring checkResult;  // set by the checking thread before kMsgChecked is posted
@@ -169,6 +172,7 @@ struct App {
     // Missions & strikes (activities.tsv): the list, the activity of this start (0: none; Mission 1 on our servers only), the last one picked,
     // and the list screen.
     std::vector<d1l::Activity> activities;
+    std::vector<d1l::WorkSection> whatWorks;  // what-works.txt, read once at start; empty (file missing or unreadable): the home screen has no panel
     int activity = 0;
     int activityPick = 0;
     bool pickerOpen = false;
@@ -243,19 +247,15 @@ void saveLastSession(d1l::Session s) {
     d1lw::writeFile(file, d1l::formatLastSession(s, app.activity, app.activityPick));  // best effort: a failure only loses the default tile
 }
 
-// The tile of the last session, when it is a visible one.
+constexpr wchar_t kWhatWorksRel[] = L"\\tools\\launcher\\what-works.txt";
+
+// The "What works now" panel's text, from the release (like activities.tsv); a missing or unreadable file leaves the panel out, silently.
+void loadWhatWorks() { app.whatWorks = d1l::parseWhatWorks(readFile(app.root + kWhatWorksRel)); }
+
+// The home screen opens on Play, as the real game opens on its one main choice; the last session no longer moves the selection.
 void selectLastSessionTile() {
-    d1l::Session last = d1l::Session::Orbit;
-    if (!d1l::parseLastSession(readFile(stateFile()), last)) return;
-    int index = last == d1l::Session::Orbit ? 0 : last == d1l::Session::Mission1 ? 1 : 2;
-    // The last start was an activity from the list: its tile (4th, tester release on our servers only).
-    int lastActivity = 0;
-    if (last == d1l::Session::Mission1 && d1l::parseLastActivity(readFile(stateFile()), lastActivity) && d1l_wizard::testerMode() &&
-        d1_hosted::servers(true) == d1l::Servers::Hosted) {
-        index = 3;
-    }
-    app.home.selected = index;
-    for (int i = 0; i < 5; ++i) app.home.grow[i] = i == index ? 1.0f : 0.0f;
+    app.home.selected = 0;
+    for (int i = 0; i < 5; ++i) app.home.grow[i] = i == 0 ? 1.0f : 0.0f;
 }
 
 std::wstring logFile() {
@@ -1313,6 +1313,7 @@ void tick() {
         if (!app.runFolderLogged.empty()) logEvent(L"run folder: " + widen(app.runFolderLogged));
     }
     HWND game = gameWindow(emulators);
+    if (game) app.gameHwnd = game;
     if (game) {
         if (!app.gameSeen) {
             app.gameSeen = true;
@@ -1333,7 +1334,9 @@ void tick() {
         const std::wstring head = (emulators.empty() ? (app.hosted ? L"Connecting to our servers\x2026  " : L"Starting the local servers\x2026  ")
                                                      : L"Starting the game\x2026  ") +
                                   std::to_wstring(seconds) + L" s";
-        setStatus(head, app.notice.empty() ? lastLogLine() : app.notice);
+        // A hosted start can wait minutes on our servers with no emulator yet: say what it is waiting for (hosted.h).
+        const std::string waiting = app.hosted ? d1l::hostedWaitDetail(static_cast<long long>(seconds), !emulators.empty()) : std::string();
+        setStatus(head, !app.notice.empty() ? app.notice : !waiting.empty() ? widen(waiting) : lastLogLine());
     }
 
     // The session is over when the game window has closed (the emulator is gone), or when the start
@@ -1362,6 +1365,20 @@ void tick() {
         app.emulatorClosedAt = 0;
     }
     if (!emulatorEnded && !startFailed && !scriptFailed) return;
+    // The session is over, but a frozen game can leave its window on screen for a moment (Windows keeps a ghost of a program that stopped
+    // answering). The launcher, with its report offer, comes forward only after that window is gone, so it never opens over a game window
+    // the player would have to close with Alt+F4; after 10 s it comes forward anyway.
+    if (app.gameHwnd && IsWindow(app.gameHwnd) && IsWindowVisible(app.gameHwnd)) {
+        const ULONGLONG waitNow = GetTickCount64();
+        if (!app.gameGoneWaitSince) {
+            app.gameGoneWaitSince = waitNow;
+            logEvent(L"the session ended but the game window is still on screen: waiting for it to go");
+        }
+        if (waitNow - app.gameGoneWaitSince < 10000) return;
+        logEvent(L"the game window is still there after 10 s: the launcher comes forward anyway");
+    }
+    app.gameHwnd = nullptr;
+    app.gameGoneWaitSince = 0;
 
     // Hosted servers: exit 75 (full) and 76 (new key) are waits, not failures: no error dialog, no crash report offer.
     if (app.hosted && !app.gameSeen && scriptEnded) {
@@ -1680,6 +1697,7 @@ void renderFrame() {
             model.hosted = model.tester && hosted;
         }
         model.releaseLabel = app.releaseLabel;
+        model.whatWorks = app.whatWorks;
         model.discordOn = app.discordOn;
         model.setup = d1l_wizard::summary();
         if (app.statusLine != kChoosePrompt) model.note = narrow(app.statusLine + (app.detailLine.empty() ? L"" : L". " + app.detailLine));
@@ -1760,9 +1778,9 @@ void runPending() {
     }
     if (d1l_wizard::takePlayRequest()) {  // Setup is done (or the tester pressed Go to Play): Home, with Play ready
         if (d1l_wizard::isOpen()) d1l_wizard::requestClose(app.window);
-        if (app.home.selected >= 4) app.home.selected = 0;  // the Missions & strikes tile and Setup: back to the first
+        app.home.selected = 0;  // back to Play
         for (int i = 0; i < 5; ++i) app.home.grow[i] = i == app.home.selected ? 1.0f : 0.0f;
-        app.home.focus = 1;  // Play
+        app.home.focus = 0;  // the selected tile: Play
         app.home.focusVisible = true;
         invalidate();
     }
@@ -1792,6 +1810,9 @@ void runPending() {
     case d1ui::HomeKind::BugReport: d1l_wizard::bugReport(app.window, app.root); break;
     case d1ui::HomeKind::SendReport: d1l_wizard::sendReport(app.window, app.root, "bug"); break;
     case d1ui::HomeKind::OpenSettings: openSettings(); break;
+    case d1ui::HomeKind::KnownIssues:  // the project's page, in the default browser (a .md file has no reliable program to open it)
+        ShellExecuteW(nullptr, L"open", L"https://github.com/p3n1cillin/d1reimagined-source/blob/main/docs/KNOWN-ISSUES.md", nullptr, nullptr, SW_SHOWNORMAL);
+        break;
     case d1ui::HomeKind::None: return;
     }
     invalidate();  // something was done: draw its result
@@ -2169,6 +2190,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
              (d1_hosted::servers(d1l_wizard::testerMode()) == d1l::Servers::Hosted ? L"servers: ours" : L"servers: This PC"));
     if (d1_hosted::underWine()) logEvent(L"Wine detected");
     loadActivities();
+    loadWhatWorks();
     selectLastSessionTile();
     loadDiscordState();
     d1l_wizard::reloadServers();  // launcher.env D1_SERVERS and the key file, once

@@ -129,8 +129,9 @@ Choose **This PC** on the Setup screen (**Play on this PC instead (no key needed
    **Set up everything** stops, or to choose a dump yourself. Choosing a supported dump saves your paths and runs
    the checks. **Games found** and **Show checks** switch the right-hand panel between the list of dumps and the
    checks.
-6. Press **Play** on the **Orbit** or **Mission 1** tile. The launcher remembers the last one you started and
-   selects it next time. It starts the local servers, waits until the activity host is listening, and then starts
+6. Press the large **Play** button: it starts the game into Orbit, with the Director open. Under it, "Jump straight in"
+   starts **Mission 1** or **The Tower** directly, and the **What works now** panel says what is played through and what is
+   not yet. It starts the local servers, waits until the activity host is listening, and then starts
    the emulator for you, so the title screen never reaches a host that is not up yet. Leave the launcher open
    while you play. Close the game, then the launcher, when you are done.
 

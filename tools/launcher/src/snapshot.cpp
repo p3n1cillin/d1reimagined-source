@@ -20,7 +20,9 @@
 #include "destiny_settings.h"
 #include "activity_picker.h"
 #include "d1l/activities.h"
+#include "d1l/what_works.h"
 #include "home_ui.h"
+#include "report_upload.h"
 #include "setup_wizard.h"
 #include "ui_controls.h"
 #include "ui_draw.h"
@@ -124,6 +126,19 @@ d1l::FindResult foundTwo() {
 
 // --- screens ----------------------------------------------------------------------------------------------------
 
+// The text of tools/launcher/what-works.txt as shipped (a copy for the snapshots: they read no files); the panel's look is reviewed from it.
+const char* const kSampleWhatWorks =
+    "## Works\n"
+    "- Orbit: sign in with your Guardian and look around the Director.\n"
+    "- A Guardian Rises (Mission 1), start to finish, then on to the Tower: on our servers and on This PC.\n"
+    "- The Tower: Tower North, the plaza and the hangar.\n"
+    "## Experimental\n"
+    "- Missions & strikes (our servers): story missions and strikes run on the project's own scripts. Nobody has played them all the way through yet, and some stop while loading.\n"
+    "- Launching from the Director in Orbit opens the world, but its mission does not start yet.\n"
+    "## Not yet\n"
+    "- Crucible, raids played by hand, public events, Prison of Elders.\n"
+    "- The Taken King, The Dark Below and House of Wolves activities show \"Requirements Not Met\".\n";
+
 struct Shot {
     std::string name;
     std::function<void(ImVec2 size)> draw;
@@ -137,6 +152,7 @@ d1ui::HomeModel homeModel(bool tester, const d1l_wizard::Summary& s, const std::
     m.setup = s;
     m.note = note;
     m.clockText = "09:41";
+    m.whatWorks = d1l::parseWhatWorks(kSampleWhatWorks);
     return m;
 }
 
@@ -152,9 +168,9 @@ std::vector<Shot> screens() {
                             d1ui::drawHome(st, homeModel(tester, s, note), size, 0.016f, animating);
                         }});
     };
-    home("home-orbit", 0, true, summaryFor(ok));
+    home("home-play", 0, true, summaryFor(ok));
     home("home-mission1", 1, true, summaryFor(ok));
-    home("home-tower", 2, true, summaryFor(ok));
+    home("home-tower", 3, true, summaryFor(ok));
     home("home-setup-tile", 4, true, summaryFor(part));
     home("home-setup-needed", 0, true, summaryFor(part));
     home("home-setup-needed-nogame", 0, true, summaryFor(none), "Setup is not finished. The Setup screen shows what to fix");
@@ -259,8 +275,8 @@ std::vector<Shot> screens() {
     // Missions & strikes: its tile on our servers, and the list (sample rows; the real list is tools/launcher/activities.tsv).
     list.push_back({"home-activities-hosted", [](ImVec2 size) {
                         d1ui::HomeState st;
-                        st.selected = 3;
-                        for (int i = 0; i < 5; ++i) st.grow[i] = i == 3 ? 1.0f : 0.0f;
+                        st.selected = 2;
+                        for (int i = 0; i < 5; ++i) st.grow[i] = i == 2 ? 1.0f : 0.0f;
                         d1ui::HomeModel m = homeModel(true, hostedSummary(hostedList(), true));
                         m.hosted = true;
                         bool animating = false;
@@ -268,8 +284,8 @@ std::vector<Shot> screens() {
                     }});
     list.push_back({"home-activities-this-pc", [](ImVec2 size) {
                         d1ui::HomeState st;
-                        st.selected = 3;
-                        for (int i = 0; i < 5; ++i) st.grow[i] = i == 3 ? 1.0f : 0.0f;
+                        st.selected = 2;
+                        for (int i = 0; i < 5; ++i) st.grow[i] = i == 2 ? 1.0f : 0.0f;
                         bool animating = false;
                         d1ui::drawHome(st, homeModel(true, hostedSummary(hostedList(), true)), size, 0.016f, animating);
                     }});
@@ -358,9 +374,9 @@ std::vector<Shot> screens() {
                     }});
     list.push_back({"checking", [](ImVec2 size) { d1ui::drawProgress("Checking your files\xE2\x80\xA6", "Orbit, with the Director open", size); }});
 
-    const auto settings = [&list](const std::string& name, int tab, int capturing) {
+    const auto settings = [&list](const std::string& name, int tab, int capturing, bool end = false) {
         list.push_back({name, [=](ImVec2 size) {
-                            d1l_settings::preview(tab, capturing);
+                            d1l_settings::preview(tab, capturing, end);
                             d1l_settings::draw(size);
                         }});
     };
@@ -369,6 +385,21 @@ std::vector<Shot> screens() {
     settings("settings-keys", 2, -1);
     settings("settings-keys-capture", 2, 3);
     settings("settings-servers", 3, -1);
+    settings("settings-display-end", 0, -1, true);  // the card scrolled to its last row
+    settings("settings-controls-end", 1, -1, true);
+    settings("settings-servers-end", 3, -1, true);
+    list.push_back({"send-report", [](ImVec2 size) { d1_upload::preview(false, 0); d1_upload::draw(size); }});
+    list.push_back({"send-report-crash", [](ImVec2 size) { d1_upload::preview(true, 0); d1_upload::draw(size); }});
+    list.push_back({"send-report-problem", [](ImVec2 size) { d1_upload::preview(true, 2); d1_upload::draw(size); }});
+    list.push_back({"send-report-sent", [](ImVec2 size) { d1_upload::preview(false, 1); d1_upload::draw(size); }});
+    list.push_back({"home-no-panel", [](ImVec2 size) {  // what-works.txt missing or unreadable: no panel
+                        d1ui::HomeState st;
+                        for (int i = 0; i < 5; ++i) st.grow[i] = i == 0 ? 1.0f : 0.0f;
+                        d1ui::HomeModel m = homeModel(true, summaryFor(allPassing()));
+                        m.whatWorks.clear();
+                        bool animating = false;
+                        d1ui::drawHome(st, m, size, 0.016f, animating);
+                    }});
 
     // The message dialog, over the home screen as it appears in the real window.
     const auto modal = [&list, ok](const std::string& name, const std::string& title, const std::string& body, d1ui::ModalKind kind, bool copy) {
