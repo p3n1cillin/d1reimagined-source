@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="770" viewBox="0 0 880 770" role="img" aria-label="Block map: one square per activity, by kind and state" font-family='system-ui, -apple-system, "Segoe UI", sans-serif'>
 <title>Block map: one square per activity, by kind and state</title>
-<desc>One square per activity row (653), grouped by kind, ordered by activity index. States: works in game 4, partial 71, offline only 426, stub 152, missing 0.</desc>
+<desc>One square per activity row (653), grouped by kind, ordered by activity index. States: works in game 4, partial 71, offline only 437, stub 141, missing 0.</desc>
 <style>
 :root{--surface:#fcfcfb;--ink:#0b0b0b;--ink2:#52514e;--muted:#898781;--base:#c3c2b7;--grid:#e1e0d9;--stroke:#c3c2b7;--s0:#104281;--t0:#ffffff;--s1:#256abf;--t1:#ffffff;--s2:#5598e7;--t2:#0b0b0b;--s3:#86b6ef;--t3:#0b0b0b;--s4:#e1e0d9;--t4:#0b0b0b}
 @media (prefers-color-scheme: dark){:root{--surface:#1a1a19;--ink:#f0efec;--ink2:#c3c2b7;--muted:#898781;--base:#383835;--grid:#2c2c2a;--stroke:#383835;--s0:#cde2fb;--t0:#0b0b0b;--s1:#86b6ef;--t1:#0b0b0b;--s2:#3987e5;--t2:#0b0b0b;--s3:#1c5cab;--t3:#ffffff;--s4:#2c2c2a;--t4:#ffffff}}
@@ -587,11 +587,11 @@
 <rect class="f3" x="146" y="526" width="12" height="12" rx="2" data-state="stub" data-id="382"><title>382 (unnamed): stub</title></rect>
 <rect class="f3" x="160" y="526" width="12" height="12" rx="2" data-state="stub" data-id="384"><title>384 (unnamed): stub</title></rect>
 <rect class="f3" x="174" y="526" width="12" height="12" rx="2" data-state="stub" data-id="386"><title>386 King of the Mountain: stub</title></rect>
-<text x="20" y="568" class="ink" font-size="12" font-weight="bold">Quests (38): 1 partial, 37 stub</text>
+<text x="20" y="568" class="ink" font-size="12" font-weight="bold">Quests (38): 1 partial, 11 offline only, 26 stub</text>
 <rect class="f1" x="20" y="578" width="12" height="12" rx="2" data-state="partial" data-id="213"><title>213 Ritual of Sacrifice: partial</title></rect>
-<rect class="f3" x="34" y="578" width="12" height="12" rx="2" data-state="stub" data-id="222"><title>222 The Archon-Slayer: stub</title></rect>
+<rect class="f2" x="34" y="578" width="12" height="12" rx="2" data-state="offline only" data-id="222"><title>222 The Archon-Slayer: offline only</title></rect>
 <rect class="f3" x="48" y="578" width="12" height="12" rx="2" data-state="stub" data-id="225"><title>225 Tenebrous Tunnels: stub</title></rect>
-<rect class="f3" x="62" y="578" width="12" height="12" rx="2" data-state="stub" data-id="226"><title>226 Shadows at Twilight: stub</title></rect>
+<rect class="f2" x="62" y="578" width="12" height="12" rx="2" data-state="offline only" data-id="226"><title>226 Shadows at Twilight: offline only</title></rect>
 <rect class="f3" x="76" y="578" width="12" height="12" rx="2" data-state="stub" data-id="227"><title>227 Entropy's Pinnacle: stub</title></rect>
 <rect class="f3" x="90" y="578" width="12" height="12" rx="2" data-state="stub" data-id="228"><title>228 Entropy's Pinnacle: stub</title></rect>
 <rect class="f3" x="104" y="578" width="12" height="12" rx="2" data-state="stub" data-id="237"><title>237 Dread Patrol: stub</title></rect>
@@ -599,12 +599,12 @@
 <rect class="f3" x="132" y="578" width="12" height="12" rx="2" data-state="stub" data-id="244"><title>244 The Prime's Path: stub</title></rect>
 <rect class="f3" x="146" y="578" width="12" height="12" rx="2" data-state="stub" data-id="245"><title>245 The Prime's Path: stub</title></rect>
 <rect class="f3" x="160" y="578" width="12" height="12" rx="2" data-state="stub" data-id="246"><title>246 Knock Knock: stub</title></rect>
-<rect class="f3" x="174" y="578" width="12" height="12" rx="2" data-state="stub" data-id="247"><title>247 A Ranger Found: stub</title></rect>
-<rect class="f3" x="188" y="578" width="12" height="12" rx="2" data-state="stub" data-id="248"><title>248 Bound by Fire: stub</title></rect>
-<rect class="f3" x="202" y="578" width="12" height="12" rx="2" data-state="stub" data-id="249"><title>249 Bottle the Arc: stub</title></rect>
-<rect class="f3" x="216" y="578" width="12" height="12" rx="2" data-state="stub" data-id="250"><title>250 Fear's Embrace: stub</title></rect>
-<rect class="f3" x="230" y="578" width="12" height="12" rx="2" data-state="stub" data-id="251"><title>251 Fear's Embrace: stub</title></rect>
-<rect class="f3" x="244" y="578" width="12" height="12" rx="2" data-state="stub" data-id="252"><title>252 Fear's Embrace: stub</title></rect>
+<rect class="f2" x="174" y="578" width="12" height="12" rx="2" data-state="offline only" data-id="247"><title>247 A Ranger Found: offline only</title></rect>
+<rect class="f2" x="188" y="578" width="12" height="12" rx="2" data-state="offline only" data-id="248"><title>248 Bound by Fire: offline only</title></rect>
+<rect class="f2" x="202" y="578" width="12" height="12" rx="2" data-state="offline only" data-id="249"><title>249 Bottle the Arc: offline only</title></rect>
+<rect class="f2" x="216" y="578" width="12" height="12" rx="2" data-state="offline only" data-id="250"><title>250 Fear's Embrace: offline only</title></rect>
+<rect class="f2" x="230" y="578" width="12" height="12" rx="2" data-state="offline only" data-id="251"><title>251 Fear's Embrace: offline only</title></rect>
+<rect class="f2" x="244" y="578" width="12" height="12" rx="2" data-state="offline only" data-id="252"><title>252 Fear's Embrace: offline only</title></rect>
 <rect class="f3" x="258" y="578" width="12" height="12" rx="2" data-state="stub" data-id="253"><title>253 Blood in the Garden: stub</title></rect>
 <rect class="f3" x="272" y="578" width="12" height="12" rx="2" data-state="stub" data-id="256"><title>256 A New Den: stub</title></rect>
 <rect class="f3" x="286" y="578" width="12" height="12" rx="2" data-state="stub" data-id="257"><title>257 A New Den: stub</title></rect>
@@ -617,10 +617,10 @@
 <rect class="f3" x="384" y="578" width="12" height="12" rx="2" data-state="stub" data-id="266"><title>266 Kings of Decay: stub</title></rect>
 <rect class="f3" x="398" y="578" width="12" height="12" rx="2" data-state="stub" data-id="267"><title>267 Kings of Decay: stub</title></rect>
 <rect class="f3" x="412" y="578" width="12" height="12" rx="2" data-state="stub" data-id="339"><title>339 Pretender to the Throne: stub</title></rect>
-<rect class="f3" x="426" y="578" width="12" height="12" rx="2" data-state="stub" data-id="457"><title>457 Bad Blood: stub</title></rect>
+<rect class="f2" x="426" y="578" width="12" height="12" rx="2" data-state="offline only" data-id="457"><title>457 Bad Blood: offline only</title></rect>
 <rect class="f3" x="440" y="578" width="12" height="12" rx="2" data-state="stub" data-id="458"><title>458 A Khvostov Rising: stub</title></rect>
-<rect class="f3" x="454" y="578" width="12" height="12" rx="2" data-state="stub" data-id="459"><title>459 A Symbol of Honor: stub</title></rect>
-<rect class="f3" x="468" y="578" width="12" height="12" rx="2" data-state="stub" data-id="460"><title>460 Beauty in Delivery: stub</title></rect>
+<rect class="f2" x="454" y="578" width="12" height="12" rx="2" data-state="offline only" data-id="459"><title>459 A Symbol of Honor: offline only</title></rect>
+<rect class="f2" x="468" y="578" width="12" height="12" rx="2" data-state="offline only" data-id="460"><title>460 Beauty in Delivery: offline only</title></rect>
 <rect class="f3" x="482" y="578" width="12" height="12" rx="2" data-state="stub" data-id="535"><title>535 Entropy's Pinnacle: stub</title></rect>
 <rect class="f3" x="496" y="578" width="12" height="12" rx="2" data-state="stub" data-id="539"><title>539 The Prime's Path: stub</title></rect>
 <rect class="f3" x="510" y="578" width="12" height="12" rx="2" data-state="stub" data-id="541"><title>541 A New Den: stub</title></rect>
