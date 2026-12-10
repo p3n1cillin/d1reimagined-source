@@ -1,3 +1,6 @@
+<!-- SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors -->
+<!-- SPDX-License-Identifier: GPL-2.0-or-later -->
+
 # playtrace
 
 Readers for `d1-playtrace` v1 files, the per-session recording the emulator fork writes when
