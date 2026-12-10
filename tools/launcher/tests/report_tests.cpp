@@ -212,7 +212,7 @@ int main(int argc, char** argv) {
         EXPECT(has(none, "not checked yet") && has(none, "(none found)") && has(none, "not found: a developer checkout"));
     }
 
-    // --- crc32 and the zip layout (stored entries; the sample file written below is read back by Python).
+    // --- crc32 and the zip layout (small entries stay stored, see deflate_tests; the sample file written below is read back by Python).
     EXPECT(crc32("123456789") == 0xCBF43926u);
     EXPECT(crc32("") == 0);
     {

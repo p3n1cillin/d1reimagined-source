@@ -3,6 +3,7 @@
 //
 // Unit tests for "Send report" (d1l/upload.h): the multipart body byte for byte, the meta JSON, the 25 MB trimming, the send
 // outcomes and the pending queue's retry and drop rules. Synthetic text only. Run: build.ps1 -Test.
+#include <cstdint>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
@@ -136,7 +137,16 @@ int main() {
 
     // --- trimming over the limit.
     {
-        const auto file = [](const char* name, std::size_t n) { return ReportFile{name, std::string(n, 'x')}; };
+        // random printable text: deflate cannot shrink it, so sizes stay close to the byte counts below
+        const auto file = [](const char* name, std::size_t n) {
+            std::string t;
+            std::uint32_t x = 88172645u + static_cast<std::uint32_t>(n);
+            while (t.size() < n) {
+                x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+                t.push_back(static_cast<char>(33 + x % 90));
+            }
+            return ReportFile{name, t};
+        };
         std::vector<ReportFile> files = {{"report.txt", "report\n"}, file("run/a.log", 1000), file("run/b.err", 5000), file("launcher/c.log", 3000)};
         EXPECT(zipSize(files) == makeZip(files).size());
         EXPECT(zipSize({}) == 22 && zipSize({{"", "zzz"}}) == 22);  // an empty name is not written

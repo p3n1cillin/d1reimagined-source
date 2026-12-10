@@ -114,6 +114,11 @@ std::string retryTitle(RetryKind kind);
 std::string retryText(RetryKind kind, int secondsLeft);
 // Shown when a new key is still not known after kKeyNewMaxSeconds.
 std::string keyNewGaveUpText();
+// A hosted start that has run this long with no emulator yet is waiting on our servers (the connection program waits up to about 5 minutes
+// for the servers to set up the session); the detail line then says so in plain words instead of leaving a bare counter. "" before that,
+// and once the emulator has started.
+constexpr int kHostedSlowSeconds = 20;
+std::string hostedWaitDetail(long long secondsSinceStart, bool emulatorStarted);
 
 // --- the child's environment -----------------------------------------------------------------------------------------------
 constexpr const wchar_t* kRelayUrlEnv = L"D1_LAUNCHER_RELAY_URL";

@@ -15,6 +15,7 @@
 #include <mutex>
 
 #include "d1l/diag.h"
+#include "d1l/first_playthrough.h"
 #include "d1l/json.h"
 #include "d1l/report.h"
 #include "d1l/session.h"
@@ -653,6 +654,61 @@ std::string emulatorLogForFailure(const std::wstring& runFolder, const std::wstr
         if (!out.empty()) return out;
     }
     return {};
+}
+
+bool emulatorRunLogReachedTower(const std::wstring& runFolder) {
+    if (runFolder.empty()) return false;
+    // This run's own copy only (the boot copies it when the emulator ends); never the live log, which another session may have written. Which files:
+    // d1l::runLogFiles (emulator.log in the run folder, or boot/emulator.log when the start named the folder above it).
+    return d1l::runFolderReachedTower(fs::path(runFolder), [](const fs::path& p) { return isPlainFile(p) && d1l::mayOpenForReport(GetFileAttributesW(p.c_str())); });
+}
+
+LiveLogRead readLiveEmulatorLog(const std::wstring& root, LiveLogCursor& cursor, unsigned long long notBefore) {
+    LiveLogRead r;
+    std::string why;
+    const fs::path p = liveEmulatorLog(knownEmulatorFolder(root), why);  // no link on the way, a plain file
+    if (p.empty() || !d1l::mayOpenForReport(GetFileAttributesW(p.c_str()))) return r;
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    if (!GetFileAttributesExW(p.c_str(), GetFileExInfoStandard, &data)) return r;
+    const auto ticks = [](const FILETIME& t) { return (static_cast<unsigned long long>(t.dwHighDateTime) << 32) | t.dwLowDateTime; };
+    if (ticks(data.ftLastWriteTime) < notBefore) return r;  // written before the emulator of this session started: an earlier session's log
+    HANDLE f = CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return r;
+    LARGE_INTEGER size{};
+    GetFileSizeEx(f, &size);
+    const unsigned long long total = static_cast<unsigned long long>(size.QuadPart);
+    // The file's identity (its creation time and its index on the volume): a new file under the same name, or the same one recreated, is not a
+    // continuation even when it is already longer than what was read.
+    BY_HANDLE_FILE_INFORMATION info{};
+    unsigned long long created = 0, index = 0;
+    if (GetFileInformationByHandle(f, &info)) {
+        created = ticks(info.ftCreationTime);
+        index = (static_cast<unsigned long long>(info.nFileIndexHigh) << 32) | info.nFileIndexLow;
+    }
+    unsigned long long& offset = cursor.offset;
+    if (total < offset || (cursor.known && (created != cursor.created || index != cursor.index))) {  // the log starts again
+        offset = 0;
+        r.restarted = true;
+    }
+    cursor.known = true;
+    cursor.created = created;
+    cursor.index = index;
+    r.usable = true;
+    LARGE_INTEGER to{};
+    to.QuadPart = static_cast<long long>(offset);
+    if (total > offset && SetFilePointerEx(f, to, nullptr, FILE_BEGIN)) {
+        const unsigned long long want = std::min<unsigned long long>(total - offset, 8u << 20);  // at most 8 MB a poll
+        std::vector<char> buf(1 << 20);
+        unsigned long long left = want;
+        DWORD got = 0;
+        while (left && ReadFile(f, buf.data(), static_cast<DWORD>(std::min<unsigned long long>(left, buf.size())), &got, nullptr) && got) {
+            r.bytes.append(buf.data(), got);
+            left -= got;
+        }
+        offset += r.bytes.size();
+    }
+    CloseHandle(f);
+    return r;
 }
 
 std::wstring write(const std::wstring& root, const std::string& releaseLabel, const std::vector<d1l::CheckResult>& checks,

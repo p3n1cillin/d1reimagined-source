@@ -66,6 +66,12 @@ bool isValidUtf8(std::string_view s);
 bool mergePathsJson(std::string_view existing, std::string_view root, std::string_view game, std::string_view shadps4,
                     std::string_view serverBin, std::string& out, std::string& error);
 
+// After an update or a move of the release folder, paths.json still names the old folder's emulator and servers (it is written only when the
+// Setup screen saves), so the checks and the network setup name files of a release that may be gone. This points "shadps4" and "server_bin" at
+// the running release, but only keys that are already there (a lab's paths.json is not given keys it never had), and keeps every other key.
+// True with `out` set when something changed; false (out untouched) when nothing needed changing, the text is blank, or it is not a JSON object.
+bool refreshReleasePathsJson(std::string_view existing, std::string_view shadps4, std::string_view serverBin, std::string& out);
+
 // One line of `d1-tester-setup.ps1 -Json`: {"check": id, "ok": bool, "detail": text, "fix": text}.
 struct CheckResult {
     std::string id;
@@ -98,6 +104,32 @@ std::string blockingChecksText(const std::vector<CheckResult>& checks);
 // True when a failed row never blocks but the player must read it before going on (sku_config only; emulator_config is
 // written by a session start and is not one). Setup then stays open instead of saying "ready" and leaving.
 bool hasWarning(const std::vector<CheckResult>& checks);
+
+// --- sku_config.txt: the game checks its RSA signature at every boot (the first u32 is 1, the second 0, then the signature) and ends itself about 6 s in
+// when it is wrong. A good copy is exactly 440 bytes and starts with 01 00 00 00 00 00 00 00. No hash is kept here: size and header only.
+constexpr const char* kSkuFileCheckId = "sku_file";
+constexpr std::size_t kSkuConfigSize = 440;
+constexpr const char* kSkuConfigDamagedText =
+    "sku_config.txt in your game folder is damaged or missing (the game checks its signature and closes itself about 6 seconds in). "
+    "Copy it again from your own dump in binary mode; a good copy is 440 bytes.";
+// The game itself checks only the two header words and the signature; 440 bytes is the size of the one copy that was tested. So: a missing file, or a
+// header that is not 01 00 00 00 00 00 00 00, REFUSES the start (row sku_file, kSkuConfigDamagedText); another size, or a file that exists but could not
+// be read, is a WARNING row (kSkuSizeCheckId) that never blocks. The warning ids: isWarningCheckId.
+constexpr const char* kSkuSizeCheckId = "sku_size";
+constexpr const char* kSkuConfigSizeText =
+    "sku_config.txt is a different size from the copy we tested (440 bytes). If the game closes itself about 6 seconds in, copy it again from your own "
+    "dump in binary mode.";
+constexpr const char* kSkuConfigUnreadableText =
+    "sku_config.txt could not be read to check it. If the game closes itself about 6 seconds in, copy it again from your own dump in binary mode.";
+// A failed row with one of these ids is a warning: shown, never a stop (sku_config from the setup script, sku_size from the launcher).
+bool isWarningCheckId(std::string_view id);
+// True when the first 8 bytes are 01 00 00 00 00 00 00 00 (at least 8 bytes given).
+bool skuConfigHeaderGood(std::string_view firstBytes);
+// True when the file is there, exactly 440 bytes, and the header is good.
+bool skuConfigGood(bool exists, unsigned long long size, std::string_view firstBytes);
+// The row for it: ok (id sku_file); or failed sku_file (missing, or a wrong header: blocks); or a failed sku_size row (another size, or `readable` false:
+// a warning). The detail has no path in it.
+CheckResult skuConfigCheck(bool exists, bool readable, unsigned long long size, std::string_view firstBytes);
 
 // The Setup screen's plain-words name for a check id ("game" -> "Game dump"); an unknown id is returned as is.
 std::string plainCheckLabel(std::string_view id);
