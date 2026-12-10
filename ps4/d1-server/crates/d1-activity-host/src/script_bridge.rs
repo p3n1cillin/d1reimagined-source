@@ -207,6 +207,10 @@ pub enum HostMsg {
 /// Interaction hashes waiting for one mission bridge (see [`interaction_links`]).
 pub type InteractionQueue = Arc<Mutex<VecDeque<u32>>>;
 
+/// Whole udt 18 struct images a public instance's connection reported, waiting for the mission
+/// bridge its join named (`D1_AH_SCRIPTS_PUBLIC_INCIDENTS`).
+pub type IncidentQueue = Arc<Mutex<VecDeque<Vec<u8>>>>;
+
 /// Players a public instance saw ready (`D1_AH_SCRIPTS_READY_ON_SENSE`), waiting for one mission
 /// bridge: the player key and the id of the public instance that saw it.
 pub type ReadyQueue = Arc<Mutex<VecDeque<(String, u64)>>>;
@@ -223,6 +227,12 @@ pub fn start_on_sense_knob() -> bool {
     std::env::var("D1_AH_SCRIPTS_START_ON_SENSE").is_ok_and(|v| v.trim() == "1")
 }
 
+/// `D1_AH_SCRIPTS_PUBLIC_INCIDENTS` (only `1` is on): incidents the client reports on a public
+/// instance's connection also reach the mission bridge its join named.
+pub fn public_incidents_knob() -> bool {
+    std::env::var("D1_AH_SCRIPTS_PUBLIC_INCIDENTS").is_ok_and(|v| v.trim() == "1")
+}
+
 /// `D1_AH_SCRIPTS_INTERACTABLE` (only `1` is on), read as the row encoders read it.
 pub fn interactable_knob() -> bool {
     std::env::var("D1_AH_SCRIPTS_INTERACTABLE").is_ok_and(|v| v.trim() == "1")
@@ -236,6 +246,8 @@ pub struct InteractionLinks {
     queues: Mutex<HashMap<u64, std::sync::Weak<Mutex<VecDeque<u32>>>>>,
     /// `D1_AH_SCRIPTS_READY_ON_SENSE`: the same link for "this player is ready".
     ready: Mutex<HashMap<u64, std::sync::Weak<Mutex<VecDeque<(String, u64)>>>>>,
+    /// `D1_AH_SCRIPTS_PUBLIC_INCIDENTS`: the same link for whole incident images.
+    incidents: Mutex<HashMap<u64, std::sync::Weak<Mutex<VecDeque<Vec<u8>>>>>>,
 }
 
 impl InteractionLinks {
@@ -275,6 +287,36 @@ impl InteractionLinks {
         match m.get(&mission_host).and_then(std::sync::Weak::upgrade) {
             Some(q) => {
                 q.lock().unwrap_or_else(|e| e.into_inner()).push_back((key.to_string(), via));
+                true
+            }
+            None => {
+                m.remove(&mission_host);
+                false
+            }
+        }
+    }
+
+    pub fn insert_incidents(&self, mission_host: u64, queue: &IncidentQueue) {
+        let mut m = self.incidents.lock().unwrap_or_else(|e| e.into_inner());
+        m.retain(|_, w| w.strong_count() > 0);
+        m.insert(mission_host, Arc::downgrade(queue));
+    }
+
+    /// As [`Self::remove_if_same`], for the incident queue.
+    pub fn remove_incidents_if_same(&self, mission_host: u64, queue: &IncidentQueue) {
+        let mut m = self.incidents.lock().unwrap_or_else(|e| e.into_inner());
+        if m.get(&mission_host).is_some_and(|w| std::ptr::eq(w.as_ptr(), Arc::as_ptr(queue))) {
+            m.remove(&mission_host);
+        }
+    }
+
+    /// Queue a whole udt 18 struct `image` a public instance received for `mission_host`'s bridge;
+    /// false if no live bridge is registered under it.
+    pub fn deliver_incidents(&self, mission_host: u64, image: &[u8]) -> bool {
+        let mut m = self.incidents.lock().unwrap_or_else(|e| e.into_inner());
+        match m.get(&mission_host).and_then(std::sync::Weak::upgrade) {
+            Some(q) => {
+                q.lock().unwrap_or_else(|e| e.into_inner()).push_back(image.to_vec());
                 true
             }
             None => {
@@ -428,6 +470,9 @@ impl Drop for ScriptBridge {
     fn drop(&mut self) {
         if let Some((id, q)) = self.ready_link.take() {
             interaction_links().remove_ready_if_same(id, &q);
+        }
+        if let Some((id, q)) = self.incident_link.take() {
+            interaction_links().remove_incidents_if_same(id, &q);
         }
         if let Some((id, q)) = self.interaction_link.take() {
             public_row_links().forget_if(id, Arc::as_ptr(&q) as usize);
@@ -1917,6 +1962,9 @@ pub struct ScriptBridge {
     start_on_sense: bool,
     /// This bridge's registration for public instances' "player ready" (see [`interaction_links`]).
     ready_link: Option<(u64, ReadyQueue)>,
+    /// `D1_AH_SCRIPTS_PUBLIC_INCIDENTS`: incidents public instances report reach this bridge.
+    public_incidents: bool,
+    incident_link: Option<(u64, IncidentQueue)>,
     pub frames_sent: u64,
     /// `D1_AH_HARD_WIPE=1` (default off): the live host's timed wipe sequence ([`Wipe`]).
     hard_wipe: bool,
@@ -2100,6 +2148,8 @@ impl ScriptBridge {
             ready_on_sense: ready_on_sense_knob(),
             start_on_sense: start_on_sense_knob(),
             ready_link: None,
+            public_incidents: public_incidents_knob(),
+            incident_link: None,
             frames_sent: 0,
             hard_wipe: hard_wipe_knob(),
             wipe: None,
@@ -2257,6 +2307,11 @@ impl ScriptBridge {
             run.ready_keys.push(k);
         }
         self.send_players();
+    }
+
+    /// Lab/tests: replaces the knob (`D1_AH_SCRIPTS_PUBLIC_INCIDENTS`).
+    pub fn set_public_incidents(&mut self, on: bool) {
+        self.public_incidents = on;
     }
 
     /// Lab/tests: replaces the knob (`D1_AH_SCRIPTS_INTERACTABLE`).
@@ -2433,6 +2488,7 @@ impl ScriptBridge {
         self.host_id = host_id;
         self.link_interactions();
         self.link_ready();
+        self.link_incidents();
         match msg {
             ClientMessage::JoinRequest { struct_image } => {
                 use d1_oracle::activity_host::replicate_membership::{IDENTITY_SIZE, JOIN_REQUEST_IDENTITY};
@@ -2456,7 +2512,7 @@ impl ScriptBridge {
                     }
                 }
             }
-            ClientMessage::Other { user_defined_type: 18, struct_image } => self.on_incidents(struct_image, now),
+            ClientMessage::Other { user_defined_type: 18, struct_image } => self.on_incidents(struct_image, false, now),
             ClientMessage::ClientAuthoritativeDataUpdate { struct_image } => {
                 let u = |o: usize| struct_image.get(o..o + 4).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
                 if let (Some(index), Some(hash)) = (u(0xB8), u(0xBC)) {
@@ -2761,7 +2817,9 @@ impl ScriptBridge {
         }
     }
 
-    fn on_incidents(&mut self, image: &[u8], now: Instant) {
+    /// `via_public`: the image came from a public instance's connection
+    /// (`D1_AH_SCRIPTS_PUBLIC_INCIDENTS`); its interactions are already forwarded by that instance.
+    fn on_incidents(&mut self, image: &[u8], via_public: bool, now: Instant) {
         if self.run.is_none() {
             return;
         }
@@ -2792,7 +2850,7 @@ impl ScriptBridge {
                     self.devices_triggered(RowKey { group, kind, index: index as i16 });
                 }
             }
-            if t == crate::state::INCIDENT_INTERACTION && self.encoders.interactable() {
+            if t == crate::state::INCIDENT_INTERACTION && !via_public && self.encoders.interactable() {
                 if let Some(hash) = crate::state::interaction_identifier(image) {
                     tracing::info!("⭐ script bridge: interaction {hash:#010x} (incident {t}) → scripts");
                     self.send(HostMsg::Interaction { names: vec![hash] });
@@ -2825,6 +2883,29 @@ impl ScriptBridge {
         };
         for hash in hashes {
             self.send(HostMsg::Interaction { names: vec![hash] });
+        }
+    }
+
+    /// `D1_AH_SCRIPTS_PUBLIC_INCIDENTS`: register this bridge's incident queue under its host id
+    /// (re-registering if the id changed) and handle what public instances delivered.
+    fn link_incidents(&mut self) {
+        if !self.public_incidents || self.host_id == 0 {
+            return;
+        }
+        if self.incident_link.as_ref().is_none_or(|(id, _)| *id != self.host_id) {
+            let queue = IncidentQueue::default();
+            if let Some((old, q)) = self.incident_link.take() {
+                interaction_links().remove_incidents_if_same(old, &q);
+            }
+            interaction_links().insert_incidents(self.host_id, &queue);
+            self.incident_link = Some((self.host_id, queue));
+        }
+        let images: Vec<Vec<u8>> = match self.incident_link.as_ref() {
+            Some((_, q)) => q.lock().unwrap_or_else(|e| e.into_inner()).drain(..).collect(),
+            None => return,
+        };
+        for image in images {
+            self.on_incidents(&image, true, Instant::now());
         }
     }
 
@@ -4015,6 +4096,7 @@ impl ScriptBridge {
         self.status_sync(now);
         self.link_interactions();
         self.link_ready();
+        self.link_incidents();
         self.devices_due(now);
         self.list_retry_due(now);
         self.drive(now);
@@ -6856,6 +6938,94 @@ mod tests {
         drop(b);
         assert!(!interaction_links().deliver(MISSION, 0x2468_ACE0), "the bridge stopped");
         assert!(!interaction_links().deliver(0xD1A0_0000_0000_7E58, 1), "an unknown mission host");
+    }
+
+    // ── D1_AH_SCRIPTS_PUBLIC_INCIDENTS: a public instance's incidents reach the mission bridge ──
+
+    fn image_of(m: ClientMessage) -> Vec<u8> {
+        match m {
+            ClientMessage::Other { struct_image, .. } => struct_image,
+            _ => unreachable!(),
+        }
+    }
+
+    /// Deliveries reach a live bridge; a dropped bridge and an unknown host are refused.
+    #[test]
+    fn an_incident_delivery_reaches_a_live_bridge_and_a_dropped_one_is_gone() {
+        const MISSION: u64 = 0xD1A0_0000_0000_7EB1;
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let mut b = bridge(&shared, false);
+        b.set_public_incidents(true);
+        let t = Instant::now();
+        b.on_client_message(&join(1), 165, MISSION, t);
+        let image = image_of(incident(566, None));
+        assert!(interaction_links().deliver_incidents(MISSION, &image));
+        drop(b);
+        assert!(!interaction_links().deliver_incidents(MISSION, &image), "the bridge stopped");
+        assert!(!interaction_links().deliver_incidents(0xD1A0_0000_0000_7EB2, &image), "an unknown mission host");
+    }
+
+    /// A 3403 trigger delivered through the link reaches the scripts like the bridge's own
+    /// connection's, and opens the device wait for its row.
+    #[test]
+    fn a_trigger_delivered_through_the_incident_link_reaches_the_scripts() {
+        const MISSION: u64 = 0xD1A0_0000_0000_7EB3;
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let mut b = bridge(&shared, false);
+        b.set_public_incidents(true);
+        let mut t = Instant::now();
+        b.on_client_message(&join(1), 165, MISSION, t);
+        run_for(&mut b, &mut t, 1.0, &mut Vec::new());
+        shared.lock().unwrap().sent.clear();
+        let image = image_of(incident(3403, Some((0x992B_B471, 0x1D, 34))));
+        assert!(interaction_links().deliver_incidents(MISSION, &image));
+        run_for(&mut b, &mut t, 0.5, &mut Vec::new());
+        let s = shared.lock().unwrap();
+        assert!(
+            s.sent.contains(&HostMsg::Trigger { bundle: 0x992B_B471, type_index: 34 }),
+            "the trigger reached the scripts: {:?}",
+            s.sent
+        );
+    }
+
+    /// An interaction image through the incident link is not sent a second time (the public
+    /// instance's `forward_interaction` already delivers it); the same image on the bridge's own
+    /// connection is.
+    #[test]
+    fn an_interaction_through_the_incident_link_is_not_sent_twice() {
+        const MISSION: u64 = 0xD1A0_0000_0000_7EB4;
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let mut b = bridge(&shared, false);
+        b.set_public_incidents(true);
+        b.set_interactable(true);
+        let mut t = Instant::now();
+        b.on_client_message(&join(1), 165, MISSION, t);
+        run_for(&mut b, &mut t, 1.0, &mut Vec::new());
+        shared.lock().unwrap().sent.clear();
+        let mut body = vec![0u8; 64];
+        for i in 0..32 {
+            if (0x1357_9BDFu32 >> (31 - i)) & 1 == 1 {
+                body[(303 + i) / 8] |= 0x80 >> ((303 + i) % 8);
+            }
+        }
+        let image = crate::state::incident_image(crate::state::INCIDENT_INTERACTION, &body);
+        assert!(interaction_links().deliver_incidents(MISSION, &image));
+        run_for(&mut b, &mut t, 0.5, &mut Vec::new());
+        assert!(interactions(&shared).is_empty(), "not via the incident link");
+        b.on_client_message(&ClientMessage::Other { user_defined_type: 18, struct_image: image }, 165, MISSION, t);
+        assert_eq!(interactions(&shared), vec![vec![0x1357_9BDF]], "its own connection still sends it");
+    }
+
+    /// Knob off: the bridge registers nothing, so nothing is delivered.
+    #[test]
+    fn with_the_knob_off_no_incident_link_is_registered() {
+        const MISSION: u64 = 0xD1A0_0000_0000_7EB5;
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let mut b = bridge(&shared, false);
+        b.set_public_incidents(false);
+        let t = Instant::now();
+        b.on_client_message(&join(1), 165, MISSION, t);
+        assert!(!interaction_links().deliver_incidents(MISSION, &image_of(incident(566, None))));
     }
 
     // ── D1_AH_SCRIPTS_READY_ON_SENSE: ready on the client's second, changed sense of its player row ──

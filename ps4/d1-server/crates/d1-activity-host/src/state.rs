@@ -529,6 +529,10 @@ pub struct ActivityInstance {
     trigger_reports: Vec<((u32, u8, u16), bool)>,
     /// A dropped interaction (no mission bridge for the join's mission host) was logged.
     interaction_drop_logged: bool,
+    /// `D1_AH_SCRIPTS_PUBLIC_INCIDENTS=1` (read once; tests set it with [`Self::set_public_incidents`]).
+    public_incidents: bool,
+    /// A whole-image incident delivery found no mission bridge (warned once).
+    incidents_drop_logged: bool,
     /// `D1_AH_SCRIPTS_READY_ON_SENSE`: the client's player-row senses on a public instance's
     /// connection (the mission bridge's own are tracked in the bridge).
     ready_on_sense: bool,
@@ -846,6 +850,8 @@ impl ActivityInstance {
             slice_records_seen: None,
             trigger_reports: Vec::new(),
             interaction_drop_logged: false,
+            public_incidents: crate::script_bridge::public_incidents_knob(),
+            incidents_drop_logged: false,
             ready_on_sense: crate::script_bridge::ready_on_sense_knob(),
             public_row_sense: Default::default(),
             ready_drop_logged: false,
@@ -980,6 +986,27 @@ impl ActivityInstance {
         self.interactable = on;
     }
 
+    /// Tests: replaces the knob `D1_AH_SCRIPTS_PUBLIC_INCIDENTS`.
+    pub fn set_public_incidents(&mut self, on: bool) {
+        self.public_incidents = on;
+    }
+
+    /// `D1_AH_SCRIPTS_PUBLIC_INCIDENTS`: the whole udt 18 image a public instance's connection
+    /// received goes once to the mission bridge its join named (process-wide link), which runs it as
+    /// its own connection's incidents (interactions excepted: [`Self::forward_interaction`]).
+    fn forward_incidents(&mut self, image: &[u8], types: &[u32]) {
+        let Some(mh) = self.public.as_ref().and_then(|p| p.mission_host()) else { return };
+        if crate::script_bridge::interaction_links().deliver_incidents(mh, image) {
+            tracing::info!("⭐ public instance {:#x}: incidents {types:?} → mission host {mh:#x}", self.ah_id);
+        } else if !self.incidents_drop_logged {
+            self.incidents_drop_logged = true;
+            tracing::warn!(
+                "public instance {:#x}: incidents {types:?} dropped: no mission bridge is registered for mission host {mh:#x}",
+                self.ah_id
+            );
+        }
+    }
+
     /// `D1_AH_SCRIPTS_INTERACTABLE`: an incident-3569 report on a public instance's connection goes
     /// to the mission bridge of the mission host its join named (process-wide link). A mission
     /// host's own connection is the bridge's business (`ScriptBridge::on_incidents`).
@@ -1082,9 +1109,11 @@ impl ActivityInstance {
         // ⭐ udt 18 incidents: {u32 count, u32 types[count], ...}. Kept for incident-driven steps.
         if let ClientMessage::Other { user_defined_type: 18, struct_image } = msg {
             if let Some(n) = struct_image.get(0..4).map(|b| u32::from_le_bytes(b.try_into().unwrap())) {
+                let mut types = Vec::new();
                 for k in 0..n.min(8) as usize {
                     if let Some(b) = struct_image.get(4 + 4 * k..8 + 4 * k) {
                         let t = u32::from_le_bytes(b.try_into().unwrap());
+                        types.push(t);
                         tracing::info!("incident {t} reported by the client");
                         self.incidents.push((t, now));
                         if t == INCIDENT_INTERACTION && self.interactable {
@@ -1099,6 +1128,9 @@ impl ActivityInstance {
                             }
                         }
                     }
+                }
+                if self.public_incidents && !types.is_empty() {
+                    self.forward_incidents(struct_image, &types);
                 }
             }
         }
@@ -4136,6 +4168,39 @@ mod tests {
         j.on_client_message(&report(0x1357_9BDF), now);
         assert!(j.interaction_drop_logged);
         assert!(queue.lock().unwrap().is_empty());
+    }
+
+    /// ⭐ D1_AH_SCRIPTS_PUBLIC_INCIDENTS: a public instance's udt 18 with a 3403 trigger goes once,
+    /// whole, to the mission bridge its join named; knob off, nothing. Synthetic ids.
+    #[test]
+    fn a_public_instances_incidents_are_delivered_once_to_the_mission_bridge() {
+        use crate::public_registry::PublicRegistry;
+        use std::collections::HashMap;
+        use std::sync::{Arc, Mutex};
+        const MISSION: u64 = 0xD1A0_0000_0000_7EA1;
+        let public_instance = |on: bool| {
+            let (mut i, now) = instance();
+            i.set_public_host(crate::public_host::PublicHost::new(
+                Arc::new(HashMap::new()),
+                Arc::new(Mutex::new(PublicRegistry::new(1))),
+            ));
+            i.set_public_incidents(on);
+            let mut img = vec![0u8; 0x100];
+            img[0x38] = 3;
+            img[crate::public_host::JOIN_MISSION_HOST..crate::public_host::JOIN_MISSION_HOST + 8].copy_from_slice(&MISSION.to_le_bytes());
+            i.on_client_message(&ClientMessage::from_struct_image(3, &img).unwrap(), now);
+            (i, now)
+        };
+        let queue = crate::script_bridge::IncidentQueue::default();
+        crate::script_bridge::interaction_links().insert_incidents(MISSION, &queue);
+        let image = incident_image(3403, &[0u8; 64]);
+        let msg = ClientMessage::Other { user_defined_type: 18, struct_image: image.clone() };
+        let (mut i, now) = public_instance(true);
+        i.on_client_message(&msg, now);
+        assert_eq!(queue.lock().unwrap().drain(..).collect::<Vec<_>>(), vec![image], "once, whole");
+        let (mut j, now) = public_instance(false);
+        j.on_client_message(&msg, now);
+        assert!(queue.lock().unwrap().is_empty(), "knob off: nothing");
     }
 
     /// ⭐ D1_AH_SCRIPTS_INTERACTABLE, through the client's own codec (needs the eboot): a public
