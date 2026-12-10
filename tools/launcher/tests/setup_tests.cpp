@@ -549,6 +549,31 @@ int main() {
         EXPECT(networkSetupNote(1, "", false).find("could not start") != std::string::npos);
         EXPECT(networkSetupNote(4, "", false).find("Save bug report") != std::string::npos);
     }
+    // sku_config.txt: there, exactly 440 bytes, starting 01 00 00 00 00 00 00 00 (size and header only: no hash anywhere).
+    {
+        const std::string good = std::string("\x01\0\0\0\0\0\0\0", 8) + std::string(432, 'x');
+        EXPECT(good.size() == 440 && skuConfigGood(true, 440, good.substr(0, 8)));
+        EXPECT(!skuConfigGood(false, 440, good.substr(0, 8)));                                // missing
+        EXPECT(!skuConfigGood(true, 441, good.substr(0, 8)) && !skuConfigGood(true, 439, good.substr(0, 8)) && !skuConfigGood(true, 0, ""));  // wrong size
+        EXPECT(!skuConfigGood(true, 440, std::string("\x02\0\0\0\0\0\0\0", 8)));              // first u32 not 1
+        EXPECT(!skuConfigGood(true, 440, std::string("\x01\0\0\0\x01\0\0\0", 8)));            // second u32 not 0
+        EXPECT(!skuConfigGood(true, 440, std::string("\x01\0\0\0\0\0\0", 7)));                // header cut short
+        // a text-mode copy of a file with a 0x0A byte grows by one: caught by the size
+        EXPECT(!skuConfigGood(true, 441, good.substr(0, 8)));
+        const CheckResult ok = skuConfigCheck(true, 440, good.substr(0, 8));
+        EXPECT(ok.ok && ok.id == kSkuFileCheckId && !ok.detail.empty());
+        const CheckResult bad = skuConfigCheck(false, 0, "");
+        EXPECT(!bad.ok && bad.id == "sku_file" && bad.detail == kSkuConfigDamagedText);
+        EXPECT(std::string(kSkuConfigDamagedText) ==
+               "sku_config.txt in your game folder is damaged or missing (the game checks its signature and closes itself about 6 seconds in). "
+               "Copy it again from your own dump in binary mode; a good copy is 440 bytes.");
+        // it stops a start (not a warning), names the text, and points at the game dump step
+        const std::vector<CheckResult> row = {{"game", true, "d", ""}, {"packages", true, "d", ""}, bad};
+        EXPECT(blockingChecksText(row).find(kSkuConfigDamagedText) != std::string::npos);
+        EXPECT(nextStepFor(row, true) == NextStep::FindGame && !hasWarning(row));
+        EXPECT(plainCheckLabel(kSkuFileCheckId) != kSkuFileCheckId && fixActionFor(kSkuFileCheckId) == FixAction::ChooseFolder);
+        EXPECT(blockingChecksText({{"game", true, "d", ""}, ok}).empty() && nextStepFor({{"game", true, "d", ""}, ok}, true) == NextStep::Play);
+    }
     fs::remove_all(tmp);
     if (failures) {
         std::fprintf(stderr, "%d failure(s)\n", failures);
