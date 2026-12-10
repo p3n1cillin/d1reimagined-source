@@ -159,14 +159,14 @@ class SummaryTests(Base):
     def test_hitches_shaders_crash(self):
         lines = HEADER + [S(0, (0, 0, 0), ft='150.0'), S(100, (0, 0, 0), ft='20.0'),
                           'E 150 gap 800', 'E 160 shader 75 deadbeef', 'E 170 shader 10 cafe',
-                          'E 200 crash c0000005 module+0x4cd7ea', 'E 201 stop crash']
+                          'E 200 crash c0000005 module+0x1000', 'E 201 stop crash']
         s = analysis.summarize(self.write(lines))
         self.assertEqual(s['hitches']['gap_events'], 1)
         self.assertEqual(s['hitches']['gap_ms'], 800)
         self.assertEqual(s['hitches']['ft_over_100_ms'], 1)
         self.assertEqual(s['shaders_over_50_ms']['count'], 1)
         self.assertEqual(s['shaders_over_50_ms']['first'][0]['hash'], 'deadbeef')
-        self.assertEqual(s['crash'], ['c0000005 module+0x4cd7ea'])
+        self.assertEqual(s['crash'], ['c0000005 module+0x1000'])
         self.assertEqual(s['ended'], 'stop crash')
 
     def test_input_mix(self):
