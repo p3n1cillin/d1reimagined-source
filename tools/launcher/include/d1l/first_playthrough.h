@@ -9,8 +9,11 @@
 // an ISO date), written when a mission1 session's emulator log shows the client reached the Tower.
 #pragma once
 
+#include <filesystem>
+#include <functional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "d1l/session.h"
 
@@ -52,5 +55,15 @@ private:
     std::string carry_;
     int stage_ = 0;
 };
+
+// Where a run's copy of the emulator log is, relative to the run folder the start log names: the contained boot copies shad_log.txt to
+// `emulator.log` in its own folder (Start-D1ContainedBoot.ps1); the orbit and tower starts name the folder above it, so it is in `boot/`.
+const std::vector<std::string>& runLogFiles();
+// True when one of those files (that `mayRead` allows, when given) shows the Tower (TowerMatcher over the whole file, read in pieces).
+bool runFolderReachedTower(const std::filesystem::path& runFolder, const std::function<bool(const std::filesystem::path&)>& mayRead = {});
+
+// May a session write the marker now? Only when the Tower was seen, the marker is not written yet, and the player has not chosen "Start over" during this
+// session (a session that was running when Start over was confirmed must not bring the marker back).
+bool mayWriteFirstStoryMarker(bool towerSeen, bool alreadyWritten, bool startOverChosen);
 
 }  // namespace d1l

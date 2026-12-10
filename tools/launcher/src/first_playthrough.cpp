@@ -6,6 +6,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <fstream>
 
 namespace d1l {
 
@@ -71,5 +72,33 @@ void TowerMatcher::finish() {
     if (!carry_.empty()) line(carry_);
     carry_.clear();
 }
+
+const std::vector<std::string>& runLogFiles() {
+    static const std::vector<std::string> files = {"emulator.log", "boot/emulator.log"};
+    return files;
+}
+
+bool runFolderReachedTower(const std::filesystem::path& runFolder, const std::function<bool(const std::filesystem::path&)>& mayRead) {
+    if (runFolder.empty()) return false;
+    for (const std::string& rel : runLogFiles()) {
+        const std::filesystem::path p = runFolder / std::filesystem::path(rel);
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(p, ec) || (mayRead && !mayRead(p))) continue;
+        std::ifstream in(p, std::ios::binary);
+        if (!in) continue;
+        TowerMatcher matcher;
+        std::vector<char> buf(1 << 20);
+        while (!matcher.reached()) {
+            in.read(buf.data(), static_cast<std::streamsize>(buf.size()));
+            if (in.gcount() <= 0) break;
+            matcher.feed(std::string_view(buf.data(), static_cast<size_t>(in.gcount())));
+        }
+        matcher.finish();
+        if (matcher.reached()) return true;
+    }
+    return false;
+}
+
+bool mayWriteFirstStoryMarker(bool towerSeen, bool alreadyWritten, bool startOverChosen) { return towerSeen && !alreadyWritten && !startOverChosen; }
 
 }  // namespace d1l

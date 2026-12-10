@@ -549,30 +549,54 @@ int main() {
         EXPECT(networkSetupNote(1, "", false).find("could not start") != std::string::npos);
         EXPECT(networkSetupNote(4, "", false).find("Save bug report") != std::string::npos);
     }
-    // sku_config.txt: there, exactly 440 bytes, starting 01 00 00 00 00 00 00 00 (size and header only: no hash anywhere).
+    // sku_config.txt: the game checks only the two header words (01 00 00 00 00 00 00 00) and the signature. A missing file or a wrong header REFUSES the
+    // start; another size than the one tested copy's 440 bytes, or a file that could not be read, is a WARNING that never blocks. No hash anywhere.
     {
-        const std::string good = std::string("\x01\0\0\0\0\0\0\0", 8) + std::string(432, 'x');
-        EXPECT(good.size() == 440 && skuConfigGood(true, 440, good.substr(0, 8)));
-        EXPECT(!skuConfigGood(false, 440, good.substr(0, 8)));                                // missing
-        EXPECT(!skuConfigGood(true, 441, good.substr(0, 8)) && !skuConfigGood(true, 439, good.substr(0, 8)) && !skuConfigGood(true, 0, ""));  // wrong size
-        EXPECT(!skuConfigGood(true, 440, std::string("\x02\0\0\0\0\0\0\0", 8)));              // first u32 not 1
-        EXPECT(!skuConfigGood(true, 440, std::string("\x01\0\0\0\x01\0\0\0", 8)));            // second u32 not 0
-        EXPECT(!skuConfigGood(true, 440, std::string("\x01\0\0\0\0\0\0", 7)));                // header cut short
-        // a text-mode copy of a file with a 0x0A byte grows by one: caught by the size
-        EXPECT(!skuConfigGood(true, 441, good.substr(0, 8)));
-        const CheckResult ok = skuConfigCheck(true, 440, good.substr(0, 8));
-        EXPECT(ok.ok && ok.id == kSkuFileCheckId && !ok.detail.empty());
-        const CheckResult bad = skuConfigCheck(false, 0, "");
-        EXPECT(!bad.ok && bad.id == "sku_file" && bad.detail == kSkuConfigDamagedText);
+        const std::string head = std::string("\x01\0\0\0\0\0\0\0", 8);
+        EXPECT(skuConfigHeaderGood(head) && skuConfigHeaderGood(head + "tail") && !skuConfigHeaderGood(head.substr(0, 7)) && !skuConfigHeaderGood(""));
+        EXPECT(!skuConfigHeaderGood(std::string("\x02\0\0\0\0\0\0\0", 8)) && !skuConfigHeaderGood(std::string("\x01\0\0\0\x01\0\0\0", 8)));
+        EXPECT(skuConfigGood(true, 440, head) && !skuConfigGood(true, 441, head) && !skuConfigGood(true, 439, head) && !skuConfigGood(false, 440, head));
         EXPECT(std::string(kSkuConfigDamagedText) ==
                "sku_config.txt in your game folder is damaged or missing (the game checks its signature and closes itself about 6 seconds in). "
                "Copy it again from your own dump in binary mode; a good copy is 440 bytes.");
-        // it stops a start (not a warning), names the text, and points at the game dump step
-        const std::vector<CheckResult> row = {{"game", true, "d", ""}, {"packages", true, "d", ""}, bad};
-        EXPECT(blockingChecksText(row).find(kSkuConfigDamagedText) != std::string::npos);
-        EXPECT(nextStepFor(row, true) == NextStep::FindGame && !hasWarning(row));
-        EXPECT(plainCheckLabel(kSkuFileCheckId) != kSkuFileCheckId && fixActionFor(kSkuFileCheckId) == FixAction::ChooseFolder);
-        EXPECT(blockingChecksText({{"game", true, "d", ""}, ok}).empty() && nextStepFor({{"game", true, "d", ""}, ok}, true) == NextStep::Play);
+        EXPECT(std::string(kSkuConfigSizeText) ==
+               "sku_config.txt is a different size from the copy we tested (440 bytes). If the game closes itself about 6 seconds in, copy it again from your own "
+               "dump in binary mode.");
+
+        // good: ok, nothing to read about it
+        const CheckResult ok = skuConfigCheck(true, true, 440, head);
+        EXPECT(ok.ok && ok.id == kSkuFileCheckId);
+        // missing: refuses
+        const CheckResult missing = skuConfigCheck(false, true, 0, "");
+        EXPECT(!missing.ok && missing.id == "sku_file" && missing.detail == kSkuConfigDamagedText && !isWarningCheckId(missing.id));
+        // wrong header (first word, second word, too short to hold one): refuses, whatever the size
+        for (const std::string& bad : {std::string("\x02\0\0\0\0\0\0\0", 8), std::string("\x01\0\0\0\x01\0\0\0", 8), std::string("\x01\0\0", 3)}) {
+            const CheckResult c = skuConfigCheck(true, true, 440, bad);
+            EXPECT(!c.ok && c.id == "sku_file" && c.detail == kSkuConfigDamagedText);
+            EXPECT(skuConfigCheck(true, true, 441, bad).id == "sku_file");
+        }
+        // another size with a good header: a warning
+        for (const unsigned long long size : {439ull, 441ull, 8ull, 4096ull}) {
+            const CheckResult c = skuConfigCheck(true, true, size, head);
+            EXPECT(!c.ok && c.id == kSkuSizeCheckId && c.detail == kSkuConfigSizeText && isWarningCheckId(c.id));
+        }
+        // there but unreadable: a warning, not a refusal (and no claim about the header)
+        const CheckResult unread = skuConfigCheck(true, false, 440, "");
+        EXPECT(!unread.ok && unread.id == kSkuSizeCheckId && unread.detail == kSkuConfigUnreadableText && isWarningCheckId(unread.id));
+
+        // the refusal stops a start and names the text; the warnings do not stop it and keep Setup on screen (hasWarning)
+        const std::vector<CheckResult> refused = {{"game", true, "d", ""}, {"packages", true, "d", ""}, missing};
+        EXPECT(blockingChecksText(refused).find(kSkuConfigDamagedText) != std::string::npos);
+        EXPECT(nextStepFor(refused, true) == NextStep::FindGame && !hasWarning(refused) && !allChecksPassed(refused, 0));
+        const CheckResult sizeWarn = skuConfigCheck(true, true, 441, head);
+        const std::vector<CheckResult> warned = {{"game", true, "d", ""}, sizeWarn};
+        EXPECT(blockingChecksText(warned).empty() && nextStepFor(warned, true) == NextStep::Play && hasWarning(warned) && allChecksPassed(warned, 0));
+        const std::vector<CheckResult> unreadable = {{"game", true, "d", ""}, unread};
+        EXPECT(blockingChecksText(unreadable).empty() && nextStepFor(unreadable, true) == NextStep::Play && hasWarning(unreadable));
+        EXPECT(plainCheckLabel(kSkuFileCheckId) != kSkuFileCheckId && plainCheckLabel(kSkuSizeCheckId) != kSkuSizeCheckId);
+        EXPECT(fixActionFor(kSkuFileCheckId) == FixAction::ChooseFolder);
+        EXPECT(blockingChecksText({{"game", true, "d", ""}, ok}).empty() && nextStepFor({{"game", true, "d", ""}, ok}, true) == NextStep::Play && !hasWarning({ok}));
+        EXPECT(isWarningCheckId("sku_config") && !isWarningCheckId("game") && !isWarningCheckId(kSkuFileCheckId));
     }
     fs::remove_all(tmp);
     if (failures) {
