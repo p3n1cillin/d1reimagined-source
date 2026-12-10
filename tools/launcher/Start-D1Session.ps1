@@ -195,9 +195,12 @@ function Resolve-Profile([string]$Wanted) {
 $Hosted = (Resolve-D1ServersMode $(if ($hosting.Contains('D1_SERVERS')) { $hosting['D1_SERVERS'] } else { '' })) -eq 'hosted'
 if ($Activity -ne 0 -and $Session -ne 'mission1') { throw "-Activity $Activity needs -Session mission1: a story mission, strike or raid plays on the Mission 1 session (this one is $Session)." }
 if ($Activity -ne 0 -and -not $Hosted) { throw "-Activity $Activity needs hosted servers (our servers): This PC cannot start a story mission, strike or raid." }
-$hostedTower = $Hosted -and $Session -eq 'tower' -and (Test-D1TesterMode)   # the lab's hosted tower stays d1-full-game.ps1's
+# #660 A tester release's Tower is Mission 1's own start on either servers: the player plays Mission 1, the post-game watch
+# publishes the rewards screens and CONTINUE goes to the Tower (activity 165 on world-table-tower.txt). The lab's tower stays d1-full-game.ps1's.
+$missionTower = $Session -eq 'tower' -and (Test-D1TesterMode)
+$hostedTower = $Hosted -and $missionTower
 if (-not $Profile) { $Profile = $env:D1_LAUNCHER_PROFILE }
-if (-not $Profile) { $Profile = Join-Path $PSScriptRoot $(if ($Session -eq 'tower' -and -not $hostedTower) { 'session-tower.env' } else { 'session-base.env' }) }
+if (-not $Profile) { $Profile = Join-Path $PSScriptRoot $(if ($Session -eq 'tower' -and -not $missionTower) { 'session-tower.env' } else { 'session-base.env' }) }
 $profilePath = Resolve-Profile $Profile
 $statusFilePath = if ($knobs.Contains('D1_DISCORD_STATUS_FILE')) {
     $knobs['D1_DISCORD_STATUS_FILE']
@@ -305,7 +308,7 @@ function Exit-Session([int]$Code, [int]$WaitSeconds = 0) {
 }
 
 # -- orbit and tower (not the Tower on hosted servers, which is mission1 below): the lab's own launcher, d1-full-game.ps1 ------------------------------------------------
-if ($Session -in 'orbit', 'tower' -and -not $hostedTower) {
+if ($Session -in 'orbit', 'tower' -and -not $missionTower) {
     $stage = Join-Path (Get-Loc Staging) 'launcher'
     $set = @()
     if ($statusFilePath) { $set += "server:D1_DISCORD_STATUS_FILE=$statusFilePath" }
@@ -458,7 +461,9 @@ $SetupRun = Get-ShortPath $Setup
 $Fix = Get-Loc Fixtures
 $S = Get-Loc Staging
 $mission = Join-Path $Fix 'mission'
-$steps = Join-Path $mission 'agr-steps-hand-played.txt'
+# The Tower (tester release) is the hosted tower session's schedule: A Guardian Rises skipped to its completion, then the post-game
+# screens, with the steps held while a slice loads (#625). Mission 1 is played by hand.
+$steps = Join-Path $mission $(if ($missionTower) { 'lab-agr-quick-only-steps.txt' } else { 'agr-steps-hand-played.txt' })
 $unlock = '98,308,419,440,834,2668,3391,5021,5998,6029,433,2539,2549,3558,3587,3520,3527,3531,3533,3534,3535,3536,3544,3568,3594,3595,305,2669,2670,3389'
 # Prebuilt servers (D1_SERVER_BIN, tester mode) hold d1-oracle too; else the lab workspace's build.
 $serverBin = Get-D1ServerBin
@@ -478,6 +483,7 @@ $extra = @(
     'D1_RSAT_NATIVE=1'
 )
 if ($statusFilePath) { $extra += "D1_DISCORD_STATUS_FILE=$statusFilePath" }
+if ($missionTower) { $extra += 'D1_AH_HOLD_STEPS_IN_SLICE_LOAD=1' }   # as the hosted tower session (#625)
 if (Test-Path -LiteralPath $oracle) {
     $extra += @("D1_ACCOUNT_FILE=$V\account-currencies.bin", "D1_ACCOUNT_PUSH_FILE=$S\account-push.bin",
         "D1_VENDOR_SALES=$V\vendor-sales.tsv", "D1_VENDOR_PROFILE_OBJ=$V\vendor-profile.obj",
@@ -506,6 +512,7 @@ if ($DryRun) {
     'session mission1 (A Guardian Rises, hand-played)'
     if ($Activity -gt 0) { "activity $Activity ($activityName): the relay client gets --activity $Activity" }
     if ($hostedTower) { 'the Tower on hosted servers: Mission 1''s start; the relay session is tower (the hosted set plays Mission 1, then goes on to the Tower)' }
+    elseif ($missionTower) { 'the Tower on This PC: Mission 1''s start; the post-game watch publishes the rewards screens and CONTINUE goes to the Tower' }
     'emulator environment (profile ' + (Split-Path $profilePath -Leaf) + ', then the settings; empty = unset):'
     $env_.GetEnumerator() | ForEach-Object { '  {0,-26} {1}' -f $_.Key, $(if ($_.Value -eq '') { '(unset)' } else { $_.Value }) }
     if ($Hosted) { "hosted servers: d1-relay.exe client --url (hidden) --key-file $($relay.KeyFile) --install-id $($relay.InstallId) --release `"$($relay.Release)`" --session $($relay.Session)$(if ($Activity -gt 0) { " --activity $Activity" }) (started by d1-lab-served.ps1 instead of the servers; the tester key is not printed)" }
