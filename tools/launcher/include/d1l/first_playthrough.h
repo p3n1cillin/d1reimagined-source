@@ -27,21 +27,30 @@ Session sessionForPlay(bool firstPlaythroughDone);
 // The line on the Play card that says which of the two it will do.
 const char* playCardText(bool firstPlaythroughDone);
 
-// The client's own state line, written to the emulator's log when it enters a world. A mission1 session enters it twice: the mission's own
-// world, then (after the reveal) the Tower. The second one is the Tower.
-constexpr const char* kInWorldLine = "Entering state 'activity:in_world'";
-constexpr int kTowerInWorldCount = 2;
+// The Tower, as the emulator's own log shows it. A first story (A Guardian Rises -> the reveal -> the Tower) writes, in ONE log and in this order:
+//   (a) the activity client asking for A Guardian Rises:  "... requesting activity host startup [activity HASH(0x6e0dae89) (activity_index=164, ...";
+//   (b) later, for the Tower:  "... requesting activity host startup [activity HASH(0xdf283afb) (activity_index=1, ...";
+//   (c) the first "Entering state 'activity:in_world'" after (b): the client is in the Tower.
+// (The log has three in_world lines on the way, AGR, the reveal cinematic and the Tower; counting them is not the rule.) The substrings are copied from
+// lab run 20261108-011722-rev11 (shad_log-at-tower) and checked against ec1.
+constexpr const char* kAgrStartMark = "activity_index=164";
+constexpr const char* kTowerStartMark = "requesting activity host startup [activity HASH(0xdf283afb) (activity_index=1,";
+constexpr const char* kInWorldMark = "Entering state 'activity:in_world'";
 
-// Counts kInWorldLine in a log read in pieces (any piece size); a line cut between two pieces is still found.
-class InWorldCounter {
+// Streaming matcher for (a) then (b) then (c) over a log read in pieces of any size (a line cut between two pieces is still seen).
+// One matcher per log; reset() when the log starts again (it was truncated). A tower start without a 164 line earlier does not fire.
+class TowerMatcher {
 public:
     void feed(std::string_view piece);
-    int count() const { return count_; }
-    bool reachedTower() const { return count_ >= kTowerInWorldCount; }
+    void finish();  // the log ended: an unterminated last line counts as a line
+    bool reached() const { return stage_ >= 3; }
+    int stage() const { return stage_; }  // 0 waiting for (a), 1 for (b), 2 for (c), 3 reached
+    void reset() { *this = TowerMatcher(); }
 
 private:
+    void line(std::string_view text);
     std::string carry_;
-    int count_ = 0;
+    int stage_ = 0;
 };
 
 }  // namespace d1l

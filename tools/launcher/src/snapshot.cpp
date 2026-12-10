@@ -129,12 +129,12 @@ d1l::FindResult foundTwo() {
 // The text of tools/launcher/what-works.txt as shipped (a copy for the snapshots: they read no files); the panel's look is reviewed from it.
 const char* const kSampleWhatWorks =
     "## Works\n"
-    "- Orbit: sign in with your Guardian and look around the Director.\n"
-    "- A Guardian Rises (Mission 1) and on to the Tower, on our servers and on This PC. Parts can still stop: please send a report when one does.\n"
-    "- The Tower: Tower North, the plaza and the hangar.\n"
+    "- A Guardian Rises (Mission 1), then the reveal and on to the Tower, on This PC. On our servers it can still stop on the way: please send a report when it does.\n"
+    "- Orbit on This PC: the Director's maps show their missions, and Patrol the Cosmodrome launches from it.\n"
+    "- The Tower: Tower North, the plaza and the hangar, on This PC.\n"
     "## Experimental\n"
+    "- Orbit on our servers: you sign in and reach Orbit, but the Director shows the planets only, with nothing to launch yet. We are working on it.\n"
     "- Missions & strikes (our servers): story missions, strikes and raids on the project's own scripts. Our lab played many to the end with a helper that does the fights; nobody has yet by hand, and on our servers some stop while loading.\n"
-    "- Launching from the Director in Orbit opens the world, but its mission does not start yet.\n"
     "## Not yet\n"
     "- Crucible, public events, Prison of Elders.\n"
     "- Activities from The Taken King, The Dark Below and House of Wolves can show \"Requirements Not Met\".\n";
