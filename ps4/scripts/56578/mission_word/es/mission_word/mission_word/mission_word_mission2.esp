@@ -1,0 +1,51 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_word\mission_word\mission_word_mission2.esp
+#
+# Phase 2, phase_tanker_key: the tanker (inferred: second in the order of the objectives). Four
+# objectives in the order of their names (ours), all rows without sub-rows: po_start (done when
+# the skirmish trigger has fired: pt_tanker_skrimish, bound to the volume tv_tanker_skirmish,
+# which the row names spell differently; inferred), po_key (done once the underdock squads are
+# dead), po_key_miniboss (done once the miniboss and his posse are dead) and po_key_gather (what
+# completes it, picking up the key, is not in the rows: an open value of ours). The key bundle
+# (bundle_d1b72768, slice 136) places the tanker's snipers and hive squads with the first, the
+# underdock squads (on the trigger pt_on_dock, inferred) with the second and the miniboss with the
+# third. The key loot, the seraph turret and the siva tendrils are not written.
+
+player_objective po_start
+player_objective po_key
+player_objective po_key_miniboss
+player_objective po_key_gather
+trigger_volume tv_tanker_skirmish
+player_trigger pt_tanker_skrimish bind(tv_tanker_skirmish)
+encounter_handle bundle_d1b72768
+
+script init(): pass
+
+script complete(): pass
+
+def show(o):
+    o.set_incoming()
+    o.set_active()
+
+def done(o):
+    o.set_complete()
+    o.clear()
+
+script main():
+    show(po_start)
+    bundle_d1b72768.begin_tanker()
+    sleep_until(pt_tanker_skrimish.is_triggered())
+    done(po_start)
+    show(po_key)
+    bundle_d1b72768.begin_underdock()
+    sleep_until(bundle_d1b72768.underdock_cleared())
+    done(po_key)
+    show(po_key_miniboss)
+    bundle_d1b72768.begin_miniboss()
+    sleep_until(bundle_d1b72768.miniboss_cleared())
+    done(po_key_miniboss)
+    show(po_key_gather)
+    sleep(10)  # open value: ours, nothing observed says what completes the gathering of the key
+    done(po_key_gather)

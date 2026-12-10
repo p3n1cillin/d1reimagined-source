@@ -1,0 +1,31 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\pvp_city_defense_carbon\pvp_city_defense_carbon\pvp_city_defense_carbon_mission1.esp
+#
+# Phase 1, carbon_phase00: the whole mission: the world has one phase row and one objective,
+# carbon_generic_objective (an incoming and a completion line, no trigger of its own). Once the
+# party is ready the activity goes live here. The eight wells of light (quest_well_of_light00 to
+# 07) are raised and reached one after the other in the order of their numbers (ours: inferred
+# from the names), then the darkness objective's chest is raised (ours); the objective is done at
+# the end and the activity is completed. Reaching a well is a player waiting in its volume
+# (inferred from the monitor's name; in game this wait would stall if nobody enters it). The
+# lifetime ends the game after the results (30 follows the #506 scripts' usage, unverified; the
+# restored scripts were not read for this folder).
+
+pvp_city_defense_carbon_objective carbon_generic_objective
+encounter_handle bundle_542fad1e
+
+script init(): pass
+
+script complete():
+    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)  # the #506 scripts' usage (e.g. cosmo_portal_2), unverified; the restored scripts were not read
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    carbon_generic_objective.announce()
+    bundle_542fad1e.begin_wells()
+    sleep_until(bundle_542fad1e.wells_cleared())
+    carbon_generic_objective.finish()
+    set_activity_complete()

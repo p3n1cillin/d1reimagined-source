@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_microwave\mission_microwave\mission_microwave_mission3.esp
+#
+# Phase 3, base_boss_phase: the boss (inferred from the name; it is placed last). One objective,
+# kill_shade_objective (no trigger of its own; its rows carry no phase prefix, so placing it in
+# this phase is ours). The lure object is created and the phase's lure trigger (lure_trigger,
+# bound to lure_volume) is waited on (inferred from the names), then the base bundle's
+# (bundle_6bb0c6e1) boss fight is run (the mines, vents, darkness pools and shade spawner, the
+# boss with its minions and the three waves); the objective is done once the boss squad is dead
+# (ours). The activity is then completed, and the lifetime ends the game after the results (30
+# follows the #506 scripts' usage, unverified; the restored scripts were not read for this
+# folder). The quarantine and dummy volumes are not written.
+
+object lure_object
+trigger_volume lure_volume
+player_trigger lure_trigger bind(lure_volume)
+mission_microwave_objective kill_shade_objective
+encounter_handle bundle_6bb0c6e1
+
+script init(): pass
+
+script complete():
+    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)  # the #506 scripts' usage (e.g. cosmo_portal_2), unverified; the restored scripts were not read
+
+script main():
+    kill_shade_objective.announce()
+    lure_object.create()
+    sleep_until(lure_trigger.is_triggered())
+    bundle_6bb0c6e1.begin_boss()
+    sleep_until(bundle_6bb0c6e1.boss_cleared())
+    kill_shade_objective.finish()
+    set_activity_complete()

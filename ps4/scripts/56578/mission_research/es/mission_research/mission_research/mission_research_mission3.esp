@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_research\mission_research\mission_research_mission3.esp
+#
+# Phase 3, phase_fight2: the second bomb (inferred from the names). One objective,
+# pobj_defuse_bomb2 (an incoming and a completion line, no trigger of its own), done when the
+# bomb's interaction (the phase's object o_bomb2_interactable with an interactable bound to it)
+# has been used and the right side's squads are dead (ours: the bomb sides are inferred from the
+# squad names). The capture zone, the hack device and the interactable are raised as the objective
+# starts, the second bomb's salvage object and its two skiffs with them. The phase has no trigger
+# of its own. The bomb's sequences and nav point are not written.
+
+mission_research_objective pobj_defuse_bomb2
+object o_bomb2_capture_zone
+object o_bomb2_interactable
+object o_bomb2_hack_device
+interactable _use_bomb2
+encounter_handle bundle_c7ffb218
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    _use_bomb2.import_only_bind(o_bomb2_interactable)
+
+script main():
+    pobj_defuse_bomb2.announce()
+    o_bomb2_capture_zone.create()
+    o_bomb2_hack_device.create()
+    o_bomb2_interactable.create()
+    _use_bomb2.enable_all_players()
+    bundle_c7ffb218.begin_bomb2()
+    sleep_until(_use_bomb2.is_active())
+    sleep_until(bundle_c7ffb218.bomb2_cleared())
+    pobj_defuse_bomb2.finish()

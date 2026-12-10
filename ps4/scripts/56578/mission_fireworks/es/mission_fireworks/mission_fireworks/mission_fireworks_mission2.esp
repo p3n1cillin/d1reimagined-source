@@ -1,0 +1,49 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_fireworks\mission_fireworks\mission_fireworks_mission2.esp
+#
+# Phase 2, phase_defend: the hill (inferred from the names). Two objectives in the order of the
+# export's rows (ours), pobj_locate and pobj_defend (each an incoming and a completion line, no
+# trigger of its own). Locate is done when the phase's trigger pt_locate, bound to tv_locate, has
+# fired (inferred; in game this wait would stall if the trigger never fires). Defend raises the
+# Ghost's forge interaction (the phase's object o_ghost_forge_interactable with an interactable
+# bound to it) and starts once a player has used it (ours); the Ghost's hack, the circle, the
+# countdown hill and the seven heavy ammunition objects are raised, then the right, the centre,
+# the centre's melee and the left waves (the encounter bundle's squads and skiffs, in the order of
+# the export's enemy objectives; ours), each once the one before is dead. The defend's progress,
+# warning and complete sequences, the nav point and the zone volume are not written.
+
+mission_fireworks_objective pobj_locate
+mission_fireworks_objective pobj_defend
+object o_ghost_forge_interactable
+object o_ghost_hack
+object o_circle
+object o_countdown_hill
+interactable _use_forge
+encounter_handle bundle_5a332d63
+trigger_volume tv_locate
+player_trigger pt_locate bind(tv_locate)
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    _use_forge.import_only_bind(o_ghost_forge_interactable)
+
+script main():
+    pobj_locate.announce()
+    sleep_until(pt_locate.is_triggered())
+    pobj_locate.finish()
+    pobj_defend.announce()
+    o_ghost_forge_interactable.create()
+    _use_forge.enable_all_players()
+    sleep_until(_use_forge.is_active())
+    o_ghost_hack.create()
+    o_circle.create()
+    o_countdown_hill.create()
+    bundle_5a332d63.raise_heavy()
+    bundle_5a332d63.begin_defend()
+    sleep_until(bundle_5a332d63.defend_cleared())
+    pobj_defend.finish()

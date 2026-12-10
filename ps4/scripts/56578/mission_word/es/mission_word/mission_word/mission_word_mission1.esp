@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_word\mission_word\mission_word_mission1.esp
+#
+# Phase 1, phase_foundry_start: the start (inferred from its name and the order of the export's
+# rows), so once the party is ready the activity goes live here. One objective, po_start (the
+# objective row itself; no sub-rows), done when the phase's trigger pt_foundry_to_tanker has fired
+# (inferred from the names; in game this wait would stall if the trigger never fires). The start
+# bundle (bundle_65551f79, slice 8) places its ten squads as the objective starts, in one go and
+# not waited on (ours).
+
+player_objective po_start
+encounter_handle bundle_65551f79
+trigger_volume tv_foundry_to_tanker
+player_trigger pt_foundry_to_tanker bind(tv_foundry_to_tanker)
+
+script init(): pass
+
+script complete(): pass
+
+def show(o):
+    o.set_incoming()
+    o.set_active()
+
+def done(o):
+    o.set_complete()
+    o.clear()
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    show(po_start)
+    bundle_65551f79.begin_start()
+    sleep_until(pt_foundry_to_tanker.is_triggered())
+    done(po_start)

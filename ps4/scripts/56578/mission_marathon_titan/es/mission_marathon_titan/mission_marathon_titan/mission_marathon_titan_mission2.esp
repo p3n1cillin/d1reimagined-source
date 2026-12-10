@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_marathon_titan\mission_marathon_titan\mission_marathon_titan_mission2.esp
+#
+# Phase 2, phase_solarforge_activate: the lasers (inferred from the names). Two objectives in the
+# order of their names (ours: activate, then focus), pf_obj_activate_laser and pf_obj_focus_laser
+# (each an incoming and a completion line, no trigger of its own). Each has a placement in the
+# encounter bundle (an object with an interactable): the objective is done once a player has used
+# it and the squads the laser brings (ours) are dead; the first laser's four beam objects
+# (o_laser1a to d) are raised with the first, the second's two (o_laser2a and b) with the second.
+# The nav points are not written.
+
+mission_marathon_titan_objective pf_obj_activate_laser
+mission_marathon_titan_objective pf_obj_focus_laser
+encounter_handle bundle_9bbee020
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_obj_activate_laser.announce()
+    bundle_9bbee020.begin_activate()
+    sleep_until(bundle_9bbee020.activate_used())
+    sleep_until(bundle_9bbee020.lasers1_cleared())
+    pf_obj_activate_laser.finish()
+    pf_obj_focus_laser.announce()
+    bundle_9bbee020.begin_focus()
+    sleep_until(bundle_9bbee020.focus_used())
+    sleep_until(bundle_9bbee020.lasers2_cleared())
+    pf_obj_focus_laser.finish()

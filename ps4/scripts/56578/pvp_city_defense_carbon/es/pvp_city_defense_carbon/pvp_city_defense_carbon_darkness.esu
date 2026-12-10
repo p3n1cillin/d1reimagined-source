@@ -1,0 +1,13 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\pvp_city_defense_carbon\pvp_city_defense_carbon_darkness.esu
+#
+# The darkness objective as the bundle keeps it (rows quest_darkness_objective.candy_chest and
+# .ho_marked_void): a chest object and a hop-on, the latter not written. The script raises the
+# chest once the wells are done (ours: inferred from the name). Our name for the class.
+
+object candy_chest
+
+def raise():
+    candy_chest.create()
