@@ -25,7 +25,14 @@ pub const SQUAD_B_TAG: u32 = 0x8080_0357;
 /// The live-member count in the squad B image (native writer `0x105330`).
 pub const LIVE_COUNT_AT: usize = 0x0C;
 
-/// One observed change of a squad's live-member count.
+/// The player monitor's sense kind and B tag (the client's own writer FUN_00129a00, 56578).
+pub const PLAYER_MONITOR_KIND: u8 = 0x1C;
+pub const PLAYER_MONITOR_TAG: u32 = 0x8080_05C3;
+/// The i32 count of players inside, in the 12-byte player monitor image.
+pub const MONITOR_COUNT_AT: usize = 4;
+
+/// One observed change of a squad's live-member count (kind 1) or of a player monitor's count
+/// (kind [`PLAYER_MONITOR_KIND`]; `live` is then the monitor's count).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SquadCount {
     pub group: u32,
@@ -58,6 +65,26 @@ pub fn squad_counts(frame: &d1_oracle::sensor_sense::SenseFrame) -> Vec<SquadCou
         .filter(|e| e.changed_offsets.iter().any(|o| (LIVE_COUNT_AT..LIVE_COUNT_AT + 4).contains(o)))
         .filter_map(|e| {
             let b = e.image.get(LIVE_COUNT_AT..LIVE_COUNT_AT + 4)?;
+            Some(SquadCount {
+                group: e.name.group,
+                kind: e.name.kind,
+                index: e.name.index,
+                live: i32::from_le_bytes(b.try_into().ok()?),
+            })
+        })
+        .collect()
+}
+
+/// The player monitor counts a decoded frame changed (kind 0x1C, count at image `+4`). The baseline
+/// is all zeros, so only a decoded change of those four bytes counts. `live` is the raw i32.
+pub fn player_monitor_counts(frame: &d1_oracle::sensor_sense::SenseFrame) -> Vec<SquadCount> {
+    frame
+        .entries
+        .iter()
+        .filter(|e| e.tag == PLAYER_MONITOR_TAG && e.name.kind == PLAYER_MONITOR_KIND && e.name.index >= 0)
+        .filter(|e| e.changed_offsets.iter().any(|o| (MONITOR_COUNT_AT..MONITOR_COUNT_AT + 4).contains(o)))
+        .filter_map(|e| {
+            let b = e.image.get(MONITOR_COUNT_AT..MONITOR_COUNT_AT + 4)?;
             Some(SquadCount {
                 group: e.name.group,
                 kind: e.name.kind,
@@ -152,7 +179,7 @@ impl SenseWorker {
             };
             while let Ok(payload) = rx.recv() {
                 let update = decoder.decode(&payload).map(|frame| SenseUpdate {
-                    epoch, generation: frame.generation, counts: squad_counts(&frame),
+                    epoch, generation: frame.generation, counts: squad_counts(&frame).into_iter().chain(player_monitor_counts(&frame)).collect(),
                     squads: crate::script_bridge::squad_sense(&frame),
                     player_rows: crate::script_bridge::player_row_senses(&frame),
                 }).map_err(|e| e.to_string());
