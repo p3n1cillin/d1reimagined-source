@@ -613,7 +613,7 @@ class OrbitProfileParity(unittest.TestCase):
 
     def test_the_resolved_check_bites(self):
         self.assertEqual(self.unresolved({('server', 'D1_OK'): 'plain', ('launch', 'NODE'): 'C:\\x'}, []), [])
-        for value in ('<unresolved Root>\\x', 'F:\\d1\\x', 'a/public-work/b', 'x/d1preservation/y'):
+        for value in ('<unresolved Root>\\x', 'Z:\\lab\\x', 'a/public-work/b', 'x/d1preservation/y'):
             self.assertEqual(self.unresolved({('sidecar', 'D1_X'): value}, []), [f'D1_X={value}'])
         self.assertEqual(self.unresolved({('server', 'D1_X'): 'C:\\repo\\f.tsv'}, [Path('C:\\repo')]), [])
 
