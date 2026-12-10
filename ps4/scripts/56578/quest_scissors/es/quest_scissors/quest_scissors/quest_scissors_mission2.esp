@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\quest_scissors\quest_scissors\quest_scissors_mission2.esp
+#
+# Phase 2, phase_northerntides_goto: the Northern Tides (inferred from its name, goto, and the
+# order of the export's rows). One objective, pf_obj_northerntides_goto (an incoming and a
+# completion line and a trigger of its own with no volume row, bound to the phase's northern_tides
+# location): done when its trigger has fired (inferred from the names; trigger firing is never on
+# the wire, so in game this wait would stall if the trigger never fires). The nav point is not
+# written.
+
+quest_scissors_goto_area pf_obj_northerntides_goto
+location northern_tides
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    pf_obj_northerntides_goto.bind_area(northern_tides)
+
+script main():
+    pf_obj_northerntides_goto.announce()
+    sleep_until(pf_obj_northerntides_goto.reached())
+    pf_obj_northerntides_goto.finish()

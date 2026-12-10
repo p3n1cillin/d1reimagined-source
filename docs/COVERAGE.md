@@ -149,8 +149,8 @@ exists but stream K's replay did not cover the world.
 | Paradox | 259, 260, 542 | story | `mission_paradox` | generated | none (start-only stub) | – | none |
 | Blighted Coven | 261, 262, 543 | quest | `quest_peekaboo` | generated | none (start-only stub) | – | none |
 | The First Firewall | 263 | quest | `quest_radium` | generated | none (start-only stub) | – | none |
-| A March of Fire | 264 | quest (solo) | `quest_rock` | generated | none (start-only stub) | – | none |
-| A Ranger Lost | 265 | quest (solo) | `quest_scissors` | generated | none (start-only stub) | – | none |
+| A March of Fire | 264 | quest (solo) | `quest_rock` | generated | authored (story batch 14) | offline only, with the lab assist | none |
+| A Ranger Lost | 265 | quest (solo) | `quest_scissors` | generated | authored (story batch 14) | offline only, with the lab assist | none |
 | Kings of Decay | 266, 267, 544 | quest | `quest_sightline` | generated | none (start-only stub) | – | none |
 | Last Rites | 268, 269, 545, 597 | story | `mission_souvenir` | cross-checked | none | – | none |
 | Outbound Signal | 270, 271, 272, 546 | story | `mission_toaster` | generated | none (start-only stub) | – | none |
@@ -166,7 +166,7 @@ exists but stream K's replay did not cover the world.
 | Download Complete | 393, 394, 604 | story | `mission_pitbull` | generated | none (start-only stub) | – | none |
 | The Iron Tomb | 395, 396, 605 | story | `mission_mutt` | generated | none (start-only stub) | – | none |
 | Bad Blood | 457 | quest | `mission_word` | generated | authored (story batch 13) | offline only, with the lab assist | whole in game with the lab assist (qb12d, 10 Dec) |
-| A Khvostov Rising | 458 | quest | `mission_memory` | generated | none (start-only stub) | – | none |
+| A Khvostov Rising | 458 | quest | `mission_memory` | generated | authored (story batch 14) | offline only, with the lab assist | none |
 | A Symbol of Honor | 459 | quest | `mission_research` | generated | authored (story batch 12) | offline only, with the lab assist | whole in game with the lab assist (qb12a, 10 Dec) |
 | Beauty in Delivery | 460 | quest | `mission_fireworks` | generated | authored (story batch 12) | offline only, with the lab assist | whole in game with the lab assist (qb12b, 10 Dec) |
 
@@ -488,8 +488,8 @@ Every index is grouped by kind and state. Per-index evidence, next step and arch
 | patrol / offline only | 3 | 9-11 |
 | patrol / stub | 1 | 8 |
 | quest / partial | 7 | 213, 222, 226, 250, 457, 459-460 |
-| quest / offline only | 5 | 247-249, 251-252 |
-| quest / stub | 26 | 225, 227-228, 237, 243-246, 253, 256-258, 261-267, 339, 458, 535, 539, 541, 543-544 |
+| quest / offline only | 8 | 247-249, 251-252, 264-265, 458 |
+| quest / stub | 23 | 225, 227-228, 237, 243-246, 253, 256-258, 261-263, 266-267, 339, 535, 539, 541, 543-544 |
 | raid / partial | 4 | 12, 15, 160, 380 |
 | raid / offline only | 13 | 13-14, 16, 161, 381, 619-626 |
 | social / partial | 2 | 0-1 |
@@ -502,7 +502,7 @@ Every index is grouped by kind and state. Per-index evidence, next step and arch
 | strike / stub | 6 | 71, 425, 461, 483, 505, 627 |
 | strike-playlist / offline only | 33 | 280-287, 298-299, 301, 311-331, 342 |
 
-Activity counts: works in game 4, partial 77, offline only 431, stub 141, missing 0. Total 653.
+Activity counts: works in game 4, partial 77, offline only 434, stub 138, missing 0. Total 653.
 
 
 ## Summary counts

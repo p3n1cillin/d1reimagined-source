@@ -1,0 +1,32 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_memory\mission_memory\mission_memory_mission1.esp
+#
+# Phase 1, phase_hinthangar: the start (inferred from the order of the export's rows), so once the
+# party is ready the activity goes live here. One objective, pobj_hinthangar (an incoming and a
+# completion line, no trigger of its own). The hangar bundle (bundle_82e0ce44, slice set 80)
+# places its five squads one after the other in the order of their names (the locker room, the
+# overwatch, the computer room, the transition, the scan; ours), each once the one before is dead;
+# the Ghost's pulse and the light beacon (the phase's objects) are raised when they are dead and
+# the objective is done. The interactable object, the sequences, the monitor and the nav point are
+# not written.
+
+mission_memory_objective pobj_hinthangar
+object o_ghost_pulse
+object o_light_beacon
+encounter_handle bundle_82e0ce44
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    pobj_hinthangar.announce()
+    bundle_82e0ce44.begin_hangar()
+    sleep_until(bundle_82e0ce44.hangar_cleared())
+    o_ghost_pulse.create()
+    o_light_beacon.create()
+    pobj_hinthangar.finish()

@@ -1,0 +1,21 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\quest_rock\quest_rock\quest_rock_mission1.esp
+#
+# Phase 1, phase_opening_cri: the start (inferred: its name has no goto, and its state hash names
+# slice set 121), so once the party is ready the activity goes live here. The phase holds only the
+# cinematic pf_135b_wal and no objective. The cinematic is played and waited on; what it shows is
+# not written (the playback is not observable).
+
+quest_rock_cutscene pf_135b_wal
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    pf_135b_wal.play()
+    sleep_until(pf_135b_wal.done())

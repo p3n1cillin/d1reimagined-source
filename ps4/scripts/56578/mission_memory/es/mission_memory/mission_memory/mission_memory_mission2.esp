@@ -1,0 +1,37 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_memory\mission_memory\mission_memory_mission2.esp
+#
+# Phase 2, phase_hintgraveyard: the graveyard (inferred from the names). Two objectives in the
+# order of their names (ours: go to the graveyard, chase the captain), pobj_gotograveyard and
+# pobj_chasecaptain (each an incoming and a completion line, no trigger of its own). The graveyard
+# bundle (bundle_dc87362c, slice set 56) places the ruins (the spider tank's squad, the two tank
+# ruins and the power boxes) with the first and the street (the garage, the roof, the rushers and
+# the two truck squads) and then the captain with the second, each group after the one before is
+# dead (ours); the Ghost's pulse is raised with the first and the light beacon with the second.
+# The escape timer, the interactable object and the sequences are not written.
+
+mission_memory_objective pobj_gotograveyard
+mission_memory_objective pobj_chasecaptain
+object o_ghost_pulse
+object o_light_beacon
+encounter_handle bundle_dc87362c
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pobj_gotograveyard.announce()
+    o_ghost_pulse.create()
+    bundle_dc87362c.begin_ruins()
+    sleep_until(bundle_dc87362c.ruins_cleared())
+    pobj_gotograveyard.finish()
+    pobj_chasecaptain.announce()
+    o_light_beacon.create()
+    bundle_dc87362c.begin_street()
+    sleep_until(bundle_dc87362c.street_cleared())
+    bundle_dc87362c.begin_boss()
+    sleep_until(bundle_dc87362c.boss_cleared())
+    pobj_chasecaptain.finish()
