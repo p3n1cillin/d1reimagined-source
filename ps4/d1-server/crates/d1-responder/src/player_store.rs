@@ -201,6 +201,19 @@ pub struct Character {
     pub created: bool,
 }
 
+impl Character {
+    /// Real play is on this character. What a record from before `created` has to show for itself
+    /// when `D1_CREATE_IF_NEW` is newly on, so creation is not offered over it: an activity entered
+    /// or completed, a checkpoint, a lockout, reputation, a bounty or a hand-off. Only the
+    /// activity host, the rewards and the control commands write these; seeding does not (the profile
+    /// source is no signal: a new account's sign-on re-encodes the seeded profile as `store`).
+    pub fn has_progress(&self) -> bool {
+        self.current.is_some() || !self.completions.is_empty() || !self.started.is_empty()
+            || !self.checkpoints.is_empty() || !self.lockouts.is_empty() || !self.progress.is_empty()
+            || !self.bounties.is_empty() || self.next_activity.is_some()
+    }
+}
+
 /// A hand-off the activity host reported: the next activity, and the one that led to it.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
 pub struct HandOff {
@@ -584,6 +597,11 @@ pub struct Store {
     pub refund_policies: RefundPolicies,
     /// Changes since the last save that wait for the periodic one.
     dirty: Vec<String>,
+    /// A 501 was answered and its look is not saved yet: the gate reports created, the record does not
+    /// until the look's save (`D1_CREATE_IF_NEW`). Never written to the file.
+    pending_created: bool,
+    /// Bumped by a 501 and by `start-over`: a look thread that began under an older one is discarded.
+    generation: u64,
 }
 
 /// What a vendor change (901, 403, 402) leaves: vendor.rs's state after it, encoded.
@@ -610,7 +628,7 @@ impl Store {
     #[allow(dead_code)] // an entry point for streams I, M, J and H; not called by the responder yet
     pub fn in_memory(id: Identity, src: &Sources) -> Store {
         Store { path: None, record: seed(src, id.account, id.character, id.profile), character: id.character,
-                curves: Curves::load(), rewards: Rewards::load(), refund_policies: RefundPolicies::load(), dirty: Vec::new() }
+                curves: Curves::load(), rewards: Rewards::load(), refund_policies: RefundPolicies::load(), dirty: Vec::new(), pending_created: false, generation: 0 }
     }
 
     /// [`Store::open`] for a player named in `identities.json` (allocated on first sight).
@@ -643,7 +661,7 @@ impl Store {
             seed(src, account, character, profile_soid)
         };
         let mut s = Store { path: Some(path), record, character, curves: Curves::load(), rewards: Rewards::load(),
-                            refund_policies: RefundPolicies::load(), dirty: Vec::new() };
+                            refund_policies: RefundPolicies::load(), dirty: Vec::new(), pending_created: false, generation: 0 };
         if !s.record.characters.contains_key(&soid_key(character)) {
             let mut extra = BTreeMap::new();
             let chr = seed_character(src, profile_soid, &mut extra);
@@ -673,14 +691,38 @@ impl Store {
         self.character
     }
 
-    /// Whether any character in the record was made through character creation.
+    /// Whether the account already has a Guardian: one made through character creation, one whose
+    /// 501 is waiting for its look's save, or (a record from before the `created` mark) one with real
+    /// progress ([`Character::has_progress`]).
     pub fn any_created(&self) -> bool {
-        self.record.characters.values().any(|c| c.created)
+        self.pending_created || self.record.characters.values().any(|c| c.created || c.has_progress())
     }
 
-    /// The 501 was answered for this store's character: mark it created and save at once.
+    pub fn generation(&self) -> u64 {
+        self.generation
+    }
+
+    /// The 501 was answered: the gate reports created now; the record gets the mark with the look's
+    /// save ([`Store::finish_created`]), so a kill between the two leaves no created Guardian with the
+    /// fixture look. Returns the generation the look thread must still match.
+    pub fn begin_created(&mut self) -> u64 {
+        self.pending_created = true;
+        self.generation += 1;
+        self.generation
+    }
+
+    /// The look's save is about to be written (or failed): the mark goes into the same save.
+    pub fn finish_created(&mut self) {
+        if self.pending_created {
+            self.pending_created = false;
+            self.chr_mut().created = true;
+        }
+    }
+
+    /// The 501 left no look to write: mark created and save at once.
     pub fn mark_created(&mut self) -> anyhow::Result<()> {
-        self.chr_mut().created = true;
+        self.begin_created();
+        self.finish_created();
         self.save("character created (501)")
     }
 
@@ -689,6 +731,8 @@ impl Store {
     /// new account, which is not served while creation is offered). Saved twice so `.prev` holds the
     /// cleared record too and a recovery cannot bring the old characters back.
     pub fn start_over(&mut self, src: &Sources) -> anyhow::Result<()> {
+        self.pending_created = false;
+        self.generation += 1; // a look thread still running is discarded
         let profile_soid = self.chr().profile_soid;
         self.record.characters.clear();
         let mut extra = BTreeMap::new();
@@ -2175,7 +2219,18 @@ pub fn created_soid() -> Option<u64> {
     Some(s.character_soid()).filter(|&c| c != 0)
 }
 
-/// A 501 was answered under `D1_CREATE_IF_NEW`: mark the character created and save now.
+/// A 501 was answered under `D1_CREATE_IF_NEW` for this connection's player, and a look will be
+/// written ([`apply_created_look`]): the gate reports created at once, the record gets the mark in the
+/// look's save. Returns the generation to pass to `apply_created_look`; None when the knob is off.
+pub fn begin_created() -> Option<u64> {
+    if !create_if_new() {
+        return None;
+    }
+    let mut s = current_store()?.lock().unwrap_or_else(|e| e.into_inner());
+    (s.character_soid() != 0).then(|| s.begin_created())
+}
+
+/// A 501 was answered and no look will follow: mark created and save now.
 pub fn mark_created() {
     if !create_if_new() {
         return;
@@ -2200,7 +2255,7 @@ pub fn mark_created() {
 /// With `D1_STARTING_KIT` set, the class's starting gear ([`class_kit`]) replaces the content of
 /// the served set's equipped armour, Ghost and subclass (run new4: a Hunter was served the Titan
 /// set's Oryx Mask and Striker), in the profile slots and those instances' item elements.
-pub fn apply_created_look(look: [u8; d1_bap::character_lifecycle::LOOK_BYTES]) {
+pub fn apply_created_look(look: [u8; d1_bap::character_lifecycle::LOOK_BYTES], generation: Option<u64>) {
     let who = crate::players::current();
     // Off the 501 reply: the codec falls back to the oracle (seconds) when the native one refuses.
     std::thread::spawn(move || crate::players::run_as(who, || {
@@ -2325,6 +2380,16 @@ pub fn apply_created_look(look: [u8; d1_bap::character_lifecycle::LOOK_BYTES]) {
         }));
         let mut profile_edited = false;
         with("created look", |s| {
+            // `D1_CREATE_IF_NEW`: the created mark goes into this save, whether or not the look
+            // above succeeded (a failed look is logged, and the character stays created). A
+            // `start-over` or a newer 501 since the 501 that began this: nothing is written.
+            if let Some(g) = generation {
+                if s.generation() != g {
+                    events.push("⛔ created look discarded: start-over or a newer 501 happened since".into());
+                    return Ok(std::mem::take(&mut events));
+                }
+                s.finish_created();
+            }
             s.put_cards(new_cards);
             for (soid, element) in &new_items {
                 s.put_item(*soid, element);
@@ -2926,6 +2991,7 @@ fn run_command(cmd: Command) -> anyhow::Result<String> {
     let m = current_store().ok_or_else(|| anyhow::anyhow!("the store is off"))?;
     match &cmd {
         Command::StartOver => {
+            anyhow::ensure!(create_if_new(), "start-over refused: D1_CREATE_IF_NEW is off, nothing changed");
             let mut s = m.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
             s.start_over(&Sources::from_env())?;
             drop(s);
@@ -4806,6 +4872,7 @@ mod tests {
 
     #[test]
     fn the_knob_decides_creation_from_the_store_and_off_changes_nothing() {
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         assert!(!create_if_new_value(None) && !create_if_new_value(Some("")) && !create_if_new_value(Some("0")));
         assert!(create_if_new_value(Some("1")));
         let src = lab_sources();
@@ -4835,5 +4902,118 @@ mod tests {
         assert!(crate::serves_no_characters(CHR));
         std::env::remove_var("D1_CREATE_IF_NEW");
         TEST_STORE.with(|t| t.set(None));
+    }
+
+    /// The knob on, a store open for this test: the guard keeps the env and latch to this test.
+    struct KnobOn(#[allow(dead_code)] std::sync::MutexGuard<'static, ()>);
+    impl KnobOn {
+        fn new(m: &'static Mutex<Store>) -> KnobOn {
+            let g = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+            std::env::remove_var("D1_EMPTY_ROSTER");
+            std::env::remove_var("D1_CHARACTER_SOID");
+            std::env::set_var("D1_CREATE_IF_NEW", "1");
+            crate::reset_created_state();
+            TEST_STORE.with(|t| t.set(Some(m)));
+            KnobOn(g)
+        }
+    }
+    impl Drop for KnobOn {
+        fn drop(&mut self) {
+            std::env::remove_var("D1_CREATE_IF_NEW");
+            crate::reset_created_state();
+            TEST_STORE.with(|t| t.set(None));
+        }
+    }
+
+    #[test]
+    fn the_created_mark_lands_in_the_looks_save_not_before() {
+        let src = lab_sources();
+        let d = tempdir("race");
+        let mut s = open(&d.0, &src);
+        let g = s.begin_created();
+        assert!(s.any_created(), "the gate reports created at the 501");
+        assert!(!Store::open(&d.0, ACCT, CHR, PROF, &src).unwrap().any_created(),
+                "a kill before the look's save leaves a never-created account on disk");
+        // The look's save: the mark and the look in one write.
+        assert_eq!(s.generation(), g);
+        s.finish_created();
+        s.chr_mut().profile = Some(vec![9; 16]);
+        s.save("created look").unwrap();
+        let r = Store::open(&d.0, ACCT, CHR, PROF, &src).unwrap();
+        assert!(r.chr().created && r.chr().profile == Some(vec![9; 16]));
+        // start-over between the 501 and the look: the look thread's generation no longer matches.
+        let mut s = open(&d.0, &src);
+        let g = s.begin_created();
+        s.start_over(&src).unwrap();
+        assert_ne!(s.generation(), g, "the look is discarded");
+        assert!(!s.any_created(), "and the pending mark is gone");
+    }
+
+    #[test]
+    fn a_record_with_progress_counts_as_created_and_a_fresh_one_does_not() {
+        let src = lab_sources();
+        let d = tempdir("progress");
+        let mut s = open(&d.0, &src);
+        assert!(!s.chr().has_progress() && !s.any_created());
+        s.chr_mut().completions.insert(164, Completion::default());
+        assert!(s.any_created(), "an old record with play on it is not offered creation");
+        s.start_over(&src).unwrap();
+        assert!(!s.any_created());
+    }
+
+    #[test]
+    fn start_over_is_refused_with_the_knob_off() {
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        std::env::remove_var("D1_CREATE_IF_NEW");
+        let src = lab_sources();
+        let d = tempdir("refuse");
+        let m: &'static Mutex<Store> = Box::leak(Box::new(Mutex::new(open(&d.0, &src))));
+        m.lock().unwrap().chr_mut().created = true;
+        TEST_STORE.with(|t| t.set(Some(m)));
+        let r = run_command(Command::StartOver);
+        TEST_STORE.with(|t| t.set(None));
+        assert!(r.unwrap_err().to_string().contains("refused"));
+        assert!(m.lock().unwrap().chr().created, "nothing changed");
+    }
+
+    #[test]
+    fn roster_and_account_agree_in_both_states() {
+        let src = lab_sources();
+        let d = tempdir("agree");
+        let m: &'static Mutex<Store> = Box::leak(Box::new(Mutex::new(open(&d.0, &src))));
+        let _k = KnobOn::new(m);
+        let (acct, prof) = (ACCT, PROF);
+        // Offered: the account lists zero characters and the roster is empty, together.
+        assert!(crate::serves_no_characters(CHR));
+        assert_eq!(crate::build_family_body(d1_bap::QUEUEZ_FAMILY_CHARACTER, acct, CHR, ""),
+                   d1_bap::queuez_family3_empty_roster_body(acct));
+        assert_eq!(crate::build_family_body(d1_bap::QUEUEZ_FAMILY_ACCOUNT, acct, CHR, ""),
+                   d1_bap::queuez_family4_account_only_body(acct));
+        // Created: one character in both, the pinned key, exactly what the knob-off path serves.
+        m.lock().unwrap().mark_created().unwrap();
+        assert!(!crate::serves_no_characters(CHR));
+        let created = (crate::build_family_body(d1_bap::QUEUEZ_FAMILY_CHARACTER, acct, CHR, ""),
+                       crate::build_family_body(d1_bap::QUEUEZ_FAMILY_ACCOUNT, acct, CHR, ""));
+        std::env::remove_var("D1_CREATE_IF_NEW");
+        assert_eq!(created, (crate::build_family_body(d1_bap::QUEUEZ_FAMILY_CHARACTER, acct, CHR, ""),
+                             crate::build_family_body(d1_bap::QUEUEZ_FAMILY_ACCOUNT, acct, CHR, "")));
+        let _ = prof;
+    }
+
+    #[test]
+    fn a_second_players_501_does_not_change_the_own_players_served_soid() {
+        let src = lab_sources();
+        let d = tempdir("second-player");
+        let m: &'static Mutex<Store> = Box::leak(Box::new(Mutex::new(open(&d.0, &src))));
+        let _k = KnobOn::new(m);
+        let other = Identity { account: 0xD101_0000_0001_0001, character: 0xD101_0000_0001_0101, profile: 0xD101_0000_0001_0201 };
+        crate::players::run_as(Some(other), || crate::latch_created(Some(other.character)));
+        assert!(!crate::CHARACTER_CREATED.load(std::sync::atomic::Ordering::Relaxed));
+        assert_eq!(crate::effective_character_soid(CHR), CHR);
+        assert!(crate::serves_no_characters(CHR), "the own player is still offered creation");
+        // Knob off: the latch stays process-wide, as before.
+        std::env::remove_var("D1_CREATE_IF_NEW");
+        crate::players::run_as(Some(other), || crate::latch_created(Some(other.character)));
+        assert!(crate::CHARACTER_CREATED.load(std::sync::atomic::Ordering::Relaxed));
     }
 }
