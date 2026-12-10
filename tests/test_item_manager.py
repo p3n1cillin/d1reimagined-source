@@ -265,3 +265,431 @@ class ReleaseLayoutTests(unittest.TestCase):
             self.assertEqual(choose({}, loc, {})[0], str(pathelf))
             self.assertEqual(choose({}, {"game": str(game), "eboot": str(Path(tmp) / "none")}, {})[0],
                              str(game / "eboot.bin"))
+
+
+def _fake_manifest(folder, item_hash, name, icon="/common/destiny_content/icons/abc123.jpg"):
+    """A tiny stand-in for DIM's two archives with one item (the real ones are never in the repository)."""
+    import gzip
+    import json
+    os.makedirs(folder, exist_ok=True)
+    key = str(int(item_hash, 16))
+    # bucketTypeHash below is a fixture value, not a real bucket.
+    base = {"DestinyInventoryItemDefinition": {key: {"hasIcon": True, "icon": icon, "bucketTypeHash": 1498876634}},
+            "DestinyInventoryBucketDefinition": {}}
+    text = {"DestinyInventoryItemDefinition": {key: {"itemName": name, "itemTypeName": "Auto Rifle",
+                                                    "itemDescription": "A test rifle."}},
+            "DestinyStatDefinition": {}}
+    for fn, doc in (("d1-manifest-base.json.gz", base), ("d1-manifest-strings-en.json.gz", text)):
+        with gzip.open(os.path.join(folder, fn), "wt", encoding="utf-8") as f:
+            json.dump(doc, f)
+
+
+class ManifestFetchTests(unittest.TestCase):
+    """Names and descriptions: fetched once into the data folder, checksum-checked, never from the repository."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.im = load_item_manager()
+        import manifest_fetch
+        cls.mf = manifest_fetch
+
+    class _Reply:
+        def __init__(self, data):
+            self.data = data
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+        def read(self, n=-1):
+            return self.data if n < 0 else self.data[:n]
+
+    def _opener(self, bodies, calls):
+        def opener(req, timeout=0):
+            calls.append(req.full_url)
+            name = req.full_url.rsplit("/", 1)[-1]
+            return self._Reply(bodies[name])
+        return opener
+
+    def test_pins_are_dim_public_archive_with_sha256(self):
+        self.assertTrue(self.mf.BASE_URL.startswith("https://raw.githubusercontent.com/DestinyItemManager/DIM/"))
+        self.assertRegex(self.mf.DIM_COMMIT, r"^[0-9a-f]{40}$")
+        self.assertEqual(set(self.mf.FILES), {"d1-manifest-base.json.gz", "d1-manifest-strings-en.json.gz"})
+        for digest in self.mf.FILES.values():
+            self.assertRegex(digest, r"^[0-9a-f]{64}$")
+
+    def test_fetch_saves_verified_files_and_skips_when_present(self):
+        import hashlib
+        from unittest import mock
+        bodies = {"d1-manifest-base.json.gz": b"base-bytes", "d1-manifest-strings-en.json.gz": b"text-bytes"}
+        pins = {n: hashlib.sha256(b).hexdigest() for n, b in bodies.items()}
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(self.mf, "FILES", pins):
+            calls = []
+            ok, message = self.mf.fetch(tmp, opener=self._opener(bodies, calls), say=lambda *_: None)
+            self.assertTrue(ok, message)
+            self.assertEqual(len(calls), 2)
+            for n, b in bodies.items():
+                self.assertEqual((Path(tmp) / n).read_bytes(), b)
+                self.assertFalse((Path(tmp) / (n + ".part")).exists())
+            calls.clear()
+            ok, _ = self.mf.fetch(tmp, opener=self._opener(bodies, calls), say=lambda *_: None)
+            self.assertTrue(ok)
+            self.assertEqual(calls, [], "nothing is downloaded twice")
+
+    def test_wrong_checksum_is_refused_and_not_kept(self):
+        from unittest import mock
+        bodies = {"d1-manifest-base.json.gz": b"not the real file", "d1-manifest-strings-en.json.gz": b"x"}
+        with tempfile.TemporaryDirectory() as tmp:
+            ok, message = self.mf.fetch(tmp, opener=self._opener(bodies, []), say=lambda *_: None)
+            self.assertFalse(ok)
+            self.assertIn("SHA-256", message)
+            self.assertEqual(sorted(os.listdir(tmp)), [])
+
+    def test_no_network_is_a_message_not_a_crash(self):
+        def offline(req, timeout=0):
+            raise OSError("no route to host")
+        with tempfile.TemporaryDirectory() as tmp:
+            ok, message = self.mf.fetch(tmp, opener=offline, say=lambda *_: None)
+            self.assertFalse(ok)
+            self.assertIn("internet", message)
+            self.assertEqual(sorted(os.listdir(tmp)), [])
+
+    def test_names_and_icon_filenames_reach_the_item_list(self):
+        im = self.im
+        from unittest import mock
+        with open(os.path.join(im.SOCIAL, "items.tsv"), encoding="utf-8") as f:
+            listed = {int(l.split("\t")[0]) for l in f if l[:1].isdigit()}
+        with open(im.NAMES, encoding="utf-8") as f:
+            rows = (l.split("\t") for l in f if l.startswith("0x"))
+            item_hash, content = next((r[0], int(r[1])) for r in rows if int(r[1]) in listed)
+        with tempfile.TemporaryDirectory() as tmp:
+            _fake_manifest(tmp, item_hash, "Test Rifle")
+            with mock.patch.object(im, "MANIFEST", tmp), mock.patch.object(im, "WORK", tmp):
+                items = im.load_items()
+                self.assertEqual(items[content]["name"], "Test Rifle")
+                self.assertEqual(items[content]["icon_file"], "abc123.jpg")
+                self.assertEqual(items[content]["about"], "A test rifle.")
+            with mock.patch.object(im, "MANIFEST", str(Path(tmp) / "none")), mock.patch.object(im, "WORK", tmp):
+                self.assertEqual(im.load_items()[content]["name"], "", "no manifest: numbers, no crash")
+
+    def test_truncated_archive_does_not_crash_the_page(self):
+        im = self.im
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            for n in ("d1-manifest-base.json.gz", "d1-manifest-strings-en.json.gz"):
+                (Path(tmp) / n).write_bytes(b"\x1f\x8b\x08\x00 not gzip at all")
+            with mock.patch.object(im, "MANIFEST", tmp):
+                self.assertEqual(im.load_manifest(), {})
+
+    def test_ensure_names_offline_switch_and_status(self):
+        im = self.im
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(im, "MANIFEST", tmp), \
+                mock.patch.dict(os.environ, {"D1_ITEM_MANAGER_NO_FETCH": "1"}):
+            self.assertFalse(im.ensure_names(say=lambda *_: None))
+            self.assertIn("not downloaded", im.NAMES_STATUS["message"])
+            self.assertEqual(os.listdir(tmp), [])
+
+
+class LazyIconTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.im = load_item_manager()
+        import icon_net
+        cls.net = icon_net
+
+    def setUp(self):
+        self.im._ICON_NET.update(ip=None, down_until=0.0, missing={})
+
+    def _env(self, tmp):
+        from unittest import mock
+        env = mock.patch.dict(os.environ, {}, clear=False)
+        env.start()
+        os.environ.pop("D1_ITEM_MANAGER_NO_FETCH", None)
+        self.addCleanup(env.stop)
+        p = mock.patch.object(self.im, "ICONS", tmp)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def test_icon_is_fetched_once_then_served_from_disk(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            self._env(tmp)
+            seen = []
+
+            def get_icon(conn, path, dest):
+                seen.append(path)
+                Path(dest).write_bytes(b"\x89PNG")
+                return 200
+            with mock.patch.object(self.net, "real_address", return_value="203.0.113.9"), \
+                    mock.patch.object(self.net, "Connection", lambda ip, timeout=0: mock.Mock()), \
+                    mock.patch.object(self.net, "get_icon", get_icon):
+                self.assertTrue(self.im.lazy_icon("abc123.png"))
+                self.assertTrue(self.im.lazy_icon("abc123.png"))
+            self.assertEqual(seen, ["/common/destiny_content/icons/abc123.png"])
+
+    def test_offline_asks_once_then_backs_off(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            self._env(tmp)
+            with mock.patch.object(self.net, "real_address", side_effect=OSError("offline")) as addr:
+                self.assertFalse(self.im.lazy_icon("a1.jpg"))
+                self.assertFalse(self.im.lazy_icon("b2.jpg"))
+                self.assertEqual(addr.call_count, 1, "an unreachable site is not asked for every icon")
+
+    def test_missing_icon_is_remembered_and_bad_names_refused(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            self._env(tmp)
+            with mock.patch.object(self.net, "real_address", return_value="203.0.113.9"), \
+                    mock.patch.object(self.net, "Connection", lambda ip, timeout=0: mock.Mock()), \
+                    mock.patch.object(self.net, "get_icon", return_value=404) as get:
+                self.assertFalse(self.im.lazy_icon("gone.jpg"))
+                self.assertFalse(self.im.lazy_icon("gone.jpg"))
+                self.assertEqual(get.call_count, 1)
+                for bad in ("../x.png", "a/b.png", "x.exe", ".png", "a b.png"):
+                    self.assertFalse(self.im.lazy_icon(bad), bad)
+                self.assertEqual(get.call_count, 1)
+
+    def test_page_serves_items_with_icon_names_and_status(self):
+        import json
+        import threading
+        import urllib.request
+        from http.server import ThreadingHTTPServer
+        from unittest import mock
+        im = self.im
+        with tempfile.TemporaryDirectory() as tmp:
+            self._env(tmp)
+            os.environ["D1_ITEM_MANAGER_NO_FETCH"] = "1"
+            server = ThreadingHTTPServer(("127.0.0.1", 0), im.Handler)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            self.addCleanup(server.server_close)
+            self.addCleanup(server.shutdown)
+            item = {"content": 7, "hash": "", "name": "Test Rifle", "bucket": 2, "slot": "Primary Weapons", "tier": 5,
+                    "rarity": "Legendary", "cls": "Any", "instanced": True, "equippable": True, "stack": 1, "kind": 1,
+                    "givable": True, "type": "Auto Rifle", "about": "", "damage": "", "stats": [],
+                    "icon_file": "abc123.jpg", "banner_file": "", "item_bucket": "", "place": "weapons"}
+            with mock.patch.object(im, "PORT", server.server_port), mock.patch.dict(im.ITEMS, {7: item}, clear=True), \
+                    mock.patch.dict(im.NAMES_STATUS, {"names": True, "message": ""}):
+                base = f"http://127.0.0.1:{server.server_port}"
+                rows = json.load(urllib.request.urlopen(base + "/api/items"))
+                self.assertEqual((rows[0]["name"], rows[0]["icon"]), ("Test Rifle", "abc123.jpg"))
+                self.assertTrue(json.load(urllib.request.urlopen(base + "/api/status"))["names"])
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(base + "/icon/abc123.jpg")
+                self.assertEqual(ctx.exception.code, 404)
+                (Path(tmp) / "abc123.jpg").write_bytes(b"\xff\xd8\xff")
+                self.assertEqual(urllib.request.urlopen(base + "/icon/abc123.jpg").read(), b"\xff\xd8\xff")
+
+
+class ClanTests(unittest.TestCase):
+    """The clan field is written into the stored Guardian's roster card, not only into a side file."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.im = load_item_manager()
+
+    def test_patch_clan_card_writes_utf16_and_is_idempotent(self):
+        im = self.im
+        card = bytearray(b"\xaa" * im.CLAN_CARD_BYTES)
+        changes = im.patch_clan_card(card, {"name": "Iron Lords", "clan": "IL"})
+        self.assertEqual(len(changes), 2)
+        self.assertEqual(bytes(card[0x10:0x10 + 20]), "Iron Lords".encode("utf-16-le"))
+        self.assertEqual(bytes(card[0x10 + 20:0x10 + 54]), bytes(34), "the rest of the name field is NULs")
+        self.assertEqual(bytes(card[0x46:0x4A]), "IL".encode("utf-16-le"))
+        self.assertEqual(bytes(card[0x4A:0x50]), bytes(6))
+        self.assertEqual(card[0x00], 0xAA, "other fields are untouched")
+        self.assertEqual(im.patch_clan_card(card, {"name": "Iron Lords", "clan": "IL"}), [])
+        long = im.patch_clan_card(card, {"name": "x" * 40, "clan": "ABCDEFG"})
+        self.assertEqual(bytes(card[0x10:0x10 + 52]).decode("utf-16-le"), "x" * 26)
+        self.assertEqual(bytes(card[0x46:0x46 + 8]).decode("utf-16-le"), "ABCD")
+        self.assertEqual(len(long), 2)
+
+    def _store(self, tmp, running):
+        """A one-Guardian store whose roster card the codec stand-ins pass through unchanged."""
+        import base64
+        import json
+        from unittest import mock
+        im = self.im
+        card = bytes(im.CLAN_CARD_BYTES)
+        rec = {"revision": 3, "characters": {"c1": {"roster": [
+            {"name": "f2t0-d100000000000001.bin", "payload": base64.b64encode(card).decode()},
+            {"name": "f1t0-d100000000000001.bin", "payload": base64.b64encode(b"other").decode()}]}}}
+        (Path(tmp) / "account-d100000000000001.json").write_text(json.dumps(rec), encoding="utf-8")
+        for p in (mock.patch.object(im, "_store_dir", lambda: tmp),
+                  mock.patch.object(im, "BACKUPS", str(Path(tmp) / "backups")),
+                  mock.patch.object(im, "responder_running", lambda: running[0]),
+                  mock.patch.object(im, "decode", lambda tag, payload, name, size: bytearray(payload)),
+                  mock.patch.object(im, "encode", lambda tag, obj, name: bytes(obj))):
+            p.start()
+            self.addCleanup(p.stop)
+        im.CLAN_SEEN["applied"] = None
+
+    def _roster(self, tmp):
+        import base64
+        import json
+        rec = json.loads((Path(tmp) / "account-d100000000000001.json").read_text(encoding="utf-8"))
+        return rec, base64.b64decode(rec["characters"]["c1"]["roster"][0]["payload"])
+
+    def test_stopped_servers_the_clan_is_written_into_the_store(self):
+        im = self.im
+        with tempfile.TemporaryDirectory() as tmp:
+            self._store(tmp, [False])
+            r = im.set_name("Iron Lords", "IL")
+            self.assertTrue(r["ok"] and r["applied"], r)
+            rec, card = self._roster(tmp)
+            self.assertEqual(card[0x10:0x10 + 20].decode("utf-16-le"), "Iron Lords")
+            self.assertEqual(card[0x46:0x4A].decode("utf-16-le"), "IL")
+            self.assertEqual(rec["revision"], 4)
+            self.assertEqual(rec["characters"]["c1"]["roster"][1]["payload"], "b3RoZXI=", "other roster cards are untouched")
+            self.assertTrue((Path(tmp) / "account-d100000000000001.json.prev").is_file())
+            self.assertEqual(len(os.listdir(Path(tmp) / "backups")), 1, "the store is backed up first")
+            self.assertEqual(im.get_name(), {"name": "Iron Lords", "clan": "IL"})
+            again = im.set_name("Iron Lords", "IL")  # unchanged: no second write
+            self.assertTrue(again["applied"])
+            self.assertEqual(self._roster(tmp)[0]["revision"], 4)
+
+    def test_running_servers_the_clan_waits_and_lands_when_they_stop(self):
+        im = self.im
+        with tempfile.TemporaryDirectory() as tmp:
+            running = [True]
+            self._store(tmp, running)
+            r = im.set_name("Crota Slayers", "CS")
+            self.assertTrue(r["ok"])
+            self.assertFalse(r["applied"])
+            self.assertIn("servers stop", r["message"])
+            rec, card = self._roster(tmp)
+            self.assertEqual(rec["revision"], 3, "the store file is not touched while the responder holds it")
+            self.assertEqual(card, bytes(im.CLAN_CARD_BYTES))
+            im.watch_clan()  # still running: nothing happens
+            self.assertEqual(self._roster(tmp)[0]["revision"], 3)
+            running[0] = False  # the game ends
+            im.watch_clan()
+            rec, card = self._roster(tmp)
+            self.assertEqual(rec["revision"], 4)
+            self.assertEqual(card[0x10:0x10 + 26].decode("utf-16-le"), "Crota Slayers")
+            before = (Path(tmp) / "account-d100000000000001.json").read_bytes()
+            im.watch_clan()
+            self.assertEqual((Path(tmp) / "account-d100000000000001.json").read_bytes(), before, "applied once")
+
+    def test_dress_guardian_uses_the_same_clan_writer(self):
+        import base64
+        import json
+        dg = load_tool_module("dress_guardian")
+        im = self.im
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "guardian-name.json").write_text(json.dumps({"name": "Zed", "clan": "Z"}), encoding="utf-8")
+            from unittest import mock
+            c = {"roster": [{"name": "f2t0-x.bin", "payload": base64.b64encode(bytes(80)).decode()}]}
+            with mock.patch.object(dg.m, "_store_dir", lambda: tmp), \
+                    mock.patch.object(dg.m, "decode", lambda t, p, n, s: bytearray(p)), \
+                    mock.patch.object(dg.m, "encode", lambda t, o, n: bytes(o)):
+                changes, new = dg.display_name(c)
+            self.assertEqual(len(changes), 2)
+            self.assertEqual(new[0], 0)
+            self.assertEqual(new[1][0x10:0x16].decode("utf-16-le"), "Zed")
+
+
+def load_tool_module(name):
+    import sys
+    tool_dir = str(REPO / "tools" / "item_manager")
+    if tool_dir not in sys.path:
+        sys.path.insert(0, tool_dir)
+    spec = importlib.util.spec_from_file_location(name, REPO / "tools" / "item_manager" / f"{name}.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+class CheckReportTests(unittest.TestCase):
+    """--check on the tester release layout: full-game run (This PC) next to contained-boot runs (our servers)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.im = load_item_manager()
+
+    def test_check_finds_run_control_and_push_for_a_this_pc_session(self):
+        import contextlib
+        import io
+        from unittest import mock
+        im = self.im
+        with tempfile.TemporaryDirectory() as tmp:
+            staging = Path(tmp) / "cfw-staging"
+            run = staging / "full-game" / "20000101-000000-play-20000101-000000"
+            (run / "boot").mkdir(parents=True)  # the contained boot's own folder inside the run
+            hosted = staging / "contained-boot" / "20000102-000000-play-20000102-000000"
+            hosted.mkdir(parents=True)  # a hosted (our servers) run: no server.env, nothing to edit
+            (hosted / "relay.log").write_text("x", encoding="utf-8")
+            (run / "server.env").write_text(
+                f"D1_STORE=1\nD1_STORE_CONTROL={run}/store-control.txt\nD1_PROFILE_PUSH_FILE={run}/profile-push.bin\n"
+                f"D1_ORACLE={run}/d1-oracle.exe\n", encoding="utf-8")
+            out = io.StringIO()
+            with mock.patch.object(im, "STAGING", str(staging)), mock.patch.object(im, "_store_dir", lambda: str(Path(tmp) / "ps")), \
+                    mock.patch.object(im, "_eboot_choice", lambda run_=None: (str(Path(tmp) / "none.elf"), "test")), \
+                    mock.patch.dict(os.environ, {}, clear=False), contextlib.redirect_stdout(out):
+                for k in ("D1_STORE_CONTROL", "D1_PROFILE_PUSH_FILE", "D1_ORACLE"):
+                    os.environ.pop(k, None)
+                im.check_report()
+            text = out.getvalue()
+            self.assertIn(f"run folder: {run}", text)
+            self.assertIn(f"control file: {run}/store-control.txt", text)
+            self.assertIn(f"push file: {run}/profile-push.bin", text)
+            self.assertIn("item names:", text)
+            self.assertIn("player store:", text)
+            self.assertIn("0 Guardian files", text)
+
+
+class ClanUnitTests(unittest.TestCase):
+    """Clan text is cut by UTF-16 units, and a store write never races a running responder."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.im = load_item_manager()
+
+    def test_emoji_tag_is_cut_by_units_without_splitting_a_pair(self):
+        im = self.im
+        smile = chr(0x1F600)  # one character, two UTF-16 units
+        card = bytearray(im.CLAN_CARD_BYTES)
+        im.patch_clan_card(card, {"name": "A", "clan": "AB" + smile + smile})
+        tag = bytes(card[0x46:0x46 + 10]).decode("utf-16-le")
+        self.assertEqual(tag.rstrip(chr(0)), "AB" + smile, "4 units: two letters and one whole emoji")
+        self.assertEqual(bytes(card[0x46 + 8:0x46 + 10]), bytes(2), "the last unit stays the NUL")
+        self.assertEqual(im.clip_utf16(smile * 20, 26), smile * 13)
+        self.assertEqual(im.clip_utf16("x" + smile, 2), "x", "a pair that does not fit is dropped whole")
+        self.assertEqual(len(card), im.CLAN_CARD_BYTES)
+
+    def test_lone_surrogate_is_refused_with_a_clear_message(self):
+        im = self.im
+        with self.assertRaises(im.Refused) as ctx:
+            im.clip_utf16("ok" + chr(0xD800), 26, "tag")
+        self.assertIn("lone surrogate", str(ctx.exception))
+        with self.assertRaises(im.Refused):
+            im.patch_clan_card(bytearray(im.CLAN_CARD_BYTES), {"name": chr(0xDC00)})
+
+    def test_wrong_card_size_is_refused(self):
+        im = self.im
+        with self.assertRaises(im.Refused):
+            im.patch_clan_card(bytearray(im.CLAN_CARD_BYTES + 1), {"name": "x"})
+
+    def test_tasklist_failure_counts_as_running_and_nothing_is_written(self):
+        import json
+        from unittest import mock
+        im = self.im
+
+        class Failed:
+            stdout, returncode = "", 1
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / "guardian-name.json").write_text(json.dumps({"name": "N", "clan": "C"}), encoding="utf-8")
+            store = Path(tmp) / "account-d100000000000001.json"
+            store.write_text(json.dumps({"characters": {}}), encoding="utf-8")
+            before = store.read_bytes()
+            with mock.patch.object(im, "_store_dir", lambda: tmp), mock.patch.object(im.os, "name", "nt"), \
+                    mock.patch.object(im.subprocess, "run", lambda *a, **k: Failed()):
+                self.assertFalse(im.responder_running())
+                self.assertTrue(im.servers_may_run())
+                ok, why = im.apply_clan()
+            self.assertFalse(ok)
+            self.assertIn("could not be checked", why)
+            self.assertEqual(store.read_bytes(), before)

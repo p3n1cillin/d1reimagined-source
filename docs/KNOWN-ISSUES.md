@@ -13,6 +13,7 @@
 - Key required (`/tester-key` in Discord; a copied key fills itself in); 30 players max. Error **weasel**: connection lost; close the game.
 - **Linux (Wine/Proton)**: Our servers only (untested by us).
 - **This PC** (Settings, Servers; Windows only) needs network setup once per folder; refuses if a server port (e.g. 80) is busy.
+- **Items (This PC)** edits your Guardian (internet once for names and icons). Not on Our servers.
 - Updates install when `Destiny.exe` starts.
 
 **Your dump**
@@ -24,8 +25,6 @@
 - F10 panel settings are kept for the next start (size, rate, FoV, mouse).
 - Test teleport: Settings → F10 test teleport, then F7 (#671).
 - Linux start no longer needs Windows-only network commands (#668).
-- F10 panel opens at 1920x1080 (#659, #674).
-- Bug reports name the GPU the game ran on (#672).
 
 **Reporting**
 Redacted logs (`d1_crash.txt` included) submit automatically on crashes, failed starts, and ended runs. Use **Send report...** or **Save bug report** to add notes.
