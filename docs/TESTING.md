@@ -239,6 +239,14 @@ They are set again at every start, so a different value for one of these that yo
 emulator does not stay. If `config.json` or `users.json` is not valid JSON, the session stops and says so: delete the file
 and start again.
 
+## Linux
+
+There is no Linux launcher yet. A script, `linux/d1-linux.sh`, runs the game with a native Linux build of our shadPS4 fork,
+either on **This PC** (`run`) or on **our servers** (`hosted`, with your tester key). It is a first version, checked only
+statically so far: [linux/README.md](../linux/README.md) has the emulator build steps for Fedora and Ubuntu, the server
+programs, the settings and what is not proven yet. Mouse look on Linux needs an emulator build that includes the Linux mouse
+change. Report what you find as described in "Reporting a problem", with the output of `d1-linux.sh status`.
+
 ## What works and what does not
 
 For the current state see [STATUS.md](STATUS.md) and the [roadmap](../ps4/status/ROADMAP.md). In short:
