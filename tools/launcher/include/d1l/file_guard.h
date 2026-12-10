@@ -19,6 +19,10 @@ namespace d1l {
 // FNV-1a, 64 bit: enough to tell that a file is the original.
 std::uint64_t fnv1a(std::string_view bytes);
 
+// `extras` (the kept panel object, d1video.json) without the mouse keys the Settings screen has just changed: look_sensitivity,
+// ads_sensitivity and/or invert_y. Text that does not parse is returned as it was.
+std::string withoutMouseKeys(std::string_view extras, bool look, bool ads, bool invertY);
+
 // `text` (a config.json) with D1Video.width/height set; every other member and number keeps its value.
 // `changed` is false (and `text` returned as it was) when the file already has that size, or when it has no
 // D1Video and the size is the default 1920x1080. Empty string and `error` set when `text` is not a JSON object.
