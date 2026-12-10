@@ -102,9 +102,9 @@ of the game is in the zip.
    and says so. Destiny.exe elevates nothing for this: `winget` asks Windows itself if it needs to.
 6. When every row passes, close the Setup screen (Esc) and press **Play** on **Orbit** or **Mission 1** (the last session you
    started is selected next time; it is kept in `%APPDATA%\d1reimagined\launcher-state.txt`). In tester mode
-   **The Tower** is playable only with our servers (Settings > Servers, the default in a tester release): it
-   runs the hosted Mission 1 (a short run that finishes by itself after a few minutes) and you hold CONTINUE on the rewards screen to go
-   to the Tower. With This PC servers it stays greyed out ("Coming later").
+   **The Tower** plays with either servers (Settings > Servers): it runs a short Mission 1 that finishes by itself after a few
+   minutes (`lab-agr-quick-only-steps.txt`, as our servers' tower session) and you hold CONTINUE on the rewards screen to go
+   to the Tower (#660).
 7. **Save bug report** (home screen, and Setup's panel) writes `D1Reimagined-report-<time>.zip` to the Desktop and opens the
    folder. It is meant to be enough to see why a start failed. It holds:
    - `report.txt`: a summary first (release, mode, session, last outcome, the emulator's exit code, seconds until it ended, whether a game
@@ -163,7 +163,7 @@ grows or a spinner turns).
   complete" or "Setup needed", from the last setup check; tester release only), the gear (Settings) and the clock.
   Then a row of tiles (Orbit, Mission 1, The Tower, and Setup with "N of 11 checks" in a tester release): the
   selected tile is larger with a cream border, and below it the hero (kicker, title, text, **Play** and **Options**;
-  The Tower shows a disabled "Coming later" in a tester release with This PC servers; with our servers it plays the hosted set). The footer shows the build, the Discord status
+  in a tester release The Tower is a short Mission 1, then CONTINUE, with either servers). The footer shows the build, the Discord status
   (`D1_DISCORD` in `launcher.env`) and the keys. Keys: left/right choose, Enter plays, Tab walks the buttons.
 - **Setup**: two columns. Left: the first-time-setup text, the primary button (**Set up everything**, **Install PowerShell 7**
   or **Go to Play**), the four steps, **Game dump** and **Data folder** boxes with Browse buttons, a status line and the four
