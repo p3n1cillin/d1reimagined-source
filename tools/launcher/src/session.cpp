@@ -377,8 +377,9 @@ LauncherSettings settingsFromKnobs(const std::map<std::string, std::string>& kno
 std::map<std::string, std::string> settingsToKnobs(const LauncherSettings& s) {
     std::map<std::string, std::string> k;
     const auto flag = [](bool on) { return std::string(on ? "1" : ""); };
-    // The D1 Video controls (which apply the resolution) stay off at the lab's default size.
-    k["D1_VIDEO"] = (s.width != 1920 || s.height != 1080) ? "1" : "0";
+    // The D1 Video controls (the F10 panel) are on at every size, 1920x1080 included. D1_FPS still sets the rate (the emulator
+    // takes it over a rate saved in config.json), and the size is written to config.json for the session (applyVideoSize).
+    k["D1_VIDEO"] = "1";
     k["D1_FULLSCREEN"] = s.fullscreen;
     k["D1_FPS"] = s.fps < 0 ? "" : std::to_string(s.fps);
     k["D1_OVERLAY"] = flag(s.showFps);
