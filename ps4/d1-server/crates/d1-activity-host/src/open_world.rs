@@ -147,13 +147,16 @@ impl SocialSpace {
     }
 
     /// The social space a world is, from its name: `city_tower_*` is the Tower (each seasonal
-    /// variant has its own scenario), and the Reef's worlds carry `reef`. Felwinter Peak's world
-    /// name has not been read from the client's content yet, so it is never matched here.
+    /// variant has its own scenario), and the Reef's worlds carry `reef`, except the Vestian Outpost
+    /// itself: `social_landing` (activity index 39; `worlds.tsv` gives it destination `reef`). The
+    /// destination column is not used as the rule because the Prison of Elders arenas share it.
+    /// Felwinter Peak's world name has not been read from the client's content yet, so it is never
+    /// matched here.
     pub fn from_world_name(world: &str) -> Option<Self> {
         let w = world.to_ascii_lowercase();
         if w.starts_with("city_tower") {
             Some(Self::Tower)
-        } else if w.split(['_', '.']).any(|t| t == "reef") {
+        } else if w == "social_landing" || w.split(['_', '.']).any(|t| t == "reef") {
             Some(Self::Reef)
         } else {
             None
@@ -485,6 +488,8 @@ mod tests {
         assert!(patrols >= 6, "{patrols} patrol worlds");
         assert_eq!(SocialSpace::from_world_name("city_tower_default1"), Some(SocialSpace::Tower));
         assert_eq!(SocialSpace::from_world_name("pvp_moonbase"), None);
+        assert_eq!(SocialSpace::from_world_name("social_landing"), Some(SocialSpace::Reef));
+        assert_eq!(SocialSpace::from_world_name("arena_goldfish"), None);
         assert_eq!(Destination::parse("venus"), Some(Destination::Venus));
         for d in Destination::ALL {
             assert_eq!(Destination::parse(d.name()), Some(d));
