@@ -368,6 +368,19 @@ impl GeneratedWorlds {
             .copied()
     }
 
+    /// The valid PUBLIC slice set of `world` with the same region hash as `slice`, if exactly one
+    /// exists (A Stranger's Call: 161, the intro's private variant, -> 160, where phase 2 runs).
+    pub fn public_twin(&self, world: &str, slice: u32) -> Option<u32> {
+        let h = self.slices.get(&(world.to_string(), slice))?.region_hash?;
+        let mut twins = self
+            .slice_sets(world)
+            .into_iter()
+            .filter(|s| *s != slice)
+            .filter(|s| self.slices.get(&(world.to_string(), *s)).is_some_and(|x| x.valid && x.public && x.region_hash == Some(h)));
+        let first = twins.next()?;
+        twins.next().is_none().then_some(first)
+    }
+
     /// The sensor clients `slice_set` registers: (group, type, index, has_a, has_b), deduplicated.
     pub fn sensor_clients(&self, world: &str, slice_set: u32) -> Vec<(u32, Client)> {
         let Some(s) = self.slices.get(&(world.to_string(), slice_set)) else {
@@ -750,6 +763,15 @@ mod tests {
     fn committed() -> GeneratedWorlds {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../fixtures/56578/worlds");
         GeneratedWorlds::load(&dir).expect("committed tables")
+    }
+
+    /// A Stranger's Call: the intro's private variant 161 and the public 160 share a region hash.
+    #[test]
+    fn a_private_variant_has_its_public_twin() {
+        let g = committed();
+        assert_eq!(g.public_twin("act_venus_m01_engineering", 161), Some(160));
+        assert_eq!(g.public_twin("act_venus_m01_engineering", 999), None, "no such set");
+        assert_eq!(g.public_twin("no_such_world", 161), None);
     }
 
     /// Stream O: every world's PUBLIC checksum is read; a destination's worlds share one.

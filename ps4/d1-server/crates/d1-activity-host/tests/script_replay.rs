@@ -173,6 +173,7 @@ fn run(index: u16, segments: &[Vec<SidecarMsg>], secs: u32) -> Run {
         start_delay: Duration::ZERO,
         arrival_cushion: Duration::ZERO,
         force_phase_teleport: false,
+        intro_exit_move: false,
         list_retry: None,
         world_loot: Vec::new(),
         device_rules: Vec::new(),
