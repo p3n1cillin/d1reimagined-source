@@ -2445,6 +2445,29 @@ pub fn queuez_span_replace_object_payload(
     Some(out)
 }
 
+/// Drop the one object of `instance_type` from a single-family span: its 16-byte header and its
+/// payload go, `object_count` is decremented, and every other byte stays as it was.
+///
+/// `None` unless the span walks cleanly and holds **exactly one** object of that type - a span
+/// with none has nothing to drop and one with several is not the shape the caller reasoned about,
+/// and silently dropping "some" of them is how a delivery changes meaning without failing.
+pub fn queuez_span_drop_object(span: &[u8], instance_type: u32) -> Option<Vec<u8>> {
+    let objs = queuez_span_objects(span)?;
+    let mut hits = objs.iter().filter(|o| o.instance_type == instance_type);
+    let obj = hits.next()?;
+    if hits.next().is_some() {
+        return None;
+    }
+    let from = obj.payload.0 - QUEUEZ_OBJECT_HEADER_LEN;
+    let to = obj.payload.1;
+    let count = queuez_span_object_count(span)?.checked_sub(1)?;
+    let mut out = Vec::with_capacity(span.len() - (to - from));
+    out.extend_from_slice(&span[..from]);
+    out.extend_from_slice(&span[to..]);
+    out[21..25].copy_from_slice(&count.to_be_bytes());
+    Some(out)
+}
+
 // ─────────────────────────── QueueZ server objects - the character ──────────────────────────
 
 /// Server→client QueueZ object push. This is how an **existing character** is delivered.
@@ -2859,6 +2882,54 @@ pub fn account_rsat_no_profile(account_soid: u64, characters: &[u64]) -> Vec<u8>
         bits.push(false);
     }
     pack_msb_first(bits)
+}
+
+/// An account RSAT payload with **field 3 (the profile SOID, `+0x68`) removed** and every other
+/// field kept bit-for-bit: the presence bit is cleared and its 64 value bits are cut out, so each
+/// later field moves up by exactly 64 bits (eight whole bytes - the padding is unchanged).
+///
+/// Works on any payload whose leading fields are the ones [`account_rsat_with_fields`] writes -
+/// field 0 (SOID), field 1 (`u4` count + that many `u64`), optional field 2 (`u32`), field 3 - and
+/// whatever follows, so it also strips a stored, oracle-encoded full account. This is what lets
+/// the character select screen show its card while slot B (see [`account_rsat`]) stays unresolved.
+///
+/// `None` if the shape is not that: fields 0, 1 or 3 absent, a character count of 0 (the select
+/// screen needs `+0x08 >= 1`) or above 10, or a payload too short to hold what it declares.
+pub fn account_payload_without_field3(payload: &[u8]) -> Option<Vec<u8>> {
+    let total = payload.len() * 8;
+    let bit = |i: usize| -> Option<bool> {
+        (i < total).then(|| (payload[i / 8] >> (7 - i % 8)) & 1 == 1)
+    };
+    if !bit(0)? {
+        return None; // field 0 absent
+    }
+    let mut at = 1 + 64;
+    if !bit(at)? {
+        return None; // field 1 absent
+    }
+    at += 1;
+    let mut count = 0usize;
+    for _ in 0..4 {
+        count = (count << 1) | usize::from(bit(at)?);
+        at += 1;
+    }
+    if count == 0 || count > 10 {
+        return None;
+    }
+    at += count * 64;
+    if bit(at)? {
+        at += 32; // field 2 present: its u32 leaf
+    }
+    at += 1;
+    let f3 = at; // field 3's presence bit
+    if !bit(f3)? || f3 + 65 > total {
+        return None;
+    }
+    let mut bits: Vec<bool> = Vec::with_capacity(total - 64);
+    bits.extend((0..f3).map(|i| bit(i).unwrap_or(false)));
+    bits.push(false);
+    bits.extend((f3 + 65..total).map(|i| bit(i).unwrap_or(false)));
+    Some(pack_msb_first(bits))
 }
 
 /// ⭐⭐ The family-4 baseline that delivers **the account and NOTHING ELSE** - no profile object.
@@ -3752,6 +3823,147 @@ mod queuez_tests {
                 "... and it carries a PROFILE_INSTANCE_TYPE object");
         assert!(!b.windows(4).any(|w| w == PROFILE_INSTANCE_TYPE.to_be_bytes()),
                 "⛔ the account-only body must contain NO family-4/type-1 object");
+    }
+
+    // ── Character select: the profile withheld until 504 (`account_payload_without_field3`,
+    //    `queuez_span_drop_object`). The decode below is a test-local walk of the account's leading
+    //    fields (0-3) - the same grammar `character_list_bits` writes, which the oracle decode
+    //    (`d1-oracle object --tag 0x808018c7 --decode`) verified; the out-of-process oracle stays
+    //    the authority on the full object.
+
+    /// `(soid, characters, field 2, field 3, bits after field 3)` of an account payload.
+    #[allow(clippy::type_complexity)]
+    fn decode_account_head(p: &[u8]) -> (u64, Vec<u64>, Option<u32>, Option<u64>, Vec<bool>) {
+        let bits: Vec<bool> = (0..p.len() * 8).map(|i| (p[i / 8] >> (7 - i % 8)) & 1 == 1).collect();
+        let mut at = 0usize;
+        let take = |n: usize, at: &mut usize| -> u64 {
+            let mut v = 0u64;
+            for _ in 0..n {
+                v = (v << 1) | bits[*at] as u64;
+                *at += 1;
+            }
+            v
+        };
+        assert_eq!(take(1, &mut at), 1, "field 0 present");
+        let soid = take(64, &mut at);
+        assert_eq!(take(1, &mut at), 1, "field 1 present");
+        let n = take(4, &mut at) as usize;
+        let chars: Vec<u64> = (0..n).map(|_| take(64, &mut at)).collect();
+        let f2 = (take(1, &mut at) == 1).then(|| take(32, &mut at) as u32);
+        let f3 = (take(1, &mut at) == 1).then(|| take(64, &mut at));
+        (soid, chars, f2, f3, bits[at..].to_vec())
+    }
+
+    const SEL_ACCT: u64 = 0xD100_0000_0000_0001;
+    const SEL_CHR: u64 = 0xD100_0000_0000_0101;
+    const SEL_PROF: u64 = 0xD100_0000_0000_0201;
+
+    #[test]
+    fn account_payload_without_field3_strips_only_the_profile_soid() {
+        // (a) the builder's own full account, with a field-6 sub-object riding behind field 3.
+        let inv = [0xA5u8, 0x3C, 0x81, 0x7E, 0x10];
+        let full = account_rsat_with_fields(SEL_ACCT, &[SEL_CHR], SEL_PROF, &[(6, &inv, 37)]);
+        let (s0, c0, f20, f30, tail0) = decode_account_head(&full);
+        assert_eq!(f30, Some(SEL_PROF), "the fixture really has field 3");
+
+        let wire = account_payload_without_field3(&full).expect("shape ok");
+        assert_eq!(wire.len(), full.len() - 8, "64 bits fewer, byte aligned");
+        let (s1, c1, f21, f31, tail1) = decode_account_head(&wire);
+        assert_eq!(f31, None, "field 3 ABSENT, not zero");
+        assert_eq!((s1, &c1, f21), (s0, &c0, f20), "soid, character list, field 2 unchanged");
+        assert_eq!(c1, vec![SEL_CHR], "the character list survives (count >= 1)");
+        assert_eq!(tail1, tail0, "every later field is bit-identical");
+
+        // The same bytes the absent-form builder would give for this prefix: 93 - 1 + ... i.e.
+        // character list bits, field 2 absent, field 3 absent, then the unchanged tail.
+        let mut want = character_list_bits(SEL_ACCT, &[SEL_CHR]);
+        want.push(false);
+        want.push(false);
+        want.extend_from_slice(&tail0);
+        assert_eq!(wire, pack_msb_first(want));
+    }
+
+    #[test]
+    fn account_payload_without_field3_handles_a_stored_style_payload() {
+        // (b) a stored, oracle-style payload: three characters, field 2 PRESENT, field 3, then
+        // fields 4.. in a mix of present and absent, ending mid-byte.
+        let chars = [SEL_CHR, SEL_CHR + 1, SEL_CHR + 2];
+        let mut bits = character_list_bits(SEL_ACCT, &chars);
+        bits.push(true); // field 2
+        for i in (0..32).rev() {
+            bits.push((0xDEAD_BEEFu32 >> i) & 1 == 1);
+        }
+        bits.push(true); // field 3
+        for i in (0..64).rev() {
+            bits.push((SEL_PROF >> i) & 1 == 1);
+        }
+        bits.extend([false, true, true, false, true, true, false, true, false, false, true]);
+        let stored = pack_msb_first(bits);
+
+        let (_, _, _, f3, tail) = decode_account_head(&stored);
+        assert_eq!(f3, Some(SEL_PROF));
+        let wire = account_payload_without_field3(&stored).expect("shape ok");
+        let (s, c, f2, f3w, tail_w) = decode_account_head(&wire);
+        assert_eq!((s, c, f2, f3w), (SEL_ACCT, chars.to_vec(), Some(0xDEAD_BEEF), None));
+        assert_eq!(tail_w, tail);
+    }
+
+    #[test]
+    fn account_payload_without_field3_refuses_other_shapes() {
+        // field 3 already absent: nothing to strip
+        assert_eq!(account_payload_without_field3(&account_rsat_no_profile(SEL_ACCT, &[SEL_CHR])), None);
+        // an empty roster would leave the select screen with no card
+        assert_eq!(account_payload_without_field3(&account_rsat(SEL_ACCT, &[], SEL_PROF)), None);
+        // truncated mid-way, and empty
+        let full = account_rsat(SEL_ACCT, &[SEL_CHR], SEL_PROF);
+        assert_eq!(account_payload_without_field3(&full[..14]), None);
+        assert_eq!(account_payload_without_field3(&[]), None);
+        // field 0 absent
+        assert_eq!(account_payload_without_field3(&[0u8; 40]), None);
+    }
+
+    #[test]
+    fn queuez_span_drop_object_drops_exactly_the_profile() {
+        let extras = vec![(INVENTORY_INSTANCE_TYPE, 0xD100_0000_0000_0301u64, vec![1u8, 2, 3, 4])];
+        let span = queuez_family4_baseline_body_with_unlocks(
+            SEL_ACCT, &[SEL_CHR], SEL_PROF, None, None, &extras);
+        let before = queuez_span_objects(&span).unwrap();
+        assert_eq!(before.len(), 3);
+        let prof_idx = before.iter().position(|o| o.instance_type == profile_instance_type()).unwrap();
+
+        let out = queuez_span_drop_object(&span, profile_instance_type()).expect("one profile");
+        assert_eq!(queuez_span_object_count(&out), Some(2), "count decremented");
+        let after = queuez_span_objects(&out).expect("still walks");
+        assert!(after.iter().all(|o| o.instance_type != profile_instance_type()));
+        // header bytes before the count, and every surviving object (header + payload), identical
+        assert_eq!(out[..21], span[..21]);
+        let obj_bytes = |s: &[u8], o: &QueuezObject| s[o.payload.0 - QUEUEZ_OBJECT_HEADER_LEN..o.payload.1].to_vec();
+        let kept: Vec<_> = before.iter().enumerate().filter(|(i, _)| *i != prof_idx).map(|(_, o)| obj_bytes(&span, o)).collect();
+        let got: Vec<_> = after.iter().map(|o| obj_bytes(&out, o)).collect();
+        assert_eq!(got, kept);
+        // flags/version survive, so the delta re-stamp still works on it
+        assert!(queuez_span_as_delta(&out, 5).is_some());
+    }
+
+    #[test]
+    fn queuez_span_drop_object_refuses_a_shape_mismatch() {
+        let span = queuez_family4_baseline_body_with_unlocks(
+            SEL_ACCT, &[SEL_CHR], SEL_PROF, None, None, &[]);
+        // no such object
+        assert_eq!(queuez_span_drop_object(&span, 0x1234_5678), None);
+        // the account-only body has no profile
+        let only = queuez_family4_account_only_body(SEL_ACCT);
+        assert_eq!(queuez_span_drop_object(&only, profile_instance_type()), None);
+        // two of the type is not the shape the caller reasoned about
+        let mut twin = span.clone();
+        let objs = queuez_span_objects(&span).unwrap();
+        let p = objs.iter().find(|o| o.instance_type == profile_instance_type()).unwrap();
+        twin.extend_from_slice(&span[p.payload.0 - QUEUEZ_OBJECT_HEADER_LEN..p.payload.1]);
+        twin[21..25].copy_from_slice(&3u32.to_be_bytes());
+        assert_eq!(queuez_span_drop_object(&twin, profile_instance_type()), None);
+        // truncated / not a span
+        assert_eq!(queuez_span_drop_object(&span[..span.len() - 1], profile_instance_type()), None);
+        assert_eq!(queuez_span_drop_object(&[], profile_instance_type()), None);
     }
 
     // ── P1c: the CONTROL AXIS is "the span we put in a 206 reply is a delivery for the family the
