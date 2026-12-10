@@ -10,11 +10,13 @@
 # world (no run of the live capture, Xbox 360, build 51539, exists for it): the order of its
 # phases, objectives and slices is inferred from the row names (the phase rows are opening_cri,
 # northerntides_goto, northerntides_track, northerntides_kill and northerntides_gate, and their
-# objectives are named goto, tvo, kill and ghost; the export lists the objectives in that order);
-# the way to confirm it is a lab run. Every start slice, objective order and squad assignment here
-# is ours or inferred.. It is not Bungie's script (see the README beside the scripts). The bundle
-# lists the phases in no order. There is no end phase row: the last phase completes the activity.
-# The mission's dialogue and music sequences and checkpoints are not written.
+# objectives are named goto, tvo, kill and ghost; the order is ours, read from the names (the
+# export's row order is kill, goto, track, gate, opening, and its objective rows are kill, ghost,
+# tvo, goto)); the way to confirm it is a lab run. Every start slice, objective order and squad
+# assignment here is ours or inferred.. It is not Bungie's script (see the README beside the
+# scripts). The bundle lists the phases in no order. There is no end phase row: the last phase
+# completes the activity. The mission's dialogue and music sequences and checkpoints are not
+# written.
 #
 #   quest_scissors_mission1.esp  phase_opening_cri              the opening cinematic (the start)
 #   quest_scissors_mission2.esp  phase_northerntides_goto       go to the Northern Tides

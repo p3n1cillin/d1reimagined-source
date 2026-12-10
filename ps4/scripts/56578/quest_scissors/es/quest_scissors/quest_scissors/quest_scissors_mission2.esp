@@ -3,12 +3,11 @@
 #
 # es\quest_scissors\quest_scissors\quest_scissors_mission2.esp
 #
-# Phase 2, phase_northerntides_goto: the Northern Tides (inferred from its name, goto, and the
-# order of the export's rows). One objective, pf_obj_northerntides_goto (an incoming and a
-# completion line and a trigger of its own with no volume row, bound to the phase's northern_tides
-# location): done when its trigger has fired (inferred from the names; trigger firing is never on
-# the wire, so in game this wait would stall if the trigger never fires). The nav point is not
-# written.
+# Phase 2, phase_northerntides_goto: the Northern Tides (inferred from its name, goto). One
+# objective, pf_obj_northerntides_goto (an incoming and a completion line and a trigger of its own
+# with no volume row, bound to the phase's northern_tides location): done when its trigger has
+# fired (inferred from the names; trigger firing is never on the wire, so in game this wait would
+# stall if the trigger never fires). The nav point is not written.
 
 quest_scissors_goto_area pf_obj_northerntides_goto
 location northern_tides

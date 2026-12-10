@@ -42,7 +42,7 @@ Labels: **row** = a row of the 56578 content export (a name, a type, an index); 
 **ours** = an arrangement we chose; **open value** = a number that no row or source gives, a placeholder of ours (each is marked `# open value: ours` in the script).
 Nothing is labelled capture: there is none.
 
-**The phases** are the five type-60 rows (`phase_opening_cri`, `phase_northerntides_goto`, `phase_northerntides_track`, `phase_northerntides_kill`, `phase_northerntides_gate`); the order is inferred from their names and the order of the export's rows. There is no end phase row: the last phase completes the activity (ours). **The objectives** are `pf_obj_northerntides_goto` (an incoming and a completion line and a trigger with no volume row, bound to the phase's `northern_tides` location), `pf_obj_northerntides_tvo` (a trigger with its volume), `pf_obj_northerntides_kill` and `pf_obj_northerntides_ghost` (an incoming and a completion line, no trigger); the opening phase has none.
+**The phases** are the five type-60 rows (`phase_opening_cri`, `phase_northerntides_goto`, `phase_northerntides_track`, `phase_northerntides_kill`, `phase_northerntides_gate`); the order is ours, inferred from their names (the export's row order is kill, goto, track, gate, opening; its objective rows are kill, ghost, tvo, goto). There is no end phase row: the last phase completes the activity (ours). **The objectives** are `pf_obj_northerntides_goto` (an incoming and a completion line and a trigger with no volume row, bound to the phase's `northern_tides` location), `pf_obj_northerntides_tvo` (a trigger with its volume), `pf_obj_northerntides_kill` and `pf_obj_northerntides_ghost` (an incoming and a completion line, no trigger); the opening phase has none.
 
 **The squads** are the encounter bundle's (`0xe33925e9`, served in slice set 104: 17 squads, four of the steps and six ambush squads with their six clouds, the dead Ghost's interaction and one monitor with its volume) with the kill and gate phases. Which squad belongs to which step is inferred from the names: the last ambush squad waits for the monitor `pm_ambush06_spawn` of its own name. The order of the groups is ours. The world's second own bundle (`0x0c9a43ed`: six dialogue sequences, the music, two triggers with volumes and a monitor) is served in every slice set and is not written.
 
@@ -64,7 +64,7 @@ The regions `southern_tides` (slice sets 168 and 169) and `northern_tides` (104)
 
 ## Phases and objectives
 
-Order is inferred (above): the phase names and the order of the export's rows. The objectives of a phase are listed in the order of the phase files.
+Order is inferred (above): the phase names (not the export's row order). The objectives of a phase are listed in the order of the phase files.
 
 | # | Phase row | Region (slice set) | Objectives (row group) | Encounter | The phase |
 |---|---|---|---|---|---|

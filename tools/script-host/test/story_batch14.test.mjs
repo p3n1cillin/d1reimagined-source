@@ -41,6 +41,7 @@ const STRIKES = [
     phaseBundle: "quest_rock",
     start: ["plaza", "phase_opening_cri"],
     startSlice: 121,
+    startState: "phase_opening_cri",
     phases: [
       ["phase_opening_cri", "plaza"],
       ["phase_engineering_goto", "engineering"],
@@ -67,6 +68,7 @@ const STRIKES = [
     phaseBundle: "quest_scissors",
     start: ["southern_tides", "phase_opening_cri"],
     startSlice: 169,
+    startState: "phase_opening_cri",
     phases: [
       ["phase_opening_cri", "southern_tides"],
       ["phase_northerntides_goto", "northern_tides"],
@@ -274,6 +276,11 @@ for (const strike of STRIKES) {
         assert.deepEqual(setsOf.get(hashOfName(name)), sets, `${name} is the region of slice set(s) ${sets}`);
       }
       assert.ok(setsOf.get(hashOfName(strike.start[0]))?.includes(strike.startSlice), `the start region holds the ${SOURCE("start slice")}`);
+      if (strike.startState) {
+        // the start slice's state is named for the start phase: its state hash is the FNV-1 of the phase's name (a reading of ours, not a capture)
+        const slice = (bundles.slices ?? []).find((s) => s.slice_set === strike.startSlice);
+        assert.equal(slice?.state_hash >>> 0, bs.api.fnv1(strike.startState) >>> 0, `slice set ${strike.startSlice}'s state hash is the FNV-1 of ${strike.startState}`);
+      }
       const synth = synthesiseLifetimeBinders(ScriptSet.fromDir(bs.api, FOLDER), bundles);
       assert.deepEqual(synth.notes, [`synthesised a lifetime binder for bundle 0x${strike.binder.toString(16)}`], "only the world's group needs one");
       const session = await ActivitySession.create({
