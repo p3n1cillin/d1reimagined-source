@@ -1,0 +1,20 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\pvp_city_defense_carbon\pvp_city_defense_carbon_well.esu
+#
+# A well of light as the bundle keeps it (rows quest_well_of_light<NN>.o_well, .pm_trigger and
+# ._triggervolume): the well's object, the volume and the player monitor over it. The script
+# raises the object and the well is reached once a player is inside the volume (inferred from the
+# names). The kill volumes and the Taken effect device of the bundle are not written. Our name for
+# the class.
+
+object o_well
+trigger_volume _triggervolume
+player_monitor pm_trigger bind(_triggervolume)
+
+def raise():
+    o_well.create()
+
+def reached():
+    return pm_trigger.test_any_inside()

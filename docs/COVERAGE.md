@@ -127,7 +127,7 @@ exists but stream K's replay did not cover the world.
 | The Archon-Slayer | 222 | quest | `quest_nightcrawler` | generated | none (start-only stub) | – | none |
 | Wolves' Gambit | 223, 224, 615 | story | `quest_safari` | cross-checked | written | 3/5, no end | whole in game with the lab assist (mw223d, 4 Dec) |
 | Tenebrous Tunnels | 225 | quest | `quest_apollo` | generated | none (start-only stub) | – | none |
-| Shadows at Twilight | 226 | quest (solo) | `pvp_city_defense_carbon` | generated | none (start-only stub) | – | none |
+| Shadows at Twilight | 226 | quest (solo) | `pvp_city_defense_carbon` | generated | authored (story batch 11) | offline only, with the lab assist | none |
 | Entropy's Pinnacle | 227, 228, 535 | quest | `quest_catalyst` | generated | none (start-only stub) | – | none |
 | Hangar Stakes | 229 | credits | `cine_hangar` | cross-checked | written | 1/1, ends | whole in game, launched by the client from the Director and ended on its own cinematic incidents, no lab assist in its part of the run (one run, dc166c, 6 Dec; build 56578, emulator fork d1 5fc3a74b) |
 | Lost to Light | 230, 238, 239, 537, 594 | cinematic | `mission_deja` | cross-checked | none | – | none |
@@ -140,8 +140,8 @@ exists but stream K's replay did not cover the world.
 | Knock Knock | 246 | quest | `quest_lithium` | generated | none (start-only stub) | – | none |
 | A Ranger Found | 247 | quest (solo) | `mission_marathon_hunter` | generated | none (start-only stub) | – | none |
 | Bound by Fire | 248 | quest (solo) | `mission_marathon_titan` | generated | none (start-only stub) | – | none |
-| Bottle the Arc | 249 | quest (solo) | `mission_marathon_warlock` | generated | none (start-only stub) | – | none |
-| Fear's Embrace | 250, 251, 252 | quest | `mission_microwave` | generated | none (start-only stub) | – | none |
+| Bottle the Arc | 249 | quest (solo) | `mission_marathon_warlock` | generated | authored (story batch 11) | offline only, with the lab assist | none |
+| Fear's Embrace | 250, 251, 252 | quest | `mission_microwave` | generated | authored (story batch 11) | offline only, with the lab assist | none |
 | Blood in the Garden | 253 | quest | `quest_nitrogen` | generated | none (start-only stub) | – | none |
 | Enemy of My Enemy | 254, 255, 540, 596 | story | `mission_omen` | cross-checked | none | – | none |
 | A New Den | 256, 257, 541 | quest | `quest_oxygen` | generated | none (start-only stub) | – | none |
@@ -488,7 +488,8 @@ Every index is grouped by kind and state. Per-index evidence, next step and arch
 | patrol / offline only | 3 | 9-11 |
 | patrol / stub | 1 | 8 |
 | quest / partial | 1 | 213 |
-| quest / stub | 37 | 222, 225-228, 237, 243-253, 256-258, 261-267, 339, 457-460, 535, 539, 541, 543-544 |
+| quest / offline only | 5 | 226, 249-252 |
+| quest / stub | 32 | 222, 225, 227-228, 237, 243-248, 253, 256-258, 261-267, 339, 457-460, 535, 539, 541, 543-544 |
 | raid / partial | 4 | 12, 15, 160, 380 |
 | raid / offline only | 13 | 13-14, 16, 161, 381, 619-626 |
 | social / partial | 2 | 0-1 |
@@ -501,7 +502,7 @@ Every index is grouped by kind and state. Per-index evidence, next step and arch
 | strike / stub | 6 | 71, 425, 461, 483, 505, 627 |
 | strike-playlist / offline only | 33 | 280-287, 298-299, 301, 311-331, 342 |
 
-Activity counts: works in game 4, partial 71, offline only 426, stub 152, missing 0. Total 653.
+Activity counts: works in game 4, partial 71, offline only 431, stub 147, missing 0. Total 653.
 
 
 ## Summary counts

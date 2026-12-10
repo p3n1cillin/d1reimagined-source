@@ -1,0 +1,18 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_marathon_warlock\mission_marathon_warlock\mission_marathon_warlock_mission3.esp
+#
+# Phase 3, attune_arc_cinematic_02a_phase: the cinematic after the attuning (inferred: the number
+# 02a follows 02). The phase holds only the cinematic pf_135f_lit and no objective. It is played
+# and waited on; what it shows is not written (the playback is not observable).
+
+mission_marathon_warlock_cutscene pf_135f_lit
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_135f_lit.play()
+    sleep_until(pf_135f_lit.done())
