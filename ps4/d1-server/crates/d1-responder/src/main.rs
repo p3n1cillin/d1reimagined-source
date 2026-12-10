@@ -2151,7 +2151,15 @@ fn build_family_body_inner(family: u32, acct: u64, chr: u64, probe: &str) -> Vec
                                                                         // struct>`. The built-in encoder emits identity only -
                                                                         // no level, no light, no gear - which is exactly what
                                                                         // the operator sees on a blank character.
-                                                                        let raw_char = match player_store::view(|s| s.chr().character.clone()) {
+                                                                        let viewed = player_store::view(|s| s.chr().character.clone());
+                                                                        // D1_CHARACTER_SELECT=1: a character with no stored 3/1 card
+                                                                        // (every created one) is served the card its f0t1 roster
+                                                                        // card describes, derived now and never stored. Off: unchanged.
+                                                                        let derived = if character_select_enabled() && matches!(viewed, Some(None)) {
+                                                                            player_store::select_card_from_roster(chr).inspect(|c|
+                                                                                warn!("      ⭐ character select: 3/1 card from the stored f0t1 roster card ({} B)", c.len()))
+                                                                        } else { None };
+                                                                        let raw_char = match derived.map(Some).or(viewed) {
                                                                             Some(stored) => stored,
                                                                             None => std::env::var("D1_CHARACTER_FILE").ok()
                                                                             .and_then(|p| match std::fs::read(&p) {
@@ -6231,6 +6239,22 @@ mod character_lifecycle_dispatch_tests {
         let objs = d1_bap::queuez_span_objects(span).unwrap();
         let a = objs.iter().find(|o| o.instance_type == d1_bap::account_instance_type()).unwrap();
         span[a.payload.0..a.payload.1].to_vec()
+    }
+
+    /// Knob off (unset, "0"), and on with no store to derive from: the family-3 body is the same
+    /// bytes, and it still carries the identity-only default card.
+    #[test]
+    fn character_select_knob_off_family3_body_is_unchanged() {
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        select_reset();
+        let build = || build_family_body(d1_bap::QUEUEZ_FAMILY_CHARACTER, SEL_ACCT, SEL_CHR, "");
+        let today = build();
+        assert!(!today.is_empty());
+        std::env::set_var("D1_CHARACTER_SELECT", "0");
+        assert_eq!(build(), today, "knob 0");
+        std::env::set_var("D1_CHARACTER_SELECT", "1");
+        assert_eq!(build(), today, "knob 1 without a store has nothing to derive from");
+        select_reset();
     }
 
     #[test]
