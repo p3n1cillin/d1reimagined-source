@@ -311,7 +311,7 @@ function Exit-Session([int]$Code, [int]$WaitSeconds = 0) {
 if ($Session -in 'orbit', 'tower' -and -not $missionTower) {
     $stage = Join-Path (Get-Loc Staging) 'launcher'
     $set = @()
-    if ($statusFilePath) { $set += "server:D1_DISCORD_STATUS_FILE=$statusFilePath" }
+    if ($statusFilePath -and -not $Hosted) { $set += "server:D1_DISCORD_STATUS_FILE=$statusFilePath" }   # hosted sessions start no local servers
     if ($Hosted) {
         $set += @('launch:HOSTED=1', "launch:RELAY_KEY_FILE=$($relay.KeyFile)",
             "launch:RELAY_INSTALL_ID=$($relay.InstallId)", "launch:RELAY_RELEASE=$($relay.Release)", "launch:RELAY_SESSION=$($relay.Session)")

@@ -295,7 +295,7 @@ d1l::ReportMeta buildMetaBase(const Inputs& in, const std::string& kind, const d
     m.launcherVersion = D1L_VERSION;
     m.os = osText();
     m.cpu = cpuText();
-    m.gpu = gpuText();
+    m.gpu = gpuText();  // the Windows primary adapter (report.txt lists every adapter); replaced below by the emulator log's GPU_Model
     m.ramGb = ramGb();
     m.activity = lastActivity();
     m.occurredAt = nowIsoUtc();
@@ -305,9 +305,13 @@ d1l::ReportMeta buildMetaBase(const Inputs& in, const std::string& kind, const d
     // (beside the logs, or in boot\: see d1l::relaySessionFiles)
     // Only the current start log's run counts: a previous run's id goes into report.txt's notes instead (bug_report.cpp).
     bool fromPrevious = false;
-    if (const std::wstring run = d1_report::lastRunFolder(in.launcherLog, &fromPrevious, sessionSnapshot.startedFileTime); !run.empty()) {
+    const std::wstring run = d1_report::lastRunFolder(in.launcherLog, &fromPrevious, sessionSnapshot.startedFileTime);
+    if (!run.empty()) {
         relay = d1l::chooseRelaySession(fromPrevious, d1_report::relaySessionOf(run)).meta;
     }
+    // gpu: the card the emulator really rendered on (the GPU_Model line of its log); on a laptop it is not always the Windows primary adapter.
+    // An older run on this PC names the same card, so the run folder's log counts even when it is the previous start's.
+    if (const std::string model = d1l::gpuFromEmulatorLog(d1_report::emulatorLogForFailure(run, in.root, 24ull * 3600)); !model.empty()) m.gpu = model;
     if (relay.empty()) relay = relaySession;
     if (!relay.empty()) m.relaySession = d1l::truncateChars(relay, 200);
     // tester: the id of the latest hosted start (a This PC start clears it). Not sent for a run folder that is the previous start's.
