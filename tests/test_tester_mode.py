@@ -524,6 +524,107 @@ class OrbitDryRun(unittest.TestCase):
 
 
 @unittest.skipUnless(PWSH, 'pwsh is not installed')
+class OrbitProfileParity(unittest.TestCase):
+    """The This PC orbit profile (tools/launcher/session-base.env) gives the servers the full-game gameplay knobs.
+
+    It includes full-game.env, so a new full-game key reaches testers by default; this test makes a key that is
+    left out say so. Offline: it resolves both profiles with d1-full-game.ps1 -DryRun -Json, it starts nothing.
+    """
+
+    FULL_GAME_PROFILE = REPO / 'ps4' / 'profiles' / 'full-game.env'
+    # Keys a This PC session must resolve to exactly full-game.env's value (parity: lab = This PC = VPS).
+    GAMEPLAY = ('D1_MP', 'D1_MM_CONFIG_FILE', 'D1_AH_SHARED_INSTANCES', 'D1_AH_ACTIVITY_FRAMEWORK', 'D1_SOCIAL', 'D1_SOCIAL_STOCK',
+                'D1_DISMANTLE_PLACEHOLDER', 'D1_REWARDS', 'D1_REWARDS_SEED', 'D1_STARTING_KIT', 'D1_CREATION_FLAGS',
+                'D1_PROGRESSION_CURVES', 'D1_VENDOR_RESETS', 'D1_REFUND_POLICIES', 'D1_ACTIVITY_REWARDS', 'D1_ACCOUNT_USER_DATA',
+                'D1_UNLOCK_CLOCK', 'D1_STORE', 'D1_STORE_CONTROL')
+    # Every other full-game key that is NOT inherited, with the reason. A new full-game key must be inherited or named here.
+    LAB_ONLY = {
+        'D1_STORE_DIR': "full-game's lab staging folder; This PC keeps the store's own default (the player's %LOCALAPPDATA%)",
+        'D1_STORE_PLAYER': "the store's own default (local)",
+        'D1_AH_OBJECTIVE_INCOMING_MODE': 'script bridge: the incoming objective mode',
+        'D1_SCRIPTS_DIR': 'script sidecar: private restored scripts',
+        'D1_TIGER_DIR': 'script sidecar: the tiger checkout',
+        'D1_BUNDLES_DIR': 'script sidecar: the private bundle export',
+        'D1_DRAW_STATS': 'emulator measurement knob',
+        'D1_GPU_WAIT_YIELD': 'emulator experimental knob',
+    }
+    LAB_ONLY_PREFIXES = ('D1_AH_SCRIPTS',)   # the script bridge needs node, the tiger checkout and the bundle export
+
+    def resolve(self, lay, profile):
+        r = pwsh(['-File', str(FULL_GAME), '-DryRun', '-Json', '-Profile', str(profile), '-Name', 'tester1'], lay.env())
+        self.assertEqual(r.returncode, 0, r.stderr + r.stdout)
+        out = {}
+        for k in json.loads(r.stdout)['knobs']:
+            if k['section'] == 'launch' or k['state'] in ('unset', 'dropped'):
+                continue
+            # The run folder carries a UTC stamp, so two resolves differ there only.
+            out[k['section'], k['key']] = re.sub(r'\d{8}-\d{6}', 'STAMP', k['value'] or '')
+        return out
+
+    def lab_only(self, key):
+        return key in self.LAB_ONLY or key.startswith(self.LAB_ONLY_PREFIXES)
+
+    def test_orbit_resolves_the_full_game_gameplay_knobs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = Layout(tmp)
+            full = self.resolve(lay, self.FULL_GAME_PROFILE)
+            orbit = self.resolve(lay, SESSION_PROFILE)
+        for key in self.GAMEPLAY:
+            with self.subTest(key=key):
+                self.assertIn(('server', key), full, f'{key} is not set by full-game.env')
+                self.assertTrue(full['server', key], f'{key} is empty in full-game.env')
+                self.assertEqual(orbit.get(('server', key)), full['server', key])
+        # Everything full-game sets is inherited with its value, or listed as lab-only and absent here.
+        for (section, key), value in sorted(full.items()):
+            with self.subTest(key=key):
+                if self.lab_only(key):
+                    self.assertNotIn((section, key), orbit, f'{key} is lab-only but set in the orbit profile')
+                else:
+                    self.assertEqual(orbit.get((section, key)), value,
+                                     f'{key} (full-game.env) is neither inherited by session-base.env nor in LAB_ONLY')
+
+    def test_orbit_never_sets_the_script_bridge(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            orbit = self.resolve(Layout(tmp), SESSION_PROFILE)
+        keys = {k for _, k in orbit}
+        self.assertFalse({k for k in keys if k.startswith('D1_AH_SCRIPTS')}, 'the script bridge needs inputs a release lacks')
+        for key in ('D1_SCRIPTS_DIR', 'D1_TIGER_DIR', 'D1_BUNDLES_DIR', 'D1_AH_OBJECTIVE_INCOMING_MODE'):
+            self.assertNotIn(key, keys)
+
+    def test_orbit_values_are_resolved_and_not_lab_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            lay = Layout(tmp)
+            orbit = self.resolve(lay, SESSION_PROFILE)
+            self.assertEqual(self.unresolved(orbit, [REPO, REPO.resolve(), Path(tmp), Path(tmp).resolve(), Path(norm(tmp))]), [])
+
+    def unresolved(self, orbit, roots):
+        """Set [server]/[sidecar] values that are an unresolved placeholder or a lab path (the checkout and run folders are the player's own)."""
+        bad = []
+        for (section, key), value in sorted(orbit.items()):
+            if section not in ('server', 'sidecar'):
+                continue
+            rest = value
+            for root in roots:
+                for form in {str(root), str(root).replace('\\', '/'), str(root).replace('/', '\\')}:
+                    rest = re.sub(re.escape(form), '', rest, flags=re.I)
+            if '<unresolved' in rest or re.search(r'[A-Za-z]:[\\/]', rest) or re.search(r'(?i)d1preservation|public-work', rest):
+                bad.append(f'{key}={value}')
+        return bad
+
+    def test_the_resolved_check_bites(self):
+        self.assertEqual(self.unresolved({('server', 'D1_OK'): 'plain', ('launch', 'NODE'): 'C:\\x'}, []), [])
+        for value in ('<unresolved Root>\\x', 'Z:\\lab\\x', 'a/public-work/b', 'x/d1preservation/y'):
+            self.assertEqual(self.unresolved({('sidecar', 'D1_X'): value}, []), [f'D1_X={value}'])
+        self.assertEqual(self.unresolved({('server', 'D1_X'): 'C:\\repo\\f.tsv'}, [Path('C:\\repo')]), [])
+
+
+    def test_lab_only_names_are_full_game_keys(self):
+        text = self.FULL_GAME_PROFILE.read_text(encoding='utf-8')
+        listed = set(re.findall(r'^\??(D1_[A-Z0-9_]+)=', text, re.M))
+        self.assertEqual(sorted(k for k in self.LAB_ONLY if k not in listed), [], 'LAB_ONLY names a key full-game.env no longer has')
+
+
+@unittest.skipUnless(PWSH, 'pwsh is not installed')
 class TesterSetup(unittest.TestCase):
     def run_setup(self, lay, *args, env=None):
         return pwsh(['-File', str(TESTER_SETUP), *args], env or lay.env())
