@@ -9,7 +9,7 @@ counterpart of the Windows tester flow and of [the macOS runner](../macos/README
 - **Hosted** (`hosted`): the game plays on our servers (the VPS) through `d1-relay`, with your tester key.
 
 It reuses the macOS helpers by path (`macos/d1-profile.py`, `macos/d1-self-to-elf.py`, `macos/mission1.env`), so keep the
-`macos/` folder next to `linux/`. Nothing here talks to any public service. Read [TESTING.md](../docs/TESTING.md) first: what
+`macos/` folder next to `linux/`. Nothing here talks to any service except our servers in hosted mode. Read [TESTING.md](../docs/TESTING.md) first: what
 works, what to report and what never to post.
 
 This is a first Linux version written from the project's own sources. The pieces that only a Linux machine can prove are listed
@@ -146,7 +146,7 @@ its exact refusals (`server full`, `unknown key`, a port it could not bind), the
 The install id is a UUID made once in `install-id` beside your key. The release is the first line of `RELEASE.txt`
 when the folder has one.
 
-On a full set, `hosted` ends with exit code 75: wait a little and start again.
+On a full set, `hosted` ends with exit code 75: wait a little and start again. An unknown key ends with 76 (the launcher's codes).
 
 ## The network: the lab network for This PC, the contained one for hosted
 
@@ -169,7 +169,7 @@ The script reads the emulator's binary for `D1_NET_CONTAINED` and `D1_NET_LOW_PO
 
 That table is `hosted` with `auto`. `run` with `auto` always takes the last row (the lab network, `net-up` first; it stops with
 that hint when `net-up` has not been run), because the contained network for local servers is **untested**: the Windows boot
-uses it for hosted play only (`Start-D1ContainedBoot.ps1:315`), and the tester who reached Orbit on Linux used the lab network.
+uses it for hosted play only (`Start-D1ContainedBoot.ps1:315`), it refuses This PC under Wine without the lab network (`Start-D1ContainedBoot.ps1:328-331`), and macOS uses the lab network too.
 `D1_LINUX_NET=contained` opts `run` in to the first two rows; `D1_LINUX_NET=lab` forces the last row for `hosted` too.
 
 ### `net-up` and `net-down` (the lab network)
