@@ -178,12 +178,58 @@ fn log_req(method: &str, headers: &HeaderMap, uri: &str, body: &Bytes) {
     info!("--> {method} {host}{uri}  {}B", body.len());
     for h in ["authorization", "user-agent", "content-type"] {
         if let Some(v) = headers.get(h).and_then(|v| v.to_str().ok()) {
-            info!("    {h}: {}", &v[..v.len().min(160)]);
+            let v = if h == "authorization" { redact_authorization(v) } else { v.to_string() };
+            info!("    {h}: {}", v.chars().take(160).collect::<String>());
         }
     }
     if !body.is_empty() {
-        let s = String::from_utf8_lossy(body);
-        info!("    body: {}", &s[..s.len().min(500)]);
+        let s = redact_form(&String::from_utf8_lossy(body));
+        info!("    body: {}", s.chars().take(500).collect::<String>());
+    }
+}
+
+/// Form fields whose values are credentials: never logged. Tester reports carry these logs, and the
+/// OAuth exchange posts the client's own credentials (and codes/tokens) as a form body.
+const SECRET_FIELDS: [&str; 6] = ["client_secret", "code", "refresh_token", "password", "access_token", "id_token"];
+
+/// `a=1&client_secret=x` -> `a=1&client_secret=<redacted>`; anything that is not a form is kept.
+fn redact_form(s: &str) -> String {
+    s.split('&')
+        .map(|kv| match kv.split_once('=') {
+            Some((k, _)) if SECRET_FIELDS.contains(&k.trim()) => format!("{k}=<redacted>"),
+            _ => kv.to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
+/// `Basic abc==` -> `Basic <redacted>`: the scheme stays, the credential does not.
+fn redact_authorization(v: &str) -> String {
+    match v.split_once(' ') {
+        Some((scheme, _)) => format!("{scheme} <redacted>"),
+        None => "<redacted>".to_string(),
+    }
+}
+
+#[cfg(test)]
+mod log_redaction_tests {
+    use super::*;
+
+    #[test]
+    fn credentials_in_a_form_body_are_redacted_and_the_rest_kept() {
+        let s = redact_form("grant_type=authorization_code&client_id=abc&client_secret=s3cret&code=xyz&scope=psn");
+        assert_eq!(s, "grant_type=authorization_code&client_id=abc&client_secret=<redacted>&code=<redacted>&scope=psn");
+    }
+
+    #[test]
+    fn a_body_that_is_not_a_form_is_unchanged() {
+        assert_eq!(redact_form("{\"a\":1}"), "{\"a\":1}");
+    }
+
+    #[test]
+    fn the_authorization_header_keeps_only_its_scheme() {
+        assert_eq!(redact_authorization("Basic dXNlcjpwYXNz"), "Basic <redacted>");
+        assert_eq!(redact_authorization("token"), "<redacted>");
     }
 }
 
