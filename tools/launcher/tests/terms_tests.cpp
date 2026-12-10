@@ -118,10 +118,46 @@ int main() {
         EXPECT(termsAcceptedLines(base).empty());
     }
 
+    // The decline: stored like the acceptance (terms_declined_*), the latest decision for the version wins, a new version asks again.
+    {
+        const Terms t = parseTerms("version 2026-12-10b\n## H\ntext\n");
+        const std::string base = formatLastSession(Session::Orbit, 0, 168);
+        EXPECT(termsDecision(base, t) == TermsDecision::None && termsDecision("", t) == TermsDecision::None);  // first launch: nothing stored
+        EXPECT(termsDecision(base, parseTerms("")) == TermsDecision::None);                                   // no valid terms: no decision
+        const std::string declined = withTermsDeclined(base, t.version, "2026-12-10T12:00:00Z");
+        EXPECT(termsDecision(declined, t) == TermsDecision::Declined && termsDeclined(declined, t) && !termsAccepted(declined, t));
+        EXPECT(declined.find("terms_declined_version=2026-12-10b\n") != std::string::npos && declined.find("terms_declined_utc=2026-12-10T12:00:00Z\n") != std::string::npos);
+        EXPECT(declined.find("terms_accepted") == std::string::npos);
+        Session s = Session::Tower;
+        int pick = 0;
+        EXPECT(parseLastSession(declined, s) && s == Session::Orbit && parseLastPick(declined, pick) && pick == 168);  // the other lines are kept
+        // Latest wins: accept after decline, decline after accept (Withdraw): each replaces the other pair.
+        const std::string accepted = withTermsAccepted(declined, t.version, "2026-12-10T13:00:00Z");
+        EXPECT(termsDecision(accepted, t) == TermsDecision::Accepted && accepted.find("terms_declined") == std::string::npos);
+        const std::string withdrawn = withTermsDeclined(accepted, t.version, "2026-12-10T14:00:00Z");
+        EXPECT(termsDecision(withdrawn, t) == TermsDecision::Declined && withdrawn.find("terms_accepted") == std::string::npos);
+        // A hand-edited file with both pairs for this version: the later UTC wins, a tie is a decline.
+        EXPECT(termsDecision("terms_accepted_version=2026-12-10b\nterms_accepted_utc=2026-12-10T13:00:00Z\nterms_declined_version=2026-12-10b\nterms_declined_utc=2026-12-10T12:00:00Z\n", t) == TermsDecision::Accepted);
+        EXPECT(termsDecision("terms_accepted_version=2026-12-10b\nterms_accepted_utc=2026-12-10T12:00:00Z\nterms_declined_version=2026-12-10b\nterms_declined_utc=2026-12-10T13:00:00Z\n", t) == TermsDecision::Declined);
+        EXPECT(termsDecision("terms_accepted_version=2026-12-10b\nterms_accepted_utc=u\nterms_declined_version=2026-12-10b\nterms_declined_utc=u\n", t) == TermsDecision::Declined);
+        // A different version (the terms changed) asks again, whichever way it was answered; a prefix is not equal.
+        const Terms changed = parseTerms("version 2026-12-11\n## H\ntext\n");
+        EXPECT(termsDecision(declined, changed) == TermsDecision::None && termsDecision(accepted, changed) == TermsDecision::None);
+        EXPECT(termsDecision(withTermsDeclined(base, "2026-12-10", "u"), t) == TermsDecision::None);
+        // CRLF and a BOM in the state file.
+        EXPECT(termsDecision("terms_declined_version=2026-12-10b\r\n", t) == TermsDecision::Declined);
+        EXPECT(termsDecision("\xEF\xBB\xBFterms_declined_version=2026-12-10b\n", t) == TermsDecision::Declined);
+        // "last session" rewrites the file from scratch: the decline lines are carried over, and both pairs when both are there.
+        const std::string rewritten = formatLastSession(Session::Mission1, 0, 0) + termsAcceptedLines(declined);
+        EXPECT(termsDecision(rewritten, t) == TermsDecision::Declined);
+        EXPECT(withoutTermsAccepted(declined) == base);  // clearing removes the decline lines too
+        // A declined or undecided answer turns nothing on (Play is not part of this: nothing here can lock it).
+        EXPECT(!playTraceOn(true, termsAccepted(declined, t)) && !playTraceOn(true, termsAccepted(base, t)));
+        EXPECT(!autoReportsAllowed(true, termsAccepted(declined, t), {}) && !autoReportsAllowed(true, termsAccepted(base, t), {}));
+    }
+
     // What the answer turns on and off. The lab (not tester mode) is never gated and never forced to record.
     {
-        EXPECT(!playLocked(false, false) && !playLocked(false, true));
-        EXPECT(playLocked(true, false) && !playLocked(true, true));
         EXPECT(!playTraceOn(false, true) && !playTraceOn(false, false));
         EXPECT(playTraceOn(true, true) && !playTraceOn(true, false));
         const std::map<std::string, std::string> none, off = {{kKnobAutoReports, "0"}}, on = {{kKnobAutoReports, "1"}};
@@ -142,8 +178,9 @@ int main() {
         EXPECT(clearAutoReportsOff(word) && word.empty());
         std::map<std::string, std::string> empty;
         EXPECT(!clearAutoReportsOff(empty));
-        EXPECT(std::string(kTermsLockedLine) == "You need to accept the tester terms to play.");
-        EXPECT(std::string(kTermsWithdrawEffect).find("Recording and reports stop, and Play is locked until you accept again") == 0);
+        // The terms never lock Play: neither the wording nor the API says so any more.
+        EXPECT(std::string(kTermsWithdrawEffect).find("Recording and automatic reports stop from your next Play. You can still play") == 0);
+        EXPECT(std::string(kTermsNotAcceptedLine).find("You can still play") != std::string::npos && std::string(kTermsNotAcceptedLine).find("locked") == std::string::npos);
     }
 
     // The session command carries the answer: -PlayTrace only when asked, before -DryRun, and the lab's command is what it was.

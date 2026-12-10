@@ -89,10 +89,10 @@ std::string readTail(const fs::path& p, size_t maxBytes) {
     return d1l::tailBytes(text, maxBytes);
 }
 
-// The play trace (playtrace.txt) as read for a report: the whole file up to kTraceReadMax, else (the cap is 200 MB) its first and last
-// bytes with the marker line "E 0 note trimmed <n> bytes" between them (d1l::cutPlaytrace), so the start and the end of the run both
+// The play trace (playtrace.txt) as read for a report: the whole file up to kTraceReadMax (10 MB), else (the cap is 200 MB) its first and last
+// bytes with the marker line "E <t> note trimmed <n> bytes" between them (d1l::cutPlaytrace), so the start and the end of the run both
 // survive. A trace is UTF-8 text with LF ends; it is read as it is. "" for an online-only or unreadable file.
-constexpr size_t kTraceReadMax = 32 * 1024 * 1024;
+constexpr size_t kTraceReadMax = d1l::kTraceKeepHead + d1l::kTraceKeepTail;  // a trace over 10 MB is always cut, whatever the zip size
 std::string readTrace(const fs::path& p) {
     if (!d1l::mayOpenForReport(GetFileAttributesW(p.c_str()))) return {};
     HANDLE f = CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);

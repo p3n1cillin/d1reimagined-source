@@ -170,7 +170,7 @@ grows or a spinner turns).
   (the launcher reads the live log every few seconds, only for an emulator of this session that started after the session did; the run folder's copy is checked once more when the game ends).
   The rule (`d1l::TowerMatcher`), within one log and in order: a line with `activity_index=164` (A Guardian Rises asked for), then the Tower asked for
   (`requesting activity host startup [activity HASH(0xdf283afb) (activity_index=1,`), then the next `Entering state 'activity:in_world'`. Counting in_world lines is not the rule: the way there has three. A missing
-  or damaged marker means the first story is offered again. **Settings > Servers > Start over as a new Guardian** (after a confirm: "Play will start A Guardian Rises again on this PC. Your Guardian and progress on our servers are kept.") deletes it. There is no button that replays A Guardian Rises on its own, as in the original game: it is played again by creating a new Guardian in an empty character slot, and the Play card says so after the first story. First run, in order: Setup (game data), the account name ("the name other players see, like your PSN name"; on our servers the first Play does not start the game until the servers have a name for the tester: no name opens the Create dialog, and a rate limit, a pause or no connection shows the message with Retry; after the first playthrough Play goes on as before. A This PC session has no name step: its session never takes a name; the place a terms step will slot in first is `firstRunStep` in `src/destiny_main.cpp`), then Play. The card
+  or damaged marker means the first story is offered again. **Settings > Servers > Start over as a new Guardian** (after a confirm: "Play will start A Guardian Rises again on this PC. Your Guardian and progress on our servers are kept.") deletes it. There is no button that replays A Guardian Rises on its own, as in the original game: it is played again by creating a new Guardian in an empty character slot, and the Play card says so after the first story. First run, in order: Setup (game data), the account name ("the name other players see, like your PSN name"; on our servers the first Play does not start the game until the servers have a name for the tester: no name opens the Create dialog, and a rate limit, a pause or no connection shows the message with Retry; after the first playthrough Play goes on as before. A This PC session has no name step: its session never takes a name; the tester terms are not a step: the first Play with no answer shows them, in `start()` in `src/destiny_main.cpp`), then Play. The card
   says which one Play will do. Under the cards: **Options**, **Setup** (tester release, with "N of M" once checked), the two report buttons
   (tester release) and **Known issues** (the project's docs/KNOWN-ISSUES.md page in the browser). The command-line starts below
   (`--orbit`, `--mission1`, `--tower`, `--activity`) are unchanged and do not touch the marker rules (a mission1 start does write it). The footer shows the build, the Discord status
@@ -298,8 +298,9 @@ the session ends (servers first, the emulator last); an event-log line names the
 
 ## Tester terms and the play trace
 
-A tester release shows its terms (`tools/launcher/terms.txt`; read them there or in the launcher, they are the text that counts) before Play, and
-Play stays locked until they are accepted. **Accept and play** turns on everything at once; there are no separate switches:
+A tester release asks about its terms (`tools/launcher/terms.txt`; read them there or in the launcher, they are the text that counts) the first
+time you press Play (and again when the terms change). The terms never lock Play: **Accept** turns on everything at once, and **Don't accept**
+turns it all off and Play goes ahead either way. There are no separate switches. Accepting turns on:
 
 - **A play trace** of every session (Orbit, Mission 1, the Tower, on our servers and on This PC): your pad, keyboard and mouse input as the game
   receives it, where your Guardian is and which way it faces, and which screen or activity you are in with timings, frame rate and hitches. Nothing
@@ -308,13 +309,20 @@ Play stays locked until they are accepted. **Accept and play** turns on everythi
   (`Start-D1Session.ps1 -PlayTrace`).
 - **Automatic reports** at the end of a session and on a crash, with the trace in the report: `playtrace.txt` is on the report allow-list,
   deflated like the other files; when the report would pass the upload limit the trace is the first thing cut (its first 2 MB and last 8 MB stay,
-  with the line `E 0 note trimmed <n> bytes` between them). **Save bug report** includes the newest session's trace too.
+  with the line `E <t> note trimmed <n> bytes` between them, where t is the last time in the kept start so the trace stays in time order). A
+trace over 10 MB is always cut that way when it is read for a report, whatever the zip size. **Save bug report** includes the newest session's trace too.
+  Logs, system details and the trace are kept for 180 days.
 
-**Don't accept** keeps the launcher usable for Setup, Known issues, Save bug report and reading the terms, but Play is locked ("You need to accept
-the tester terms to play.") and nothing is recorded or sent automatically. **Settings > Servers > Tester terms** has **Read** and **Withdraw**;
-Withdraw asks first and then clears the stored acceptance. The acceptance is two lines of `%APPDATA%/d1reimagined/launcher-state.txt`
-(`terms_accepted_version=<version>`, `terms_accepted_utc`); it counts only while its version equals the `version` line of `terms.txt`, so a changed
-version asks again. The lab (a developer checkout) has no gate and records nothing unless a `D1_PLAYTRACE` setting asks.
+**Not accepting is the opt-out, and the game stays playable.** With no answer, **Don't accept** or **Withdraw**, no `D1_PLAYTRACE` is set, nothing is
+sent automatically, and a report you save or send by hand has no play trace in it (the report itself is still allowed: you chose to send it). The
+answer is stored in `%APPDATA%/d1reimagined/launcher-state.txt`: `terms_accepted_version=<version>` and `terms_accepted_utc`, or
+`terms_declined_version=<version>` and `terms_declined_utc`; writing one pair removes the other (the latest decision wins), and a decision counts
+only while its version equals the `version` line of `terms.txt`, so a changed version asks again. **Settings > Servers > Tester terms** has **Read**
+(with **Accept** while they are not accepted) and **Withdraw** (it asks first, and is a decline). Withdrawing takes effect from the next Play:
+a session that is already running keeps its trace. On a decline or withdraw the queued automatic reports and any queued report that holds a play
+trace are deleted; a queued report you sent by hand without a trace stays and is still sent. At each start the quiet retry sends an automatic
+report (or one with a trace) only while the terms are accepted. The lab (a developer checkout) is never asked and records nothing unless a
+`D1_PLAYTRACE` setting asks.
 `Destiny.exe --snapshot <folder> --terms <terms.txt>` draws the terms screens from that file.
 
 ## Settings

@@ -323,6 +323,8 @@ d1l::ReportMeta buildMetaBase(const Inputs& in, const std::string& kind, const d
     return m;
 }
 
+std::atomic<bool> termsInForce{false};
+
 // Each saved report once; a report that was sent, rejected or given up on is removed.
 void retryPending(HWND notify) {
     const fs::path dir = pendingDir();
@@ -343,6 +345,7 @@ void retryPending(HWND notify) {
             ++rejected;
             continue;
         }
+        if (!d1l::pendingMaySend(meta, zip, termsInForce)) continue;  // automatic, or holding a play trace, while the tester terms are not accepted: stays unsent
         // The count goes to disk before the send: a crash or a full disk cannot make a report retry for ever.
         if (before >= d1l::kPendingMaxAttempts || !d1lw::writeFile(base.wstring() + L".state", d1l::writePendingState(before + 1))) {
             removePending(base);
@@ -523,6 +526,28 @@ const char* const kPrivacy =
 
 void setRelaySession(const std::string& id) { relaySession = id; }
 void setTesterId(const std::string& id) { testerId = id; }
+
+void setTermsInForce(bool inForce) { termsInForce = inForce; }
+
+int purgePendingForDecline() {
+    const fs::path dir = pendingDir();
+    std::error_code ec;
+    std::vector<fs::path> stems;
+    if (!dir.empty()) {
+        for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec)) {
+            if (it->path().extension() == L".json" && d1l::isPendingStem(narrow(it->path().stem().wstring()))) stems.push_back(it->path().parent_path() / it->path().stem());
+        }
+    }
+    int removed = 0;
+    for (const fs::path& base : stems) {
+        const std::string meta = d1lw::readFile(base.wstring() + L".json");
+        const std::string zip = d1lw::readFile(base.wstring() + L".zip");
+        if (d1l::pendingMaySend(meta, zip, false)) continue;  // a report sent by hand without a trace stays queued
+        removePending(base);
+        ++removed;
+    }
+    return removed;
+}
 
 void startQuietRetry(HWND notify) {
     if (retryRunning.exchange(true)) return;

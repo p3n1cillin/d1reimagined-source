@@ -346,19 +346,49 @@ class LauncherTerms(unittest.TestCase):
         header = (LAUNCHER / "include" / "d1l" / "terms.h").read_text(encoding="utf-8")
         self.assertIn('kTermsVersionKey = "terms_accepted_version"', header)
         self.assertIn('kTermsUtcKey = "terms_accepted_utc"', header)
-        self.assertIn("stored == terms.version", core)                    # equal exactly, not a prefix or a later version
+        self.assertIn("lastValue(stateText, kTermsVersionKey) == terms.version", core)                    # equal exactly, not a prefix or a later version
         self.assertIn("d1l::termsAcceptedLines(readFile(file))", self.main)  # "last session" never drops it
 
-    def test_play_is_locked_until_accepted_in_tester_mode_only(self):
-        self.assertIn("bool termsLocked() { return d1l::playLocked(d1l_wizard::testerMode(), app.termsAccepted); }", self.main)
+    def test_the_terms_never_lock_play_the_first_play_asks_and_either_answer_goes_ahead(self):
+        home = (LAUNCHER / "src" / "home_ui.cpp").read_text(encoding="utf-8")
+        header = (LAUNCHER / "include" / "d1l" / "terms.h").read_text(encoding="utf-8")
+        core = (LAUNCHER / "src" / "terms.cpp").read_text(encoding="utf-8")
+        for text in (self.main, home, header, core):
+            self.assertNotIn("playLocked", text)
+            self.assertNotIn("termsLocked", text)
+            self.assertNotIn("kTermsLockedLine", text)
+        self.assertNotIn("ReadTerms", home)
+        self.assertNotIn("FirstRun::Terms", self.main)
+        # start(): with no answer for this version the terms come first, remembering the Play; no early return that drops it
         start = self.main[self.main.index("void start(d1l::Session s, int activity = 0) {"):]
-        self.assertLess(start.index("if (termsLocked())"), start.index("beginChecks(s)"))     # before any check or request
-        self.assertIn("termsLocked() && !app.termsDeclined", self.main)                        # Home shows the terms screen first
-        self.assertIn("kTermsLockedLine", (LAUNCHER / "src" / "home_ui.cpp").read_text(encoding="utf-8"))
-        self.assertIn("HomeKind::ReadTerms", (LAUNCHER / "src" / "home_ui.cpp").read_text(encoding="utf-8"))
+        ask = start[:start.index("beginChecks(s)")]
+        self.assertIn("if (termsUndecided()) {", ask)
+        self.assertIn("app.playAfterTerms = {true, s, activity};", ask)
+        self.assertIn("app.termsGate = true;", ask)
+        self.assertIn("start(go.session, go.activity);", self.main)                            # either answer lets that Play go ahead
+        self.assertIn("termsDeclined(", header)
         ui = (LAUNCHER / "src" / "terms_ui.cpp").read_text(encoding="utf-8")
-        self.assertIn('"Accept and play"', ui)
+        self.assertIn('"Accept"', ui)
         self.assertIn('"Don\'t accept"', ui)
+        self.assertNotIn("Accept and play", ui)
+        self.assertNotIn("You need to accept", ui)
+
+    def test_a_decline_is_stored_and_the_withdraw_is_a_decline(self):
+        header = (LAUNCHER / "include" / "d1l" / "terms.h").read_text(encoding="utf-8")
+        self.assertIn('kTermsDeclinedVersionKey = "terms_declined_version"', header)
+        self.assertIn('kTermsDeclinedUtcKey = "terms_declined_utc"', header)
+        self.assertIn("d1l::withTermsDeclined(readFile(file), app.terms.version", self.main)
+        self.assertIn("declineTerms(true);", self.main)                                        # Withdraw confirmed
+        self.assertIn("declineTerms(false);", self.main)                                       # Don't accept
+
+    def test_the_terms_text_says_the_game_stays_playable_and_what_is_sent(self):
+        text = (LAUNCHER / "terms.txt").read_text(encoding="utf-8")
+        flat = " ".join(text.split())
+        self.assertNotRegex(flat, r"(?i)can't be played|stays locked|play is locked|you need to accept")
+        for phrase in ("the game stays playable", "nothing is recorded and nothing is sent automatically", "from your next Play",
+                       "without a play trace", "180 days", "frame rate and hitches", "system details"):
+            self.assertIn(phrase, flat)
+        self.assertRegex(text, r"(?m)^version 2026-12-10b$")                                    # the old text was 2026-12-10: everyone is asked again
 
     def test_settings_reads_and_withdraws_and_has_no_auto_report_switch(self):
         self.assertIn('"Tester terms"', self.settings)
@@ -369,7 +399,8 @@ class LauncherTerms(unittest.TestCase):
         self.assertNotIn("Send crash and run reports automatically", self.settings)
         self.assertIn("kTermsWithdrawEffect", self.main)                                       # the confirm names the effect
         header = (LAUNCHER / "include" / "d1l" / "terms.h").read_text(encoding="utf-8")
-        self.assertIn("Recording and reports stop, and Play is locked until you accept again", header)
+        self.assertIn("Recording and automatic reports stop from your next Play. You can still play", header)
+        self.assertNotIn("locked until", header)
 
     def test_the_auto_report_knob_still_forces_reports_off_for_the_lab_but_is_not_documented_for_testers(self):
         upload = (LAUNCHER / "include" / "d1l" / "upload.h").read_text(encoding="utf-8")
@@ -381,6 +412,14 @@ class LauncherTerms(unittest.TestCase):
         self.assertIn("terms.txt", self.readme)
         self.assertRegex(self.readme, r"(?i)play trace")
         self.assertIn("Settings", self.readme)
+        terms = self.readme[self.readme.index("## Tester terms and the play trace"):]
+        terms = terms[:terms.index("\n## ", 5)] if "\n## " in terms[5:] else terms
+        self.assertNotRegex(terms, r"(?i)play is locked|Play stays locked|Accept and play")
+        self.assertIn("terms_declined_version", terms)
+        self.assertIn("next Play", terms)
+        docs = (ROOT / "docs" / "TESTING.md").read_text(encoding="utf-8") if "ROOT" in globals() else ""
+        self.assertNotIn("locks Play", docs)
+        self.assertNotIn("Accept and play", docs)
 
 
 if __name__ == "__main__":
