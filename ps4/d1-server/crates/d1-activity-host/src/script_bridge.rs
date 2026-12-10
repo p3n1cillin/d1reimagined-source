@@ -1924,7 +1924,9 @@ enum Arrival {
 /// A relist clears the table's pending deltas; a held skip's stop row (`D1_AH_SCRIPTS_SKIP_STOP`)
 /// must still go out, so it is marked changed again right after.
 fn relist_rows(rows: &mut RowTable, skip_key: Option<RowKey>, list: Vec<(RowKey, Row)>, keep: &[RowKey]) {
-    rows.relist(list, keep);
+    // The row stays listed even when the new list (another slice set's) does not name it.
+    let keep: Vec<RowKey> = keep.iter().copied().chain(skip_key).collect();
+    rows.relist(list, &keep);
     if let Some(row) = skip_key.and_then(|k| rows.get(&k).cloned().map(|r| (k, r))) {
         let (key, stop) = row;
         // A different value, then the stop again: the table marks the row dirty for the next delta.
@@ -6737,7 +6739,9 @@ mod tests {
         let (mut b, shared, mut t) = skip_bridge(true);
         b.on_client_message(&incident(1726, Some((CINE, 6, 0))), 165, HOST, t);
         let key = b.run.as_ref().unwrap().skip_key().expect("held");
-        let list: Vec<(RowKey, Row)> = b.rows.rows().map(|(k, r)| (*k, r.clone())).collect();
+        // The new list is another slice set's: it does not name the cinematic row.
+        let list: Vec<(RowKey, Row)> = b.rows.rows().filter(|(k, _)| **k != key && k.kind != 0x10).map(|(k, r)| (*k, r.clone())).collect();
+        assert!(!list.iter().any(|(k, _)| *k == key));
         let skip_key = b.run.as_ref().unwrap().skip_key();
         relist_rows(&mut b.rows, skip_key, list, &[]);
         run_for(&mut b, &mut t, 0.5, &mut Vec::new());
