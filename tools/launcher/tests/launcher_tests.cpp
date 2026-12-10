@@ -177,10 +177,13 @@ int main() {
     EXPECT(k.at("D1_FPS") == "144" && k.at("D1_FPS_FAST_GUARD") == "2" && k.at("D1_FPS_FLOOR") == "24");
     EXPECT(k.at("D1_FULLSCREEN") == "borderless" && k.at("D1_OVERLAY") == "1" && k.at("D1_VIDEO") == "1");
     EXPECT(k.at("D1_PC_LAYOUT") == "1" && k.at("D1_MOUSE_LOOK") == "1" && k.at("D1_MOUSE_LOOK_SENS") == "0.8");
-    EXPECT(k.at("D1_KBM_PROMPTS").empty() && k.at("D1_MOUSE_INVERT_Y").empty());
+    EXPECT(k.at("D1_KBM_PROMPTS").empty() && k.at("D1_MOUSE_INVERT_Y").empty() && k.at("D1_TELEPORT").empty());
     const LauncherSettings back = settingsFromKnobs(k);
     EXPECT(back.fps == 144 && back.guard == 2 && back.floorFps == 24 && back.fullscreen == "borderless" && back.showFps);
-    EXPECT(back.pcLayout && !back.kbmPrompts && back.lookSens == "0.8");
+    EXPECT(back.pcLayout && !back.kbmPrompts && !back.teleport && back.lookSens == "0.8");
+    LauncherSettings tp;
+    tp.teleport = true;
+    EXPECT(settingsToKnobs(tp).at("D1_TELEPORT") == "1" && settingsFromKnobs(settingsToKnobs(tp)).teleport);
     // Defaults: the video controls on at 1920x1080 too, the title's rate, no guard, and the layout on.
     const auto d = settingsToKnobs(LauncherSettings{});
     EXPECT(d.at("D1_VIDEO") == "1" && d.at("D1_FPS").empty() && d.at("D1_FPS_FAST_GUARD").empty());
