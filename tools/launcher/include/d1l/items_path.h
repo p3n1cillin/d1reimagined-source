@@ -11,7 +11,7 @@ namespace d1l {
 
 namespace items_detail {
 inline std::wstring withoutTrailingSlash(std::wstring dir) {
-    while (!dir.empty() && (dir.back() == L'\' || dir.back() == L'/')) dir.pop_back();
+    while (!dir.empty() && (dir.back() == L'\\' || dir.back() == L'/')) dir.pop_back();
     return dir;
 }
 }  // namespace items_detail
@@ -20,12 +20,12 @@ inline std::wstring withoutTrailingSlash(std::wstring dir) {
 // no-console build. "" when exeDir is empty.
 inline std::wstring bundledPythonExe(const std::wstring& exeDir) {
     const std::wstring dir = items_detail::withoutTrailingSlash(exeDir);
-    return dir.empty() ? std::wstring() : dir + L"\bin\python\pythonw.exe";
+    return dir.empty() ? std::wstring() : dir + L"\\bin\\python\\pythonw.exe";
 }
 
 inline std::wstring itemManagerScript(const std::wstring& rootDir) {
     const std::wstring dir = items_detail::withoutTrailingSlash(rootDir);
-    return dir.empty() ? std::wstring() : dir + L"\tools\item_manager\item_manager.py";
+    return dir.empty() ? std::wstring() : dir + L"\\tools\\item_manager\\item_manager.py";
 }
 
 // The port the item manager serves: D1_ITEM_MANAGER_PORT when it is 1-5 digits and 1..65535, else 8777.
@@ -57,7 +57,7 @@ inline ItemsButton itemsButton(bool ourServers, bool havePython, bool haveScript
                        "VPS, and editing it from here is not supported. Choose This PC under Options to use it."};
     }
     if (!haveScript) return {false, "The item manager is missing from this folder. Reinstall the release."};
-    if (!havePython) return {false, "This release has no bundled Python (bin\python), so the item manager cannot start."};
+    if (!havePython) return {false, "This release has no bundled Python (bin\\python), so the item manager cannot start."};
     return {true, "Opens the item manager for your Guardian on This PC, in your browser. Start the game on This PC "
                   "and sign in once first."};
 }
