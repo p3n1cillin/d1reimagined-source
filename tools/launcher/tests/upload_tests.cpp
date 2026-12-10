@@ -4,6 +4,9 @@
 // Unit tests for "Send report" (d1l/upload.h): the multipart body byte for byte, the meta JSON, the 25 MB trimming, the send
 // outcomes and the pending queue's retry and drop rules. Synthetic text only. Run: build.ps1 -Test.
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <string>
 
 #include "d1l/json.h"
@@ -260,6 +263,9 @@ int main() {
         EXPECT(pendingAfterAttempt(0, SendOutcome::TooLarge).action == PendingAction::DropRejected);
         EXPECT(pendingAfterAttempt(0, SendOutcome::Other).action == PendingAction::DropRejected);
         EXPECT(pendingAfterAttempt(-5, SendOutcome::NetworkError).attempts == 1);
+        // queue first: an entry written with attempts 0 that then fails once is kept at 1, the same count as a report saved after a failed Send
+        EXPECT(pendingAfterAttempt(0, SendOutcome::NetworkError).action == PendingAction::Keep && pendingAfterAttempt(0, SendOutcome::NetworkError).attempts == 1);
+        EXPECT(pendingAfterAttempt(0, SendOutcome::Created).action == PendingAction::Sent);
         EXPECT(writePendingState(2) == "attempts=2\n" && parsePendingState("attempts=2\n") == 2 && parsePendingState("") == 0 &&
                parsePendingState("attempts=x") == 0 && writePendingState(-1) == "attempts=0\n");
         EXPECT(isPendingStem("0123456789abcdef0123456789abcdef") && !isPendingStem("0123456789ABCDEF0123456789ABCDEF") && !isPendingStem("../x") &&
@@ -283,6 +289,69 @@ int main() {
         EXPECT(autoReportDescription("run ended", "orbit", "the game closed") == "[auto] run ended (orbit): the game closed");
         EXPECT(autoReportDescription("", "", "") == "[auto] session ended");
         EXPECT(autoReportDescription("crash", "mission1", std::string(5000, 'x')).size() == kDescriptionMax);
+    }
+
+    // --- upload_uid: optional, a UUIDv4, after "tester", left out when empty or malformed, kept as is by a queued meta.
+    {
+        ReportMeta m;
+        m.release = "0.1.7";
+        const std::string without = buildMetaJson(m);
+        EXPECT(!has(without, "upload_uid"));
+        m.uploadUid = "3f2b8c1e-9a4d-4e6f-8b7a-0123456789ab";
+        EXPECT(isUuid4(m.uploadUid));
+        const std::string with = buildMetaJson(m);
+        EXPECT(with == without.substr(0, without.size() - 1) + ",\"upload_uid\":\"3f2b8c1e-9a4d-4e6f-8b7a-0123456789ab\"}");
+        m.tester = "t0abc1234";
+        const std::string both = buildMetaJson(m);
+        EXPECT(has(both, ",\"tester\":\"t0abc1234\",\"upload_uid\":\"3f2b8c1e-"));
+        Json parsed;
+        std::string err;
+        EXPECT(Json::parse(both, parsed, err) && parsed.find("upload_uid") && parsed.find("upload_uid")->asString() == m.uploadUid);
+        for (const char* bad : {"", "3F2B8C1E-9A4D-4E6F-8B7A-0123456789AB", "3f2b8c1e-9a4d-1e6f-8b7a-0123456789ab", "3f2b8c1e-9a4d-4e6f-cb7a-0123456789ab",
+                                "3f2b8c1e9a4d4e6f8b7a0123456789ab", "x"}) {
+            m.uploadUid = bad;
+            EXPECT(!has(buildMetaJson(m), "upload_uid"));
+        }
+        // a uid made by uuid4FromBytes always passes the Worker's pattern
+        std::array<std::uint8_t, 16> rnd{};
+        for (int i = 0; i < 64; ++i) {
+            for (std::size_t k = 0; k < rnd.size(); ++k) rnd[k] = static_cast<std::uint8_t>(i * 37 + k * 11 + (i >> 2));
+            EXPECT(isUuid4(uuid4FromBytes(rnd)));
+        }
+        EXPECT(kSendUploadUid);
+    }
+
+    // --- the pending entry on disk: whole files, .json last, the meta (with its upload_uid) kept byte for byte, removed once stored.
+    {
+        namespace fs = std::filesystem;
+        const fs::path dir = fs::temp_directory_path() / "d1l-pending-entry-test";
+        std::error_code ec;
+        fs::remove_all(dir, ec);
+        const std::string stem(32, 'a');
+        ReportMeta m;
+        m.uploadUid = "3f2b8c1e-9a4d-4e6f-8b7a-0123456789ab";
+        const std::string meta = buildMetaJson(m);
+        const auto read = [](const fs::path& p) {
+            std::ifstream f(p, std::ios::binary);
+            return std::string(std::istreambuf_iterator<char>(f), {});
+        };
+        // bad inputs write nothing
+        EXPECT(savePendingEntry(dir, "not-a-stem", meta, "zip", 0).empty() && savePendingEntry(dir, stem, "", "zip", 0).empty() && savePendingEntry(dir, stem, meta, "", 0).empty());
+        EXPECT(!fs::exists(dir / (stem + ".json")));
+        const fs::path base = savePendingEntry(dir, stem, meta, std::string("PK\0zip", 6), 0);
+        EXPECT(base == dir / stem);
+        EXPECT(read(dir / (stem + ".json")) == meta && has(read(dir / (stem + ".json")), "3f2b8c1e-9a4d-4e6f-8b7a-0123456789ab"));
+        EXPECT(read(dir / (stem + ".zip")) == std::string("PK\0zip", 6) && parsePendingState(read(dir / (stem + ".state"))) == 0);
+        EXPECT(!fs::exists(dir / (stem + ".json.tmp")) && !fs::exists(dir / (stem + ".zip.tmp")) && !fs::exists(dir / (stem + ".state.tmp")));
+        // a crash between files: zip and state without the .json is not an entry (the queue lists .json files only)
+        const std::string half(32, 'b');
+        std::ofstream(dir / (half + ".zip"), std::ios::binary) << "x";
+        std::ofstream(dir / (half + ".state"), std::ios::binary) << writePendingState(0);
+        EXPECT(!fs::exists(dir / (half + ".json")));
+        removePendingEntry(dir / half);
+        removePendingEntry(base);  // stored (201): the entry goes
+        EXPECT(!fs::exists(dir / (stem + ".json")) && !fs::exists(dir / (stem + ".zip")) && !fs::exists(dir / (stem + ".state")) && !fs::exists(dir / (half + ".zip")));
+        fs::remove_all(dir, ec);
     }
 
     if (failures) {

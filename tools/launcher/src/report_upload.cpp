@@ -22,6 +22,7 @@
 #include <thread>
 
 #include "bug_report.h"
+#include "d1l/file_guard.h"
 #include "d1l/json.h"
 #include "d1l/report.h"
 #include "d1l/session.h"
@@ -255,19 +256,22 @@ fs::path pendingDir() {
 }
 
 // Keeps a report for later, with the attempts already made (1: the Send that failed; the cap of 3 counts it). <stem>.zip, <stem>.json (written last: it marks the report as complete) and <stem>.state.
-bool savePending(const std::string& metaJson, const std::string& zipBytes, int attempts) {
+// Returns the entry's base path (<dir>\<stem>), or an empty path when it could not be kept. The writing is d1l::savePendingEntry (whole files, .json last).
+fs::path savePending(const std::string& metaJson, const std::string& zipBytes, int attempts) {
     const fs::path dir = pendingDir();
     std::array<std::uint8_t, 16> rnd{};
-    if (dir.empty() || !randomBytes(rnd)) return false;
+    if (dir.empty() || !randomBytes(rnd)) return {};
     std::string stem = d1l::uuid4FromBytes(rnd);
     stem.erase(std::remove(stem.begin(), stem.end(), '-'), stem.end());
-    d1lw::makeDirs(dir.wstring());
-    const std::wstring base = (dir / widen(stem)).wstring();
-    return d1lw::writeFile(base + L".zip", zipBytes) && d1lw::writeFile(base + L".state", d1l::writePendingState(attempts)) && d1lw::writeFile(base + L".json", metaJson);
+    return d1l::savePendingEntry(dir, stem, metaJson, zipBytes, attempts);
 }
 
-void removePending(const fs::path& base) {
-    for (const wchar_t* ext : {L".json", L".zip", L".state"}) DeleteFileW((base.wstring() + ext).c_str());
+void removePending(const fs::path& base) { d1l::removePendingEntry(base); }
+
+// A fresh upload_uid (UUIDv4, CSPRNG: BCryptGenRandom); "" when the system has no random bytes.
+std::string newUploadUid() {
+    std::array<std::uint8_t, 16> rnd{};
+    return randomBytes(rnd) ? d1l::uuid4FromBytes(rnd) : std::string();
 }
 
 std::mutex noticeLock;
@@ -483,7 +487,7 @@ void finishSend(const Result& r) {
     }
     s.message = d1l::outcomeText(r.outcome, r.serverError);
     if (r.outcome == d1l::SendOutcome::RateLimited) {  // keep it pending: the next start tries again
-        if (savePending(s.metaJson, s.zipBytes, 1)) {
+        if (!savePending(s.metaJson, s.zipBytes, 1).empty()) {  // the meta keeps its upload_uid: the retry sends the same one
             s.savedForLater = true;
             s.message += " The report was saved, and Destiny tries again the next time it starts.";
         }
@@ -578,6 +582,7 @@ void open(const Inputs& in, const char* kind) {
     // The facts of this PC; the whole meta is redacted when it is built for sending (currentMetaJson).
     // (release and emulator_rev come from the worker's RELEASE.txt read: pollGather)
     s.meta = buildMetaBase(in, s.kind, sessionSnapshot);
+    s.meta.uploadUid = newUploadUid();  // once for this report: every Send press in this dialog, and the queued copy, carry it
     if (s.meta.installId.empty()) s.installProblem = "Destiny could not make or keep its install id, so a report cannot be sent.";
     d1_events::write(L"dialog opened: send a report (" + widen(s.kind) + L"), gathering the files");
 }
@@ -591,8 +596,9 @@ void submitAuto(const Inputs& in, const char* kind, const std::string& descripti
         return;
     }
     meta.description = description;
+    meta.uploadUid = newUploadUid();  // made once, before the report is first queued; the queued meta keeps it for every retry
     const std::string zipName = "D1Reimagined-report-" + stampLocal() + ".zip";
-    const int timeoutMs = blocking ? 10000 : 30000;
+    const int timeoutMs = 30000;  // a closing launcher gets the same send budget (the entry is queued first, so a cut-off send is only retried)
     {
         std::lock_guard<std::mutex> g(autoLock);
         ++autoInFlight;
@@ -623,17 +629,30 @@ void submitAuto(const Inputs& in, const char* kind, const std::string& descripti
         }
         const std::string zipBytes = d1l::makeZip(t.files);
         const std::string metaJson = d1l::buildMetaJson(d1l::redactMeta(std::move(meta), d1_report::thisPcRedaction()));
-        const Result r = sendOnce(metaJson, zipName, zipBytes, timeoutMs);
-        if (r.outcome == d1l::SendOutcome::Created) {
-            d1_events::write(L"auto-report sent (" + widen(k) + L"): " + (r.id.empty() ? std::wstring(L"ok") : widen(r.id)));
-        } else if (d1l::outcomeRetryable(r.outcome) && pendingCount() < static_cast<size_t>(d1l::kAutoPendingCap)) {
-            if (savePending(metaJson, zipBytes, 1)) d1_events::write(L"auto-report queued for retry (" + widen(k) + L"): " + outcomeWord(r.outcome));
-            else d1_events::write(L"auto-report not sent (" + widen(k) + L"): " + outcomeWord(r.outcome));
+        // Queue first: the entry is on disk (attempts 0) before the send starts, so a launcher that exits mid-send loses nothing; the
+        // next start's retry sends it (same upload_uid). Over the cap, or when it cannot be written: sent once, not kept.
+        fs::path queued;
+        if (pendingCount() < static_cast<size_t>(d1l::kAutoPendingCap)) {
+            queued = savePending(metaJson, zipBytes, 0);
+            if (queued.empty()) d1_events::write(L"auto-report (" + widen(k) + L") could not be queued: sent once without a copy kept");
         } else {
+            d1_events::write(L"auto-report (" + widen(k) + L") not queued: the pending folder is full; sent once without a copy kept");
+        }
+        const Result r = sendOnce(metaJson, zipName, zipBytes, timeoutMs);
+        const d1l::PendingStep step = d1l::pendingAfterAttempt(0, r.outcome);
+        if (r.outcome == d1l::SendOutcome::Created) {
+            if (!queued.empty()) removePending(queued);  // stored (201): only now is the copy deleted
+            d1_events::write(L"auto-report sent (" + widen(k) + L"): " + (r.id.empty() ? std::wstring(L"ok") : widen(r.id)));
+        } else if (step.action == d1l::PendingAction::Keep && !queued.empty()) {
+            // kept for the next start's retry, with the attempt counted
+            if (!d1l::writeDurable(fs::path(queued.wstring() + L".state"), d1l::writePendingState(step.attempts))) removePending(queued);
+            d1_events::write(L"auto-report queued for retry (" + widen(k) + L"): " + outcomeWord(r.outcome));
+        } else {
+            if (!queued.empty()) removePending(queued);  // rejected (or out of tries): dropped
             d1_events::write(L"auto-report not sent (" + widen(k) + L"): " + outcomeWord(r.outcome));
         }
     }).detach();
-    if (blocking) waitForAutoSubmit(15000);
+    if (blocking) waitForAutoSubmit(35000);
 }
 
 void waitForAutoSubmit(int maxWaitMs) {
@@ -782,7 +801,7 @@ bool draw(ImVec2 size) {
     } else if (s.phase == Phase::Failed) {
         if (s.retryable && !s.savedForLater && place("##again", "Try again", ButtonKind::Primary)) beginSend();
         if (s.retryable && !s.savedForLater && place("##later", "Send later", ButtonKind::Outline)) {
-            if (savePending(s.metaJson, s.zipBytes, 1)) s.phase = Phase::Queued;
+            if (!savePending(s.metaJson, s.zipBytes, 1).empty()) s.phase = Phase::Queued;
             else modalShow("Send report", "The report could not be saved for later.", {{"OK", 1, true}}, ModalKind::Problem);
         }
         if (place("##close", "Close", ButtonKind::Outline)) closeIt = true;
