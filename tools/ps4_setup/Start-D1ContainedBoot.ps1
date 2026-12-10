@@ -625,6 +625,9 @@ if ($NoServers) {
     }
     # Tester mode: the servers read the plain ELF unwrapped from the tester's dump (d1-tester-setup.ps1 -MakeManifest).
     if ($Tester) { $serverEnv['D1_EBOOT'] = Get-D1Path Elf }
+    # Tester mode: the dump's packages\ folder for the d1-oracle calls the responder makes (a live
+    # equip's art, default dyes and weapon stats); d1-oracle's own default is the lab dump path.
+    if ($Tester) { $pk = Join-Path $(if ($dumpInfo.Base) { $dumpInfo.Base } else { Get-D1Path Game }) 'packages'; if (Test-Path -LiteralPath $pk) { $serverEnv['D1_PKGDIR'] = $pk } }
     if ($ActivityHost) {
         $serverEnv['D1_ACTIVITY_HOST'] = '1'
         $serverEnv['D1_AH_HOST_TOKEN'] = '0xD1A0000000000001'

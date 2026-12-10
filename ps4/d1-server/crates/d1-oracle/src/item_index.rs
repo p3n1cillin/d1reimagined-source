@@ -111,6 +111,10 @@ pub const SOURCE_56578: Source = Source {
     curve_pin: Some((6514, 70)),
 };
 
+/// Build 56578's committed item content index (`d1-oracle content-tables`), the same rows as
+/// [`SOURCE_56578`]'s generated table; used when that table has not been generated.
+pub const FIXTURE_56578_PATH: &str = "ps4/fixtures/56578/items/item-content-index.tsv";
+
 /// The selected build's source (`$D1_BUILD`, else the registry default).
 pub fn source() -> &'static Source {
     match d1_build::selected().id.as_str() {
@@ -266,6 +270,14 @@ impl IndexTable {
             let p = dir.join(source().path);
             if p.exists() {
                 return IndexTable::load(&p);
+            }
+            // D1: a fresh checkout has no generated capture-rig table; build 56578's committed
+            // fixture holds the same rows (generated from the same package entry).
+            if std::ptr::eq(source(), &SOURCE_56578) {
+                let f = dir.join(FIXTURE_56578_PATH);
+                if f.exists() {
+                    return IndexTable::load(&f);
+                }
             }
             if !dir.pop() {
                 return Err(OracleError::Shape(format!(
