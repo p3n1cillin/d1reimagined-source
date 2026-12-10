@@ -704,6 +704,9 @@ std::wstring preflight(d1l::Session s, std::wstring root, std::wstring pwsh) {
 bool applySessionFiles(std::wstring& problem) {
     app.notice.clear();
     if (app.emulatorDir.empty()) return true;
+    // A crash summary left by an earlier run is set aside (d1_crash.previous.txt) so this session's report cannot carry it; the emulator
+    // writes a new d1_crash.txt itself if this run crashes.
+    if (d1l::rotateEmulatorCrash(std::filesystem::path(app.emulatorDir))) logEvent(L"set aside the earlier run's d1_crash.txt as d1_crash.previous.txt");
     const std::filesystem::path user = std::filesystem::path(app.emulatorDir) / L"user";
     const std::wstring appdata = d1lw::envVar(L"APPDATA");
     const std::filesystem::path owned = std::filesystem::path(appdata) / L"d1reimagined" / L"input";

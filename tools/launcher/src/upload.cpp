@@ -9,6 +9,7 @@
 #include <cctype>
 #include <cstdio>
 
+#include "d1l/file_guard.h"
 #include "d1l/json.h"
 #include "d1l/tester_id.h"
 
@@ -123,6 +124,7 @@ std::string buildMetaJson(const ReportMeta& m) {
     j["contact"] = maybe(m.contact);
     j["relay_session"] = maybe(m.relaySession);
     if (testerIdOk(m.tester)) j["tester"] = Json::string(m.tester);  // never null or empty: the site rejects the whole report
+    if (kSendUploadUid && isUuid4(m.uploadUid)) j["upload_uid"] = Json::string(m.uploadUid);  // optional; left out when empty
     return j.dump(0);
 }
 
@@ -320,6 +322,31 @@ int parsePendingState(std::string_view text) {
 bool isPendingStem(std::string_view stem) {
     if (stem.size() != 32) return false;
     return std::all_of(stem.begin(), stem.end(), [](char c) { return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'); });
+}
+
+std::filesystem::path savePendingEntry(const std::filesystem::path& dir, std::string_view stem, const std::string& metaJson, const std::string& zipBytes, int attempts) {
+    if (dir.empty() || !isPendingStem(stem) || metaJson.empty() || zipBytes.empty()) return {};
+    std::error_code ec;
+    std::filesystem::create_directories(dir, ec);
+    const std::filesystem::path base = dir / std::string(stem);
+    const auto ext = [&](const char* e) {
+        std::filesystem::path p = base;
+        p += e;
+        return p;
+    };
+    // The .json is the "complete" marker and goes last; each file is written whole (temp file, flush, rename).
+    if (writeDurable(ext(".zip"), zipBytes) && writeDurable(ext(".state"), writePendingState(attempts)) && writeDurable(ext(".json"), metaJson)) return base;
+    removePendingEntry(base);
+    return {};
+}
+
+void removePendingEntry(const std::filesystem::path& base) {
+    std::error_code ec;
+    for (const char* e : {".json", ".zip", ".state", ".json.tmp", ".zip.tmp", ".state.tmp"}) {
+        std::filesystem::path p = base;
+        p += e;
+        std::filesystem::remove(p, ec);
+    }
 }
 
 std::string droppedNotice(int rejected, int gaveUp) {
