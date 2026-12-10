@@ -133,6 +133,15 @@ int main() {
         EXPECT(!autoReportsAllowed(true, true, off));          // launcher.env D1_LAUNCHER_AUTO_REPORTS=0 still forces them off
         EXPECT(!autoReportsAllowed(true, true, none, "0"));    // and so does the environment variable
         EXPECT(autoReportsAllowed(true, true, off, "1"));
+        // Accepting removes a stored "off" (the old switch); other keys stay; the environment override for the lab is not a stored value.
+        std::map<std::string, std::string> stored = {{kKnobAutoReports, "0"}, {"D1_FPS", "120"}};
+        EXPECT(clearAutoReportsOff(stored) && stored.size() == 1 && stored.count("D1_FPS") == 1 && autoReportsAllowed(true, true, stored));
+        std::map<std::string, std::string> keep = {{kKnobAutoReports, "1"}, {"D1_FPS", "120"}};
+        EXPECT(!clearAutoReportsOff(keep) && keep.size() == 2);
+        std::map<std::string, std::string> word = {{kKnobAutoReports, " OFF "}};
+        EXPECT(clearAutoReportsOff(word) && word.empty());
+        std::map<std::string, std::string> empty;
+        EXPECT(!clearAutoReportsOff(empty));
         EXPECT(std::string(kTermsLockedLine) == "You need to accept the tester terms to play.");
         EXPECT(std::string(kTermsWithdrawEffect).find("Recording and reports stop, and Play is locked until you accept again") == 0);
     }
