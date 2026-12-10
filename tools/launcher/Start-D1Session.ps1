@@ -311,7 +311,10 @@ function Exit-Session([int]$Code, [int]$WaitSeconds = 0) {
 if ($Session -in 'orbit', 'tower' -and -not $missionTower) {
     $stage = Join-Path (Get-Loc Staging) 'launcher'
     $set = @()
-    if ($statusFilePath -and -not $Hosted) { $set += "server:D1_DISCORD_STATUS_FILE=$statusFilePath" }   # hosted sessions start no local servers
+    # Only a settings override is passed on. The default is the profile's own ${RUN}/discord-status.json (an output the run folder
+    # holds, which the readiness check does not demand to exist); an absolute default in a staging folder that is not made yet made
+    # the check refuse the start: "MISSING D1_DISCORD_STATUS_FILE".
+    if ($knobs.Contains('D1_DISCORD_STATUS_FILE') -and $statusFilePath -and -not $Hosted) { $set += "server:D1_DISCORD_STATUS_FILE=$statusFilePath" }   # hosted sessions start no local servers
     if ($Hosted) {
         $set += @('launch:HOSTED=1', "launch:RELAY_KEY_FILE=$($relay.KeyFile)",
             "launch:RELAY_INSTALL_ID=$($relay.InstallId)", "launch:RELAY_RELEASE=$($relay.Release)", "launch:RELAY_SESSION=$($relay.Session)")
