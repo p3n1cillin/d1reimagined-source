@@ -684,7 +684,7 @@ bool applySessionFiles(std::wstring& problem) {
         bool wantsSize;
     };
     std::vector<Target> targets;
-    targets.push_back({user / L"config.json", {}, v.width != 1920 || v.height != 1080});
+    targets.push_back({user / L"config.json", {}, true});
     for (const wchar_t* name : {L"d1-pc.ini", L"d1-kbm-prompts.ini"}) {
         std::string bytes;
         if (v.pcLayout && d1l::readFileBytes(owned / name, bytes) && !bytes.empty()) targets.push_back({user / L"input_config" / name, bytes, false});
@@ -706,7 +706,8 @@ bool applySessionFiles(std::wstring& problem) {
             app.notice = what;
         }
         if (t.wantsSize) {
-            // No size chosen (the default 1920 x 1080): config.json is never touched.
+            // The chosen size, 1920 x 1080 included: a size the F10 panel saved earlier must not win. config.json is left
+            // alone when it already has that size (or no D1Video at the default size), else saved, edited and put back.
             if (!guard->applyVideoSize(v.width, v.height, error) && !error.empty()) {
                 problem = L"The render size could not be applied for this session: " + widen(error) + L".";
                 app.guards.push_back(std::move(guard));
@@ -1937,17 +1938,14 @@ int dryRun(const std::vector<d1l::Session>& sessions) {
         return 1;
     }
     {
-        // The emulator's config.json: touched only when a size is chosen, and put back byte for byte afterwards.
+        // The emulator's config.json: edited only when its D1Video size differs from the chosen one, and put back byte for byte afterwards.
         std::vector<std::string> warnings;
         const d1l::LauncherSettings v = d1l::settingsFromKnobs(d1l::parseKnobs(readFile(settingsFile()), &warnings));
         for (const std::string& w : warnings) out += "settings warning:  " + w + "\n";
-        if (v.width == 1920 && v.height == 1080) {
-            out += "emulator config:   user\\config.json is touched only if it holds another D1Video size than 1920x1080\n";
-        } else {
-            out += "emulator config:   would set D1Video " + std::to_string(v.width) + "x" + std::to_string(v.height) +
-                   " in <emulator>\\user\\config.json for the session, after saving the original bytes (length and hash recorded) beside it; "
-                   "the original is put back (verified) when the game closes, on cancel or error, or at the next start if the launcher was killed\n";
-        }
+        out += "emulator config:   would set D1Video " + std::to_string(v.width) + "x" + std::to_string(v.height) +
+               " in <emulator>\\user\\config.json for the session only if the file holds another size (none saved counts as 1920x1080), after saving the "
+               "original bytes (length and hash recorded) beside it; the original is put back (verified) when the game closes, on cancel or error, or at "
+               "the next start if the launcher was killed\n";
         const std::wstring appdata = d1lw::envVar(L"APPDATA");
         const bool ownBindings = v.pcLayout && !appdata.empty() && exists(appdata + L"\\d1reimagined\\input\\d1-pc.ini");
         out += ownBindings ? "emulator input:    would copy your key bindings (%APPDATA%\\d1reimagined\\input) into <emulator>\\user\\input_config for the "

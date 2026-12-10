@@ -270,6 +270,14 @@ class ModeRule(unittest.TestCase):
         r = self.dry('', False, env={'D1_SERVERS': 'hosted'})
         self.assertFalse(self.hosted(r))
 
+    def test_the_video_controls_are_on_whatever_launcher_env_says(self):
+        # F10 opens the D1 Video panel at every render size; a D1_VIDEO=0 an older Settings save wrote at 1920x1080 is ignored.
+        for settings in (None, '', 'D1_VIDEO=0\n', 'D1_VIDEO=1\n'):
+            r = self.dry(settings, True)
+            self.assertEqual(r.returncode, 0, (settings, r.stdout + r.stderr))
+            self.assertRegex(r.stdout, r'(?m)^\s+\w+\s+D1_VIDEO\s+= 1$', settings)
+            self.assertNotRegex(r.stdout, r'(?m)^\s+\w+\s+D1_VIDEO\s+= 0$', settings)
+
     def test_the_address_is_hidden_everywhere_in_a_dry_run(self):
         for session in ('orbit', 'mission1', 'tower'):
             r = self.dry('D1_SERVERS=hosted\nD1_RELAY_URL=wss://older-way.example/ws\n', True, session)
