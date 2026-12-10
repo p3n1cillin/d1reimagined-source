@@ -166,6 +166,14 @@ struct App {
     unsigned accountAnswerGen = 0;
     bool keyDialog = false;        // the dialog on screen has "Enter key" as button 2
     bool startOverAsked = false;   // the "Start over as a new Guardian" confirm is on screen (button 3 clears the marker)
+    bool accountRetryOffered = false;  // the first-run "Can't check your Guardian name" dialog is on screen (button 4: Retry)
+    bool retryPlayAsked = false;       // Retry was pressed: Play again (run after the frame)
+    // The first story's Tower, watched live in the emulator's log while the game runs (d1l::TowerMatcher; written to first-playthrough.txt at once).
+    d1l::TowerMatcher towerMatcher;
+    unsigned long long towerOffset = 0;      // how far of the live log was read
+    ULONGLONG towerEmuCreated = 0;           // FILETIME of this session's emulator process whose log is read
+    ULONGLONG towerLastPoll = 0;             // GetTickCount64 of the last poll
+    bool firstStoryWritten = true;           // the marker is there (or this session does not play the first story): nothing to watch
     bool openKeyBox = false;       // that button was pressed: open Setup at the key box after the frame
     d1l::RetryKind retryKind = d1l::RetryKind::None;
     int retriesFull = 0, retriesKey = 0, waitSeconds = 0;
@@ -914,6 +922,11 @@ void start(d1l::Session s, int activity = 0) {
     facts.mode = app.hosted ? "our servers" : "This PC";
     facts.session = d1l::sessionWithActivity(s, app.activity);
     facts.lastOutcome = "the start was requested";
+    app.firstStoryWritten = d1l_settings::firstPlaythroughDone() || s != d1l::Session::Mission1 || activity != 0;  // watch the log only for the first story
+    app.towerMatcher.reset();
+    app.towerOffset = 0;
+    app.towerEmuCreated = 0;
+    app.towerLastPoll = 0;
     app.account = {};      // nor the account: this Play asks for it again (a failed answer leaves it empty: D1Guardian)
     app.accountStage = false;
     app.testerId.clear();  // a new Play: the id of an earlier one does not carry over
@@ -1105,7 +1118,21 @@ void accountDone(unsigned gen, bool put) {
         showKeyOrInfoDialog(d.title, d.text, d.openKeyBox);
         return;
     }
-    default:  // too many requests, paused, no connection, an answer not understood: play as today, without a name
+    default:  // too many requests, paused, no connection, an answer not understood
+        if (!d1l_settings::firstPlaythroughDone()) {
+            // The first run needs the account name from the servers: no name known, no game. The message says why and Retry asks again.
+            logEvent(L"account not known on a first run: the Play stops here, Retry offered");
+            app.accountStage = false;
+            app.phase = Phase::Choose;
+            showChoice(true);
+            setStatus(kChoosePrompt);
+            clearRelay();
+            app.accountRetryOffered = true;
+            d1ui::modalShow("Can't check your Guardian name",
+                            d1l::accountFailedText(answer) + "\n\nYour first Play needs the name our servers have for you, so the game does not start without it.",
+                            {{"Cancel", 1, false}, {"Retry", 4, true}}, d1ui::ModalKind::Problem);
+            return;
+        }
         logEvent(L"account not known: the Play goes on without a name");
         app.account = {};
         app.accountStage = false;
@@ -1282,6 +1309,41 @@ std::wstring lastLogLine() {
     return line;
 }
 
+// The first story reaches the Tower: (a) A Guardian Rises asked for, (b) the Tower asked for, (c) the next in_world, all in one emulator log
+// (d1l::TowerMatcher). Read from the live log every few seconds while the game runs, so the marker is written in the Tower itself, not when the game
+// closes (the launcher may be closed or the game may crash there). The live log is read only for an emulator process of this session that started at or
+// after the session did (its start time is the floor for the file's last write), so an earlier session's log is never taken for this one.
+void markFirstStory(const wchar_t* from) {
+    d1l_settings::markFirstPlaythrough();
+    app.firstStoryWritten = true;
+    logEvent(std::wstring(L"first story: the client reached the Tower (") + from + L"); Play goes to Orbit from now on");
+}
+
+void pollFirstStory(const std::vector<DWORD>& emulators, bool ended) {
+    if (app.firstStoryWritten || app.session != d1l::Session::Mission1 || app.activity != 0) return;
+    const ULONGLONG now = GetTickCount64();
+    if (!ended && now - app.towerLastPoll < 3000) return;
+    app.towerLastPoll = now;
+    ULONGLONG created = 0;
+    for (const DWORD id : emulators) {
+        HANDLE h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id);
+        ProcInfo info;
+        if (h && queryProcess(h, info) && info.created >= app.startedFileTime && info.created > created) created = info.created;
+        if (h) CloseHandle(h);
+    }
+    if (created != 0 && created != app.towerEmuCreated) {  // a (new) emulator of this session: its own log from the start
+        app.towerEmuCreated = created;
+        app.towerOffset = 0;
+        app.towerMatcher.reset();
+    }
+    if (app.towerEmuCreated == 0) return;  // no emulator of this session seen yet
+    d1_report::LiveLogRead r = d1_report::readLiveEmulatorLog(app.root, app.towerOffset, app.towerEmuCreated);
+    if (r.restarted) app.towerMatcher.reset();
+    if (!r.bytes.empty()) app.towerMatcher.feed(r.bytes);
+    if (ended) app.towerMatcher.finish();
+    if (app.towerMatcher.reached()) markFirstStory(L"live log");
+}
+
 void tick() {
     if (app.phase == Phase::Waiting) {
         tickWaiting();
@@ -1304,6 +1366,7 @@ void tick() {
         if (!app.watch.knows(id)) app.watch.note(id, 0, L"shadPS4.exe", nullptr);
     }
     app.watch.poll(false);
+    if (!emulators.empty()) pollFirstStory(emulators, false);
     if (scriptEnded && !app.scriptEndLogged) {
         DWORD ended = 0;
         GetExitCodeProcess(app.process, &ended);
@@ -1403,15 +1466,10 @@ void tick() {
         logEvent(L"game closed: the emulator ended, " + (haveCode ? widen(d1l::exitCodeText(emulatorCode)) : std::wstring(L"its exit code could not be read")) +
                  (lived >= 0 ? L", after " + std::to_wstring(static_cast<long long>(lived + 0.5)) + L" s" : std::wstring()));
         setOutcome(haveCode ? L"the game closed; the emulator ended with " + widen(d1l::exitCodeText(emulatorCode)) : std::wstring(L"the game closed"));
-        // The first story reached the Tower (the client entered activity:in_world twice in a mission1 session: the mission, then the Tower after the reveal):
-        // the next Play signs in to Orbit (d1l/first_playthrough.h). Read once, here, from the whole log.
-        if (app.session == d1l::Session::Mission1 && app.activity == 0 && !d1l_settings::firstPlaythroughDone()) {
-            const int worlds = d1_report::emulatorLogInWorldCount(runFolder, app.root, (GetTickCount64() - app.startedAt) / 1000 + 5);
-            logEvent(L"first story: the emulator log shows " + std::to_wstring(worlds) + L" activity:in_world line(s)");
-            if (worlds >= d1l::kTowerInWorldCount) {
-                d1l_settings::markFirstPlaythrough();
-                logEvent(L"first story: the client reached the Tower; Play signs in to Orbit from now on");
-            }
+        // The first story: the live poll normally wrote the marker already. A last read of the live log (the emulator has ended), then this run's own copy.
+        if (app.session == d1l::Session::Mission1 && app.activity == 0 && !app.firstStoryWritten) {
+            pollFirstStory({}, true);
+            if (!app.firstStoryWritten && d1_report::emulatorRunLogReachedTower(runFolder)) markFirstStory(L"the run folder's log");
         }
     } else {
         logEvent(L"the start did not work: no game window appeared; start script " +
@@ -1751,6 +1809,8 @@ void renderFrame() {
             d1l_settings::clearFirstPlaythrough();
             logEvent(L"first story: marker cleared (Start over as a new Guardian)");
         }
+        if (pressed == 4 && app.accountRetryOffered) app.retryPlayAsked = true;
+        app.accountRetryOffered = false;
         app.startOverAsked = false;
         app.crashOffered = false;
         app.keyDialog = false;
@@ -1799,9 +1859,13 @@ void runPending() {
     if (d1l_settings::takeStartOverRequest()) {  // Options > "Start over as a new Guardian": asks first, in plain words
         app.startOverAsked = true;
         d1ui::modalShow("Start over as a new Guardian?",
-                        "Your next Play will be a first playthrough again: A Guardian Rises, then the Tower.\n\n"
-                        "Your Guardian on the servers is not reset by this. The server-side character reset comes with the next server update.",
+                        "Play will start A Guardian Rises again on this PC. Your Guardian and progress on our servers are kept.",
                         {{"Cancel", 1, true}, {"Start over", 3, false}});
+        invalidate();
+    }
+    if (app.retryPlayAsked) {  // "Retry" on the first-run name dialog
+        app.retryPlayAsked = false;
+        if (app.phase == Phase::Choose) start(app.session, app.activity);
         invalidate();
     }
     if (d1l_settings::takeKeyRequest()) app.openKeyBox = true;  // "Change key" on Settings' Servers tab

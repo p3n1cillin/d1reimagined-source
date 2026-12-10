@@ -656,39 +656,59 @@ std::string emulatorLogForFailure(const std::wstring& runFolder, const std::wstr
     return {};
 }
 
-int emulatorLogInWorldCount(const std::wstring& runFolder, const std::wstring& root, unsigned long long maxLiveAgeSeconds) {
-    // The same files as emulatorLogForFailure, in the same order, but the whole file is read, in pieces (the Tower can be in the middle of a long log).
-    std::vector<fs::path> candidates;
-    if (!runFolder.empty()) {
-        candidates.push_back(fs::path(runFolder) / L"emulator.log");
-        candidates.push_back(fs::path(runFolder) / L"boot" / L"emulator.log");
-    }
-    std::string why;
-    const fs::path live = liveEmulatorLog(knownEmulatorFolder(root), why);
-    int best = -1;
-    for (size_t i = 0; i <= candidates.size(); ++i) {
-        const bool isLive = i == candidates.size();
-        const fs::path& p = isLive ? live : candidates[i];
-        if (p.empty() || !isPlainFile(p) || !d1l::mayOpenForReport(GetFileAttributesW(p.c_str()))) continue;
-        if (isLive) {
-            WIN32_FILE_ATTRIBUTE_DATA data{};
-            if (!GetFileAttributesExW(p.c_str(), GetFileExInfoStandard, &data)) continue;
-            FILETIME now{};
-            GetSystemTimeAsFileTime(&now);
-            const auto ticks = [](const FILETIME& t) { return (static_cast<unsigned long long>(t.dwHighDateTime) << 32) | t.dwLowDateTime; };
-            if (ticks(now) > ticks(data.ftLastWriteTime) && ticks(now) - ticks(data.ftLastWriteTime) > maxLiveAgeSeconds * 10000000ull) continue;
-        }
+bool emulatorRunLogReachedTower(const std::wstring& runFolder) {
+    if (runFolder.empty()) return false;
+    // This run's own copy only (the boot copies it when the emulator ends); never the live log, which another session may have written.
+    for (const wchar_t* rel : {L"emulator.log", L"boot\emulator.log"}) {
+        const fs::path p = fs::path(runFolder) / rel;
+        if (!isPlainFile(p) || !d1l::mayOpenForReport(GetFileAttributesW(p.c_str()))) continue;
         HANDLE f = CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
         if (f == INVALID_HANDLE_VALUE) continue;
-        d1l::InWorldCounter counter;
+        d1l::TowerMatcher matcher;
         std::vector<char> buf(1 << 20);
         DWORD got = 0;
-        while (ReadFile(f, buf.data(), static_cast<DWORD>(buf.size()), &got, nullptr) && got) counter.feed(std::string_view(buf.data(), got));
+        while (!matcher.reached() && ReadFile(f, buf.data(), static_cast<DWORD>(buf.size()), &got, nullptr) && got) matcher.feed(std::string_view(buf.data(), got));
         CloseHandle(f);
-        best = std::max(best, counter.count());
-        if (counter.reachedTower()) break;
+        matcher.finish();
+        if (matcher.reached()) return true;
     }
-    return best;
+    return false;
+}
+
+LiveLogRead readLiveEmulatorLog(const std::wstring& root, unsigned long long& offset, unsigned long long notBefore) {
+    LiveLogRead r;
+    std::string why;
+    const fs::path p = liveEmulatorLog(knownEmulatorFolder(root), why);  // no link on the way, a plain file
+    if (p.empty() || !d1l::mayOpenForReport(GetFileAttributesW(p.c_str()))) return r;
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    if (!GetFileAttributesExW(p.c_str(), GetFileExInfoStandard, &data)) return r;
+    const auto ticks = [](const FILETIME& t) { return (static_cast<unsigned long long>(t.dwHighDateTime) << 32) | t.dwLowDateTime; };
+    if (ticks(data.ftLastWriteTime) < notBefore) return r;  // written before the emulator of this session started: an earlier session's log
+    HANDLE f = CreateFileW(p.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING, 0, nullptr);
+    if (f == INVALID_HANDLE_VALUE) return r;
+    LARGE_INTEGER size{};
+    GetFileSizeEx(f, &size);
+    const unsigned long long total = static_cast<unsigned long long>(size.QuadPart);
+    if (total < offset) {  // the log starts again
+        offset = 0;
+        r.restarted = true;
+    }
+    r.usable = true;
+    LARGE_INTEGER to{};
+    to.QuadPart = static_cast<long long>(offset);
+    if (total > offset && SetFilePointerEx(f, to, nullptr, FILE_BEGIN)) {
+        const unsigned long long want = std::min<unsigned long long>(total - offset, 8u << 20);  // at most 8 MB a poll
+        std::vector<char> buf(1 << 20);
+        unsigned long long left = want;
+        DWORD got = 0;
+        while (left && ReadFile(f, buf.data(), static_cast<DWORD>(std::min<unsigned long long>(left, buf.size())), &got, nullptr) && got) {
+            r.bytes.append(buf.data(), got);
+            left -= got;
+        }
+        offset += r.bytes.size();
+    }
+    CloseHandle(f);
+    return r;
 }
 
 std::wstring write(const std::wstring& root, const std::string& releaseLabel, const std::vector<d1l::CheckResult>& checks,

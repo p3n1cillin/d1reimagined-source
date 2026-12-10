@@ -66,9 +66,18 @@ std::string networkSetupLogText(unsigned long long notBefore, bool& fresh);
 // emulator.log (or boot\emulator.log); with none there, the emulator's live log if it was written within `maxLiveAgeSeconds` (the caller passes the session's age, so an earlier start's error is never read). "" when none.
 // One read per call: the caller reads it once per failure, on the thread that already does the failure work.
 std::string emulatorLogForFailure(const std::wstring& runFolder, const std::wstring& root, unsigned long long maxLiveAgeSeconds);
-// How many times the whole emulator log of this run (the same files and the same age rule) has the client entering activity:in_world; -1 when there is no
-// log to read. A mission1 session enters it twice, the second time in the Tower (d1l/first_playthrough.h). Reads the whole file in pieces, once.
-int emulatorLogInWorldCount(const std::wstring& runFolder, const std::wstring& root, unsigned long long maxLiveAgeSeconds);
+// True when this run's own copy of the emulator log (the run folder's emulator.log or boot\emulator.log, copied when the emulator ends) shows the first
+// story reaching the Tower (d1l::TowerMatcher). Never reads the live log.
+bool emulatorRunLogReachedTower(const std::wstring& runFolder);
+// The live emulator log, <emulator folder>\user\log\shad_log.txt, for a session that is running: the bytes after `offset` (advanced by what was read; at
+// most 8 MB a call). Used only when the file was written at or after `notBefore` (a FILETIME: the start of this session's emulator process), so an earlier
+// session's log is never read. `restarted`: the file was shorter than `offset` (the log began again): offset was set to 0, start a new matcher.
+struct LiveLogRead {
+    bool usable = false;
+    bool restarted = false;
+    std::string bytes;
+};
+LiveLogRead readLiveEmulatorLog(const std::wstring& root, unsigned long long& offset, unsigned long long notBefore);
 
 // The previous start log's path for a start log's path: destiny-launcher.log -> destiny-launcher.prev.log.
 std::wstring previousLogPath(const std::wstring& launcherLog);

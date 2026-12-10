@@ -40,17 +40,36 @@ const char* playCardText(bool done) {
     return done ? "Sign in to Orbit and choose where to go from the Director." : "Your first time: A Guardian Rises, then the Tower.";
 }
 
-void InWorldCounter::feed(std::string_view piece) {
-    const size_t needle = std::strlen(kInWorldLine);
-    std::string joined = carry_;
-    joined.append(piece);
-    // Occurrences in carry+piece. The carry is at most needle-1 bytes, so none of them was counted before.
-    size_t at = 0;
-    while ((at = joined.find(kInWorldLine, at)) != std::string::npos) {
-        ++count_;
-        at += needle;
+void TowerMatcher::line(std::string_view text) {
+    if (stage_ >= 3) return;
+    const char* mark = stage_ == 0 ? kAgrStartMark : stage_ == 1 ? kTowerStartMark : kInWorldMark;
+    if (text.find(mark) != std::string_view::npos) ++stage_;  // one stage per line: the next mark must be on a later line
+}
+
+void TowerMatcher::feed(std::string_view piece) {
+    if (stage_ >= 3) return;
+    constexpr size_t kMaxLine = 1u << 20;  // a "line" this long is not a log line: dropped
+    while (!piece.empty() && stage_ < 3) {
+        const size_t nl = piece.find('\n');
+        if (nl == std::string_view::npos) {
+            if (carry_.size() + piece.size() <= kMaxLine) carry_.append(piece);
+            else carry_.clear();
+            return;
+        }
+        if (carry_.empty()) {
+            line(piece.substr(0, nl));
+        } else {
+            carry_.append(piece.substr(0, nl));
+            line(carry_);
+            carry_.clear();
+        }
+        piece.remove_prefix(nl + 1);
     }
-    carry_ = joined.size() >= needle ? joined.substr(joined.size() - (needle - 1)) : joined;
+}
+
+void TowerMatcher::finish() {
+    if (!carry_.empty()) line(carry_);
+    carry_.clear();
 }
 
 }  // namespace d1l
