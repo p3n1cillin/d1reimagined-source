@@ -67,7 +67,7 @@ struct State {
     std::string loadedLook, loadedAim;
     bool loadedInvert = false;
     char floorFps[kField] = "", lookSens[kField] = "", aimSens[kField] = "";
-    bool showFps = false, towerNpcs = false, pcLayout = false, prompts = false, invertY = false;
+    bool showFps = false, towerNpcs = false, pcLayout = false, prompts = false, invertY = false, teleport = false;
     std::map<std::string, std::string> keys;   // action id -> key name
     std::map<std::string, std::string> knobs;  // the file as read: keys the window does not own are kept
     int capturing = -1;                        // index into bindActions(), or -1
@@ -140,6 +140,7 @@ void applyValues(const d1l::LauncherSettings& v) {
     s.pcLayout = v.pcLayout;
     s.invertY = v.invertY;
     s.towerNpcs = v.towerNpcs;
+    s.teleport = v.teleport;
     s.prompts = v.kbmPrompts;
     copyTo(s.lookSens, v.lookSens);
     copyTo(s.aimSens, v.adsSens);
@@ -201,6 +202,7 @@ std::string save() {
     v.kbmPrompts = s.prompts;
     v.invertY = s.invertY;
     v.towerNpcs = s.towerNpcs;
+    v.teleport = s.teleport;
     v.lookSens = look;
     v.adsSens = aim;
 
@@ -320,6 +322,9 @@ void displayPage(ImDrawList* dl, ImVec2 min, ImVec2 max) {
     toggle("##showfps", ImVec2(x, y), rowW, "Show the frame rate", "A counter in the corner of the game", s.showFps);
     y += S(60);
     toggle("##towernpcs", ImVec2(x, y), rowW, "Tower characters (experimental)", "Places the characters of all three Tower areas", s.towerNpcs);
+    y += S(60);
+    toggle("##teleport", ImVec2(x, y), rowW, "F10 test teleport (testing only)",
+           "Adds a Teleport forward button to the in-game F10 panel, for getting past stuck doors and checking load zones. Testing only.", s.teleport);
 
     // Right: this PC, and what the choices mean.
     const float cx = x + S(kLabelW + 650), cw = max.x - pad - cx;
