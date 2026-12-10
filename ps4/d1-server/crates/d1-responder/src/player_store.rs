@@ -196,6 +196,9 @@ pub struct Character {
     pub next_activity: Option<HandOff>,
     #[serde(default)]
     pub attributes: BTreeMap<String, Value>,
+    /// True once this character was made by the player through character creation (a 501 was answered for it).
+    #[serde(default)]
+    pub created: bool,
 }
 
 /// A hand-off the activity host reported: the next activity, and the one that led to it.
@@ -663,6 +666,35 @@ impl Store {
 
     pub fn chr_mut(&mut self) -> &mut Character {
         self.record.characters.get_mut(&soid_key(self.character)).expect("the character is seeded at open")
+    }
+
+    /// The SOID this store keys its character by (the 501 returns it under `D1_CREATE_IF_NEW`).
+    pub fn character_soid(&self) -> u64 {
+        self.character
+    }
+
+    /// Whether any character in the record was made through character creation.
+    pub fn any_created(&self) -> bool {
+        self.record.characters.values().any(|c| c.created)
+    }
+
+    /// The 501 was answered for this store's character: mark it created and save at once.
+    pub fn mark_created(&mut self) -> anyhow::Result<()> {
+        self.chr_mut().created = true;
+        self.save("character created (501)")
+    }
+
+    /// `start-over`: every character leaves the record and no created mark remains. The character
+    /// slot the store needs to stay valid is re-seeded from the fixtures, uncreated (the state of a
+    /// new account, which is not served while creation is offered). Saved twice so `.prev` holds the
+    /// cleared record too and a recovery cannot bring the old characters back.
+    pub fn start_over(&mut self, src: &Sources) -> anyhow::Result<()> {
+        let profile_soid = self.chr().profile_soid;
+        self.record.characters.clear();
+        let mut extra = BTreeMap::new();
+        self.record.characters.insert(soid_key(self.character), seed_character(src, profile_soid, &mut extra));
+        self.save("start-over: every character removed")?;
+        self.save("start-over: cleared record kept as the previous copy")
     }
 
     /// Persist now (with whatever was waiting for the periodic save): [`atomic_write`].
@@ -2110,6 +2142,54 @@ fn new_emblem_element(content: u16) -> anyhow::Result<(u64, Vec<u8>)> {
     crate::vendor::item_sidecar(&template, soid, content, |item| Ok(crate::vendor::encode(&oracle, "0x80801732", item, &crate::vendor::unique_name("emblem-item"))?.0))
 }
 
+/// `D1_CREATE_IF_NEW`: unset, empty and "0" are off (the rule of `D1_EMPTY_ROSTER`).
+pub fn create_if_new_value(v: Option<&str>) -> bool {
+    v.is_some_and(|v| !v.is_empty() && v != "0")
+}
+
+/// `D1_CREATE_IF_NEW` is on in this process.
+pub fn create_if_new() -> bool {
+    create_if_new_value(std::env::var("D1_CREATE_IF_NEW").ok().as_deref())
+}
+
+/// With `D1_CREATE_IF_NEW` on, a store open and a non-zero store key: whether creation is offered
+/// (no character was created). None otherwise: the caller's own rule applies, as it always did.
+pub fn offers_creation() -> Option<bool> {
+    if !create_if_new() {
+        return None;
+    }
+    let s = current_store()?.lock().unwrap_or_else(|e| e.into_inner());
+    if s.character_soid() == 0 {
+        return None; // a zero key cannot be the SOID a 501 returns; the knob needs D1_CHARACTER_SOID
+    }
+    Some(!s.any_created())
+}
+
+/// With `D1_CREATE_IF_NEW` on and a store open (non-zero key): the SOID the store keys its
+/// character by, which the 501 must return so the store and the client agree.
+pub fn created_soid() -> Option<u64> {
+    if !create_if_new() {
+        return None;
+    }
+    let s = current_store()?.lock().unwrap_or_else(|e| e.into_inner());
+    Some(s.character_soid()).filter(|&c| c != 0)
+}
+
+/// A 501 was answered under `D1_CREATE_IF_NEW`: mark the character created and save now.
+pub fn mark_created() {
+    if !create_if_new() {
+        return;
+    }
+    if let Some(m) = current_store() {
+        let mut s = m.lock().unwrap_or_else(|e| e.into_inner());
+        if s.character_soid() != 0 {
+            if let Err(e) = s.mark_created() {
+                tracing::warn!("      ⛔ player store: the created mark was not saved ({e:#})");
+            }
+        }
+    }
+}
+
 /// ⭐ 501 `login_create_character`: give the store's character the look the player chose. Until
 /// 7 November 2026 the served peer cards and profile kept their fixtures' look (an all-zero
 /// customization), so a created Guardian came out as the fixture's, whatever was picked (run new2:
@@ -2736,6 +2816,8 @@ pub enum Command {
     /// `ended CHARACTER ACTIVITY_HASH`: a cinematic-only activity ended (its 8); field [6] = `ffff`
     /// if it still names that activity, pushed with the reply to the client's next 104 (run fg2j).
     Ended(crate::rewards::remote::GrantTarget, u32),
+    /// `start-over`: every character leaves the record and creation is offered again (`D1_CREATE_IF_NEW`).
+    StartOver,
 }
 
 pub fn parse_command(line: &str) -> anyhow::Result<Command> {
@@ -2744,6 +2826,10 @@ pub fn parse_command(line: &str) -> anyhow::Result<Command> {
         f.get(i).ok_or_else(|| anyhow::anyhow!("{line:?}: missing argument {i}"))?.parse().map_err(|e| anyhow::anyhow!("{line:?}: {e}"))
     };
     Ok(match f.first().copied() {
+        Some("start-over") => {
+            anyhow::ensure!(f.len() == 1, "{line:?}: start-over takes no argument");
+            Command::StartOver
+        }
         Some("activity") => Command::Activity(num(1)? as u16),
         Some("set-xp") => Command::SetXp(num(1)?),
         Some("subclass-xp") => Command::SubclassXp(num(1)?),
@@ -2839,6 +2925,13 @@ pub fn edit_profile(obj: &mut [u8], cmd: &Command, store: &Store) -> anyhow::Res
 fn run_command(cmd: Command) -> anyhow::Result<String> {
     let m = current_store().ok_or_else(|| anyhow::anyhow!("the store is off"))?;
     match &cmd {
+        Command::StartOver => {
+            let mut s = m.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
+            s.start_over(&Sources::from_env())?;
+            drop(s);
+            crate::reset_created_state();
+            return Ok("start-over: every character removed; creation is offered at the next sign-on".into());
+        }
         Command::Checkpoint(a, step) => {
             let mut s = m.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
             s.set_checkpoint(*a, step);
@@ -4652,5 +4745,95 @@ mod tests {
         let Command::HandOff(other) = parse_command("handoff 0x1234 0").unwrap() else { panic!() };
         assert!(note_handoff(&mut s, &other, true).is_err());
         assert!(note_handoff(&mut s, &other, false).is_ok(), "single player: applied to the signed-on character");
+    }
+
+    // ── D1_CREATE_IF_NEW: a created Guardian persists ───────────────────────────────────────────
+
+    #[test]
+    fn the_created_flag_round_trips_and_an_old_record_reads_false() {
+        let src = lab_sources();
+        let d = tempdir("created-flag");
+        let mut s = open(&d.0, &src);
+        assert!(!s.chr().created && !s.any_created());
+        s.mark_created().unwrap();
+        assert!(Store::open(&d.0, ACCT, CHR, PROF, &src).unwrap().chr().created);
+        // A record written before the field: no "created" key at all.
+        let mut v: Value = serde_json::from_slice(&std::fs::read(Store::file_for(&d.0, ACCT)).unwrap()).unwrap();
+        v["characters"][soid_key(CHR)].as_object_mut().unwrap().remove("created");
+        let r: Record = serde_json::from_value(v).unwrap();
+        assert!(!r.characters[&soid_key(CHR)].created);
+        assert_eq!(r.schema, SCHEMA_VERSION);
+    }
+
+    #[test]
+    fn a_created_character_survives_a_restart_and_is_not_rewritten() {
+        let src = lab_sources();
+        let d = tempdir("created-restart");
+        let mut s = open(&d.0, &src);
+        assert!(!s.any_created(), "an empty store offers creation");
+        // What the 501 leaves: the created look in the profile, the mark, saved at once.
+        s.chr_mut().profile = Some(vec![7; 64]);
+        s.mark_created().unwrap();
+        let (soid, profile) = (s.character_soid(), s.chr().profile.clone());
+        drop(s);
+        let s = open(&d.0, &src); // the restart
+        assert!(s.any_created(), "creation is not offered again");
+        assert_eq!(s.character_soid(), soid, "the same SOID is served");
+        assert_eq!(s.chr().profile, profile, "the creation record is not rewritten at sign-on");
+        assert_eq!(s.record.characters.len(), 1);
+    }
+
+    #[test]
+    fn start_over_offers_creation_again_and_prev_does_not_resurrect() {
+        let src = lab_sources();
+        let d = tempdir("start-over");
+        let mut s = open(&d.0, &src);
+        s.chr_mut().profile = Some(vec![7; 64]);
+        s.mark_created().unwrap();
+        s.start_over(&src).unwrap();
+        assert!(!s.any_created());
+        let path = Store::file_for(&d.0, ACCT);
+        for p in [path.clone(), sidecar(&path, "prev")] {
+            let r: Record = serde_json::from_slice(&std::fs::read(&p).unwrap()).unwrap();
+            assert!(r.characters.values().all(|c| !c.created), "{} holds no created character", p.display());
+        }
+        // A damaged current file falls back to `.prev`: still the cleared record.
+        std::fs::write(&path, b"{ not json").unwrap();
+        assert!(!open(&d.0, &src).any_created());
+        assert_eq!(parse_command("start-over").unwrap(), Command::StartOver);
+        assert!(parse_command("start-over now").is_err());
+    }
+
+    #[test]
+    fn the_knob_decides_creation_from_the_store_and_off_changes_nothing() {
+        assert!(!create_if_new_value(None) && !create_if_new_value(Some("")) && !create_if_new_value(Some("0")));
+        assert!(create_if_new_value(Some("1")));
+        let src = lab_sources();
+        let d = tempdir("knob");
+        let m: &'static Mutex<Store> = Box::leak(Box::new(Mutex::new(open(&d.0, &src))));
+        TEST_STORE.with(|t| t.set(Some(m)));
+        std::env::remove_var("D1_EMPTY_ROSTER");
+        crate::reset_created_state();
+        // Off: the rule is the old one, whatever the record holds.
+        std::env::remove_var("D1_CREATE_IF_NEW");
+        assert_eq!((offers_creation(), created_soid()), (None, None));
+        assert!(!crate::serves_no_characters(CHR) && crate::serves_no_characters(0));
+        m.lock().unwrap().mark_created().unwrap();
+        assert!(!crate::serves_no_characters(CHR) && crate::serves_no_characters(0));
+        // On: the record decides.
+        m.lock().unwrap().start_over(&src).unwrap();
+        std::env::set_var("D1_CREATE_IF_NEW", "1");
+        assert_eq!(created_soid(), Some(CHR), "the 501 returns the store's key");
+        assert!(crate::serves_no_characters(CHR), "a new account is offered creation");
+        mark_created();
+        assert!(!crate::serves_no_characters(CHR), "a created account is not");
+        assert!(m.lock().unwrap().any_created());
+        // The process statics do not override the record: after start-over it is offered again.
+        crate::CHARACTER_CREATED.store(true, std::sync::atomic::Ordering::Relaxed);
+        m.lock().unwrap().start_over(&src).unwrap();
+        crate::reset_created_state();
+        assert!(crate::serves_no_characters(CHR));
+        std::env::remove_var("D1_CREATE_IF_NEW");
+        TEST_STORE.with(|t| t.set(None));
     }
 }

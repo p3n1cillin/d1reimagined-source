@@ -1146,6 +1146,13 @@ static CREATED_CHARACTER_SOID: std::sync::atomic::AtomicU64 = std::sync::atomic:
 /// route to orbit keeps sending exactly one character. This only takes effect when the operator
 /// asks for zero.
 fn serves_no_characters(chr: u64) -> bool {
+    // `D1_CREATE_IF_NEW` with a store: the record decides (a restart keeps the created Guardian).
+    // An explicit empty roster still wins.
+    if chr != 0 && !std::env::var("D1_EMPTY_ROSTER").is_ok_and(|v| !v.is_empty() && v != "0") {
+        if let Some(offer) = player_store::offers_creation() {
+            return offer;
+        }
+    }
     if CHARACTER_CREATED.load(std::sync::atomic::Ordering::Relaxed) {
         return false;
     }
@@ -1160,6 +1167,12 @@ fn serves_no_characters(chr: u64) -> bool {
     // this one at all, and this line means it would not matter if it did.
     chr == 0
         || std::env::var("D1_EMPTY_ROSTER").is_ok_and(|v| !v.is_empty() && v != "0")
+}
+
+/// `start-over`: forget the in-process created-character latch, so creation is offered again.
+fn reset_created_state() {
+    CHARACTER_CREATED.store(false, std::sync::atomic::Ordering::Relaxed);
+    CREATED_CHARACTER_SOID.store(0, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// The character SOID to serve: the one the operator pinned, or - once we have answered a **501** -
@@ -1328,7 +1341,10 @@ fn character_lifecycle_reply(id: u16, args: &[u8], wire_body: &[u8]) -> Option<V
         cl::CREATE_CHARACTER => {
             // ⭐⭐ The client is telling us what a Guardian is. Record it BEFORE anything else can
             // fail - the transcript is the deliverable, the reply is only plumbing.
-            let soid = env_soid("D1_CREATED_CHARACTER_SOID", 0xD100_0000_0000_0101);
+            // `D1_CREATE_IF_NEW` with a store: the SOID the store keys the character by (D1_CHARACTER_SOID),
+            // so the 501 reply, the served roster and the record agree across restarts.
+            let soid = player_store::created_soid()
+                .unwrap_or_else(|| env_soid("D1_CREATED_CHARACTER_SOID", 0xD100_0000_0000_0101));
             let decoded = cl::CreateCharacterRequest::decode(args);
             match &decoded {
                 Ok(r) => warn!(
@@ -1353,6 +1369,7 @@ fn character_lifecycle_reply(id: u16, args: &[u8], wire_body: &[u8]) -> Option<V
             }
             CREATED_CHARACTER_SOID.store(soid, std::sync::atomic::Ordering::Relaxed);
             CHARACTER_CREATED.store(true, std::sync::atomic::Ordering::Relaxed);
+            player_store::mark_created(); // D1_CREATE_IF_NEW: saved now, not on the 300 s timer
             // The look the player chose goes into the served peer cards and profile (D1_STORE).
             if let Ok(r) = &decoded {
                 player_store::apply_created_look(r.look_image());
@@ -2457,7 +2474,8 @@ const KNOBS: &[(&str, &str, &str)] = &[
     ("D1_STORE_SEED_COMPLETED", "<unset>", "⚠ LAB ONLY: activity indices (164,…) completed aside in the profile served at sign-on when the record has no completion of them, so the client launches the next story activity itself (run fg2j)"),
     ("D1_STORE_PLAYER", "local", "💾 the player name the identity is filed under (the first player gets the D1_*_SOID knobs)"),
     ("D1_STORE_SAVE_SECS", "300", "💾 the periodic save (important events save at once)"),
-    ("D1_STORE_CONTROL", "<unset>", "💾 a command file the store polls: activity N | xp N | complete N | checkpoint N STEP | checkpoint N - | lockout N ENCOUNTER week=W | grant CHARACTER HASH OUTCOME (D1_REWARDS=1) | handoff CHARACTER N | completed CHARACTER HASH [aside] | started CHARACTER HASH | ended CHARACTER HASH | reputation NAME N | give ITEM_HASH [QTY] (an item into the inventory at no cost, delivered as a purchase is; needs D1_VENDOR_SALES) | unlock +N -N; the store writes <file>.state.json back"),
+    ("D1_CREATE_IF_NEW", "<unset>", "💾 with D1_STORE=1 and a non-zero D1_CHARACTER_SOID: creation is offered only while the record has no created Guardian; the 501 returns D1_CHARACTER_SOID and marks it created (saved at once); later sign-ons serve it and never offer creation or rewrite its creation record. Unset, empty and 0 are off. D1_STORE_CONTROL `start-over` removes the characters so creation is offered again"),
+    ("D1_STORE_CONTROL", "<unset>", "💾 a command file the store polls: activity N | xp N | complete N | checkpoint N STEP | checkpoint N - | lockout N ENCOUNTER week=W | grant CHARACTER HASH OUTCOME (D1_REWARDS=1) | handoff CHARACTER N | completed CHARACTER HASH [aside] | started CHARACTER HASH | ended CHARACTER HASH | reputation NAME N | give ITEM_HASH [QTY] (an item into the inventory at no cost, delivered as a purchase is; needs D1_VENDOR_SALES) | start-over (D1_CREATE_IF_NEW: remove every character, offer creation again) | unlock +N -N; the store writes <file>.state.json back"),
     ("D1_REFUND_WINDOW", "<1800; with D1_STORE=1 the manifest's>", "seconds a refundable vendor purchase stays refundable (the length only: with D1_STORE=1 the manifest says which, Eververse/Silver Dust items, 900 by default; with it off every purchase; the same with D1_SOCIAL on and off)"),
     ("D1_REFUND_POLICIES", "<repo table>", "override ps4/fixtures/56578/progression/refund-policies.tsv (which vendors refund, and for how long)"),
     ("D1_PROGRESSION_CURVES", "<repo table>", "override ps4/fixtures/56578/progression/progression-curves.tsv (XP and rank curves)"),
@@ -4242,6 +4260,7 @@ async fn main() -> Result<()> {
                                                                                     // off the empty roster and re-arm the push so
                                                                                     // the next trigger delivers roster+character.
                                                                                     CHARACTER_CREATED.store(true, std::sync::atomic::Ordering::Relaxed);
+                                                                                    player_store::mark_created();
                                                                                     pushed_character = false;
                                                                                     family4_span = None;
                                                                                     family4_invalidated = false;
@@ -5383,9 +5402,21 @@ async fn main() -> Result<()> {
     tokio::select! {
         _ = all => {}
         _ = tokio::signal::ctrl_c() => warn!("ctrl-c: shutting down"),
+        _ = terminate_signal() => warn!("SIGTERM: shutting down"),
     }
     player_store::save_all("shutdown");
     Ok(())
+}
+
+/// Resolves on SIGTERM (`systemctl stop`), so the store is saved on shutdown as it is on ctrl-c.
+/// Never resolves where there is no SIGTERM (Windows).
+async fn terminate_signal() {
+    #[cfg(unix)]
+    if let Ok(mut s) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+        s.recv().await;
+        return;
+    }
+    std::future::pending::<()>().await
 }
 
 /// Saves the connection's player when the connection task ends, however it ends (EOF, error,
