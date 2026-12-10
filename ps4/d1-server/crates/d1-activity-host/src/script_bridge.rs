@@ -227,6 +227,12 @@ pub fn start_on_sense_knob() -> bool {
     std::env::var("D1_AH_SCRIPTS_START_ON_SENSE").is_ok_and(|v| v.trim() == "1")
 }
 
+/// `D1_AH_SCRIPTS_RELIST_PRIVATE_SLICES` (only `1` is on): entering a private slice set the mission
+/// host's list has a relist for sends that list, as a phase's named slice set does.
+pub fn relist_private_slices_knob() -> bool {
+    std::env::var("D1_AH_SCRIPTS_RELIST_PRIVATE_SLICES").is_ok_and(|v| v.trim() == "1")
+}
+
 /// `D1_AH_SCRIPTS_PUBLIC_INCIDENTS` (only `1` is on): incidents the client reports on a public
 /// instance's connection also reach the mission bridge its join named.
 pub fn public_incidents_knob() -> bool {
@@ -1964,6 +1970,8 @@ pub struct ScriptBridge {
     ready_link: Option<(u64, ReadyQueue)>,
     /// `D1_AH_SCRIPTS_PUBLIC_INCIDENTS`: incidents public instances report reach this bridge.
     public_incidents: bool,
+    /// `D1_AH_SCRIPTS_RELIST_PRIVATE_SLICES`: see [`relist_private_slices_knob`].
+    relist_private_slices: bool,
     incident_link: Option<(u64, IncidentQueue)>,
     pub frames_sent: u64,
     /// `D1_AH_HARD_WIPE=1` (default off): the live host's timed wipe sequence ([`Wipe`]).
@@ -2149,6 +2157,7 @@ impl ScriptBridge {
             start_on_sense: start_on_sense_knob(),
             ready_link: None,
             public_incidents: public_incidents_knob(),
+            relist_private_slices: relist_private_slices_knob(),
             incident_link: None,
             frames_sent: 0,
             hard_wipe: hard_wipe_knob(),
@@ -2307,6 +2316,11 @@ impl ScriptBridge {
             run.ready_keys.push(k);
         }
         self.send_players();
+    }
+
+    /// Lab/tests: replaces the knob (`D1_AH_SCRIPTS_RELIST_PRIVATE_SLICES`).
+    pub fn set_relist_private_slices(&mut self, on: bool) {
+        self.relist_private_slices = on;
     }
 
     /// Lab/tests: replaces the knob (`D1_AH_SCRIPTS_PUBLIC_INCIDENTS`).
@@ -2586,11 +2600,17 @@ impl ScriptBridge {
     /// mission phase named: the mission host's full relist for it, once. Reports that carry the
     /// empty-name hash never reach `activate_slice`, so this is their path.
     fn relist_phase_slice(&mut self, region: u32) {
+        let widen = self.relist_private_slices;
         let Some(run) = self.run.as_mut() else { return };
-        if run.activity.mission_list.is_none() || run.phase_slice != Some(region) || run.list_slice.is_none() || run.list_slice == Some(region) {
+        let named = run.phase_slice == Some(region);
+        let phase_named = named || (widen && run.activity.mission_list.as_ref().is_some_and(|m| m.relists.contains_key(&region)));
+        if run.activity.mission_list.is_none() || !phase_named || run.list_slice.is_none() || run.list_slice == Some(region) {
             return;
         }
         if let Some(list) = run.activity.slice_list(region) {
+            if !named {
+                tracing::info!("⭐ script bridge: slice set {region}: private set's list goes out (D1_AH_SCRIPTS_RELIST_PRIVATE_SLICES)");
+            }
             tracing::info!(
                 "script bridge: the client reports slice set {region}, the phase's: its list ({} rows) goes out in full (D1_AH_SCRIPTS_PUBLIC_START_LIST)",
                 list.len() + 1
@@ -2607,10 +2627,12 @@ impl ScriptBridge {
         self.relist_public_start(region);
         // The new slice set's own list (generated tables): the live host sent its full list after
         // the move, with the rows' current values.
+        let widen = self.relist_private_slices;
         if let Some(run) = self.run.as_mut() {
             if run.list_slice.is_some() && run.list_slice != Some(region) {
                 // The live mission host relisted only for a private slice set a mission phase names.
-                let phase_named = run.phase_slice == Some(region);
+                let named = run.phase_slice == Some(region);
+                let phase_named = named || (widen && run.activity.mission_list.as_ref().is_some_and(|m| m.relists.contains_key(&region)));
                 if run.activity.mission_list.is_some() && !phase_named && !run.public_slice_logged.contains(&region) {
                     run.public_slice_logged.push(region);
                     tracing::info!(
@@ -2619,6 +2641,9 @@ impl ScriptBridge {
                 }
                 let list = if run.activity.mission_list.is_some() && !phase_named { None } else { run.activity.slice_list(region) };
                 if let Some(list) = list {
+                    if !named {
+                        tracing::info!("⭐ script bridge: slice set {region}: private set's list goes out (D1_AH_SCRIPTS_RELIST_PRIVATE_SLICES)");
+                    }
                     tracing::info!("script bridge: slice set {region}: its list ({} rows) goes out in full", list.len() + 1);
                     run.list_slice = Some(region);
                     let lifetime = run.activity.lifetime;
@@ -5723,6 +5748,40 @@ mod tests {
         assert_eq!(b.run.as_ref().unwrap().list_slice, Some(56), "no phase names 104 yet");
         b.apply(phase_in(Some(104)), t);
         assert_eq!(b.run.as_ref().unwrap().list_slice, Some(104));
+    }
+
+    /// `D1_AH_SCRIPTS_RELIST_PRIVATE_SLICES`: no phase names 104, yet entering it (named or unnamed
+    /// report) relists once with the knob on, keeping a value set before; off, it stays held back.
+    #[test]
+    fn a_private_slice_set_with_a_relist_goes_out_on_entry_with_the_knob() {
+        for (knob, unnamed) in [(false, false), (false, true), (true, false), (true, true)] {
+            let (mut b, t) = mission_host_bridge();
+            b.set_relist_private_slices(knob);
+            let key = {
+                let run = b.run.as_ref().unwrap();
+                let list = run.activity.mission_list.as_ref().unwrap().relists.get(&104).expect("a relist for 104");
+                list.iter().map(|(k, _)| *k).find(|k| !b.rows.is_listed(k)).expect("a row only 104's list names")
+            };
+            let value = Row { has_a: true, has_b: false, a: Some((7, vec![0x5A])), b: None };
+            b.rows.set(key, value.clone());
+            assert!(!b.rows.is_listed(&key), "held back before the entry");
+            let enter = |b: &mut ScriptBridge| {
+                b.on_client_message(&if unnamed { slice_unnamed(104) } else { slice(104) }, 165, HOST, t);
+            };
+            enter(&mut b);
+            if knob {
+                assert_eq!(b.run.as_ref().unwrap().list_slice, Some(104), "relisted on entry");
+                assert!(b.rows.is_listed(&key), "in the list now");
+                assert_eq!(b.rows.get(&key).unwrap().a, value.a, "with its value");
+                // Once: a second report of the same set does not relist.
+                b.rows.relist(Vec::new(), &[]);
+                enter(&mut b);
+                assert!(!b.rows.is_listed(&key), "no second relist while in 104");
+            } else {
+                assert_eq!(b.run.as_ref().unwrap().list_slice, Some(56), "knob off: no relist");
+                assert!(!b.rows.is_listed(&key), "still held back");
+            }
+        }
     }
 
     #[test]
