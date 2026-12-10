@@ -130,14 +130,14 @@ d1l::FindResult foundTwo() {
 const char* const kSampleWhatWorks =
     "## Works\n"
     "- Orbit: sign in with your Guardian and look around the Director.\n"
-    "- A Guardian Rises (Mission 1), start to finish, then on to the Tower: on our servers and on This PC.\n"
+    "- A Guardian Rises (Mission 1) and on to the Tower, on our servers and on This PC. Parts can still stop: please send a report when one does.\n"
     "- The Tower: Tower North, the plaza and the hangar.\n"
     "## Experimental\n"
-    "- Missions & strikes (our servers): story missions and strikes run on the project's own scripts. Nobody has played them all the way through yet, and some stop while loading.\n"
+    "- Missions & strikes (our servers): story missions, strikes and raids on the project's own scripts. Our lab played many to the end with a helper that does the fights; nobody has yet by hand, and on our servers some stop while loading.\n"
     "- Launching from the Director in Orbit opens the world, but its mission does not start yet.\n"
     "## Not yet\n"
-    "- Crucible, raids played by hand, public events, Prison of Elders.\n"
-    "- The Taken King, The Dark Below and House of Wolves activities show \"Requirements Not Met\".\n";
+    "- Crucible, public events, Prison of Elders.\n"
+    "- Activities from The Taken King, The Dark Below and House of Wolves can show \"Requirements Not Met\".\n";
 
 struct Shot {
     std::string name;
