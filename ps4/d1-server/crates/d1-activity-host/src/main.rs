@@ -1130,8 +1130,20 @@ fn main() -> anyhow::Result<()> {
             let public_host = if std::env::var("D1_AH_PUBLIC_HOST").is_ok_and(|v| v.trim() == "1") {
                 let table = std::env::var("D1_AH_PUBLIC_TABLE")
                     .unwrap_or_else(|_| "ps4/fixtures/56578/public/public-table.txt".to_string());
-                let lists = d1_activity_host::public_host::load_public_table(std::path::Path::new(&table))
+                let mut lists = d1_activity_host::public_host::load_public_table(std::path::Path::new(&table))
                     .map_err(|e| anyhow::anyhow!("D1_AH_PUBLIC_TABLE: {e}"))?;
+                // D1_AH_PUBLIC_GROW=1: each region's grown list, from the world tables (D1_AH_WORLDS).
+                if d1_activity_host::public_host::grow_knob() {
+                    match std::env::var("D1_AH_WORLDS") {
+                        Ok(dir) => {
+                            let worlds = d1_activity_host::generated::GeneratedWorlds::load(std::path::Path::new(&dir))
+                                .map_err(|e| anyhow::anyhow!("D1_AH_PUBLIC_GROW: D1_AH_WORLDS {dir}: {e:#}"))?;
+                            let n = d1_activity_host::public_host::attach_grown(&mut lists, &worlds);
+                            tracing::info!("⭐ D1_AH_PUBLIC_GROW=1 - {n} public lists have a grown list");
+                        }
+                        Err(_) => tracing::warn!("⚠ D1_AH_PUBLIC_GROW=1 needs D1_AH_WORLDS (the world tables); no list grows"),
+                    }
+                }
                 // stream O: #319's entry-only frame (gen, no authority, init, the entries) through this
                 // host's wire codec (d1-rsat under D1_RSAT_NATIVE=1, the client's own otherwise).
                 let gen = std::env::var("D1_AH_SENSOR_GEN").ok().and_then(&parse_u32).unwrap_or(0) as u8;
@@ -1190,7 +1202,9 @@ fn main() -> anyhow::Result<()> {
                     .with_open_world(&lists, services)
                     .with_public_checksums(public_checksums)
                     // F32: each joining client's own frame (the join grant, its player record).
-                    .with_personal_frames(&lists, d1_activity_host::public_host::personal_frame_encoder(codec.clone(), gen)),
+                    .with_personal_frames(&lists, d1_activity_host::public_host::personal_frame_encoder(codec.clone(), gen))
+                    // D1_AH_PUBLIC_GROW: with the knob off the grown lists are empty and nothing changes.
+                    .with_grown(&lists),
                 )
             } else {
                 None

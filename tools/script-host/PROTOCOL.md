@@ -72,7 +72,7 @@ it names unlicensed paths). Where this document differs, the difference is marke
 | `squad_kill` | `ident, at?` | kill incidents | a kill credited to the squads with that identifier |
 | `kill` | `details` (BullShcript's `KillFilterDetails`) | kill incidents | kill listeners |
 | `object_alive` | `…, alive` | udt 6 (later) | |
-| `player_monitor` | `…, count` | udt 6 (later) | |
+| `player_monitor` | `bundle, type_index, count` | udt 6 kind 0x1C (B tag 0x808005C3), count at image +4, on a decoded change only (`D1_AH_SCRIPTS_PLAYER_MONITOR`) | `pm_*.get_count()` / `test_any_inside()` |
 | `health` | `…, current, max` | udt 6 (later) | |
 | `objective_count` | `…, slot?, count` | udt 6 (later) | objective slot counts |
 | `actor_bound` | `…, flag7, flag8` | udt 6 (later) | |

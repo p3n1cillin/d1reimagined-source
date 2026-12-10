@@ -217,11 +217,25 @@ struct StagedTrim {
     std::vector<std::string> shortened;  // cut but kept (a note in the file says where)
     bool fits = true;                    // false when report.txt alone is too large
 };
-// Makes the zip at most `maxZipBytes`, in this order: the previous runs' files (previous-2 first, then previous-1); the beginnings
+// Makes the zip at most `maxZipBytes`, in this order: the play trace's middle (cutPlaytrace: its start and end stay); the previous runs' files (previous-2 first, then previous-1); the beginnings
 // of the server logs (run/ files other than the emulator's); the middle of the emulator log (head and tail both kept, the gap marked
 // in the text); then, as trimReportFiles does, the largest remaining file whole. report.txt says what was cut or left out.
 StagedTrim trimReportFilesStaged(std::vector<ReportFile> files, std::size_t maxZipBytes);
 // A text with its middle left out: the first `head` and the last `tail` bytes at line breaks, with a marker line between them.
 std::string cutMiddle(std::string_view text, std::size_t head, std::size_t tail);
+
+// The play trace (playtrace.txt, tools/playtrace) is the first thing cut when a report is too large: its first kTraceKeepHead and last
+// kTraceKeepTail bytes stay, so the header and the end of the run (the "E <t> stop ..." line) survive.
+constexpr std::size_t kTraceKeepHead = 2u * 1024u * 1024u;
+constexpr std::size_t kTraceKeepTail = 8u * 1024u * 1024u;
+// True for the entry of a play trace (any folder, name "playtrace.txt").
+bool isPlaytraceName(std::string_view entryName);
+// `trace` with its middle left out, at line breaks: the first `head` and the last `tail` bytes, and between them the line
+// "E <t> note trimmed <n> bytes\n" (n = the bytes left out; t = the time of the last S or E line of the kept start, 0 if none, so the trace
+// never goes back in time). Unchanged when it is no longer than head + tail.
+std::string cutPlaytrace(std::string_view trace, std::size_t head = kTraceKeepHead, std::size_t tail = kTraceKeepTail);
+// The same for a trace read in two pieces (its first bytes and its last bytes, `totalBytes` long in all): used when the file is too large to hold.
+// `tailStartsLine`: the tail piece begins at a line start (else its partial first line is dropped).
+std::string joinPlaytraceEnds(std::string_view head, std::string_view tail, std::size_t totalBytes, bool tailStartsLine);
 
 }  // namespace d1l

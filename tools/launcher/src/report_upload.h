@@ -40,6 +40,12 @@ void setRelaySession(const std::string& id);
 // The tester id of the hosted session just started (from the relay answer); "" for a This PC start. Sent as meta.tester when valid.
 void setTesterId(const std::string& id);
 
+// The tester terms are accepted (true) or not: while not, the quiet retry leaves automatic reports and reports holding a play trace unsent.
+void setTermsInForce(bool inForce);
+// Decline or Withdraw: deletes every queued report that is automatic or holds a play trace (d1l::pendingMaySend); a manual one without a trace stays.
+// Returns how many were deleted.
+int purgePendingForDecline();
+
 // At start: tries the reports saved by "Send later" once each, in the background, at most 3 attempts per report over the starts.
 // Posts kMsgNotice to `notify` when a report was dropped.
 void startQuietRetry(HWND notify);

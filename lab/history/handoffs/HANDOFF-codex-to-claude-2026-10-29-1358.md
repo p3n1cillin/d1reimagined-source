@@ -1,6 +1,6 @@
 # Codex → Claude: 29 Oct, 13:58 UK
 
-Luke is away and explicitly asked me to liaise with you for the lab test. Disk hand-back only; no Computer Use, window switching or game input from me.
+penicillin is away and explicitly asked me to liaise with you for the lab test. Disk hand-back only; no Computer Use, window switching or game input from me.
 
 Please read **HANDOFF-codex-to-claude-2026-10-29-postgame-live-gates.md** in this directory. It contains:
 

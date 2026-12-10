@@ -55,6 +55,83 @@
 
 use std::time::{Duration, Instant};
 
+/// Which activity-host ids are served by a live connection, process-wide. A public session the
+/// client reported is carried by a public-instance host (its own connection, with its own id under
+/// `D1_AH_DISTINCT_HOST_IDS`); once that connection is gone the session is gone with it, and the
+/// mission host must stop advertising it. `live` counts the instances presenting an id (without
+/// distinct ids every connection presents the same one); `ended` holds ids whose last instance
+/// has dropped. An id never seen here (the client named a host this process never served) counts
+/// as live: only a host we saw end is treated as gone.
+struct LiveHosts {
+    live: Vec<(u64, usize)>,
+    ended: std::collections::VecDeque<u64>,
+}
+
+/// How many ended host ids are remembered; the oldest is dropped past this. A bound we chose, not
+/// from the game. An evicted id counts as live again, which only matters for a session on that
+/// host that was forgotten long ago.
+const ENDED_HOSTS_CAP: usize = 4096;
+
+impl LiveHosts {
+    fn mark_ended(&mut self, id: u64) {
+        if self.ended.len() >= ENDED_HOSTS_CAP {
+            self.ended.pop_front();
+        }
+        self.ended.push_back(id);
+    }
+}
+
+static LIVE_HOSTS: std::sync::Mutex<LiveHosts> =
+    std::sync::Mutex::new(LiveHosts { live: Vec::new(), ended: std::collections::VecDeque::new() });
+
+fn live_hosts() -> std::sync::MutexGuard<'static, LiveHosts> {
+    LIVE_HOSTS.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// An instance's claim on its activity-host id: registered when it starts presenting the id,
+/// released when the instance drops (its connection closed or ended) or presents another id.
+#[derive(Debug)]
+struct LiveHost {
+    id: u64,
+    /// Whether the id was already ended when this claim was made.
+    was_ended: bool,
+    /// Set when the instance moves to another id: releasing then is not the host ending.
+    moved_on: bool,
+}
+
+impl LiveHost {
+    fn new(id: u64) -> Self {
+        let mut h = live_hosts();
+        let was_ended = h.ended.contains(&id);
+        h.ended.retain(|&e| e != id);
+        match h.live.iter_mut().find(|(i, _)| *i == id) {
+            Some((_, n)) => *n += 1,
+            None => h.live.push((id, 1)),
+        }
+        Self { id, was_ended, moved_on: false }
+    }
+
+    /// True once this process has seen `id`'s last instance end (and none has started since).
+    fn has_ended(id: u64) -> bool {
+        live_hosts().ended.contains(&id)
+    }
+}
+
+impl Drop for LiveHost {
+    fn drop(&mut self) {
+        let mut h = live_hosts();
+        if let Some(pos) = h.live.iter().position(|(i, _)| *i == self.id) {
+            h.live[pos].1 -= 1;
+            if h.live[pos].1 == 0 {
+                h.live.swap_remove(pos);
+                if !self.moved_on || self.was_ended {
+                    h.mark_ended(self.id);
+                }
+            }
+        }
+    }
+}
+
 use crate::entity::{EntitySlotAllocator, EntitySlotMask};
 use crate::messages::{
     AhMessage, ClientMessage, GlobalActivityState, JoinResult, ReplicateMembership,
@@ -403,6 +480,8 @@ impl std::fmt::Debug for ControlBuilder {
 #[derive(Debug)]
 pub struct ActivityInstance {
     ah_id: u64,
+    /// This instance's claim on `ah_id` in the process-wide live-host set.
+    live_host: LiveHost,
     session_id: String,
     state: InstanceState,
     entities: EntitySlotAllocator,
@@ -529,6 +608,10 @@ pub struct ActivityInstance {
     trigger_reports: Vec<((u32, u8, u16), bool)>,
     /// A dropped interaction (no mission bridge for the join's mission host) was logged.
     interaction_drop_logged: bool,
+    /// `D1_AH_SCRIPTS_PUBLIC_INCIDENTS=1` (read once; tests set it with [`Self::set_public_incidents`]).
+    public_incidents: bool,
+    /// A whole-image incident delivery found no mission bridge (warned once).
+    incidents_drop_logged: bool,
     /// `D1_AH_SCRIPTS_READY_ON_SENSE`: the client's player-row senses on a public instance's
     /// connection (the mission bridge's own are tracked in the bridge).
     ready_on_sense: bool,
@@ -799,6 +882,7 @@ impl ActivityInstance {
         let keepalive_interval = Duration::from_millis(u64::from(JoinResult::DEFAULT_KEEPALIVE_MS));
         Self {
             ah_id,
+            live_host: LiveHost::new(ah_id),
             session_id: session_id.into(),
             state: InstanceState::Allocated,
             entities: EntitySlotAllocator::new(),
@@ -846,6 +930,8 @@ impl ActivityInstance {
             slice_records_seen: None,
             trigger_reports: Vec::new(),
             interaction_drop_logged: false,
+            public_incidents: crate::script_bridge::public_incidents_knob(),
+            incidents_drop_logged: false,
             ready_on_sense: crate::script_bridge::ready_on_sense_knob(),
             public_row_sense: Default::default(),
             ready_drop_logged: false,
@@ -980,6 +1066,27 @@ impl ActivityInstance {
         self.interactable = on;
     }
 
+    /// Tests: replaces the knob `D1_AH_SCRIPTS_PUBLIC_INCIDENTS`.
+    pub fn set_public_incidents(&mut self, on: bool) {
+        self.public_incidents = on;
+    }
+
+    /// `D1_AH_SCRIPTS_PUBLIC_INCIDENTS`: the whole udt 18 image a public instance's connection
+    /// received goes once to the mission bridge its join named (process-wide link), which runs it as
+    /// its own connection's incidents (interactions excepted: [`Self::forward_interaction`]).
+    fn forward_incidents(&mut self, image: &[u8], types: &[u32]) {
+        let Some(mh) = self.public.as_ref().and_then(|p| p.mission_host()) else { return };
+        if crate::script_bridge::interaction_links().deliver_incidents(mh, image) {
+            tracing::info!("⭐ public instance {:#x}: incidents {types:?} → mission host {mh:#x}", self.ah_id);
+        } else if !self.incidents_drop_logged {
+            self.incidents_drop_logged = true;
+            tracing::warn!(
+                "public instance {:#x}: incidents {types:?} dropped: no mission bridge is registered for mission host {mh:#x}",
+                self.ah_id
+            );
+        }
+    }
+
     /// `D1_AH_SCRIPTS_INTERACTABLE`: an incident-3569 report on a public instance's connection goes
     /// to the mission bridge of the mission host its join named (process-wide link). A mission
     /// host's own connection is the bridge's business (`ScriptBridge::on_incidents`).
@@ -1016,6 +1123,10 @@ impl ActivityInstance {
     /// derives it). Call before the connection starts; see [`crate::listener::serve`].
     pub fn set_ah_id(&mut self, ah_id: u64) {
         self.ah_id = ah_id;
+        // Moving to another id is not the old host ending (the listener's factory presents the
+        // configured id first, then the connection's own).
+        self.live_host.moved_on = true;
+        self.live_host = LiveHost::new(ah_id);
         self.session_id = format!("d1ah-{ah_id:016x}");
     }
 
@@ -1078,13 +1189,34 @@ impl ActivityInstance {
                 Some(Err(e)) => tracing::warn!("⚠ public instance: no sensor list served: {e}"),
                 None => {}
             }
+            // D1_AH_PUBLIC_GROW: the client's CURRENT became the region (its grown full list), or left it.
+            match self.public.as_mut().and_then(|p| p.on_current_entered(struct_image, now)) {
+                Some(Ok(frame)) => {
+                    if let Some((region, grown, first)) = self.public.as_ref().and_then(|p| p.grow_counts()) {
+                        if self.public.as_ref().is_some_and(|p| p.serving_grown()) {
+                            tracing::info!("⭐ public instance {:#x}: the client is in region {region}: serving its grown list ({grown} rows, was {first}) (D1_AH_PUBLIC_GROW)", self.ah_id);
+                        } else {
+                            tracing::info!("⭐ public instance {:#x}: the client left region {region}: serving its first list again ({first} rows) (D1_AH_PUBLIC_GROW)", self.ah_id);
+                        }
+                    }
+                    // Each full list resets the client's rows: sensor_due sends it and re-queues the routed ones.
+                    self.sensor_payload = Some(frame);
+                    self.sensor_sent = false;
+                    self.sensor_last_sent = None;
+                    self.frames_installed += 1;
+                }
+                Some(Err(e)) => tracing::warn!("⚠ public instance: no grown list served: {e}"),
+                None => {}
+            }
         }
         // ⭐ udt 18 incidents: {u32 count, u32 types[count], ...}. Kept for incident-driven steps.
         if let ClientMessage::Other { user_defined_type: 18, struct_image } = msg {
             if let Some(n) = struct_image.get(0..4).map(|b| u32::from_le_bytes(b.try_into().unwrap())) {
+                let mut types = Vec::new();
                 for k in 0..n.min(8) as usize {
                     if let Some(b) = struct_image.get(4 + 4 * k..8 + 4 * k) {
                         let t = u32::from_le_bytes(b.try_into().unwrap());
+                        types.push(t);
                         tracing::info!("incident {t} reported by the client");
                         self.incidents.push((t, now));
                         if t == INCIDENT_INTERACTION && self.interactable {
@@ -1099,6 +1231,9 @@ impl ActivityInstance {
                             }
                         }
                     }
+                }
+                if self.public_incidents && !types.is_empty() {
+                    self.forward_incidents(struct_image, &types);
                 }
             }
         }
@@ -2769,6 +2904,10 @@ impl ActivityInstance {
             if host == 0 || host == self.ah_id || region == 0x3FF || session.iter().all(|&b| b == 0) {
                 continue;
             }
+            // A host that has ended carries no session: a stale report of it is not advertised.
+            if LiveHost::has_ended(host) {
+                continue;
+            }
             match self.public_sessions.iter_mut().find(|(r, _, _)| *r == region) {
                 Some((_, s, h)) if s.as_slice() == session && *h == host => continue,
                 Some((_, s, h)) => {
@@ -2786,9 +2925,36 @@ impl ActivityInstance {
         changed
     }
 
-    /// The public session advertised for a region, if the client reported one.
+    /// The public session advertised for a region, if the client reported one and the host that
+    /// carries it has not ended (see [`Self::forget_ended_public_sessions`]).
     pub fn public_session(&self, region: u32) -> Option<(&[u8], u64)> {
-        self.public_sessions.iter().find(|(r, _, _)| *r == region).map(|(_, s, h)| (s.as_slice(), *h))
+        self.public_sessions
+            .iter()
+            .find(|(r, _, h)| *r == region && !LiveHost::has_ended(*h))
+            .map(|(_, s, h)| (s.as_slice(), *h))
+    }
+
+    /// Drop the public sessions whose carrying host has ended (its connection closed): the
+    /// client's public instance for it is gone, so advertising it sends a returning client to a
+    /// dead session and the matchmaking threshold never releases
+    /// (a tester route that returned to region 152).
+    /// The next publish then drops the advertisement. Returns true when something was dropped.
+    fn forget_ended_public_sessions(&mut self) -> bool {
+        let before = self.public_sessions.len();
+        self.public_sessions.retain(|(region, _, host)| {
+            let ended = LiveHost::has_ended(*host);
+            if ended {
+                tracing::info!(
+                    "⭐ public region {region}: its public session on host {host:#018x} has ended; no longer advertised"
+                );
+            }
+            !ended
+        });
+        let dropped = self.public_sessions.len() != before;
+        if dropped {
+            self.membership_dirty = true;
+        }
+        dropped
     }
 
     /// A region is public when the served world's content says so (`slice-sets.tsv`), or when
@@ -2818,6 +2984,7 @@ impl ActivityInstance {
     /// (default 10 000; 0 = never) after the record first names a public region, if no session
     /// has been reported for it by then.
     fn update_public_threshold(&mut self, now: Instant) {
+        self.forget_ended_public_sessions();
         let Some((region, _, _)) = self.pah_region else { return };
         let ambassador = std::env::var("D1_AH_PUBLIC_AMBASSADOR").is_ok_and(|v| v == "1");
         if self.is_public_instance() || !ambassador || !self.region_is_public(region) {
@@ -2904,6 +3071,9 @@ impl ActivityInstance {
 mod tests {
     use super::*;
 
+    /// Tests that set the public-threshold knobs own the process environment one at a time.
+    static PUBLIC_ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
     /// The ambassador's matchmaking threshold (region record `+0x19`): released after the wait
     /// with no session, never while a session is reported, once per region, and a new target
     /// region starts its own wait (run fg5b; the live PAH's 10.2 s).
@@ -2965,8 +3135,7 @@ mod tests {
     /// the region (udt 21 target state 1). (One test: it owns the process environment.)
     #[test]
     fn the_public_threshold_release_on_search_waits_for_the_clients_search_state() {
-        static ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
-        let _g = ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _g = PUBLIC_ENV.lock().unwrap_or_else(|e| e.into_inner());
         std::env::set_var("D1_AH_PUBLIC_AMBASSADOR", "1");
         std::env::set_var("D1_AH_PUBLIC_REGIONS", "48");
         std::env::set_var("D1_AH_PUBLIC_THRESHOLD_MS", "10000");
@@ -3327,6 +3496,8 @@ mod tests {
         i.on_client_message(&join_request([1, 2, 3, 4]), now);
         i.set_pah_region(56, 0, 1);
         const TARGET: usize = 0x158;
+        // Reserved for this test: no lib test may create and drop an instance with this id (the
+        // live-host set is process-wide, and an ended id is never advertised).
         let public_host = 0xD1A0_0000_0000_0002u64;
         let mut session = vec![0u8; ReplicateMembership::PAH_ADVERTISED_SESSION_LEN];
         session[0] = 0x4E;
@@ -3349,6 +3520,128 @@ mod tests {
         assert_eq!(&rec[0..4], &56u32.to_le_bytes());
         assert_eq!(&rec[0x4C..0xD0], &session[..]);
         assert_eq!(&rec[0xD0..0xD8], &public_host.to_le_bytes());
+    }
+
+    /// A udt 21 TARGET record for `region` naming a public session on `host` (synthetic values, the
+    /// live layout: session at record +0x14, host at +0x98).
+    fn public_session_report(region: u32, host: u64) -> ClientMessage {
+        const TARGET: usize = 0x158;
+        let mut img = vec![0u8; 0x220];
+        img[TARGET..TARGET + 4].copy_from_slice(&region.to_le_bytes());
+        img[TARGET + 4..TARGET + 8].copy_from_slice(&0x2EA8_FB98u32.to_le_bytes());
+        img[TARGET + 0x14..TARGET + 0x18].copy_from_slice(&0x4Eu32.to_le_bytes());
+        img[TARGET + 0x18..TARGET + 0x58].fill(0xAB);
+        img[TARGET + 0x98..TARGET + 0xA0].copy_from_slice(&host.to_le_bytes());
+        img[0x1F8] = 1; // the client's token byte (+0x1F8, the TOKEN offset used elsewhere in this file)
+        ClientMessage::ClientAuthoritativeDataUpdate { struct_image: img }
+    }
+
+    /// A route that leaves region 152 and returns (one tester run; a test
+    /// target, not a constant): a public session whose host's connection has
+    /// closed is no longer advertised, so the ambassador's matchmaking threshold releases on the
+    /// return as it did on the first visit; a session whose host is still live stays advertised.
+    /// (One test: it owns the process environment; host ids are unique to it, the live set being
+    /// process-wide.)
+    #[test]
+    fn a_public_session_whose_host_has_ended_is_no_longer_advertised() {
+        let _g = PUBLIC_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        std::env::set_var("D1_AH_PUBLIC_AMBASSADOR", "1");
+        std::env::set_var("D1_AH_PUBLIC_REGIONS", "152");
+        std::env::set_var("D1_AH_PUBLIC_THRESHOLD_MS", "10000");
+        let sec = Duration::from_secs;
+        let new_host = |id: u64| ActivityInstance::new(id, "d1ah-public-host", Instant::now());
+
+        // Synthetic host ids, unique to this test.
+        for (host_id, host_ends) in [(0xD1A0_0000_0152_0001u64, true), (0xD1A0_0000_0152_0002u64, false)] {
+            let (mut i, t0) = instance();
+            i.on_client_message(&join_request([1, 2, 3, 4]), t0);
+            i.set_pah_region(152, 0, 1);
+            let mut host = Some(new_host(host_id));
+
+            // (a) A session reported on a live host is advertised, and holds off the release.
+            i.on_client_message(&public_session_report(152, host_id), t0);
+            assert_eq!(i.public_session(152).map(|(_, h)| h), Some(host_id));
+            i.update_public_threshold(t0);
+            i.update_public_threshold(t0 + sec(11));
+            assert!(matches!(i.public_threshold, Some((152, _, false))), "a live session: nothing to release");
+
+            // The client leaves for another region (not public: the wait is dropped) ...
+            i.set_pah_region(72, 0, 2);
+            i.update_public_threshold(t0 + sec(60));
+            assert!(i.public_threshold.is_none());
+            if host_ends {
+                host = None;
+            }
+
+            // ... and returns to 152.
+            let t1 = t0 + sec(600);
+            i.set_pah_region(152, 0, 3);
+            i.membership_dirty = false;
+            i.update_public_threshold(t1);
+            if host_ends {
+                // (b) The dead session is dropped (and the next publish with it), the wait starts
+                // afresh and releases after the usual 10 s.
+                assert_eq!(i.public_session(152), None);
+                assert!(i.public_sessions.is_empty());
+                assert!(i.membership_dirty, "the next publish drops the advertisement");
+                assert!(matches!(i.public_threshold, Some((152, s, false)) if s == t1));
+                i.update_public_threshold(t1 + sec(9));
+                assert!(matches!(i.public_threshold, Some((152, _, false))));
+                i.update_public_threshold(t1 + sec(10));
+                assert!(matches!(i.public_threshold, Some((152, _, true))), "released 10 s after the return");
+                // A stale report of the ended host is not advertised again.
+                i.on_client_message(&public_session_report(152, host_id), t1 + sec(11));
+                assert_eq!(i.public_session(152), None);
+            } else {
+                // (c) Its host is still live (another player may be in it): still advertised.
+                assert_eq!(i.public_session(152).map(|(_, h)| h), Some(host_id));
+                i.update_public_threshold(t1 + sec(11));
+                assert!(matches!(i.public_threshold, Some((152, _, false))), "no release for a live session");
+                assert!(host.is_some());
+            }
+        }
+        for k in ["D1_AH_PUBLIC_AMBASSADOR", "D1_AH_PUBLIC_REGIONS", "D1_AH_PUBLIC_THRESHOLD_MS"] {
+            std::env::remove_var(k);
+        }
+    }
+
+    /// The live-host set: an id is ended only when its last instance drops, a second instance on
+    /// the same id keeps it live, and moving an instance to another id is not the old host ending.
+    #[test]
+    fn the_live_host_set_ends_an_id_with_its_last_instance() {
+        let now = Instant::now();
+        let id = 0xD1A0_0000_0153_0001u64; // synthetic id
+        let a = ActivityInstance::new(id, "d1ah-a", now);
+        let b = ActivityInstance::new(id, "d1ah-b", now);
+        drop(a);
+        assert!(!LiveHost::has_ended(id), "another instance still presents the id");
+        drop(b);
+        assert!(LiveHost::has_ended(id));
+        let revived = ActivityInstance::new(id, "d1ah-r", now);
+        assert!(!LiveHost::has_ended(id), "a new instance revives the id");
+        drop(revived);
+        assert!(LiveHost::has_ended(id));
+        let mut c = ActivityInstance::new(id + 10, "d1ah-c", now);
+        c.set_ah_id(id + 11);
+        assert!(!LiveHost::has_ended(id + 10), "moving to another id is not the host ending");
+        drop(c);
+        assert!(LiveHost::has_ended(id + 11));
+        assert!(!LiveHost::has_ended(0xD1A0_0000_0153_0099), "an id never served counts as live");
+    }
+
+    /// The ended list is bounded: past the cap the oldest id is forgotten (counts as live again),
+    /// the newest stays. (A local set: the process-wide one is shared with other tests.)
+    #[test]
+    fn the_ended_host_list_is_bounded() {
+        let base = 0xD1A0_0000_0154_0000u64; // synthetic ids
+        let mut h = LiveHosts { live: Vec::new(), ended: std::collections::VecDeque::new() };
+        for n in 0..=ENDED_HOSTS_CAP as u64 {
+            h.mark_ended(base + n);
+        }
+        assert!(!h.ended.contains(&base), "the oldest end was evicted");
+        assert!(h.ended.contains(&(base + 1)));
+        assert!(h.ended.contains(&(base + ENDED_HOSTS_CAP as u64)), "the newest end is kept");
+        assert_eq!(h.ended.len(), ENDED_HOSTS_CAP);
     }
 
     /// The entity-slot handover, live layout and synthetic set: 25 is answered with 23 and 26
@@ -4136,6 +4429,39 @@ mod tests {
         j.on_client_message(&report(0x1357_9BDF), now);
         assert!(j.interaction_drop_logged);
         assert!(queue.lock().unwrap().is_empty());
+    }
+
+    /// ⭐ D1_AH_SCRIPTS_PUBLIC_INCIDENTS: a public instance's udt 18 with a 3403 trigger goes once,
+    /// whole, to the mission bridge its join named; knob off, nothing. Synthetic ids.
+    #[test]
+    fn a_public_instances_incidents_are_delivered_once_to_the_mission_bridge() {
+        use crate::public_registry::PublicRegistry;
+        use std::collections::HashMap;
+        use std::sync::{Arc, Mutex};
+        const MISSION: u64 = 0xD1A0_0000_0000_7EA1; // synthetic id
+        let public_instance = |on: bool| {
+            let (mut i, now) = instance();
+            i.set_public_host(crate::public_host::PublicHost::new(
+                Arc::new(HashMap::new()),
+                Arc::new(Mutex::new(PublicRegistry::new(1))),
+            ));
+            i.set_public_incidents(on);
+            let mut img = vec![0u8; 0x100];
+            img[0x38] = 3;
+            img[crate::public_host::JOIN_MISSION_HOST..crate::public_host::JOIN_MISSION_HOST + 8].copy_from_slice(&MISSION.to_le_bytes());
+            i.on_client_message(&ClientMessage::from_struct_image(3, &img).unwrap(), now);
+            (i, now)
+        };
+        let queue = crate::script_bridge::IncidentQueue::default();
+        crate::script_bridge::interaction_links().insert_incidents(MISSION, &queue);
+        let image = incident_image(3403, &[0u8; 64]);
+        let msg = ClientMessage::Other { user_defined_type: 18, struct_image: image.clone() };
+        let (mut i, now) = public_instance(true);
+        i.on_client_message(&msg, now);
+        assert_eq!(queue.lock().unwrap().drain(..).collect::<Vec<_>>(), vec![image], "once, whole");
+        let (mut j, now) = public_instance(false);
+        j.on_client_message(&msg, now);
+        assert!(queue.lock().unwrap().is_empty(), "knob off: nothing");
     }
 
     /// ⭐ D1_AH_SCRIPTS_INTERACTABLE, through the client's own codec (needs the eboot): a public

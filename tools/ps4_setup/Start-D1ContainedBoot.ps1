@@ -466,7 +466,17 @@ function Get-D1UdpEndpoint([int[]]$Owners = $null) {
 }
 function Assert-D1ServerPortsFree {
     $busy = @(Get-D1TcpListen | Where-Object { $_.LocalPort -in 80,443,8080,8788,3075,31313,31315,32556 })
-    if ($busy.Count) { throw "Refusing: server ports already in use: $(@($busy | ForEach-Object { "$($_.LocalAddress):$($_.LocalPort)" }) -join ' ')" }
+    if (-not $busy.Count) { return }
+    # Name the program holding each port: a player's own proxy or dev server on 8080 is fixed by closing it, and the message
+    # has to say which program that is (the owning process comes with Get-NetTCPConnection; Wine's fallback has none).
+    $held = @($busy | ForEach-Object {
+        $owner = if ($_.OwningProcess) {
+            $p = Get-Process -Id $_.OwningProcess -ErrorAction SilentlyContinue
+            if ($p) { " (held by $($p.ProcessName), pid $($_.OwningProcess))" } else { " (held by pid $($_.OwningProcess))" }
+        } else { '' }
+        "$($_.LocalAddress):$($_.LocalPort)$owner"
+    })
+    throw "Refusing: server ports already in use: $($held -join ' '). Close the program named, or restart the PC, then press Play again."
 }
 function Get-D1ListenerScope([int[]]$ProcessIds, [string]$LabAddress, $Listen = $null) {
     # Whose socket is whose needs the NetTCPIP cmdlets; without them (Wine) the scope cannot be judged, so it is reported as not
@@ -560,6 +570,11 @@ if ($LowPortOffset -gt 0 -and -not (Test-D1ContainedCapable $exe 'D1_NET_LOW_POR
     $LowPortOffset = 0
 }
 if ($LowPortOffset -gt 0) { Write-D1BootProgress "Wine found: ports 80/443 are moved +$LowPortOffset" }
+# The hosted launcher passes the tester's Guardian name as D1_PLAYER_NAME; unset or not a valid name: the default (D1Guardian).
+# The emulator signs on with it (users.json) and the local responders are told it too (--npid): with D1_MP=1 only the
+# responder's own npid keeps the knobs' identity and geared profile, and any other name gets a fresh, empty Guardian (no
+# light, no emblem, no Director nodes; seen on our servers, 10 Dec 2026).
+$npid = if ($env:D1_PLAYER_NAME -cmatch '^[A-Za-z0-9_-]{3,16}\z') { $env:D1_PLAYER_NAME } else { 'D1Guardian' }
 if ($NoServers) {
     # Emulator only: the servers of an earlier -NoEmulator run must already be listening.
     $up = @(Get-D1TcpListen | Where-Object { $_.LocalAddress -eq $LabIp -and $_.LocalPort -eq (443 + $LowPortOffset) })
@@ -650,7 +665,7 @@ if ($NoServers) {
     $cert = @('--cert', (ConvertTo-D1ProcessArg (Join-Path $out 'tls.crt')), '--key', (ConvertTo-D1ProcessArg (Join-Path $out 'tls.key')))
     $winServers += Start-Process -FilePath (Join-Path $bin 'shadnet-server.exe') -ArgumentList @('--bind', '127.0.0.1:31313') -PassThru -WindowStyle Hidden `
         -RedirectStandardOutput (Join-Path $out 'shadnet.log') -RedirectStandardError (Join-Path $out 'shadnet.err.log')
-    $winServers += Start-Process -FilePath (Join-Path $bin 'd1-responder.exe') -ArgumentList (@('--bind', $LabIp) + $cert) -PassThru -WindowStyle Hidden `
+    $winServers += Start-Process -FilePath (Join-Path $bin 'd1-responder.exe') -ArgumentList (@('--bind', $LabIp, '--npid', $npid) + $cert) -PassThru -WindowStyle Hidden `
         -RedirectStandardOutput (Join-Path $out 'responder.log') -RedirectStandardError (Join-Path $out 'responder.err.log')
     $ahProc = $null
     if ($ActivityHost) {
@@ -672,7 +687,7 @@ if ($NoServers) {
         if ($null -ne $v) { $kept[$k] = $v; Remove-Item -Path "env:$k" }
     }
     try {
-        $winServers += Start-Process -FilePath (Join-Path $bin 'd1-responder.exe') -ArgumentList (@('--bind', '127.0.0.1') + $cert) -PassThru -WindowStyle Hidden `
+        $winServers += Start-Process -FilePath (Join-Path $bin 'd1-responder.exe') -ArgumentList (@('--bind', '127.0.0.1', '--npid', $npid) + $cert) -PassThru -WindowStyle Hidden `
             -RedirectStandardOutput (Join-Path $out 'responder-loopback.log') -RedirectStandardError (Join-Path $out 'responder-loopback.err.log')
     } finally {
         foreach ($k in $kept.Keys) { Set-Item -Path "env:$k" -Value $kept[$k] }
@@ -853,11 +868,13 @@ $receipt.guestIpOverride = $env:D1_GUEST_IP
 if ($Contained) { $env:D1_NET_CONTAINED = $ContainedHost; $env:D1_NET_HOSTS = $HostsEnv }
 else { Remove-Item -Path env:D1_NET_CONTAINED, env:D1_NET_HOSTS -ErrorAction SilentlyContinue }   # an emulator that is not confirmed contained never inherits them
 Set-D1NetLowPortEnv $(if ($Contained) { $LowPortOffset } else { 0 })
+# The D1 emulator ignores keyboard and mouse while its window is unfocused (D1_FOCUS_INPUT_GATE, on by default), so typing
+# in another window can't skip a cutscene. Lab runs drive the game with key messages posted to the window (d1-pad.ps1 -Post),
+# often with the desktop locked, so lab mode turns the gate off unless the caller set it. Tester mode keeps the default.
+if (-not $Tester -and -not $env:D1_FOCUS_INPUT_GATE) { $env:D1_FOCUS_INPUT_GATE = '0' }
 # Tester mode only: a fresh shadPS4 has the network and the local shadNet off, so it could not reach these servers.
 # Only the settings in shadps4-config.d1.json are set; every other key stays. Lab mode never touches config.json.
 # (The launcher saves config.json before this and restores it after the session, so these keys are set again each start.)
-# The hosted launcher passes the tester's Guardian name as D1_PLAYER_NAME; unset or not a valid name: the default (D1Guardian).
-$npid = if ($env:D1_PLAYER_NAME -cmatch '^[A-Za-z0-9_-]{3,16}\z') { $env:D1_PLAYER_NAME } else { 'D1Guardian' }
 if ($Tester -and -not $NoEmulator) { Write-D1BootProgress 'emulator config start' }   # before the block: tests read its first line
 if ($Tester -and -not $NoEmulator) {
     $receipt.emulatorConfig = Update-D1EmulatorConfig (Join-Path $userDir 'config.json')
