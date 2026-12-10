@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_fireworks\mission_fireworks\mission_fireworks_mission1.esp
+#
+# Phase 1, phase_approach: the start (inferred from its name, approach), so once the party is
+# ready the activity goes live here. One objective, pobj_approach (an incoming and a completion
+# line, no trigger of its own). The encounter bundle (bundle_5a332d63) places the scouts, the
+# highway snipers, the pikes, the bridge guards and the base guards in three groups, each once the
+# one before is dead (ours). The objective is done when the phase's trigger pt_approach, bound to
+# tv_approach, has fired (inferred from the names; in game this wait would stall if the trigger
+# never fires) and the squads are dead. The nav point is not written.
+
+mission_fireworks_objective pobj_approach
+encounter_handle bundle_5a332d63
+trigger_volume tv_approach
+player_trigger pt_approach bind(tv_approach)
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    pobj_approach.announce()
+    bundle_5a332d63.begin_approach()
+    sleep_until(pt_approach.is_triggered())
+    sleep_until(bundle_5a332d63.approach_cleared())
+    pobj_approach.finish()

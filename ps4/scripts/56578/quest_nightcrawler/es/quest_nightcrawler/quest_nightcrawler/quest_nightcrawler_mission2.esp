@@ -1,0 +1,38 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\quest_nightcrawler\quest_nightcrawler\quest_nightcrawler_mission2.esp
+#
+# Phase 2, phase_lowercitadel: the lower citadel (inferred: second in the export's rows; its
+# bundles are served in slice set 40). Two objectives in the order of their names (ours):
+# ledge_trigger_volume_objective (a volume of its own; done when its trigger has fired, inferred;
+# in game this wait would stall if the trigger never fires) and kill_captain_generic_objective.
+# The halls bundle (bundle_651ac41f) places the wormway squad and the wisdom and strength halls
+# (each hall on the trigger of its own name, ours) with the first objective; the second waits for
+# the halls, then places the arena (bundle_651ac41f) and the deck and the captain's chamber
+# (bundle_49082d24) one after the other, each once the one before is dead (ours). The objective is
+# done once the captain's squad is dead.
+
+quest_nightcrawler_goto ledge_trigger_volume_objective
+quest_nightcrawler_objective kill_captain_generic_objective
+encounter_handle bundle_651ac41f
+encounter_handle bundle_49082d24
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    ledge_trigger_volume_objective.announce()
+    bundle_651ac41f.begin_halls()
+    sleep_until(ledge_trigger_volume_objective.reached())
+    ledge_trigger_volume_objective.finish()
+    kill_captain_generic_objective.announce()
+    sleep_until(bundle_651ac41f.halls_cleared())
+    bundle_651ac41f.begin_arena()
+    sleep_until(bundle_651ac41f.arena_cleared())
+    bundle_49082d24.begin_deck()
+    sleep_until(bundle_49082d24.deck_cleared())
+    bundle_49082d24.begin_captain()
+    sleep_until(bundle_49082d24.captain_cleared())
+    kill_captain_generic_objective.finish()

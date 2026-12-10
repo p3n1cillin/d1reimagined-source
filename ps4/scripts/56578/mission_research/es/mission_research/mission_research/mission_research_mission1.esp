@@ -1,0 +1,56 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_research\mission_research\mission_research_mission1.esp
+#
+# Phase 1, phase_prep: the start (inferred from its name, prep), so once the party is ready the
+# activity goes live here. Five objectives in the order of the export's rows (ours): pobj_console
+# (the library console; no trigger of its own: an open value of ours completes it), pobj_library
+# (done when the phase's trigger pt_library has fired, bound to tv_library; inferred from the
+# names; in game this wait would stall if the trigger never fires), pobj_workshop (an open value
+# of ours), pobj_activate_turrets (the five turret objects are raised, then an open value of ours)
+# and pobj_defend (the ambush: it starts when pt_ambush has fired, bound to tv_ambush, inferred,
+# and is done when the ambush squads are dead). Each objective has an incoming and a completion
+# line and no trigger of its own. The launcher shell object is raised with the first. The ambush's
+# three waves of squads, the hawk and the three skiffs are the encounter bundle's
+# (bundle_c7ffb218), placed in the order of their names (ours). The glyphs, the sequences, the nav
+# points and the second and third library and workshop lines are not written.
+
+mission_research_objective pobj_console
+mission_research_objective pobj_library
+mission_research_objective pobj_workshop
+mission_research_objective pobj_activate_turrets
+mission_research_objective pobj_defend
+object o_launcher_shell
+encounter_handle bundle_c7ffb218
+trigger_volume tv_library
+player_trigger pt_library bind(tv_library)
+trigger_volume tv_ambush
+player_trigger pt_ambush bind(tv_ambush)
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    pobj_console.announce()
+    o_launcher_shell.create()
+    sleep(10)  # open value: ours, nothing observed says what completes the console
+    pobj_console.finish()
+    pobj_library.announce()
+    sleep_until(pt_library.is_triggered())
+    pobj_library.finish()
+    pobj_workshop.announce()
+    sleep(10)  # open value: ours, nothing observed says what completes the workshop
+    pobj_workshop.finish()
+    pobj_activate_turrets.announce()
+    bundle_c7ffb218.raise_turrets()
+    sleep(10)  # open value: ours, nothing observed says what completes the turret activation
+    pobj_activate_turrets.finish()
+    pobj_defend.announce()
+    sleep_until(pt_ambush.is_triggered())
+    bundle_c7ffb218.begin_ambush()
+    sleep_until(bundle_c7ffb218.ambush_cleared())
+    pobj_defend.finish()

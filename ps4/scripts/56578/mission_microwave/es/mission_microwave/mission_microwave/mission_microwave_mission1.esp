@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_microwave\mission_microwave\mission_microwave_mission1.esp
+#
+# Phase 1, airfield_phase: the start (inferred from the name: the airfield is the first place and
+# its slice set holds the first two encounters), so once the party is ready the activity goes live
+# here. One objective, track_shade_objective (no trigger of its own; its rows carry no phase
+# prefix, so placing it in this phase is ours). The two airfield encounters of the other bundle
+# (bundle_d46e0aaa), a and b, are fought one after the other as it starts (ours); it is done once
+# the phase's trigger base_trigger, bound to the phase's location base, has fired (inferred from
+# the names; trigger firing is never on the wire, so in game this wait would stall if the trigger
+# never fires).
+
+location base
+player_trigger base_trigger
+mission_microwave_objective track_shade_objective
+encounter_handle bundle_d46e0aaa
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    base_trigger.import_only_bind(base)
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    track_shade_objective.announce()
+    bundle_d46e0aaa.begin_a()
+    sleep_until(bundle_d46e0aaa.a_cleared())
+    bundle_d46e0aaa.begin_b()
+    sleep_until(bundle_d46e0aaa.b_cleared())
+    sleep_until(base_trigger.is_triggered())
+    track_shade_objective.finish()

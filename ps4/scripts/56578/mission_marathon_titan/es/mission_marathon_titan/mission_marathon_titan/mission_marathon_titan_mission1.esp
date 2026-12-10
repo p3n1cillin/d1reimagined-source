@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_marathon_titan\mission_marathon_titan\mission_marathon_titan_mission1.esp
+#
+# Phase 1, phase_solarforge_goto: the start (inferred from its name, goto), so once the party is
+# ready the activity goes live here. One objective, pf_obj_goto_forge (an incoming and a
+# completion line, no trigger of its own). The forge object and the ghost scan sphere are raised
+# and the objective is done when the phase's monitor pm_enter_forge, bound to the volume
+# tv_enter_forge (inferred from the names; in game this wait would stall if nobody enters the
+# volume), sees a player inside. The action point ap_forge is not written.
+
+mission_marathon_titan_objective pf_obj_goto_forge
+trigger_volume tv_enter_forge
+player_monitor pm_enter_forge bind(tv_enter_forge)
+encounter_handle bundle_9bbee020
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    sleep_until(c_player_script_utilities.all_players_are_ready())
+    c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    pf_obj_goto_forge.announce()
+    bundle_9bbee020.raise_forge()
+    sleep_until(pm_enter_forge.test_any_inside())
+    pf_obj_goto_forge.finish()
