@@ -2697,6 +2697,71 @@ pub fn roster_cards() -> Option<Vec<(String, Vec<u8>)>> {
     read_roster_dir(&std::env::var("D1_ROSTER_DIR").ok().filter(|d| !d.is_empty())?)
 }
 
+/// The select tile's object: family 3 / type 1, `0x80801954`, 2,688 B.
+const SELECT_CARD_TAG: &str = "0x80801954";
+// The peer view (`0x808017FD`, 2,632 B) and the select card (2,688 B) carry one shared block; mirrors
+// d1-oracle `character::{PEER_BLOCK, OFF_STATS_BLOCK, BLOCK_SIZE, TRAILER_SIZE}` (this crate does not
+// depend on d1-oracle).
+const PEER_STRUCT: usize = 2632;
+const SELECT_CARD_STRUCT: usize = 2688;
+const PEER_BLOCK_AT: usize = 0x30;
+const CARD_BLOCK_AT: usize = 0x68;
+const SHARED_BLOCK: usize = 0xA08;
+const SHARED_TRAILER: usize = 0x10;
+
+/// The inverse of d1-oracle `to_peer_object`: the decoded peer view re-laid as the select card. The
+/// card-only field at `[0x30, 0x68)` stays zero. None when `peer` is not 2,632 B.
+fn select_card_from_peer(peer: &[u8]) -> Option<Vec<u8>> {
+    if peer.len() != PEER_STRUCT
+        || PEER_BLOCK_AT + SHARED_BLOCK + SHARED_TRAILER != PEER_STRUCT
+        || CARD_BLOCK_AT + SHARED_BLOCK + SHARED_TRAILER != SELECT_CARD_STRUCT
+    {
+        return None;
+    }
+    let mut c = vec![0u8; SELECT_CARD_STRUCT];
+    c[..PEER_BLOCK_AT].copy_from_slice(&peer[..PEER_BLOCK_AT]);
+    c[CARD_BLOCK_AT..CARD_BLOCK_AT + SHARED_BLOCK + SHARED_TRAILER]
+        .copy_from_slice(&peer[PEER_BLOCK_AT..PEER_BLOCK_AT + SHARED_BLOCK + SHARED_TRAILER]);
+    Some(c)
+}
+
+/// The encoded select card (3/1) for the character `soid`, derived from its `f0t1-<soid>.bin` roster
+/// card in `cards`. None, with a warning naming why, when there is no such card or a step fails.
+fn select_card_from_cards(oracle: &str, soid: u64, cards: &[(String, Vec<u8>)]) -> Option<Vec<u8>> {
+    let name = format!("f0t1-{soid:016x}.bin");
+    let Some((_, payload)) = cards.iter().find(|(n, _)| n.eq_ignore_ascii_case(&name)) else {
+        tracing::warn!("      ⛔ character select: no roster card {name}; the 3/1 card stays as it was");
+        return None;
+    };
+    let step = || -> anyhow::Result<Vec<u8>> {
+        let peer = crate::vendor::decode_object(oracle, PEER_VIEW_TAG, payload, "select-card-peer")?;
+        let card = select_card_from_peer(&peer)
+            .ok_or_else(|| anyhow::anyhow!("the decoded peer card is {} B, not {PEER_STRUCT}", peer.len()))?;
+        let at = u64::from_le_bytes(card[..8].try_into().expect("8 bytes"));
+        anyhow::ensure!(at == soid, "the card's SOID {at:#x} is not the character's {soid:#x}");
+        Ok(crate::vendor::encode(oracle, SELECT_CARD_TAG, &card, &crate::vendor::unique_name("select-card"))?.0)
+    };
+    match step() {
+        Ok(p) => Some(p),
+        Err(e) => {
+            tracing::warn!("      ⛔ character select: {name} did not become a 3/1 card ({e:#}); the 3/1 card stays as it was");
+            None
+        }
+    }
+}
+
+/// The 3/1 card for the CURRENT store character, derived at serve time from its f0t1 roster card
+/// (so a character stored before this existed is fixed too, and nothing is cached into
+/// `Character.character`). None without a store, or when the derivation fails.
+pub fn select_card_from_roster() -> Option<Vec<u8>> {
+    let Some(soid) = view(|s| s.character_soid()).filter(|s| *s != 0) else {
+        tracing::warn!("      ⛔ character select: no store character; the 3/1 card stays as it was");
+        return None;
+    };
+    let cards = roster_cards()?;
+    select_card_from_cards(&crate::vendor::oracle_path(), soid, &cards)
+}
+
 /// Decode `payload` with the client's codec off the caller's task, then adopt it.
 fn decode_later(payload: Vec<u8>) {
     let who = crate::players::current();
@@ -4090,6 +4155,56 @@ mod tests {
         // Already carrying it: no second re-encode.
         assert!(card_with_emblem(oracle, "f0t1-d100000000000501.bin", &new0, emblem).unwrap().is_none());
     }
+
+    #[test]
+    fn the_select_card_is_the_peer_card_re_laid() {
+        let peer: Vec<u8> = (0..PEER_STRUCT).map(|i| (i % 251) as u8 | 1).collect();
+        let card = select_card_from_peer(&peer).unwrap();
+        assert_eq!(card.len(), SELECT_CARD_STRUCT);
+        assert_eq!(card[..0x30], peer[..0x30]);
+        assert!(card[0x30..0x68].iter().all(|b| *b == 0));
+        assert_eq!(card[0x68..], peer[0x30..]);
+        assert!(select_card_from_peer(&peer[1..]).is_none());
+        assert!(select_card_from_peer(&card).is_none());
+    }
+
+    /// A character with no f0t1 card, or whose card names another SOID, gets no derived 3/1 card.
+    #[test]
+    fn the_select_card_needs_the_characters_own_f0t1_card() {
+        assert!(select_card_from_cards("unused", 0x501, &[]).is_none());
+        let other = vec![("f0t1-0000000000000502.bin".to_string(), vec![1, 2, 3])];
+        assert!(select_card_from_cards("unused", 0x501, &other).is_none());
+        let junk = vec![("f0t1-0000000000000501.bin".to_string(), vec![1, 2, 3])];
+        assert!(select_card_from_cards("unused", 0x501, &junk).is_none());
+    }
+
+    /// The fixture's f0t1 card becomes a 3/1 card whose decoded class/race/gender are the peer's.
+    /// Needs the owned eboot (`D1_EBOOT`) for the native codec's schemas.
+    #[test]
+    fn the_select_card_decodes_to_the_peer_identity() {
+        if !std::env::var_os("D1_EBOOT").is_some_and(|p| Path::new(&p).exists()) {
+            eprintln!("SKIP: set D1_EBOOT to the owned build 56578 executable (the codec's schemas)");
+            return;
+        }
+        let name = "f0t1-d100000000000501.bin";
+        let f0 = std::fs::read(fixtures().join("characters/rosters-f0-tutorial").join(name)).unwrap();
+        let decode = |tag: &str, p: &[u8]| d1_rsat::decode(u32::from_str_radix(&tag[2..], 16).unwrap(), p).expect("native decode").object;
+        let peer = decode(PEER_VIEW_TAG, &f0);
+        let soid = u64::from_le_bytes(peer[..8].try_into().unwrap());
+        assert_eq!(soid, 0xD100_0000_0000_0501);
+        let cards = vec![(name.to_string(), f0)];
+        let payload = select_card_from_cards("unused: native codec", soid, &cards).expect("derived");
+        let card = decode(SELECT_CARD_TAG, &payload);
+        assert_eq!(card.len(), SELECT_CARD_STRUCT);
+        assert_eq!([card[8], card[9], card[0xA]], [peer[8], peer[9], peer[0xA]], "race, gender, class");
+        assert_eq!(card[..0x30], peer[..0x30]);
+        // Level (u32 at +0x68 of the card, the block's first field) and the emblem slot move with it.
+        assert_eq!(card[0x68..0x6C], peer[0x30..0x34]);
+        assert_eq!(card[0x258 + 64 * 12..0x258 + 64 * 12 + 2], peer[0x258 + 64 * 12 - 0x38..0x258 + 64 * 12 - 0x38 + 2]);
+        // A different character SOID is refused.
+        assert!(select_card_from_cards("unused", soid + 1, &cards).is_none());
+    }
+
 
     /// The store's serve path: a card follows the equipped emblem, once, under one lock.
     #[test]

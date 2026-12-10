@@ -479,6 +479,38 @@ pub fn to_peer_object(spec: &CharacterSpec) -> Result<Vec<u8>> {
     Ok(o)
 }
 
+/// The exact inverse of [`to_peer_object`]: re-lay a family-0 peer view (`0x808017FD`, 2,632 B) into
+/// the select card (`0x80801954`, 2,688 B) that `0xA110F0` reads. The card-only `0x80801755` field at
+/// `[0x30, 0x68)` is left all zero (see the warning on marker values there); everything else moves
+/// back to where the card carries it.
+pub fn from_peer_object(peer: &[u8]) -> Result<Vec<u8>> {
+    if peer.len() != PEER_STRUCT_SIZE {
+        return Err(OracleError::Shape(format!(
+            "peer view is {} bytes, expected {PEER_STRUCT_SIZE}",
+            peer.len()
+        )));
+    }
+    if PEER_BLOCK + BLOCK_SIZE + TRAILER_SIZE != PEER_STRUCT_SIZE
+        || OFF_STATS_BLOCK + BLOCK_SIZE + TRAILER_SIZE != STRUCT_SIZE
+    {
+        return Err(OracleError::Shape(format!(
+            "the peer view does not tile: block +{PEER_BLOCK:#05x} + {BLOCK_SIZE} + {TRAILER_SIZE} \
+             = {} (struct {PEER_STRUCT_SIZE}); card block +{OFF_STATS_BLOCK:#05x} + {BLOCK_SIZE} + \
+             {TRAILER_SIZE} = {} (struct {STRUCT_SIZE})",
+            PEER_BLOCK + BLOCK_SIZE + TRAILER_SIZE,
+            OFF_STATS_BLOCK + BLOCK_SIZE + TRAILER_SIZE
+        )));
+    }
+    let mut c = vec![0u8; STRUCT_SIZE];
+    c[0..PEER_BLOCK].copy_from_slice(&peer[0..PEER_BLOCK]);
+    c[OFF_STATS_BLOCK..OFF_STATS_BLOCK + BLOCK_SIZE]
+        .copy_from_slice(&peer[PEER_BLOCK..PEER_BLOCK + BLOCK_SIZE]);
+    let ct = OFF_STATS_BLOCK + BLOCK_SIZE;
+    let pt = PEER_BLOCK + BLOCK_SIZE;
+    c[ct..ct + TRAILER_SIZE].copy_from_slice(&peer[pt..pt + TRAILER_SIZE]);
+    Ok(c)
+}
+
 /// Encode the family-0 peer view through the client's own encoder and prove the round trip.
 pub fn build_peer(oracle: &mut ObjectOracle, spec: &CharacterSpec) -> Result<BuiltCharacter> {
     if oracle.tag() != PEER_TAG {
@@ -1665,6 +1697,43 @@ mod tests {
         // Historical compatibility: weapon tables stay untouched until explicitly populated.
         for base in OFF_STATS_SIBLINGS {
             assert!(o[base..base + STAT_SLOTS * STAT_STRIDE].iter().all(|b| *b == 0));
+        }
+    }
+
+    #[test]
+    fn the_peer_view_tiles_into_the_card() {
+        assert_eq!(OFF_STATS_BLOCK + BLOCK_SIZE + TRAILER_SIZE, STRUCT_SIZE);
+        assert_eq!(PEER_BLOCK + BLOCK_SIZE + TRAILER_SIZE, PEER_STRUCT_SIZE);
+    }
+
+    /// `from_peer_object` undoes the peer re-lay for a card whose card-only field is zero.
+    #[test]
+    fn from_peer_object_round_trips() {
+        let mut c: Vec<u8> = (0..STRUCT_SIZE).map(|i| (i % 251) as u8 | 1).collect();
+        c[PEER_BLOCK..OFF_STATS_BLOCK].fill(0);
+        let mut peer = vec![0u8; PEER_STRUCT_SIZE];
+        peer[0..PEER_BLOCK].copy_from_slice(&c[0..PEER_BLOCK]);
+        peer[PEER_BLOCK..PEER_BLOCK + BLOCK_SIZE]
+            .copy_from_slice(&c[OFF_STATS_BLOCK..OFF_STATS_BLOCK + BLOCK_SIZE]);
+        let (ct, pt) = (OFF_STATS_BLOCK + BLOCK_SIZE, PEER_BLOCK + BLOCK_SIZE);
+        peer[pt..pt + TRAILER_SIZE].copy_from_slice(&c[ct..ct + TRAILER_SIZE]);
+        assert_eq!(from_peer_object(&peer).unwrap(), c);
+        // And from to_peer_object's own output: back to the spec's card, card-only field zeroed.
+        let spec = CharacterSpec { level: 40, ..CharacterSpec::default() };
+        let peer = to_peer_object(&spec).unwrap();
+        let card = from_peer_object(&peer).unwrap();
+        let want = spec.to_object().unwrap();
+        assert_eq!(card.len(), STRUCT_SIZE);
+        assert!(card[PEER_BLOCK..OFF_STATS_BLOCK].iter().all(|b| *b == 0));
+        assert_eq!(card[0..PEER_BLOCK], want[0..PEER_BLOCK]);
+        assert_eq!(card[OFF_STATS_BLOCK..], want[OFF_STATS_BLOCK..]);
+        assert_eq!(to_peer_object(&spec).unwrap(), peer);
+    }
+
+    #[test]
+    fn from_peer_object_refuses_wrong_lengths() {
+        for n in [0, PEER_STRUCT_SIZE - 1, PEER_STRUCT_SIZE + 1, STRUCT_SIZE] {
+            assert!(matches!(from_peer_object(&vec![0u8; n]), Err(OracleError::Shape(_))), "{n}");
         }
     }
 
