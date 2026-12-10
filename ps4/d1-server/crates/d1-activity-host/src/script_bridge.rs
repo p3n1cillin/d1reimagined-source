@@ -1921,7 +1921,25 @@ enum Arrival {
     Cushion { region: u32, until: Instant },
 }
 
+/// A relist clears the table's pending deltas; a held skip's stop row (`D1_AH_SCRIPTS_SKIP_STOP`)
+/// must still go out, so it is marked changed again right after.
+fn relist_rows(rows: &mut RowTable, skip_key: Option<RowKey>, list: Vec<(RowKey, Row)>, keep: &[RowKey]) {
+    rows.relist(list, keep);
+    if let Some(row) = skip_key.and_then(|k| rows.get(&k).cloned().map(|r| (k, r))) {
+        let (key, stop) = row;
+        // A different value, then the stop again: the table marks the row dirty for the next delta.
+        rows.set(key, Row { a: None, ..stop.clone() });
+        rows.set(key, stop);
+    }
+}
+
 impl Run {
+    /// The held skip's cinematic row (`D1_AH_SCRIPTS_SKIP_STOP`).
+    fn skip_key(&self) -> Option<RowKey> {
+        let (_, (bundle, type_index), _) = self.pending_skip.as_ref()?;
+        Some(RowKey { group: self.activity.group_of(*bundle), kind: crate::row_encoders::KIND_CINEMATIC, index: *type_index })
+    }
+
     /// Whether `m` must wait until the pending lifetime value has gone out: each lifetime state the
     /// scripts set reaches the client in its own frame (results 6 before ended 8, as the live hosts
     /// sent them; the post-game reads the scoreboard while the phase is below 7), and `ended` comes
@@ -2523,7 +2541,7 @@ impl ScriptBridge {
         self.host_id = host_id;
         self.link_interactions();
         self.link_ready();
-        self.link_incidents();
+        self.link_incidents(now);
         match msg {
             ClientMessage::JoinRequest { struct_image } => {
                 use d1_oracle::activity_host::replicate_membership::{IDENTITY_SIZE, JOIN_REQUEST_IDENTITY};
@@ -2613,7 +2631,7 @@ impl ScriptBridge {
                 list.len() + 1
             );
             let lifetime = run.activity.lifetime;
-            self.rows.relist(list, &[lifetime]);
+            relist_rows(&mut self.rows, run.skip_key(), list, &[lifetime]);
         }
     }
 
@@ -2638,7 +2656,7 @@ impl ScriptBridge {
             );
             run.list_slice = Some(region);
             let lifetime = run.activity.lifetime;
-            self.rows.relist(list, &[lifetime]);
+            relist_rows(&mut self.rows, run.skip_key(), list, &[lifetime]);
         }
     }
 
@@ -2668,7 +2686,7 @@ impl ScriptBridge {
                     tracing::info!("script bridge: slice set {region}: its list ({} rows) goes out in full", list.len() + 1);
                     run.list_slice = Some(region);
                     let lifetime = run.activity.lifetime;
-                    self.rows.relist(list, &[lifetime]);
+                    relist_rows(&mut self.rows, run.skip_key(), list, &[lifetime]);
                 }
             }
         }
@@ -2905,15 +2923,21 @@ impl ScriptBridge {
             }
             let msg = self.translate_incident(t, image);
             match msg {
-                Some(m @ HostMsg::CinematicSkipped { .. }) if self.skip_stop => self.hold_skip(m, now),
+                Some(m @ HostMsg::CinematicSkipped { .. }) if self.skip_stop && self.players.len() == 1 => self.hold_skip(m, now),
+                Some(m @ HostMsg::CinematicSkipped { .. }) if self.skip_stop => {
+                    tracing::debug!("script bridge: {} players: the skip goes to the scripts at once (D1_AH_SCRIPTS_SKIP_STOP)", self.players.len());
+                    self.send(m);
+                }
                 Some(m) => {
                     if let HostMsg::CinematicFinished { bundle, type_index } = &m {
                         let held = self.run.as_ref().and_then(|r| r.pending_skip.as_ref()).is_some_and(|(_, row, _)| *row == (*bundle, *type_index));
                         if held {
-                            if let Some(run) = self.run.as_mut() {
-                                run.pending_skip = None;
+                            // The scripts see what they see today after a skip: the skip itself.
+                            if let Some((skipped, _, _)) = self.run.as_mut().and_then(|r| r.pending_skip.take()) {
+                                tracing::info!("⭐ script bridge: the client's 891 after the skip; the scripts continue (D1_AH_SCRIPTS_SKIP_STOP)");
+                                self.send(skipped);
                             }
-                            tracing::info!("⭐ script bridge: the client's 891 after the skip; the scripts continue (D1_AH_SCRIPTS_SKIP_STOP)");
+                            continue;
                         }
                     }
                     self.send(m);
@@ -2995,7 +3019,7 @@ impl ScriptBridge {
 
     /// `D1_AH_SCRIPTS_PUBLIC_INCIDENTS`: register this bridge's incident queue under its host id
     /// (re-registering if the id changed) and handle what public instances delivered.
-    fn link_incidents(&mut self) {
+    fn link_incidents(&mut self, now: Instant) {
         if !self.public_incidents || self.host_id == 0 {
             return;
         }
@@ -3012,7 +3036,7 @@ impl ScriptBridge {
             None => return,
         };
         for image in images {
-            self.on_incidents(&image, true, Instant::now());
+            self.on_incidents(&image, true, now);
         }
     }
 
@@ -3726,7 +3750,7 @@ impl ScriptBridge {
                                 );
                                 run.list_slice = Some(r);
                                 let lifetime = run.activity.lifetime;
-                                self.rows.relist(list, &[lifetime]);
+                                relist_rows(&mut self.rows, run.skip_key(), list, &[lifetime]);
                             }
                         }
                     }
@@ -3738,7 +3762,7 @@ impl ScriptBridge {
                         );
                         run.list_slice = Some(r);
                         let lifetime = run.activity.lifetime;
-                        self.rows.relist(list, &[lifetime]);
+                        relist_rows(&mut self.rows, run.skip_key(), list, &[lifetime]);
                     }
                 }
                 // Run fg2e: the scripts' next steps (the reveal's sleep(4), then the Tower play)
@@ -4206,7 +4230,7 @@ impl ScriptBridge {
         self.status_sync(now);
         self.link_interactions();
         self.link_ready();
-        self.link_incidents();
+        self.link_incidents(now);
         self.skip_due(now);
         self.devices_due(now);
         self.list_retry_due(now);
@@ -6677,7 +6701,7 @@ mod tests {
         assert_eq!(b.take_region_request(), None);
         b.on_client_message(&incident(891, Some((CINE, 6, 0))), 165, HOST, t);
         run_for(&mut b, &mut t, 0.5, &mut wire);
-        assert_eq!(skip_msgs(&shared), (0, 1));
+        assert_eq!(skip_msgs(&shared), (1, 0), "the scripts see the skip, as without the knob");
         assert_eq!(b.take_region_request(), Some(26), "the phase moves on");
     }
 
@@ -6691,8 +6715,35 @@ mod tests {
         run_for(&mut b, &mut t, 0.3, &mut wire);
         b.on_client_message(&incident(891, None), 165, HOST, t);
         run_for(&mut b, &mut t, 0.5, &mut wire);
-        assert_eq!(skip_msgs(&shared), (0, 1));
+        assert_eq!(skip_msgs(&shared), (1, 0));
         assert_eq!(b.take_region_request(), Some(26));
+    }
+
+    /// With two players the skip goes to the scripts at once (the sidecar counts per player), and
+    /// the shared stop row is not written on the first skip.
+    #[test]
+    fn with_two_players_a_skip_is_not_held() {
+        let (mut b, shared, t) = skip_bridge(true);
+        b.on_client_message(&join(8), 165, HOST, t);
+        assert_eq!(b.players.len(), 2);
+        b.on_client_message(&incident(1726, Some((CINE, 6, 0))), 165, HOST, t);
+        assert_eq!(skip_msgs(&shared), (1, 0));
+        assert_eq!(cine_state(&b), Some((2, 1)), "the row is not stopped by one player's skip");
+    }
+
+    /// A relist in the poll that holds a skip does not drop the stop row's delta.
+    #[test]
+    fn a_relist_while_a_skip_is_held_still_sends_the_stop_row() {
+        let (mut b, shared, mut t) = skip_bridge(true);
+        b.on_client_message(&incident(1726, Some((CINE, 6, 0))), 165, HOST, t);
+        let key = b.run.as_ref().unwrap().skip_key().expect("held");
+        let list: Vec<(RowKey, Row)> = b.rows.rows().map(|(k, r)| (*k, r.clone())).collect();
+        let skip_key = b.run.as_ref().unwrap().skip_key();
+        relist_rows(&mut b.rows, skip_key, list, &[]);
+        run_for(&mut b, &mut t, 0.5, &mut Vec::new());
+        let s = shared.lock().unwrap();
+        let carried = s.frames.iter().rev().find_map(|p| p.entries.iter().find(|(k, _)| *k == key).map(|(_, r)| cinematic_of_row(r)));
+        assert_eq!(carried.flatten().map(|c| (c.1, c.2)), Some((3, 0)), "a frame after the relist carries the stop (counter + 1, playing 0)");
     }
 
     #[test]
@@ -7177,7 +7228,7 @@ mod tests {
     /// Deliveries reach a live bridge; a dropped bridge and an unknown host are refused.
     #[test]
     fn an_incident_delivery_reaches_a_live_bridge_and_a_dropped_one_is_gone() {
-        const MISSION: u64 = 0xD1A0_0000_0000_7EB1;
+        const MISSION: u64 = 0xD1A0_0000_0000_7EB1; // synthetic id
         let shared = Arc::new(Mutex::new(Shared::default()));
         let mut b = bridge(&shared, false);
         b.set_public_incidents(true);
@@ -7194,7 +7245,7 @@ mod tests {
     /// connection's, and opens the device wait for its row.
     #[test]
     fn a_trigger_delivered_through_the_incident_link_reaches_the_scripts() {
-        const MISSION: u64 = 0xD1A0_0000_0000_7EB3;
+        const MISSION: u64 = 0xD1A0_0000_0000_7EB3; // synthetic id
         let shared = Arc::new(Mutex::new(Shared::default()));
         let mut b = bridge(&shared, false);
         b.set_public_incidents(true);
@@ -7219,7 +7270,7 @@ mod tests {
     /// connection is.
     #[test]
     fn an_interaction_through_the_incident_link_is_not_sent_twice() {
-        const MISSION: u64 = 0xD1A0_0000_0000_7EB4;
+        const MISSION: u64 = 0xD1A0_0000_0000_7EB4; // synthetic id
         let shared = Arc::new(Mutex::new(Shared::default()));
         let mut b = bridge(&shared, false);
         b.set_public_incidents(true);
@@ -7234,6 +7285,7 @@ mod tests {
                 body[(303 + i) / 8] |= 0x80 >> ((303 + i) % 8);
             }
         }
+        // 0x1357_9BDF is a synthetic hash (the same as the state test's).
         let image = crate::state::incident_image(crate::state::INCIDENT_INTERACTION, &body);
         assert!(interaction_links().deliver_incidents(MISSION, &image));
         run_for(&mut b, &mut t, 0.5, &mut Vec::new());
@@ -7245,7 +7297,7 @@ mod tests {
     /// Knob off: the bridge registers nothing, so nothing is delivered.
     #[test]
     fn with_the_knob_off_no_incident_link_is_registered() {
-        const MISSION: u64 = 0xD1A0_0000_0000_7EB5;
+        const MISSION: u64 = 0xD1A0_0000_0000_7EB5; // synthetic id
         let shared = Arc::new(Mutex::new(Shared::default()));
         let mut b = bridge(&shared, false);
         b.set_public_incidents(false);

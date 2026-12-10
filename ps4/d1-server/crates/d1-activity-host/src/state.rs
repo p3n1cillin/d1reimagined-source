@@ -4177,7 +4177,7 @@ mod tests {
         use crate::public_registry::PublicRegistry;
         use std::collections::HashMap;
         use std::sync::{Arc, Mutex};
-        const MISSION: u64 = 0xD1A0_0000_0000_7EA1;
+        const MISSION: u64 = 0xD1A0_0000_0000_7EA1; // synthetic id
         let public_instance = |on: bool| {
             let (mut i, now) = instance();
             i.set_public_host(crate::public_host::PublicHost::new(
