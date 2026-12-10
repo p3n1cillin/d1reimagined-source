@@ -1,0 +1,46 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\mission_memory\mission_memory\mission_memory_mission5.esp
+#
+# Phase 5, phase_hinthighway: the highway and the end of the mission (inferred last: nothing
+# follows it by name; the export has no end phase row). Two objectives, pobj_gotorail and then
+# pobj_storm_ketch (ours: the export lists them the other way round, the names say go to the rail
+# and then storm the ketch; each an incoming and a completion line, no trigger of its own). The
+# highway bundle (bundle_3d46de1e, slice set 88) places the way to the rail in groups, each once
+# the one before is dead (ours); the rail's lean object is raised and the first objective is done
+# when the phase's trigger pt_rail has fired (inferred; in game this wait would stall if the
+# trigger never fires) and the squads are dead. The second waits for the bundle's pt_dropship and
+# places the reinforcements, then waits for pt_gangplank and places the jumpers, the originals and
+# the ketch's squads. The activity is completed after it: the phase waits a short time and
+# completes the activity, and the lifetime then ends the game after the results (30 follows the
+# #506 scripts' usage, unverified; the restored scripts were not read for this folder). The
+# sequences, the monitor and the nav points are not written.
+
+mission_memory_objective pobj_gotorail
+mission_memory_objective pobj_storm_ketch
+object o_rail_lean_interactable
+encounter_handle bundle_3d46de1e
+trigger_volume tv_rail
+player_trigger pt_rail bind(tv_rail)
+
+script init(): pass
+
+script complete():
+    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)  # the #506 scripts' usage (e.g. cosmo_portal_2), unverified; the restored scripts were not read
+
+script main():
+    pobj_gotorail.announce()
+    o_rail_lean_interactable.create()
+    bundle_3d46de1e.begin_approach()
+    sleep_until(pt_rail.is_triggered())
+    sleep_until(bundle_3d46de1e.approach_cleared())
+    pobj_gotorail.finish()
+    pobj_storm_ketch.announce()
+    bundle_3d46de1e.begin_reinforcements()
+    sleep_until(bundle_3d46de1e.reinforcements_cleared())
+    bundle_3d46de1e.begin_ketch()
+    sleep_until(bundle_3d46de1e.ketch_cleared())
+    pobj_storm_ketch.finish()
+    sleep(3)  # open value: ours
+    set_activity_complete()

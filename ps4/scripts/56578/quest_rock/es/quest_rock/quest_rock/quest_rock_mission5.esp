@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\quest_rock\quest_rock\quest_rock_mission5.esp
+#
+# Phase 5, phase_dig_site_kill_vex: kill the Vex (inferred from the objective's name,
+# pf_obj_kill_vex; an incoming and a completion line, no trigger of its own). The dig site bundle
+# places the pit (the pit squad, the hydra, the two first ambush squads and the second ambush) in
+# groups, each once the one before is dead, and then the three Vex clouds (ours). The objective is
+# done when they are dead. The phase's volume tv_apex and action point are not written.
+
+quest_rock_objective pf_obj_kill_vex
+encounter_handle bundle_ff87b71e
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_obj_kill_vex.announce()
+    bundle_ff87b71e.begin_pit()
+    sleep_until(bundle_ff87b71e.pit_cleared())
+    bundle_ff87b71e.place_clouds()
+    sleep_until(bundle_ff87b71e.clouds_dead())
+    pf_obj_kill_vex.finish()

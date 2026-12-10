@@ -1,0 +1,29 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\quest_scissors\quest_scissors\quest_scissors_mission5.esp
+#
+# Phase 5, phase_northerntides_gate: the gate and the end of the mission (inferred last: nothing
+# follows it by name; the export has no end phase row). One objective, pf_obj_northerntides_ghost
+# (an incoming and a completion line, no trigger of its own), done once a player has used the dead
+# Ghost's interaction (pf_placement_gate_ghost, an object with an interactable; ours). The
+# activity is completed after it: the phase waits a short time and completes the activity, and the
+# lifetime then ends the game after the results (30 follows the #506 scripts' usage, unverified;
+# the restored scripts were not read for this folder). The phase's own object row
+# (pf_obj_northerntides_ghost._object) and nav point are not written.
+
+quest_scissors_objective pf_obj_northerntides_ghost
+encounter_handle bundle_e33925e9
+
+script init(): pass
+
+script complete():
+    c_lifetime_script_utilities.get_lifetime_sensor().end_game(30)  # the #506 scripts' usage (e.g. cosmo_portal_2), unverified; the restored scripts were not read
+
+script main():
+    pf_obj_northerntides_ghost.announce()
+    bundle_e33925e9.arm_ghost()
+    sleep_until(bundle_e33925e9.ghost_used())
+    pf_obj_northerntides_ghost.finish()
+    sleep(3)  # open value: ours
+    set_activity_complete()
