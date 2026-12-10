@@ -140,6 +140,19 @@ Choose **This PC** on the Setup screen (**Play on this PC instead (no key needed
    played them through by hand yet, so tell us how far you get. For scripts and reports, `Destiny.exe --activity <index>` starts the
    same thing (the indexes are in `tools/launcher/activities.tsv`), and a bug report names the activity next to the session.
 
+**Items (This PC)** (a button in the home screen's row, tester release) opens the item manager in your browser: your
+Guardian's carried items with names and icons, and Give, Equip, Remove, currency, XP and clan edits. It is greyed out on
+**Our servers**, where your Guardian is stored on the VPS (hover it to see why). Nothing to install: the release brings its
+own Python (`bin/python`, the official python.org embeddable package) and the launcher starts the tool without a console
+window and stops it when you close the launcher. Start the game on This PC and sign in once first, so a Guardian exists;
+changes reach the game while it runs (the servers must be up). The first time, it downloads the public item names and
+descriptions once (about 3 MB, from the Destiny Item Manager project's archive of Bungie's Destiny 1 data, checked against a
+pinned SHA-256) into your data folder, and fetches each icon from Bungie's public site the first time you look at it.
+Without internet, items show as numbers and letters, and a banner offers to try the download again. The clan name and tag
+are written into your saved Guardian when the servers are stopped (at once if they are, or when the game ends if the page
+is still open) and show from the next launch. `python tools/item_manager/item_manager.py --check` (or the bundled
+`bin\python\python.exe`) prints what it found: the run folder, the control and push files, the plain ELF and the item names.
+
 **Settings** (the gear at the top right, or **Options**) is a screen inside the launcher; besides Servers it has three tabs: Display,
 Controls and Keys. **Save** keeps your changes and **Cancel** leaves without saving.
 

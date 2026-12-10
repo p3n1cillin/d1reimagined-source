@@ -17,6 +17,7 @@
 import base64
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -27,6 +28,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(os.path.dirname(HERE))  # tools/item_manager -> the repository
+# HERE too: the embeddable Python the release bundles does not put the script's folder on the path.
+sys.path.insert(0, HERE)
 sys.path.insert(0, os.path.join(REPO, "tools", "ps4_setup"))
 import d1paths  # noqa: E402
 
@@ -458,12 +461,15 @@ SHOWN_STATS = ["Attack", "Defense", "Light", "Impact", "Rate of Fire", "Range", 
 def load_manifest():
     """Bungie's public Destiny 1 item database (DIM's archive), when it has been downloaded: by item hash."""
     import gzip
+    import zlib
     try:
         with gzip.open(os.path.join(MANIFEST, "d1-manifest-base.json.gz")) as f:
             base = json.load(f)
         with gzip.open(os.path.join(MANIFEST, "d1-manifest-strings-en.json.gz")) as f:
             text = json.load(f)
-    except OSError:
+    except (OSError, ValueError, EOFError, zlib.error):  # missing, or a download that did not finish
+        return {}
+    if "DestinyInventoryItemDefinition" not in base or "DestinyInventoryItemDefinition" not in text:
         return {}
     stat_names = {int(k): v.get("statName", "") for k, v in text.get("DestinyStatDefinition", {}).items()}
     buckets = {int(k): v.get("bucketIdentifier") or ""
@@ -493,6 +499,77 @@ def load_manifest():
             "bucket_hash": d.get("bucketTypeHash") or 0,
         }
     return out
+
+
+# Whether the public names are there, and what to tell the page when they are not.
+NAMES_STATUS = {"names": False, "message": ""}
+NO_FETCH = lambda: os.environ.get("D1_ITEM_MANAGER_NO_FETCH") == "1"  # offline: never touch the network
+
+
+def ensure_names(say=print):
+    """Make sure the public item names are in the manifest folder: download them once when missing
+    (manifest_fetch.py: DIM's archive, checksum-checked). Never raises; the outcome is in NAMES_STATUS."""
+    import manifest_fetch
+    if manifest_fetch.missing(MANIFEST):
+        if NO_FETCH():
+            NAMES_STATUS["message"] = "Item names are not downloaded (downloads are switched off by D1_ITEM_MANAGER_NO_FETCH)."
+            return False
+        ok, message = manifest_fetch.fetch(MANIFEST, say=say)
+        NAMES_STATUS["message"] = "" if ok else message
+        if not ok:
+            say(message)
+        return ok
+    NAMES_STATUS["message"] = ""
+    return True
+
+
+def reload_items():
+    """Read the item list again (after the names were downloaded)."""
+    ITEMS.clear()
+    ITEMS.update(load_items())
+    NAMES_STATUS["names"] = any(i["name"] for i in ITEMS.values())
+    return {"items": len(ITEMS), "named": sum(1 for i in ITEMS.values() if i["name"])}
+
+
+# Icons come from Bungie's public site on first use and are kept in ICONS. With no internet the page shows
+# the letters it always showed; a failed name or an unreachable site is not asked again for a while.
+ICON_NAME = re.compile(r"^[A-Za-z0-9_.\-]{1,80}\.(png|jpg)$")
+_ICON_NET = {"ip": None, "down_until": 0.0, "missing": {}, "lock": threading.Lock(), "slots": threading.BoundedSemaphore(4)}
+ICON_RETRY_SECONDS = 300
+ICON_OFFLINE_SECONDS = 60
+
+
+def lazy_icon(name):
+    """Download one icon into ICONS if it is not there. True when it is there afterwards."""
+    path = os.path.join(ICONS, name)
+    if os.path.isfile(path):
+        return True
+    if NO_FETCH() or not ICON_NAME.match(name):
+        return False
+    import http.client
+    import icon_net
+    now = time.time()
+    net = _ICON_NET
+    if now < net["down_until"] or now < net["missing"].get(name, 0.0):
+        return False
+    with net["slots"]:
+        try:
+            with net["lock"]:
+                if net["ip"] is None:
+                    net["ip"] = icon_net.real_address()
+            os.makedirs(ICONS, exist_ok=True)
+            conn = icon_net.Connection(net["ip"], timeout=15)
+            try:
+                status = icon_net.get_icon(conn, icon_net.ICON_DIR + name, path)
+            finally:
+                conn.close()
+        except (OSError, http.client.HTTPException):
+            net["ip"] = None
+            net["down_until"] = time.time() + ICON_OFFLINE_SECONDS
+            return False
+    if status != 200:
+        net["missing"][name] = time.time() + ICON_RETRY_SECONDS
+    return status == 200
 
 
 FIXTURES = os.path.join(REPO, "ps4", "fixtures", "56578")
@@ -762,25 +839,133 @@ def control(command):
     return {"ok": True, "message": f"{command}: written; the servers will apply it within a few seconds"}
 
 
+def name_file():
+    return os.path.join(_store_dir(), "guardian-name.json")
+
+
 def get_name():
     try:
-        with open(os.path.join(_store_dir(), "guardian-name.json"), encoding="utf-8") as f:
+        with open(name_file(), encoding="utf-8") as f:
             return json.load(f)
     except (OSError, ValueError):
         return {"name": "", "clan": ""}
 
 
+# The clan the game shows is the family-2/0 roster card (0x808018B7, 80 B, stored as "f2t0-<soid>"): +0x10 is
+# 27 UTF-16 units (26 characters and a NUL), +0x46 is 5 (4 and a NUL). The responder keeps the roster inside
+# the player store and has no store command for it, so the card is written into the store file itself, which
+# is only safe while the responder is stopped (it holds the store in memory and saves it over the file).
+CLAN_CARD_TAG, CLAN_CARD_BYTES = "0x808018B7", 0x50
+CLAN_NAME_AT, CLAN_NAME_UNITS, CLAN_TAG_AT, CLAN_TAG_UNITS = 0x10, 27, 0x46, 5
+
+
+def patch_clan_card(card, want):
+    """Write {"name": clan name, "clan": tag} into a decoded roster card. Returns what changed (labels)."""
+    changes = []
+    for at, units, text, label in ((CLAN_NAME_AT, CLAN_NAME_UNITS, want.get("name"), "name"),
+                                   (CLAN_TAG_AT, CLAN_TAG_UNITS, want.get("clan"), "tag")):
+        if text is None:
+            continue
+        raw = text[:units - 1].encode("utf-16-le").ljust(units * 2, b"\0")
+        if bytes(card[at:at + units * 2]) != raw:
+            card[at:at + units * 2] = raw
+            changes.append(f"clan {label}: {text[:units - 1]!r}")
+    return changes
+
+
+def clan_roster_change(c, want):
+    """(changes, (roster index, new payload) or None) for one stored character."""
+    i = next((k for k, r in enumerate(c.get("roster", [])) if r["name"].startswith("f2t0-")), None)
+    if i is None:
+        return [], None
+    card = decode(CLAN_CARD_TAG, base64.b64decode(c["roster"][i]["payload"]), "clan-card", CLAN_CARD_BYTES)
+    changes = patch_clan_card(card, want)
+    if not changes:
+        return [], None
+    return changes, (i, encode(CLAN_CARD_TAG, bytes(card), "clan-card"))
+
+
+def apply_clan():
+    """Put the saved clan name and tag into the stored Guardian's roster card. Only while the servers are
+    stopped. Returns (applied, message)."""
+    want = get_name()
+    if not (want.get("name") or want.get("clan")):
+        return False, "no clan saved"
+    if responder_running():
+        return False, "the servers are running"
+    try:
+        path = store_file()
+    except Refused as e:
+        return False, str(e)
+    with open(path, encoding="utf-8") as f:
+        rec = json.load(f)
+    changed = False
+    for c in rec.get("characters", {}).values():
+        changes, new = clan_roster_change(c, want)
+        if new:
+            c["roster"][new[0]]["payload"] = base64.b64encode(new[1]).decode()
+            changed = True
+    if not changed:
+        return True, "the stored Guardian already has this clan"
+    backup_store("pre-clan")
+    rec["history"] = (rec.get("history", []) + [{"revision": rec.get("revision", 0) + 1, "at": int(time.time()),
+                                                  "what": "item manager: clan name and tag"}])[-200:]
+    rec["revision"] = rec.get("revision", 0) + 1
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(rec, f, indent=2)
+    shutil.copy2(path, path + ".prev")
+    os.replace(tmp, path)
+    return True, "written into the stored Guardian"
+
+
+CLAN_SEEN = {"applied": None}  # the (name, tag) last written or checked while the servers were stopped
+
+
+def watch_clan():
+    """A saved clan reaches the store once the servers are stopped, whenever that is: at once if they are
+    already stopped, else when the game ends (the page can stay open). Safe to call every few seconds."""
+    if responder_running():
+        CLAN_SEEN["applied"] = None  # a session may have rewritten the roster: look again after it
+        return
+    want = get_name()
+    key = (want.get("name"), want.get("clan"))
+    if key == CLAN_SEEN["applied"] or not any(key):
+        return
+    try:
+        ok, _ = apply_clan()
+    except Exception as e:  # keep trying at the next look; the saved file is untouched
+        print(f"clan: {type(e).__name__}: {e}")
+        return
+    if ok:
+        CLAN_SEEN["applied"] = key
+
+
 def set_name(name, clan):
-    """The clan name and clan tag (roster card), applied by the launch setup. The game shows the
-    card's 27-unit name field as the clan name; the player's own name is the sign-in name
-    (users.json shadnet_npid), which this does not change. The file keeps the keys "name"
-    (clan name) and "clan" (clan tag) so files saved before stay valid."""
+    """The clan name and clan tag (roster card). Saved to guardian-name.json in the store folder, then
+    written into the stored Guardian at once when the servers are stopped, or as soon as they stop (the
+    responder keeps the store in memory while the game runs). The player's own name is the sign-in name
+    (users.json shadnet_npid), which this does not change. The file keeps the keys "name" (clan name)
+    and "clan" (clan tag) so files saved before stay valid."""
     name, clan = (name or "").strip()[:26], (clan or "").strip()[:4]
     store_dir = _store_dir()
     os.makedirs(store_dir, exist_ok=True)
-    with open(os.path.join(store_dir, "guardian-name.json"), "w", encoding="utf-8") as f:
+    tmp = name_file() + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
         json.dump({"name": name, "clan": clan}, f)
-    return {"ok": True, "message": f"Clan saved as {name or '(no name)'}" + (f" [{clan}]" if clan else "") + ": it shows from the next launch."}
+    os.replace(tmp, name_file())
+    CLAN_SEEN["applied"] = None
+    what = f"Clan saved as {name or '(no name)'}" + (f" [{clan}]" if clan else "")
+    if responder_running():
+        return {"ok": True, "applied": False, "message": what + ". The game is running, so it is written into your Guardian "
+                "when the servers stop (keep this page open) and shows at the next launch."}
+    try:
+        ok, why = apply_clan()
+    except Refused as e:
+        return {"ok": False, "error": what + f", but it could not be written into the Guardian: {e}"}
+    if not ok:
+        return {"ok": True, "applied": False, "message": what + f". Not written into a Guardian yet: {why}."}
+    return {"ok": True, "applied": True, "message": what + ": written into your Guardian; it shows at the next launch."}
 
 
 def set_xp(kind, value):
@@ -1243,18 +1428,20 @@ class Handler(BaseHTTPRequestHandler):
             if self.path.startswith("/icon/"):
                 name = os.path.basename(self.path)
                 path = os.path.join(ICONS, name)
-                if not os.path.isfile(path):
+                if not os.path.isfile(path) and not lazy_icon(name):
                     return self._send(404, {"error": "no icon"})
                 with open(path, "rb") as f:
                     return self._send(200, f.read(), "image/png" if name.endswith(".png") else "image/jpeg")
             if self.path == "/api/items":
-                have = set(os.listdir(ICONS)) if os.path.isdir(ICONS) else set()  # icons downloaded since the start show on a refresh
-                rows = [dict(i, icon=i["icon_file"] if i["icon_file"] in have else "",
-                             banner=i.get("banner_file", "") if i.get("banner_file", "") in have else "") for i in ITEMS.values()]
+                # An icon not yet on disk is fetched when the page asks for it (lazy_icon); the page
+                # shows the item's letters if that fails.
+                rows = [dict(i, icon=i["icon_file"], banner=i.get("banner_file", "")) for i in ITEMS.values()]
                 return self._send(200, sorted(rows, key=lambda i: (999 if i["bucket"] is None else i["bucket"], -i["tier"], i["name"])))
             if self.path == "/api/guardian":
                 with LOCK:
                     return self._send(200, guardian())
+            if self.path == "/api/status":
+                return self._send(200, dict(NAMES_STATUS, items=len(ITEMS)))
             if self.path == "/api/guardians":
                 return self._send(200, saved_guardians())
             if self.path == "/api/characters":
@@ -1287,6 +1474,11 @@ class Handler(BaseHTTPRequestHandler):
                 if self.path == "/api/select":
                     SELECTED["key"] = body.get("key") or None
                     return self._send(200, {"ok": True, "selected": SELECTED["key"]})
+                if self.path == "/api/names/fetch":
+                    if not ensure_names(say=lambda *_: None):
+                        return self._send(200, {"ok": False, "error": NAMES_STATUS["message"] or "the download did not finish"})
+                    got = reload_items()
+                    return self._send(200, {"ok": True, "message": f"{got['named']} items named. Reloading...", **got})
                 if self.path == "/api/name":
                     return self._send(200, set_name(body.get("name"), body.get("clan")))
                 if self.path == "/api/xp":
@@ -1314,6 +1506,13 @@ def check_report():
     if status.startswith("SELF"):
         print(SELF_MESSAGE)
     print(f"items: {len(ITEMS)}, {sum(1 for i in ITEMS.values() if i['name'])} named")
+    import manifest_fetch
+    gone = manifest_fetch.missing(MANIFEST)
+    print(f"item names: {'downloaded' if not gone else 'not downloaded (' + ', '.join(gone) + ')'} in {MANIFEST}")
+    store_dir = _store_dir()
+    accounts = [f for f in os.listdir(store_dir) if f.startswith("account-") and f.endswith(".json")] if os.path.isdir(store_dir) else []
+    print(f"player store: {store_dir} ({len(accounts)} Guardian file{'s' if len(accounts) != 1 else ''})" +
+          ("" if accounts else ": none yet; choose This PC, launch Orbit and sign in once"))
     if status == "ELF" and os.path.isfile(_oracle_path(run)):
         try:
             print(f"profile: {len(json.dumps(guardian()))} bytes decoded")
@@ -1325,7 +1524,11 @@ def check_report():
 
 def main():
     os.makedirs(WORK, exist_ok=True)
+    # Names and descriptions are downloaded once, on the first start (--check only with --fetch).
+    if "--check" not in sys.argv or "--fetch" in sys.argv:
+        ensure_names()
     ITEMS.update(load_items())
+    NAMES_STATUS["names"] = any(i["name"] for i in ITEMS.values())
     if "--check" not in sys.argv:
         print(f"{len(ITEMS)} items, {sum(1 for i in ITEMS.values() if i['name'])} named")
     if "--check" in sys.argv:
@@ -1340,6 +1543,16 @@ def main():
         except Exception:
             pass
     threading.Thread(target=warm, daemon=True).start()
+
+    def watch():  # a saved clan reaches the Guardian once the servers are stopped
+        while True:
+            try:
+                with LOCK:
+                    watch_clan()
+            except Exception:
+                pass
+            time.sleep(5)
+    threading.Thread(target=watch, daemon=True).start()
     print(f"D1 item manager: http://127.0.0.1:{PORT}  (close this window to stop)")
     if "--no-browser" not in sys.argv:
         import webbrowser
