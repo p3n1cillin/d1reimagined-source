@@ -1,0 +1,26 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\quest_rock\quest_rock\quest_rock_mission2.esp
+#
+# Phase 2, phase_engineering_goto: engineering (inferred from its name, goto, and the order of the
+# export's rows). One objective, pf_obj_travel_to_st (an incoming and a completion line, no
+# trigger of its own). The phase's own trigger pt_engineering is bound to the phase's engineering
+# location and the objective is done when it has fired (inferred from the names; in game this wait
+# would stall if the trigger never fires). The action point ap_travel is not written.
+
+quest_rock_objective pf_obj_travel_to_st
+location engineering
+player_trigger pt_engineering
+
+script init(): pass
+
+script complete(): pass
+
+def user_import():
+    pt_engineering.import_only_bind(engineering)
+
+script main():
+    pf_obj_travel_to_st.announce()
+    sleep_until(pt_engineering.is_triggered())
+    pf_obj_travel_to_st.finish()

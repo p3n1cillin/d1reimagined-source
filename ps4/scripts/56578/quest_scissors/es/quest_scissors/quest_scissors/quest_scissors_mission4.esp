@@ -1,0 +1,28 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\quest_scissors\quest_scissors\quest_scissors_mission4.esp
+#
+# Phase 4, phase_northerntides_kill: the fight (inferred from the objective's name,
+# pf_obj_northerntides_kill; an incoming and a completion line, no trigger of its own). The
+# Northern Tides bundle (bundle_e33925e9, slice set 104) places the four steps squads in two
+# groups and then the ambush: the first four ambush squads with their clouds, the fifth with its
+# cloud and, once the bundle's monitor pm_ambush06_spawn, bound to the volume tv_ambush06_spawn
+# (inferred from the names; in game this wait would stall if nobody enters), sees a player inside,
+# the sixth with its cloud, each group after the one before is dead (ours). The objective is done
+# when every squad is dead.
+
+quest_scissors_objective pf_obj_northerntides_kill
+encounter_handle bundle_e33925e9
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_obj_northerntides_kill.announce()
+    bundle_e33925e9.begin_steps()
+    sleep_until(bundle_e33925e9.steps_cleared())
+    bundle_e33925e9.begin_ambush()
+    sleep_until(bundle_e33925e9.ambush_cleared())
+    pf_obj_northerntides_kill.finish()

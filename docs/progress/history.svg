@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="880" height="350" viewBox="0 0 880 350" role="img" aria-label="Activities by state over time" font-family='system-ui, -apple-system, "Segoe UI", sans-serif'>
 <title>Activities by state over time</title>
-<desc>Activity counts by state at each history row. 2026-12-04 (#493): works in game 3, partial 26, offline only 305, stub 206, missing 113. 2026-12-05 (#528): works in game 3, partial 51, offline only 430, stub 169, missing 0. 2026-12-06 (#543): works in game 4, partial 65, offline only 432, stub 152, missing 0. 2026-12-07 (#590): works in game 4, partial 71, offline only 426, stub 152, missing 0. 2026-12-10 (#693): works in game 4, partial 77, offline only 431, stub 141, missing 0.</desc>
+<desc>Activity counts by state at each history row. 2026-12-04 (#493): works in game 3, partial 26, offline only 305, stub 206, missing 113. 2026-12-05 (#528): works in game 3, partial 51, offline only 430, stub 169, missing 0. 2026-12-06 (#543): works in game 4, partial 65, offline only 432, stub 152, missing 0. 2026-12-07 (#590): works in game 4, partial 71, offline only 426, stub 152, missing 0. 2026-12-10 (#696): works in game 4, partial 77, offline only 434, stub 138, missing 0.</desc>
 <style>
 :root{--surface:#fcfcfb;--ink:#0b0b0b;--ink2:#52514e;--muted:#898781;--base:#c3c2b7;--grid:#e1e0d9;--stroke:#c3c2b7;--s0:#104281;--t0:#ffffff;--s1:#256abf;--t1:#ffffff;--s2:#5598e7;--t2:#0b0b0b;--s3:#86b6ef;--t3:#0b0b0b;--s4:#e1e0d9;--t4:#0b0b0b}
 @media (prefers-color-scheme: dark){:root{--surface:#1a1a19;--ink:#f0efec;--ink2:#c3c2b7;--muted:#898781;--base:#383835;--grid:#2c2c2a;--stroke:#383835;--s0:#cde2fb;--t0:#0b0b0b;--s1:#86b6ef;--t1:#0b0b0b;--s2:#3987e5;--t2:#0b0b0b;--s3:#1c5cab;--t3:#ffffff;--s4:#2c2c2a;--t4:#ffffff}}
@@ -28,9 +28,9 @@
 <polyline fill="none" stroke="var(--surface)" stroke-width="2" points="70,269.1 155,269.1 240,268.8 325,268.8 580,268.8"/>
 <path class="f1" d="M70,261.1 L155,253.5 L240,248.9 L325,247 L580,245.2 L580,268.8 L325,268.8 L240,268.8 L155,269.1 L70,269.1 Z"><title>partial: 2026-12-04 26; 2026-12-05 51; 2026-12-06 65; 2026-12-07 71; 2026-12-10 77</title></path>
 <polyline fill="none" stroke="var(--surface)" stroke-width="2" points="70,261.1 155,253.5 240,248.9 325,247 580,245.2"/>
-<path class="f2" d="M70,167.7 L155,121.8 L240,116.6 L325,116.6 L580,113.2 L580,245.2 L325,247 L240,248.9 L155,253.5 L70,261.1 Z"><title>offline only: 2026-12-04 305; 2026-12-05 430; 2026-12-06 432; 2026-12-07 426; 2026-12-10 431</title></path>
-<polyline fill="none" stroke="var(--surface)" stroke-width="2" points="70,167.7 155,121.8 240,116.6 325,116.6 580,113.2"/>
-<path class="f3" d="M70,104.6 L155,70 L240,70 L325,70 L580,70 L580,113.2 L325,116.6 L240,116.6 L155,121.8 L70,167.7 Z"><title>stub: 2026-12-04 206; 2026-12-05 169; 2026-12-06 152; 2026-12-07 152; 2026-12-10 141</title></path>
+<path class="f2" d="M70,167.7 L155,121.8 L240,116.6 L325,116.6 L580,112.3 L580,245.2 L325,247 L240,248.9 L155,253.5 L70,261.1 Z"><title>offline only: 2026-12-04 305; 2026-12-05 430; 2026-12-06 432; 2026-12-07 426; 2026-12-10 434</title></path>
+<polyline fill="none" stroke="var(--surface)" stroke-width="2" points="70,167.7 155,121.8 240,116.6 325,116.6 580,112.3"/>
+<path class="f3" d="M70,104.6 L155,70 L240,70 L325,70 L580,70 L580,112.3 L325,116.6 L240,116.6 L155,121.8 L70,167.7 Z"><title>stub: 2026-12-04 206; 2026-12-05 169; 2026-12-06 152; 2026-12-07 152; 2026-12-10 138</title></path>
 <polyline fill="none" stroke="var(--surface)" stroke-width="2" points="70,104.6 155,70 240,70 325,70 580,70"/>
 <path class="f4" d="M70,70 L155,70 L240,70 L325,70 L580,70 L580,70 L325,70 L240,70 L155,70 L70,104.6 Z"><title>missing: 2026-12-04 113; 2026-12-05 0; 2026-12-06 0; 2026-12-07 0; 2026-12-10 0</title></path>
 <polyline fill="none" stroke="var(--surface)" stroke-width="2" points="70,70 155,70 240,70 325,70 580,70"/>
