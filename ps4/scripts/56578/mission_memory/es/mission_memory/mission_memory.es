@@ -9,14 +9,16 @@
 # Authored for this project from the rows of the content export. There is no live capture of this
 # world (no run of the live capture, Xbox 360, build 51539, exists for it): the order of its
 # phases, objectives and slices is inferred from the row names (the phase rows are hinthangar,
-# hintgraveyard, hintbreach, combatbreach and hinthighway, the export lists them in that order,
-# and the bundles of four regions (hangar, graveyard, breach and highway) are served in slice sets
-# of those names; the export lists the highway's two objectives as storm_ketch and gotorail, so
-# their order, gotorail first, is read from their names and is ours); the way to confirm it is a
-# lab run. Every start slice, objective order and squad assignment here is ours or inferred.. It
-# is not Bungie's script (see the README beside the scripts). The bundle lists the phases in no
-# order. There is no end phase row: the last phase completes the activity. The mission's dialogue
-# and music sequences and checkpoints are not written.
+# hintgraveyard, hintbreach, combatbreach and hinthighway, the order is ours, read from the names
+# and the mission's story order, and is not the export's row order (the export lists
+# hintgraveyard, combatbreach, hinthangar, hinthighway, hintbreach), and the bundles of four
+# regions (hangar, graveyard, breach and highway) are served in slice sets of those names; the
+# export lists the highway's two objectives as storm_ketch and gotorail, so their order, gotorail
+# first, is read from their names and is ours); the way to confirm it is a lab run. Every start
+# slice, objective order and squad assignment here is ours or inferred.. It is not Bungie's script
+# (see the README beside the scripts). The bundle lists the phases in no order. There is no end
+# phase row: the last phase completes the activity. The mission's dialogue and music sequences and
+# checkpoints are not written.
 #
 #   mission_memory_mission1.esp  phase_hinthangar         the hangar (the start)
 #   mission_memory_mission2.esp  phase_hintgraveyard      the graveyard, chase the captain
@@ -34,9 +36,10 @@
 # The regions are the slice sets' own (FNV-1 of the name equals the region hash: hangar is slice
 # set 80, graveyard 56, breach 16 and highway 88). The world has 26 slice sets: the others are
 # served by none of the phases and are not written. The first phase starts in hangar, the region
-# of the first phase row in the export (inferred); combatbreach is placed in breach (inferred: its
-# rows are the breach's triggers, a volume named breach_treasure and a stash). The world table's
-# start (slice set 0, a stand-in) is not changed here, see the README.
+# of the first phase in the order we read from the names (inferred; not the export's row order);
+# combatbreach is placed in breach (inferred: its rows are the breach's triggers, a volume named
+# breach_treasure and a stash). The world table's start (slice set 0, a stand-in) is not changed
+# here, see the README.
 # slices: inferred from the row names (no capture); test targets, not constants
 @activity("mission_memory")
 @start_slice("hangar", "phase_hinthangar")

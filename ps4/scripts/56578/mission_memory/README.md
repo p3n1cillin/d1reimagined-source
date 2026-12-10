@@ -40,7 +40,7 @@ Labels: **row** = a row of the 56578 content export (a name, a type, an index); 
 **ours** = an arrangement we chose; **open value** = a number that no row or source gives, a placeholder of ours (each is marked `# open value: ours` in the script).
 Nothing is labelled capture: there is none.
 
-**The phases** are the five type-60 rows (`phase_hinthangar`, `phase_hintgraveyard`, `phase_hintbreach`, `phase_combatbreach`, `phase_hinthighway`); the order is inferred from the order of the export's rows and the regions' names. `phase_combatbreach` is placed in `breach` (inferred from its rows). There is no end phase row: the last phase completes the activity (ours). **The objectives** are `pobj_hinthangar`; `pobj_gotograveyard`, `pobj_chasecaptain`; `pobj_goto_breach`, `pobj_hintbreach`; `pobj_combatbreach`, `pobj_stashbreach`; `pobj_gotorail` and `pobj_storm_ketch` (each with an incoming and a completion line and no trigger of its own). The export lists the highway's two as storm_ketch and gotorail; their order here (gotorail first) is read from their names and is ours.
+**The phases** are the five type-60 rows (`phase_hinthangar`, `phase_hintgraveyard`, `phase_hintbreach`, `phase_combatbreach`, `phase_hinthighway`); the order is ours, inferred from the names and the mission's story order (hangar, graveyard, breach, combat, highway); it is not the export's row order, which is hintgraveyard, combatbreach, hinthangar, hinthighway, hintbreach. `phase_combatbreach` is placed in `breach` (inferred from its rows). There is no end phase row: the last phase completes the activity (ours). **The objectives** are `pobj_hinthangar`; `pobj_gotograveyard`, `pobj_chasecaptain`; `pobj_goto_breach`, `pobj_hintbreach`; `pobj_combatbreach`, `pobj_stashbreach`; `pobj_gotorail` and `pobj_storm_ketch` (each with an incoming and a completion line and no trigger of its own). The export lists the highway's two as storm_ketch and gotorail; their order here (gotorail first) is read from their names and is ours.
 
 **The squads** are the four encounter bundles' (one per region, each served in its own slice set only): `0x82e0ce44` (the hangar: five squads), `0xdc87362c` (the graveyard: ten squads), `0xd04b35d2` (the breach: 25 squads written) and `0x3d46de1e` (the highway: 17 squads and two player triggers with volumes). Which squad belongs to which step is inferred from the names; the phases' own triggers (`pt_breach_*`, `pt_rail`) and the highway bundle's (`pt_dropship`, `pt_gangplank`) are waited on for the steps that carry their names. The order of the groups is ours.
 
@@ -65,7 +65,7 @@ The regions `hangar` (slice set 80), `graveyard` (56), `breach` (16) and `highwa
 
 ## Phases and objectives
 
-Order is inferred (above): the phase names, the objectives' names and the order of the export's rows. The objectives of a phase are listed in the order of the phase files.
+Order is inferred (above): the phase names, the objectives' names and the mission's story order (not the export's row order). The objectives of a phase are listed in the order of the phase files.
 
 | # | Phase row | Region (slice set) | Objectives (row group) | Encounter | The phase |
 |---|---|---|---|---|---|

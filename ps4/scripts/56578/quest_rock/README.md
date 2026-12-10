@@ -42,7 +42,7 @@ Labels: **row** = a row of the 56578 content export (a name, a type, an index); 
 **ours** = an arrangement we chose; **open value** = a number that no row or source gives, a placeholder of ours (each is marked `# open value: ours` in the script).
 Nothing is labelled capture: there is none.
 
-**The phases** are the six type-60 rows (`phase_opening_cri`, `phase_engineering_goto`, `phase_engineering_get_cache`, `phase_dig_site_goto`, `phase_dig_site_kill_vex`, `phase_dig_site_scan`). The export lists the dig site's phases as kill_vex, scan, goto; their order here is read from the objectives' names (find the Sunbreakers, kill the Vex, scan the Titan) and from the order of the five objective rows (goto, find the antenna, find the Sunbreakers, kill the Vex, scan the Titan), and is inferred. There is no end phase row: the last phase completes the activity (ours). **The objectives** are `pf_obj_travel_to_st`, `pf_obj_find_antenna`, `pf_obj_find_sunbreakers`, `pf_obj_kill_vex` and `pf_obj_scan_titan` (each with an incoming and a completion line and no trigger of its own); the opening phase has none.
+**The phases** are the six type-60 rows (`phase_opening_cri`, `phase_engineering_goto`, `phase_engineering_get_cache`, `phase_dig_site_goto`, `phase_dig_site_kill_vex`, `phase_dig_site_scan`). The export lists the dig site's phases as kill_vex, scan, goto; their order here is read from the objectives' names (find the Sunbreakers, kill the Vex, scan the Titan) (inferred from the names only; the export's objective rows are in another order), and is inferred. There is no end phase row: the last phase completes the activity (ours). **The objectives** are `pf_obj_travel_to_st`, `pf_obj_find_antenna`, `pf_obj_find_sunbreakers`, `pf_obj_kill_vex` and `pf_obj_scan_titan` (each with an incoming and a completion line and no trigger of its own); the opening phase has none.
 
 **The squads** are the two encounter bundles': `0x7e4ce41d` (engineering: eight squads, two player triggers with volumes, the antenna and its interaction) with the get-cache phase and `0xff87b71e` (the dig site: nine squads, three Vex clouds, two triggers with volumes, the dead Titan and its interaction) with the three dig site phases. Which squad belongs to which step is inferred from the names: each group waits for the trigger of its own name where one exists. The order of the groups is ours.
 
@@ -65,7 +65,7 @@ The regions `plaza` (slice sets 120 and 121), `engineering` (56) and `dig_site` 
 
 ## Phases and objectives
 
-Order is inferred (above): the phase names, the objectives' names and the order of the export's rows. The objectives of a phase are listed in the order of the phase files.
+Order is inferred (above): the phase names and the objectives' names. The objectives of a phase are listed in the order of the phase files.
 
 | # | Phase row | Region (slice set) | Objectives (row group) | Encounter | The phase |
 |---|---|---|---|---|---|
