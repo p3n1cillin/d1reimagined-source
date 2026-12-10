@@ -175,15 +175,212 @@ fn hexdump(b: &[u8], max: usize) -> String {
 
 fn log_req(method: &str, headers: &HeaderMap, uri: &str, body: &Bytes) {
     let host = headers.get("host").and_then(|v| v.to_str().ok()).unwrap_or("?");
-    info!("--> {method} {host}{uri}  {}B", body.len());
+    info!("--> {method} {host}{}  {}B", one_line(&redact_uri(uri)), body.len());
     for h in ["authorization", "user-agent", "content-type"] {
         if let Some(v) = headers.get(h).and_then(|v| v.to_str().ok()) {
-            info!("    {h}: {}", &v[..v.len().min(160)]);
+            let v = if h == "authorization" { redact_authorization(v) } else { v.to_string() };
+            info!("    {h}: {}", one_line(&v).chars().take(160).collect::<String>());
         }
     }
     if !body.is_empty() {
-        let s = String::from_utf8_lossy(body);
-        info!("    body: {}", &s[..s.len().min(500)]);
+        let s = redact_body(&String::from_utf8_lossy(body));
+        info!("    body: {}", one_line(&s).chars().take(500).collect::<String>());
+    }
+}
+
+/// A hex dump for a binary protocol body (`/SignOn`'s BAP blob). Text bodies are never dumped:
+/// `log_req` already logs them redacted, and their raw bytes would carry what the redaction hides.
+fn log_hex(body: &Bytes, max: usize) {
+    if !body.is_empty() && std::str::from_utf8(body).is_err() && !looks_like_text(body) {
+        info!("    hex: {}", hexdump(body, max));
+    }
+}
+
+/// Mostly printable ASCII (a form or JSON with a stray non-UTF-8 byte, latin-1 text): not dumped.
+fn looks_like_text(b: &[u8]) -> bool {
+    let printable = b.iter().filter(|c| c.is_ascii_graphic() || **c == b' ').count();
+    printable * 10 >= b.len() * 8
+}
+
+/// Name endings that mark a credential, compared after normalising the key (decoded, lower case,
+/// with `-`, `_`, `.`, `[`, `]` and spaces removed): `client_secret`, `clientSecret`,
+/// `oauth.code`, `user[password]`, `accessToken`, `id_token`, `authorization`. Tester reports carry
+/// these logs and the OAuth exchange posts the client's own credentials, so over-redacting (an
+/// `error_code`, a `csrf_token`) is the safe side.
+const SECRET_ENDINGS: [&str; 5] = ["secret", "token", "password", "code", "authorization"];
+
+/// `%5F` -> `_`, `+` -> ` `; invalid escapes are kept as written.
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'+' => out.push(b' '),
+            b'%' if i + 2 < b.len() => {
+                match u8::from_str_radix(std::str::from_utf8(&b[i + 1..i + 3]).unwrap_or("zz"), 16) {
+                    Ok(v) => {
+                        out.push(v);
+                        i += 3;
+                        continue;
+                    }
+                    Err(_) => out.push(b'%'),
+                }
+            }
+            c => out.push(c),
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn is_secret_key(raw: &str) -> bool {
+    let k: String = percent_decode(raw)
+        .to_ascii_lowercase()
+        .chars()
+        .filter(|c| !matches!(c, '-' | '_' | '.' | '[' | ']' | ' ' | '\t'))
+        .collect();
+    SECRET_ENDINGS.iter().any(|f| k.ends_with(f))
+}
+
+/// `a=1&client_secret=x` -> `a=1&client_secret=<redacted>`; `&` and `;` both separate pairs, and
+/// pairs without a secret key are kept as written.
+fn redact_form(s: &str) -> String {
+    s.split_inclusive(['&', ';'])
+        .map(|piece| {
+            let (kv, sep) = match piece.strip_suffix(['&', ';']) {
+                Some(kv) => (kv, &piece[kv.len()..]),
+                None => (piece, ""),
+            };
+            match kv.split_once('=') {
+                Some((k, _)) if is_secret_key(k) => format!("{k}=<redacted>{sep}"),
+                _ => piece.to_string(),
+            }
+        })
+        .collect()
+}
+
+/// The query string of a URI is a form: `/x?code=1` -> `/x?code=<redacted>`.
+fn redact_uri(uri: &str) -> String {
+    match uri.split_once('?') {
+        Some((path, q)) => format!("{path}?{}", redact_form(q)),
+        None => uri.to_string(),
+    }
+}
+
+/// What the log shows of a body: JSON with its credential values replaced (at any depth), a form
+/// with its credential values replaced, and for anything else only its length, since a bare
+/// token or an unknown format can't be redacted by name.
+fn redact_body(s: &str) -> String {
+    let t = s.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+    if let Ok(mut v) = serde_json::from_str::<serde_json::Value>(t) {
+        if v.is_object() || v.is_array() {
+            redact_json(&mut v);
+            return v.to_string();
+        }
+    }
+    let is_form = !t.is_empty()
+        && !t.starts_with(['{', '[', '"'])
+        && t.split(['&', ';']).all(|kv| kv.is_empty() || kv.contains('='));
+    if is_form {
+        return redact_form(t);
+    }
+    format!("<{} bytes, not a form or JSON, not shown>", s.len())
+}
+
+fn redact_json(v: &mut serde_json::Value) {
+    match v {
+        serde_json::Value::Object(m) => {
+            for (k, x) in m.iter_mut() {
+                if is_secret_key(k) {
+                    *x = serde_json::Value::String("<redacted>".into());
+                } else {
+                    redact_json(x);
+                }
+            }
+        }
+        serde_json::Value::Array(a) => a.iter_mut().for_each(redact_json),
+        _ => {}
+    }
+}
+
+/// `Basic abc==` -> `Basic <redacted>`: the scheme stays, the credential does not.
+fn redact_authorization(v: &str) -> String {
+    match v.split_once(' ') {
+        Some((scheme, _)) => format!("{scheme} <redacted>"),
+        None => "<redacted>".to_string(),
+    }
+}
+
+/// Logged request text stays on one line, so a body cannot forge log lines.
+fn one_line(s: &str) -> String {
+    s.replace('\r', "\\r").replace('\n', "\\n")
+}
+
+#[cfg(test)]
+mod log_redaction_tests {
+    use super::*;
+
+    #[test]
+    fn credentials_in_a_form_body_are_redacted_and_the_rest_kept() {
+        let s = redact_body("grant_type=authorization_code&client_id=abc&client_secret=s3cret&code=xyz&scope=psn");
+        assert_eq!(s, "grant_type=authorization_code&client_id=abc&client_secret=<redacted>&code=<redacted>&scope=psn");
+    }
+
+    #[test]
+    fn key_spelling_does_not_hide_a_credential() {
+        let s = redact_form(
+            "Client_Secret=a&CODE=b&client%5Fsecret=c&pass%77ord=d&refresh%5ftoken=e&user[password]=f&oauth_code=g\
+             &clientSecret=h&access-token=i&oauth.code=j&idToken=k&x=1",
+        );
+        assert_eq!(
+            s,
+            "Client_Secret=<redacted>&CODE=<redacted>&client%5Fsecret=<redacted>&pass%77ord=<redacted>\
+             &refresh%5ftoken=<redacted>&user[password]=<redacted>&oauth_code=<redacted>&clientSecret=<redacted>\
+             &access-token=<redacted>&oauth.code=<redacted>&idToken=<redacted>&x=1"
+        );
+    }
+
+    #[test]
+    fn semicolons_separate_pairs_too() {
+        assert_eq!(redact_form("a=1;code=2&b=3"), "a=1;code=<redacted>&b=3");
+    }
+
+    #[test]
+    fn a_query_string_is_redacted() {
+        assert_eq!(redact_uri("/x?client_secret=abc&code=def&a=1"), "/x?client_secret=<redacted>&code=<redacted>&a=1");
+        assert_eq!(redact_uri("/x"), "/x");
+    }
+
+    #[test]
+    fn json_credentials_are_redacted_at_any_depth_even_after_a_bom() {
+        let s = redact_body("\u{feff}{\"clientSecret\":\"x\",\"a\":1,\"n\":{\"Password\":\"z\",\"k\":[{\"code\":\"y\"}]}}");
+        assert!(!s.contains("\"x\"") && !s.contains("\"y\"") && !s.contains("\"z\""), "{s}");
+        assert!(s.contains("\"a\":1"), "{s}");
+    }
+
+    #[test]
+    fn bodies_that_are_neither_a_form_nor_json_are_not_shown() {
+        assert_eq!(redact_body("{not json&code=1"), "<16 bytes, not a form or JSON, not shown>");
+        assert_eq!(redact_body("eyJraWQ.abc.def"), "<15 bytes, not a form or JSON, not shown>");
+        assert_eq!(redact_body("\"abc.def\""), "<9 bytes, not a form or JSON, not shown>");
+    }
+
+    #[test]
+    fn the_authorization_header_keeps_only_its_scheme() {
+        assert_eq!(redact_authorization("Basic dXNlcjpwYXNz"), "Basic <redacted>");
+        assert_eq!(redact_authorization("token"), "<redacted>");
+    }
+
+    #[test]
+    fn logged_text_stays_on_one_line() {
+        assert_eq!(one_line("a\r\nb"), "a\\r\\nb");
+    }
+
+    #[test]
+    fn text_with_a_stray_byte_is_not_hex_material_but_binary_is() {
+        assert!(looks_like_text(b"client_secret=s3cret&name=\xe9"));
+        assert!(!looks_like_text(&[0u8, 1, 2, 3, 0x9c, 0xff, 7, 8, b'a', 0]));
     }
 }
 
@@ -315,10 +512,7 @@ async fn fallback(req: Request) -> impl IntoResponse {
         .await
         .unwrap_or_default();
     log_req(&method, &headers, &uri, &body);
-    if !body.is_empty() {
-        info!("    hex: {}", hexdump(&body, 96));
-    }
-    warn!("<-- 404 ** NEW GATE ** {method} {uri}  ({}B body)", body.len());
+    warn!("<-- 404 ** NEW GATE ** {method} {}  ({}B body)", one_line(&redact_uri(&uri)), body.len());
     (
         StatusCode::NOT_FOUND,
         Json(json!({"error": {"code": 0x8092_0001u32, "message": "not implemented by d1-responder"}})),
@@ -550,9 +744,7 @@ async fn signon(
               d1_bap::account_instance_type(), d1_bap::profile_instance_type());
     }
     log_req("POST", &headers, "/SignOn", &body);
-    if !body.is_empty() {
-        info!("    hex: {}", hexdump(&body, 256));
-    }
+    log_hex(&body, 256);
     // The response body is settable at runtime via `D1_SIGNON_HEX`, so probing the schema is a
     // re-run rather than a rebuild. Each probe costs ~2 minutes of emulator boot; a rebuild would
     // double that for no reason.
