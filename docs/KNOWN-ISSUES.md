@@ -3,7 +3,7 @@
 
 **What runs**
 - **Orbit** (Reef, Strikes, Patrols via Director) and **Mission 1** (A Guardian Rises). Expect missing pieces and occasional stops (#634).
-- **Tower** (Our servers): Mission 1 completes itself; hold **CONTINUE** on Activity Rewards.
+- **Tower** (Our servers and This PC): Mission 1 completes itself; hold **CONTINUE** on Activity Rewards.
 - On **Our servers** everyone is **D1Guardian** for now; accounts come next.
 - **This PC** Orbit saves player state (`tools/item_manager`); **Our servers** sessions still reset between runs.
 - Remaining Cosmodrome / surface-copy crashes (#604, #556) are tracked via your reports.
