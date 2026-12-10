@@ -219,7 +219,8 @@ pub fn load_public_table(path: &Path) -> Result<Vec<PublicRegionList>, String> {
 }
 
 /// `D1_AH_PUBLIC_GROW=1`: when the client's CURRENT slice set becomes the instance's region, serve
-/// the region's grown full list (live: Vault of Glass 224 17 -> 89 rows, Earth 48 148 -> 341).
+/// the region's grown full list (by our rule from the 56578 fixtures: Venus 224 17 -> 95 rows; Earth 48's
+/// fixture is already 341 rows, so nothing grows there).
 pub fn grow_knob() -> bool {
     std::env::var("D1_AH_PUBLIC_GROW").is_ok_and(|v| v.trim() == "1")
 }
@@ -555,11 +556,13 @@ pub struct PublicRows {
     /// `D1_AH_PUBLIC_GROW`: routed rows the served list did not name when they arrived; they are
     /// taken again when a grown list names them.
     unlisted: BTreeMap<RowKey, Row>,
+    /// `D1_AH_PUBLIC_GROW` is on: park unlisted routed rows (off: they are dropped, as before).
+    park: bool,
 }
 
 impl Clone for PublicRows {
     fn clone(&self) -> Self {
-        Self { on: self.on, ..Self::default() }
+        Self { on: self.on, park: self.park, ..Self::default() }
     }
 }
 
@@ -578,6 +581,7 @@ fn key_of(c: &SensorClientRef) -> RowKey {
 impl PublicRows {
     fn register(&mut self, mission_host: u64, list: &[SensorClientRef], slot: i16) {
         self.mission_host = mission_host;
+        self.unlisted.clear();
         self.shape = list.iter().map(|c| (key_of(c), (c.has_a, c.has_b))).collect();
         self.player = Some(RowKey { group: PUBLIC_PLAYERS_GROUP, kind: crate::row_encoders::KIND_PLAYER_BUNDLE, index: slot })
             .filter(|k| self.shape.contains_key(k));
@@ -603,6 +607,13 @@ impl PublicRows {
         }
     }
 
+    /// A grown list could not be built: back to `list`'s shape, with every routed row still listed due again.
+    fn rollback_shape(&mut self, list: &[SensorClientRef]) {
+        self.set_shape(list);
+        let due: Vec<RowKey> = self.routed.iter().filter(|k| self.values.contains_key(k)).copied().collect();
+        self.dirty.extend(due);
+    }
+
     /// Take what the bridge routed since the last call.
     fn drain(&mut self, host_id: u64) {
         let (rows, flags) = {
@@ -613,7 +624,9 @@ impl PublicRows {
         let held = std::mem::take(&mut self.unlisted);
         for (key, mut row) in held.into_iter().chain(rows) {
             let Some(&(has_a, has_b)) = self.shape.get(&key) else {
-                self.unlisted.insert(key, row);
+                if self.park {
+                    self.unlisted.insert(key, row);
+                }
                 continue;
             };
             reshape(&mut row, has_a, has_b);
@@ -1223,19 +1236,20 @@ impl PublicHost {
         self.join_bubbles = bubbles;
         self.last_current = current;
         // D1_AH_PUBLIC_GROW: the client's CURRENT is already this region, so its grown list is the
-        // first one served (the live host sent it directly in that case, Siege's Earth 48).
-        let grown = self.grown.get(&key).filter(|_| region_of(key).is_some() && current == region_of(key)).cloned();
+        // first one served (one capture's live host did that, Siege's Earth 48).
+        let (grown_map, lists) = (self.grown.clone(), self.lists.clone());
+        let grown = grown_map.get(&key).filter(|_| region_of(key).is_some() && current == region_of(key));
         self.serving_grown = grown.is_some();
-        let served = grown.clone().or_else(|| self.lists.get(&key).cloned());
+        let served = grown.or_else(|| lists.get(&key));
         // D1_AH_SCRIPTS_INTERACTABLE: the mission bridge's rows and flags for this instance's list.
-        if let (true, Some(mh), Some(list), true) = (self.routed.on, self.mission_host(), served.as_ref(), self.personal.is_some()) {
+        if let (true, Some(mh), Some(list), true) = (self.routed.on, self.mission_host(), served, self.personal.is_some()) {
             self.routed.register(mh, list, self.peer_slot.unwrap_or(0).min(i16::MAX as usize) as i16);
         }
         // F32: the joining client's own frame, as the live instance served it: the join grant
         // (blocks 0..bubbles and 64 to its machine, seq 1) and its key in the players group's
         // record at its membership peer slot (record 0 for the first or only member), with the
         // other members' records as they stand.
-        if let Some(frame) = served.as_deref().and_then(|list| self.personal_frame(list, host_id, bubbles)) {
+        if let Some(frame) = served.and_then(|list| self.personal_frame(list, host_id, bubbles)) {
             if grown.is_some() {
                 tracing::info!(
                     "⭐ public instance {host_id:#018x}: the client is already in region {}: its grown list is served first (D1_AH_PUBLIC_GROW)",
@@ -1254,6 +1268,7 @@ impl PublicHost {
     /// client's CURRENT slice set becomes the instance's region. Without it nothing grows.
     pub fn with_grown(mut self, lists: &[PublicRegionList]) -> Self {
         self.grown = Arc::new(lists.iter().filter(|l| l.grown.len() > l.clients.len()).map(|l| (l.key, l.grown.clone())).collect());
+        self.routed.park = !self.grown.is_empty();
         self
     }
 
@@ -1287,9 +1302,21 @@ impl PublicHost {
         let host_id = self.host_id;
         let bubbles = self.join_bubbles;
         if current == region && before != Some(region) && !self.serving_grown {
-            self.serving_grown = true;
+            // The shape and the flag change only once the frame is built: a failed one leaves the client
+            // with the first list, so no delta may name a row that list does not.
+            let first = self.lists.get(&key)?.clone();
             self.routed.set_shape(&grown);
-            return Some(self.personal_frame(&grown, host_id, bubbles).ok_or_else(|| format!("{key:?}: the grown list's frame was not built")));
+            return Some(match self.personal_frame(&grown, host_id, bubbles) {
+                Some(frame) => {
+                    self.serving_grown = true;
+                    Ok(frame)
+                }
+                None => {
+                    self.routed.rollback_shape(&first);
+                    self.last_current = before;
+                    Err(format!("{key:?}: the grown list's frame was not built"))
+                }
+            });
         }
         if current != region && self.serving_grown {
             self.serving_grown = false;
@@ -1312,6 +1339,7 @@ impl PublicHost {
         if self.selected.take().is_some() {
             self.serving_grown = false;
             self.last_current = None;
+            self.routed.unlisted.clear();
             self.release_record();
             if let Ok(mut r) = self.registry.lock() {
                 r.leave(self.identity.clone(), now);
@@ -1853,7 +1881,7 @@ mod tests {
             let l = lists.iter().find(|l| l.key == InstanceKey::Bubble { destination: d, region: r }).unwrap();
             (l.clients.len(), l.grown.len(), l.grown.iter().filter(|c| c.name_hash == PUBLIC_PLAYERS_GROUP).count())
         };
-        // The brief's expected sizes (the live list had 89 entries on its Xbox capture; ours names 95).
+        // The sizes our rule derives from the 56578 fixtures: Venus 224 17 -> 95.
         assert_eq!(size(Destination::Venus, 224), (17, 95, 16));
         // Earth 48's fixture is the Siege capture's first list, which was already the 341-row one:
         // the rule reproduces it exactly (no growth for this fixture).
@@ -1948,5 +1976,96 @@ mod tests {
         assert!(p.mark_routed_resend() >= 1, "due again after the full list");
         assert!(p.take_routed_delta().iter().any(|c| key_of(c) == altar));
         crate::script_bridge::public_row_links().forget_if(mission, 7);
+    }
+
+    /// A grown list whose frame cannot be built changes nothing: the client keeps the first list, so
+    /// no delta may name a row only the grown list has, and the next report retries.
+    #[test]
+    fn a_grown_frame_that_fails_leaves_the_shape_and_the_flag_alone() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let lists = {
+            let mut l = load_public_table(&fixtures().join("public-table.txt")).unwrap();
+            attach_grown(&mut l, &crate::generated::GeneratedWorlds::load(&worlds_dir()).unwrap());
+            l
+        };
+        let fail = Arc::new(AtomicBool::new(false));
+        let f = fail.clone();
+        let encode: PersonalEncoder = Arc::new(move |_, clients| {
+            if f.load(Ordering::SeqCst) {
+                return Err("no frame".into());
+            }
+            Ok(vec![clients.len() as u8])
+        });
+        let frames: HashMap<_, _> = lists.iter().map(|l| (l.key, Ok(vec![0x11]))).collect();
+        let mut p = PublicHost::new(Arc::new(frames), Arc::new(Mutex::new(PublicRegistry::new(0xD1A0_0000_0000_0100))))
+            .with_personal_frames(&lists, encode)
+            .with_grown(&lists);
+        p.set_interactable(true);
+        let (host, now, mission) = (0xD1A0_0000_0000_0B40, Instant::now(), 0xD1A0_0000_0000_7E40);
+        join_public(&mut p, mission, host);
+        p.on_slice_report(VENUS, &udt21(Some(80), Some(224)), host, None, now).unwrap().unwrap();
+        let altar = RowKey { group: 0x726e_51de, kind: 0x4, index: 24 };
+        let row = Row { has_a: true, has_b: true, a: Some((0x1234, vec![1])), b: None };
+        crate::script_bridge::public_row_links().route_row(mission, 9, altar, &row);
+        fail.store(true, Ordering::SeqCst);
+        assert!(p.on_current_entered(&udt21(Some(224), None), now).unwrap().is_err());
+        assert!(!p.serving_grown());
+        assert!(p.take_routed_delta().iter().all(|c| key_of(c) != altar), "no delta names a row the client's list lacks");
+        assert!(p.mark_routed_resend() == 0 || p.take_routed_delta().iter().all(|c| key_of(c) != altar));
+        // The same report again retries, and the grown list then serves the row.
+        fail.store(false, Ordering::SeqCst);
+        assert!(p.on_current_entered(&udt21(Some(224), None), now).unwrap().is_ok());
+        assert!(p.serving_grown());
+        assert!(p.mark_routed_resend() >= 1);
+        assert!(p.take_routed_delta().iter().any(|c| key_of(c) == altar));
+        crate::script_bridge::public_row_links().forget_if(mission, 9);
+    }
+
+    /// With the knob off a routed row the list does not name is dropped, as before: nothing is parked
+    /// to be replayed by a later list. With it on, a leave clears what was parked.
+    #[test]
+    fn unlisted_rows_are_parked_only_with_the_knob_and_cleared_on_leave() {
+        let altar = RowKey { group: 0x726e_51de, kind: 0x4, index: 24 };
+        let row = Row { has_a: true, has_b: true, a: Some((0x1234, vec![1])), b: None };
+        let (host, now) = (0xD1A0_0000_0000_0B50, Instant::now());
+        let (mut off, _, _) = grow_host(false, true);
+        let mission = 0xD1A0_0000_0000_7E50;
+        join_public(&mut off, mission, host);
+        off.on_slice_report(VENUS, &udt21(Some(80), Some(224)), host, None, now).unwrap().unwrap();
+        crate::script_bridge::public_row_links().route_row(mission, 5, altar, &row);
+        assert!(off.take_routed_delta().iter().all(|c| key_of(c) != altar));
+        assert!(off.routed.unlisted.is_empty(), "dropped, not parked");
+        let (mut on, _, _) = grow_host(true, true);
+        join_public(&mut on, mission, host + 1);
+        on.on_slice_report(VENUS, &udt21(Some(80), Some(224)), host + 1, None, now).unwrap().unwrap();
+        let _ = on.take_routed_delta();
+        assert!(on.routed.unlisted.contains_key(&altar), "parked for the grown list");
+        on.on_leave(now);
+        assert!(on.routed.unlisted.is_empty(), "a leave clears it");
+        crate::script_bridge::public_row_links().forget_if(mission, 5);
+    }
+
+    /// Keeping only the rows with an A type loses nothing here: no authoritative row of these two regions is
+    /// B-only or typeless, so the `:10`/`:11` rule and "all kinds" give the same lists.
+    #[test]
+    fn no_authoritative_row_of_these_regions_is_b_only_or_typeless() {
+        let lists = load_public_table(&fixtures().join("public-table.txt")).unwrap();
+        let w = crate::generated::GeneratedWorlds::load(&worlds_dir()).unwrap();
+        for (d, r) in [(Destination::Venus, 224u32), (Destination::Earth, 48)] {
+            let l = lists.iter().find(|l| l.key == InstanceKey::Bubble { destination: d, region: r }).unwrap();
+            let set = w.slices.get(&(ambient_world_of(d).unwrap().to_string(), r)).unwrap();
+            let (mut a, mut bonly, mut none) = (0, 0, 0);
+            let mut seen: BTreeSet<RowKey> = l.clients.iter().map(key_of).collect();
+            for tag in set.bundles.iter().skip(set.global_count) {
+                for (g, lb, cs) in w.bundles.get(tag).map(Vec::as_slice).unwrap_or_default() {
+                    if *g == MISSION_GROUP || (*lb != -1 && *lb != (r / 8) as i32) { continue; }
+                    for c in cs {
+                        if !seen.insert(RowKey { group: *g, kind: c.kind, index: c.index }) { continue; }
+                        if c.has_a { a += 1 } else if c.has_b { bonly += 1 } else { none += 1 }
+                    }
+                }
+            }
+            assert_eq!((bonly, none), (0, 0), "{d:?} {r}: first {} a {a}", l.clients.len());
+        }
     }
 }
