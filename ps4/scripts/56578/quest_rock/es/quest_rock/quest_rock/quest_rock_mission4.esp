@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\quest_rock\quest_rock\quest_rock_mission4.esp
+#
+# Phase 4, phase_dig_site_goto: the dig site (inferred: the objective's name,
+# pf_obj_find_sunbreakers, and the phase's name, goto; an incoming and a completion line, no
+# trigger of its own). The dig site bundle (bundle_ff87b71e, slice set 40) places the squads of
+# the way in (the hallways, the staircase on pt_staircase_spawn and the downstairs squads and
+# balcony on pt_downstairs_spawn; the triggers' roles are inferred from their names), each group
+# after the one before is dead (ours). The objective is done when the phase's monitor pm_apex,
+# bound to the volume tv_apex (inferred from the names; in game this wait would stall if nobody
+# enters the volume), sees a player inside and the squads are dead. The phase's second monitor
+# (pm_dig_site) and the action point are not written.
+
+quest_rock_objective pf_obj_find_sunbreakers
+trigger_volume tv_apex
+player_monitor pm_apex bind(tv_apex)
+encounter_handle bundle_ff87b71e
+
+script init(): pass
+
+script complete(): pass
+
+script main():
+    pf_obj_find_sunbreakers.announce()
+    bundle_ff87b71e.begin_approach()
+    sleep_until(pm_apex.test_any_inside())
+    sleep_until(bundle_ff87b71e.approach_cleared())
+    pf_obj_find_sunbreakers.finish()
