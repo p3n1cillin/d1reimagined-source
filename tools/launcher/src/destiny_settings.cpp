@@ -16,6 +16,7 @@
 #include "d1l/account.h"
 #include "d1l/bindings.h"
 #include "d1l/file_guard.h"
+#include "d1l/first_playthrough.h"
 #include "d1l/hosted.h"
 #include "d1l/json.h"
 #include "d1l/session.h"
@@ -58,10 +59,12 @@ struct State {
     bool tester = false;       // a tester release: the Servers tab shows
     int servers = 0;           // 0 our servers (D1_SERVERS=hosted), 1 this PC (local)
     bool autoReports = true;   // D1_LAUNCHER_AUTO_REPORTS (tester release): send crash and run reports automatically
+    bool firstDone = false;    // the first-playthrough marker is there (Play then signs in to Orbit)
     bool keyRequest = false;   // "Change key" was pressed: Setup opens at the key box when this screen closes
     std::string keyMasked;     // the saved key as shown ("" when none)
     std::string guardian, started;  // the saved account as shown (account.json): the name and "Started: fresh" ("" when none)
     bool renameRequest = false;     // "Change name..." was pressed
+    bool startOverRequest = false;  // "Start over as a new Guardian" was pressed (the caller confirms first)
     int resolution = 0, mode = 0, rate = 0, guard = 0;
     // The mouse values as loaded: a change here beats what the F10 panel kept (d1video.json) for that value.
     std::string loadedLook, loadedAim;
@@ -173,6 +176,7 @@ void load() {
         s.keyMasked = d1_hosted::keyState().masked;
         refreshAccountFields();
         s.autoReports = d1l::autoReportsEnabled(s.knobs);
+        s.firstDone = firstPlaythroughDone();
     }
 }
 
@@ -465,7 +469,20 @@ float serversPage(ImDrawList* dl, ImVec2 min, ImVec2) {
         drawTextMid(dl, fonts.inter400, ds::caption, fx, gcy + S(36), colour::muted, note.c_str());
         y += S(kRowH) + S(16);
     }
-    y += S(20);
+    // The first story: until it has been through, Play starts A Guardian Rises (then the Tower); after that Play goes to character select and Orbit.
+    {
+        const float scy = y + h * 0.5f;
+        drawTextMid(dl, fonts.inter600, ds::body - 1, x, scy, colour::text, "First story");
+        if (button("##startover", ImVec2(fx, scy - S(ds::medium) * 0.5f), ImVec2(S(250), S(ds::medium)), "Start over as a new Guardian", ButtonKind::Outline, s.firstDone).pressed &&
+            !s.preview) {
+            s.startOverRequest = true;
+        }
+        drawTextMid(dl, fonts.inter400, ds::caption, fx, scy + S(36), colour::muted,
+                    s.firstDone ? "The next Play is a first playthrough again: A Guardian Rises, then the Tower."
+                                : "Your first Play is A Guardian Rises, then the Tower. After that, Play goes to Orbit.");
+        y += S(kRowH) + S(16);
+    }
+    y += S(4);
     const float w = S(560);
     const char* hint = "Sends redacted logs when a session fails or ends (turn off to send only by hand)";
     toggle("##autoreports", ImVec2(x, y), w, "Send crash and run reports automatically", hint, s.autoReports);
@@ -473,6 +490,44 @@ float serversPage(ImDrawList* dl, ImVec2 min, ImVec2) {
 }
 
 }  // namespace
+
+namespace {
+std::wstring firstPlaythroughFile() {
+    const std::wstring appdata = d1lw::envVar(L"APPDATA");
+    return appdata.empty() ? std::wstring() : appdata + L"\\d1reimagined\\first-playthrough.txt";
+}
+}  // namespace
+
+bool firstPlaythroughDone() {
+    const std::wstring file = firstPlaythroughFile();
+    return !file.empty() && d1l::firstPlaythroughDone(d1lw::readFile(file));
+}
+
+void markFirstPlaythrough() {
+    const std::wstring file = firstPlaythroughFile();
+    if (file.empty()) return;
+    SYSTEMTIME t;
+    GetLocalTime(&t);
+    d1lw::makeDirs(file.substr(0, file.find_last_of(L'\\')));
+    d1lw::writeFile(file, d1l::firstPlaythroughText(t.wYear, t.wMonth, t.wDay));  // best effort: a failure only means the first story is offered once more
+}
+
+void clearFirstPlaythrough() {
+    const std::wstring file = firstPlaythroughFile();
+    if (!file.empty()) DeleteFileW(file.c_str());
+    s.firstDone = false;
+}
+
+bool takeStartOverRequest() {
+    const bool asked = s.startOverRequest;
+    s.startOverRequest = false;
+    return asked;
+}
+
+std::string savedGuardianName() {
+    d1l::Account a;
+    return d1_hosted::loadAccountCache(a) ? a.name : std::string();
+}
 
 bool takeRenameRequest() {
     const bool asked = s.renameRequest;
@@ -513,6 +568,7 @@ void preview(int tab, int capturing, bool scrolledToEnd) {
         s.keyMasked = d1l::maskKey("d1t_ABCDEFGHJKMNPQRSTVWXYZ0123456789");
         s.guardian = "SampleGuardian";
         s.started = "Started: fresh";
+        s.firstDone = true;
     }
     s.pcInfo = "Sample CPU, 8 cores\nSample graphics card\nDisplay: 1920 \xC3\x97 1080 at 60 Hz";
     s.capturing = capturing;

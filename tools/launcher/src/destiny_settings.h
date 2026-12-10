@@ -25,6 +25,14 @@ bool takeKeyRequest();
 bool takeRenameRequest();
 // The name now shown (account.json), for the dialog's box; "" when there is none.
 std::string guardianName();
+// The first-playthrough marker (d1l/first_playthrough.h, %APPDATA%reimaginedirst-playthrough.txt): present once the first story has reached the Tower.
+bool firstPlaythroughDone();
+void markFirstPlaythrough();   // writes today's date
+void clearFirstPlaythrough();  // "Start over as a new Guardian" (after the caller's confirm)
+// True once after "Start over as a new Guardian": the caller asks to confirm, then calls clearFirstPlaythrough.
+bool takeStartOverRequest();
+// The Guardian name the servers gave this key (account.json cache); "" when none is saved. Settings need not be open.
+std::string savedGuardianName();
 // Reads the saved account again (after a rename went through).
 void refreshAccount();
 

@@ -205,7 +205,7 @@ std::size_t zipSize(const std::vector<ReportFile>& files) {
     for (const ReportFile& f : files) {
         const std::size_t name = zipEntryName(f.name).size();
         if (name == 0) continue;
-        n += 30 + name + f.bytes.size() + 46 + name;
+        n += 30 + name + zipMemberSize(f.bytes) + 46 + name;
     }
     return n;
 }

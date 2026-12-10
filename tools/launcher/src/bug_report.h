@@ -66,6 +66,9 @@ std::string networkSetupLogText(unsigned long long notBefore, bool& fresh);
 // emulator.log (or boot\emulator.log); with none there, the emulator's live log if it was written within `maxLiveAgeSeconds` (the caller passes the session's age, so an earlier start's error is never read). "" when none.
 // One read per call: the caller reads it once per failure, on the thread that already does the failure work.
 std::string emulatorLogForFailure(const std::wstring& runFolder, const std::wstring& root, unsigned long long maxLiveAgeSeconds);
+// How many times the whole emulator log of this run (the same files and the same age rule) has the client entering activity:in_world; -1 when there is no
+// log to read. A mission1 session enters it twice, the second time in the Tower (d1l/first_playthrough.h). Reads the whole file in pieces, once.
+int emulatorLogInWorldCount(const std::wstring& runFolder, const std::wstring& root, unsigned long long maxLiveAgeSeconds);
 
 // The previous start log's path for a start log's path: destiny-launcher.log -> destiny-launcher.prev.log.
 std::wstring previousLogPath(const std::wstring& launcherLog);

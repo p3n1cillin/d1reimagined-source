@@ -127,7 +127,7 @@ of the game is in the zip.
    - the launcher's own logs: the start log, the previous start log, and the timeline `destiny-launcher-events.log` (and `.prev.log`).
    Anything outside that list is never taken: the name list is an allow-list (`d1l::reportFileAllowed`), and the manifest, ELF, eboot, frames,
    screenshots, `config.json`, `paths.json`, keys, the tester key, the server address, the player store and `launcher-state` are on the exclusion list.
-   `%USERPROFILE%` replaces the user's home folder, and likewise %LOCALAPPDATA%, %APPDATA%, %HOMESHARE%, OneDrive, a Desktop, Documents or Downloads moved elsewhere, and the bare user name and computer name (%USERNAME%, %COMPUTERNAME%; in UTF-8 and in the ANSI code page); the tester key and the server address are hidden as `(hidden)` in every file. Only a run folder inside the data folder (or beside paths.json) is read, junctions and links are not followed; otherwise report.txt says the run's logs were left out. The zip is at most 25 MB: when it is larger the previous runs go first, then the beginnings of the server logs, then the middle of the emulator log (its start and end stay, the gap is marked), then the largest file whole; report.txt names each cut. **Logs folder** and **Data folder** open those folders. Saving a report sends nothing anywhere. `Destiny.exe --report <file.zip>` writes the same report to a file of your choice without opening a window or starting anything.
+   `%USERPROFILE%` replaces the user's home folder, and likewise %LOCALAPPDATA%, %APPDATA%, %HOMESHARE%, OneDrive, a Desktop, Documents or Downloads moved elsewhere, and the bare user name and computer name (%USERNAME%, %COMPUTERNAME%; in UTF-8 and in the ANSI code page); the tester key and the server address are hidden as `(hidden)` in every file. Only a run folder inside the data folder (or beside paths.json) is read, junctions and links are not followed; otherwise report.txt says the run's logs were left out. Its members are deflated (`src/deflate.cpp`, a standard zip any tool opens). The zip is at most 25 MB as written, compressed: when it is larger the previous runs go first, then the beginnings of the server logs, then the middle of the emulator log (its start and end stay, the gap is marked), then the largest file whole; report.txt names each cut. **Logs folder** and **Data folder** open those folders. Saving a report sends nothing anywhere. `Destiny.exe --report <file.zip>` writes the same report to a file of your choice without opening a window or starting anything.
    How the files are read. A log in UTF-16 (with a byte order mark, or recognised by its zero bytes) is converted to UTF-8, and a UTF-8
    byte order mark is dropped, before anything is hidden. A file read from its end drops its partial first line (up to the first line end,
    else the first blank, else the first 4096 bytes), so a key or a path cut in two is never left half visible. User folders and the PC name
@@ -161,15 +161,18 @@ grows or a spinner turns).
 - **Home**: a dark gradient window. Top: the project logo, "D1 Reimagined", a pill ("Tester release <version>",
   read from the release's `RELEASE.txt`; "Developer checkout" otherwise), then on the right a status pill ("Setup
   complete" or "Setup needed", from the last setup check; tester release only), the gear (Settings) and the clock.
-  Then one large **Play** card (it starts Orbit: sign in with your Guardian and choose where to go from the Director) with **What works now**
-  beside it (the file `tools/launcher/what-works.txt`, read at start from the release; three headings, Works, Experimental, Not yet; a missing
-  file leaves the panel out without a message), and under Play a smaller row, "Jump straight in": Mission 1, Missions & strikes (tester
-  release) and The Tower, each starting its own session, and Setup with "N of 11 checks" in a tester release. The row is one constant
-  (`kShowShortcuts` in `src/home_ui.cpp`): set it to false once launching a mission from the Director starts it (on our servers it opens the
-  world but no mission script runs yet). Under both: **Options**, the two report buttons (tester release) and **Known issues** (the project's
-  docs/KNOWN-ISSUES.md page in the browser). The selected tile has a cream border; below the row one or two lines say what it does
-  (in a tester release The Tower is a short Mission 1, then CONTINUE, with either servers). The footer shows the build, the Discord status
-  (`D1_DISCORD` in `launcher.env`) and the keys. Keys: left/right choose, Enter plays, Tab walks the buttons.
+  Then one large **Play** card with **What works now** beside it (the file `tools/launcher/what-works.txt`, read at start from the release;
+  three headings, Works, Experimental, Not yet; a missing file leaves the panel out without a message). Play is the only way into the game
+  from the home screen, and it follows the original game's flow (an interim rule until the servers serve one unified session,
+  `d1l::sessionForPlay`): until the first story has been through, Play starts **A Guardian Rises, then the Tower** (the mission1 session);
+  after that every Play **signs in to Orbit** and the player uses the Director. "Been through" is the marker
+  `%APPDATA%\d1reimagined\first-playthrough.txt` (one line, an ISO date), written when a mission1 session ends and the emulator's whole
+  log shows the client entering `activity:in_world` twice (the second one is the Tower after the reveal; `d1l::InWorldCounter`). A missing
+  or damaged marker means the first story is offered again. **Settings > Servers > Start over as a new Guardian** (after a confirm that says the server-side character reset comes with the next server update) deletes it. There is no button that replays A Guardian Rises on its own, as in the original game: it is played again by creating a new Guardian in an empty character slot, and the Play card says so after the first story. First run, in order: Setup (game data), the account name ("the name other players see, like your PSN name"; the place a terms step will slot in first is `firstRunStep` in `src/destiny_main.cpp`), then Play. The card
+  says which one Play will do. Under the cards: **Options**, **Setup** (tester release, with "N of M" once checked), the two report buttons
+  (tester release) and **Known issues** (the project's docs/KNOWN-ISSUES.md page in the browser). The command-line starts below
+  (`--orbit`, `--mission1`, `--tower`, `--activity`) are unchanged and do not touch the marker rules (a mission1 start does write it). The footer shows the build, the Discord status
+  (`D1_DISCORD` in `launcher.env`) and the keys. Keys: Enter plays, Tab walks Play, Options, the status pill and the gear.
 - **Setup**: two columns. Left: the first-time-setup text, the primary button (**Set up everything**, **Install PowerShell 7**
   or **Go to Play**), the four steps, **Game dump** and **Data folder** boxes with Browse buttons, a status line and the four
   single-step buttons. Right: the **Checks** panel: the failing checks first, each with its plain label, one plain sentence, the one
@@ -224,7 +227,7 @@ so keep it inside the checkout (or set `D1_REPO` to it). A shortcut works from a
 
 | Start | What it runs |
 |---|---|
-| double-click, then choose | the home screen: the large **Play** card (Orbit), What works now, the "Jump straight in" row (**Mission 1**, **Missions & strikes**, **The Tower**, and **Setup** in a tester release), **Options** (Settings), the gear |
+| double-click, then choose | the home screen: the large **Play** card (A Guardian Rises then the Tower the first time, Orbit after), What works now, **Options** (Settings), **Setup** (tester release), the gear |
 | `Destiny.exe --orbit` | at once: the geared Guardian at orbit, the Director open |
 | `Destiny.exe --mission1` | at once: A Guardian Rises, hand-played |
 | `Destiny.exe --tower` | at once: the Tower, by the route lab run ec1 proved |
@@ -249,12 +252,12 @@ The sessions, and the scripts behind each (all in `tools/launcher/Start-D1Sessio
   (`d1-agr-run.ps1 -Hosted`) with `-RelaySession tower` and mission1's profile (`session-base.env`). The relay's own set for
   "tower" decides what the servers serve; the local schedule, unlock list and world table that branch builds are inputs
   `d1-agr-run.ps1` requires and the hosted servers do not read. No node, tiger or bundle export is needed on the PC.
-- **Missions & strikes** (tester release, our servers only; a tile of the "Jump straight in" row, `--activity <index>` on the command line):
+- **Missions & strikes** (tester release, our servers only; command line only: `--activity <index>`; the home screen no longer has a tile for it):
   `Start-D1Session.ps1 -Session mission1 -Activity <index>`, with the index from `tools/launcher/activities.tsv` (index, kind, name,
   game identifier, unlock flags for the operator, how the lab played it). Valid only with mission1 on hosted servers; else the script
   stops with a message. It passes `-RelayActivity <index>` down to `Start-D1ContainedBoot.ps1`, which gives the relay client
   `--activity <index>`; the Discord status is the activity's name; a bug report's session line reads `mission1 activity <index>`.
-  The tile is greyed out with This PC servers (a tester release lacks the content export and scripts table).
+  With This PC servers it is refused (a tester release lacks the content export and scripts table).
 - **tower** (This PC servers, the lab): the route lab run ec1 proved (build 56578, emulator fork d1 b5088541): A Guardian Rises started at its
   last phase, its real scripted completion, the rewards screen, CONTINUE, the reveal (165), Tower North. It is
   `tools/ps4_setup/d1-full-game.ps1` on `ps4/profiles/full-game.env` (the script bridge), with
@@ -388,7 +391,7 @@ keeps a line for it, for a settings value that was ignored, and for a restore th
 | `src/destiny_main.cpp` | the window and frame loop, the checks, the job object, the game-window watch, `--dry-run` |
 | `src/home_ui.cpp`, `src/setup_wizard.cpp` | the home and progress screens, the Setup screen and its worker threads (find the dump, prepare, network, install PowerShell, the guided run) |
 | `src/snapshot.cpp` | `--snapshot`: every screen from sample data into PNG files (WIC), no window shown |
-| `src/bug_report.cpp`, `src/report.cpp` | the bug report: the Windows side (files, Desktop) and the portable core (redaction, exclusion list, zip) |
+| `src/bug_report.cpp`, `src/report.cpp`, `src/deflate.cpp` | the bug report: the Windows side (files, Desktop) and the portable core (redaction, exclusion list, zip) |
 | `src/diag.cpp`, `src/diag_win.cpp`, `src/event_log.cpp` | the detail of a report: the summary, the PC facts (`system.txt`), the Windows records (`windows-events.txt`), the known fatal lines, the staged trimming (portable core in `diag.cpp`, unit tested) and the launcher timeline (`destiny-launcher-events.log`) |
 | `src/ui_draw.cpp`, `src/ui_controls.cpp`, `src/ui_gfx.cpp`, `src/destiny.rc` | the design system and drawing helpers (gradient, mark, icons, text, buttons, pills), the form controls and message dialog, the Direct3D 11 surface, the embedded fonts |
 | `third_party/` | Dear ImGui (MIT) and the Inter and Space Grotesk fonts (SIL OFL 1.1), unmodified, with their licences |

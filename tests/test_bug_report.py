@@ -39,7 +39,8 @@ class ZipReadBack(unittest.TestCase):
                 self.assertEqual(z.namelist(), ['report.txt', 'run/boot/d1-responder.err', 'launcher/destiny-launcher.log'])
                 self.assertEqual(z.read('report.txt'), b'hello report\n')
                 self.assertEqual(z.read('launcher/destiny-launcher.log'), b'a\x00b\n')
-                self.assertTrue(all(i.compress_type == zipfile.ZIP_STORED for i in z.infolist()))
+                # small members stay stored, bigger ones are deflated (the unit test deflate_tests checks both against its own inflater)
+                self.assertTrue(all(i.compress_type in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED) for i in z.infolist()))
 
 
 class WindowsSide(unittest.TestCase):

@@ -86,7 +86,7 @@ std::string buildMultipart(std::string_view boundary, const std::vector<Multipar
 std::string buildReportRequest(std::string_view boundary, const std::string& metaJson, const std::string& zipName, const std::string& zipBytes);
 
 // --- the size limit ----------------------------------------------------------------------------------------------------------
-// The size makeZip() gives for `files` (stored entries).
+// The size makeZip() gives for `files` (deflated members, stored when deflate does not make one smaller; see zipMemberSize).
 std::size_t zipSize(const std::vector<ReportFile>& files);
 struct TrimResult {
     std::vector<ReportFile> files;
