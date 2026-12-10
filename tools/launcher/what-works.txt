@@ -1,0 +1,14 @@
+# SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# The "What works now" panel on the launcher's home screen (tools/launcher/src/home_ui.cpp). "## Heading" starts a section, "- text" is one line of it.
+## Works
+- A Guardian Rises (Mission 1), then the reveal and on to the Tower, on This PC. On our servers it can still stop on the way: please send a report when it does.
+- Orbit on This PC: the Director's maps show their missions, and Patrol the Cosmodrome launches from it.
+- The Tower: Tower North, the plaza and the hangar, on This PC.
+## Experimental
+- Orbit on our servers: you sign in and reach Orbit, but the Director shows the planets only, with nothing to launch yet. We are working on it.
+- Missions & strikes (our servers): story missions, strikes and raids on the project's own scripts. Our lab played many to the end with a helper that does the fights; nobody has yet by hand, and on our servers some stop while loading.
+## Not yet
+- Crucible, public events, Prison of Elders.
+- Activities from The Taken King, The Dark Below and House of Wolves can show "Requirements Not Met".

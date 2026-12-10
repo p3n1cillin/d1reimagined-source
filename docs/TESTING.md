@@ -64,7 +64,7 @@ This PC" below.)
 5. **Check everything.** Setup lists the checks it ran (the list can differ between releases; each row says what it found), and
    the count includes your key. When all pass, Setup shows "Everything is ready. Taking you to Play..." and opens the home
    screen with **Play** selected.
-6. Press **Play** on **Orbit** or **Mission 1**. Destiny asks our servers for a place (**Cancel** goes back to the home
+6. Press **Play** (the first time it starts A Guardian Rises, then the Tower; after that it signs in to Orbit). Destiny asks our servers for a place (**Cancel** goes back to the home
    screen), then starts the game. If the servers are full it says so and tries again every 30 seconds until you press
    **Cancel**. If your key is new, it waits up to three minutes for the servers to learn it, then asks you to check the key. If
    our servers refuse your key, are paused, or you are offline, a message says so in plain words. Leave the launcher open while
@@ -129,16 +129,17 @@ Choose **This PC** on the Setup screen (**Play on this PC instead (no key needed
    **Set up everything** stops, or to choose a dump yourself. Choosing a supported dump saves your paths and runs
    the checks. **Games found** and **Show checks** switch the right-hand panel between the list of dumps and the
    checks.
-6. Press **Play** on the **Orbit** or **Mission 1** tile. The launcher remembers the last one you started and
-   selects it next time. It starts the local servers, waits until the activity host is listening, and then starts
+6. Press the large **Play** button. Your first time it starts A Guardian Rises, which goes on to the Tower; once the game has
+   reached the Tower, every Play goes to character select and Orbit, with the Director open (**Settings > Servers > Start over as a new Guardian**
+   makes the next Play the first one again; to replay A Guardian Rises create a new Guardian in an empty character slot, as in the original game). The **What works now** panel says what is played through and what is
+   not yet. It starts the local servers, waits until the activity host is listening, and then starts
    the emulator for you, so the title screen never reaches a host that is not up yet. Leave the launcher open
    while you play. Close the game, then the launcher, when you are done.
 
-   **Missions & strikes** (the fourth tile, our servers only; with **This PC** it is greyed out) lists story missions, strikes and
-   raids. Pick one and press **Play**: it starts on our servers like Mission 1, with that activity. The launcher remembers your
-   last pick. This is experimental: in our lab these were played to the end with a helper that does the fights for it, and nobody has
-   played them through by hand yet, so tell us how far you get. For scripts and reports, `Destiny.exe --activity <index>` starts the
-   same thing (the indexes are in `tools/launcher/activities.tsv`), and a bug report names the activity next to the session.
+   **Missions & strikes** (command line only, our servers only; with **This PC** it is refused): `Destiny.exe --activity <index>` starts a
+   story mission, strike or raid on our servers like Mission 1, with that activity (the indexes are in `tools/launcher/activities.tsv`).
+   This is experimental: in our lab these were played to the end with a helper that does the fights for it, and nobody has
+   played them through by hand yet, so tell us how far you get. A bug report names the activity next to the session.
 
 **Items (This PC)** (a button in the home screen's row, tester release) opens the item manager in your browser: your
 Guardian's carried items with names and icons, and Give, Equip, Remove, currency, XP and clan edits. It is greyed out on

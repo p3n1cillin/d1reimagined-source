@@ -25,6 +25,14 @@ bool takeKeyRequest();
 bool takeRenameRequest();
 // The name now shown (account.json), for the dialog's box; "" when there is none.
 std::string guardianName();
+// The first-playthrough marker (d1l/first_playthrough.h, %APPDATA%reimaginedirst-playthrough.txt): present once the first story has reached the Tower.
+bool firstPlaythroughDone();
+void markFirstPlaythrough();   // writes today's date
+void clearFirstPlaythrough();  // "Start over as a new Guardian" (after the caller's confirm)
+// True once after "Start over as a new Guardian": the caller asks to confirm, then calls clearFirstPlaythrough.
+bool takeStartOverRequest();
+// The Guardian name the servers gave this key (account.json cache); "" when none is saved. Settings need not be open.
+std::string savedGuardianName();
 // Reads the saved account again (after a rename went through).
 void refreshAccount();
 
@@ -36,6 +44,6 @@ bool preTranslate(const MSG& msg);
 
 // Snapshot mode only (snapshot.cpp): the screen with the default settings and sample PC details, on a tab (0 Display, 1 Controls,
 // 2 Keys), optionally with one key waiting for a press (-1 none). Reads and writes nothing.
-void preview(int tab, int capturing);
+void preview(int tab, int capturing, bool scrolledToEnd = false);  // scrolledToEnd: the page card scrolled to its last row (the real wheel does the same)
 
 }  // namespace d1l_settings

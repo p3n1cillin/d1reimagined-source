@@ -23,7 +23,7 @@
 **Fixed in 0.1.11**
 - The Tower plays on This PC too (#660).
 - F10 panel settings are kept for the next start (size, rate, FoV, mouse).
-- Test teleport: Settings → F10 test teleport, then F7 (#671).
+- Test teleport: Settings → F10 test teleport, then F1 (#671).
 - Linux start no longer needs Windows-only network commands (#668).
 
 **Reporting**

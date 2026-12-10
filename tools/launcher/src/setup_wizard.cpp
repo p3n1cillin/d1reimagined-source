@@ -23,6 +23,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -345,8 +346,63 @@ std::wstring savePaths() {
 
 // --- workers (they touch only their JobState) ------------------------------------------------------------
 
+// A release that was updated or moved: paths.json (written only when Setup saves) still names the old folder's emulator and servers, so the
+// checks and the network setup would name files of a release that may be gone. Points them at the running release first (d1l::refreshReleasePathsJson;
+// best effort, a file that cannot be read or written is left as it is).
+void refreshReleasePaths() {
+    if (!testerMode()) return;
+    const std::wstring file = pathsJsonFile();
+    if (file.empty()) return;
+    std::string existing, updated;
+    bool present = false;
+    if (!readExisting(file, existing, present) || !present) return;
+    const d1l::ReleasePaths rel = d1l::releasePaths(std::filesystem::path(exeDir()));
+    if (!d1l::refreshReleasePathsJson(existing, rel.shadps4, rel.serverBin, updated)) return;
+    const std::wstring tmp = file + L".tmp";
+    if (!d1lw::writeFile(tmp, updated) || !MoveFileExW(tmp.c_str(), file.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) DeleteFileW(tmp.c_str());
+}
+
+// The launcher's own check of sku_config.txt (the setup script has only the text-mode warning): in the chosen game folder (the update folder's copy
+// when the dump has one, else the base folder's, as the script picks it) the file must be there, 440 bytes, and start with 01 00 00 00 00 00 00 00
+// (d1l::skuConfigCheck). Added as one more row of the check results when the game folder is set and is a usable dump; sizes and 8 bytes are read,
+// never kept.
+void appendSkuCheck(std::vector<d1l::CheckResult>& checks) {
+    if (d1l::checkFailed(checks, "game") || checks.empty()) return;
+    d1l::Json j;
+    std::string err;
+    const std::string text = d1lw::readFile(pathsJsonFile());
+    if (text.empty() || !d1l::Json::parse(text, j, err) || !j.isObject()) return;
+    const d1l::Json* g = j.find("game");
+    if (!g || !g->isString() || g->asString().empty()) return;
+    const d1l::DumpPick pick = d1l::pickDumpFolderText(g->asString());
+    if (!pick.ok) return;
+    bool exists = false, readable = true;
+    unsigned long long size = 0;
+    std::string head;
+    for (const std::string& dir : {pick.update, pick.folder}) {
+        if (dir.empty()) continue;
+        const std::filesystem::path file = d1l::pathFromUtf8(dir) / L"sku_config.txt";
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(file, ec)) continue;
+        exists = true;
+        size = std::filesystem::file_size(file, ec);
+        std::ifstream in(file, std::ios::binary);
+        char buf[8] = {};
+        if (ec || !in) {  // it is there but cannot be read: the check says so as a note
+            readable = false;
+            break;
+        }
+        in.read(buf, sizeof buf);
+        head.assign(buf, static_cast<size_t>(in.gcount()));
+        if (head.size() < 8 && size >= 8) readable = false;  // a short read of a longer file
+        break;
+    }
+    checks.push_back(d1l::skuConfigCheck(exists, readable, size, head));
+}
+
 void workCheck(JobState& j) {
     CheckingScope counting;
+    refreshReleasePaths();
     j.checks.clear();
     j.exitCode = 1;
     const std::wstring script = j.root + L"\\tools\\ps4_setup\\d1-tester-setup.ps1";
@@ -375,6 +431,7 @@ void workCheck(JobState& j) {
     }
     j.exitCode = code;
     j.checks = d1l::parseCheckOutput(out);
+    if (!j.checks.empty()) appendSkuCheck(j.checks);
     j.servers = d1l::serversFromCheckOutput(out);
     if (j.checks.empty()) {
         j.note = L"The setup script printed no check results.\n" + widen(d1l::lastLines(out, 8));

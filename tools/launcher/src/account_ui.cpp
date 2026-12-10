@@ -144,13 +144,16 @@ bool draw(ImVec2 size) {
     drawTextMid(dl, fonts.sg700, ds::heading, x, y + headH * 0.5f, colour::text, create ? "Create your Guardian" : "Change your Guardian name");
     y += headH + S(8);
     drawTextMid(dl, fonts.inter400, ds::bodySm, x, y + S(12), colour::secondary,
-                create ? "Choose a name for your Guardian and how you start." : "Choose a new name for your Guardian.");
+                create ? "This is the name other players see, like your PSN name." : "Choose a new name for your Guardian.");
     y += S(24) + S(14);
 
     // The name box, the rule under it.
     drawTextMid(dl, fonts.inter600, ds::caption, x, y + S(10), colour::muted, "GUARDIAN NAME");
     y += S(20);
-    if (s.focusBox && live) {
+    // The box takes the keyboard when the dialog opens and after an error, and whenever nothing else holds it (a click on the card or on the
+    // dimmed screen leaves no item active): typing, paste and backspace always reach the name. Tab to a button keeps the nav focus there, so
+    // that is left alone. (The preview, a snapshot, never takes it.)
+    if (live && !s.busy && !s.preview && (s.focusBox || (!ImGui::IsAnyItemActive() && !ImGui::IsAnyItemFocused() && !ImGui::IsMouseDown(0)))) {
         ImGui::SetKeyboardFocusHere();
         s.focusBox = false;
     }

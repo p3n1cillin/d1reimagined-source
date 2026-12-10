@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <fstream>
 #include <iterator>
 #include <system_error>
@@ -320,6 +321,26 @@ bool mergePathsJson(std::string_view existing, std::string_view root, std::strin
     return true;
 }
 
+bool refreshReleasePathsJson(std::string_view existing, std::string_view shadps4, std::string_view serverBin, std::string& out) {
+    if (std::all_of(existing.begin(), existing.end(), [](char c) { return std::isspace(static_cast<unsigned char>(c)) != 0; })) return false;
+    if (existing.substr(0, 3) == "\xEF\xBB\xBF") existing.remove_prefix(3);
+    Json doc;
+    std::string error;
+    if (!Json::parse(existing, doc, error) || !doc.isObject()) return false;
+    bool changed = false;
+    const auto point = [&](const char* key, std::string_view value) {
+        const Json* now = doc.find(key);
+        if (!now || !now->isString() || value.empty() || now->asString() == value) return;
+        doc[key] = Json::string(std::string(value));
+        changed = true;
+    };
+    point("shadps4", shadps4);
+    point("server_bin", serverBin);
+    if (!changed) return false;
+    out = doc.dump() + "\n";
+    return true;
+}
+
 bool parseCheckLine(std::string_view line, CheckResult& out) {
     while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) line.remove_suffix(1);
     if (line.substr(0, 3) == "\xEF\xBB\xBF") line.remove_prefix(3);
@@ -377,7 +398,7 @@ std::vector<CheckResult> parseCheckOutput(std::string_view text) {
 
 bool allChecksPassed(const std::vector<CheckResult>& checks, unsigned long exitCode) {
     // sku_config is a warning: it is shown as a failed row but never keeps the setup from being ready.
-    return exitCode == 0 && !checks.empty() && std::all_of(checks.begin(), checks.end(), [](const CheckResult& c) { return c.ok || c.id == "sku_config"; });
+    return exitCode == 0 && !checks.empty() && std::all_of(checks.begin(), checks.end(), [](const CheckResult& c) { return c.ok || isWarningCheckId(c.id); });
 }
 
 bool checkFailed(const std::vector<CheckResult>& checks, std::string_view id) {
@@ -408,6 +429,39 @@ std::string describeCheck(const CheckResult& c) {
     return s;
 }
 
+bool isWarningCheckId(std::string_view id) { return id == "sku_config" || id == kSkuSizeCheckId; }
+
+bool skuConfigHeaderGood(std::string_view firstBytes) {
+    static const char kHead[8] = {1, 0, 0, 0, 0, 0, 0, 0};
+    return firstBytes.size() >= 8 && std::memcmp(firstBytes.data(), kHead, 8) == 0;
+}
+
+bool skuConfigGood(bool exists, unsigned long long size, std::string_view firstBytes) {
+    return exists && size == kSkuConfigSize && skuConfigHeaderGood(firstBytes);
+}
+
+CheckResult skuConfigCheck(bool exists, bool readable, unsigned long long size, std::string_view firstBytes) {
+    CheckResult c;
+    c.id = kSkuFileCheckId;
+    if (!exists || (readable && !skuConfigHeaderGood(firstBytes))) {  // missing, or the game's own two header words are wrong: it ends itself, so the start is refused
+        c.detail = kSkuConfigDamagedText;
+        return c;
+    }
+    if (!readable) {  // there, but this check could not read it: a note, not a refusal
+        c.id = kSkuSizeCheckId;
+        c.detail = kSkuConfigUnreadableText;
+        return c;
+    }
+    if (size != kSkuConfigSize) {  // the header is right; the size is only what one tested copy had: a note, not a refusal
+        c.id = kSkuSizeCheckId;
+        c.detail = kSkuConfigSizeText;
+        return c;
+    }
+    c.ok = true;
+    c.detail = "sku_config.txt is 440 bytes with the expected start";
+    return c;
+}
+
 std::string plainCheckLabel(std::string_view id) {
     static const struct {
         std::string_view id, label;
@@ -417,6 +471,8 @@ std::string plainCheckLabel(std::string_view id) {
                    {"param_sfo", "Game info (param.sfo)"},
                    {"packages", "Game packages"},
                    {"sku_config", "Game file sku_config.txt"},
+                   {kSkuFileCheckId, "Game file sku_config.txt (present, header)"},
+                   {kSkuSizeCheckId, "Game file sku_config.txt (size)"},
                    {"manifest", "Served manifest"},
                    {"eboot_elf", "Server executable image"},
                    {"emulator", "Emulator"},
@@ -440,7 +496,7 @@ std::size_t passedCount(const std::vector<CheckResult>& checks) {
 std::string blockingChecksText(const std::vector<CheckResult>& checks) {
     std::string out;
     for (const CheckResult& c : checks) {
-        if (c.ok || c.id == "emulator_config" || c.id == "sku_config") continue;
+        if (c.ok || c.id == "emulator_config" || isWarningCheckId(c.id)) continue;
         if (!out.empty()) out += "\n";
         out += describeCheck(c);
     }
@@ -448,7 +504,7 @@ std::string blockingChecksText(const std::vector<CheckResult>& checks) {
 }
 
 bool hasWarning(const std::vector<CheckResult>& checks) {
-    return std::any_of(checks.begin(), checks.end(), [](const CheckResult& c) { return !c.ok && c.id == "sku_config"; });
+    return std::any_of(checks.begin(), checks.end(), [](const CheckResult& c) { return !c.ok && isWarningCheckId(c.id); });
 }
 
 Offers offersFor(const std::vector<CheckResult>& checks, bool pwshFound) {
@@ -542,7 +598,7 @@ std::vector<GameCandidate> supportedCandidates(const FindResult& r) {
 NextStep nextStepFor(const std::vector<CheckResult>& checks, bool pwshFound) {
     if (!pwshFound || checkFailed(checks, "pwsh")) return NextStep::InstallPowerShell;
     if (checks.empty()) return NextStep::Unknown;
-    for (const char* id : {"game", "eboot_pin", "param_sfo", "packages"}) {
+    for (const char* id : {"game", "eboot_pin", "param_sfo", "packages", kSkuFileCheckId}) {
         if (checkFailed(checks, id)) return NextStep::FindGame;
     }
     if (checkFailed(checks, "manifest") || checkFailed(checks, "eboot_elf")) return NextStep::PrepareData;
@@ -551,7 +607,7 @@ NextStep nextStepFor(const std::vector<CheckResult>& checks, bool pwshFound) {
     if (checkFailed(checks, "emulator") || checkFailed(checks, "servers")) return NextStep::FixRelease;
     for (const CheckResult& c : checks) {
         // sku_config is a warning (a text-mode copy of the file looks the same as a valid one by chance): it shows, it never blocks.
-        if (!c.ok && c.id != "emulator_config" && c.id != "sku_config") return NextStep::FixRelease;
+        if (!c.ok && c.id != "emulator_config" && !isWarningCheckId(c.id)) return NextStep::FixRelease;
     }
     return NextStep::Play;
 }
@@ -606,7 +662,7 @@ std::string nextStepHint(NextStep s) {
 FixAction fixActionFor(std::string_view id) {
     if (id == "pwsh") return FixAction::InstallPowerShell;
     if (id == "game") return FixAction::FindGame;
-    if (id == "eboot_pin" || id == "param_sfo" || id == "packages") return FixAction::ChooseFolder;
+    if (id == "eboot_pin" || id == "param_sfo" || id == "packages" || id == kSkuFileCheckId) return FixAction::ChooseFolder;
     if (id == "manifest" || id == "eboot_elf") return FixAction::PrepareData;
     if (id == "network") return FixAction::SetupNetwork;
     return FixAction::None;
@@ -634,6 +690,8 @@ std::string plainProblem(std::string_view id) {
         {"eboot_pin", "This copy of the game is not the supported version (update 01.33)."},
         {"param_sfo", "The folder you chose does not look like a Destiny dump."},
         {"packages", "The dump has no packages folder with the game files."},
+        {kSkuFileCheckId, kSkuConfigDamagedText},
+        {kSkuSizeCheckId, kSkuConfigSizeText},
         {"sku_config", "sku_config.txt looks changed by a text-mode copy (FTP programs do this to .txt files). If the game closes right after it starts, copy sku_config.txt again with the transfer type set to Binary."},
         {"manifest", "The game data has not been prepared yet."},
         {"eboot_elf", "The game's executable has not been prepared yet."},
