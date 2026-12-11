@@ -100,8 +100,13 @@ def main():
     for r in tsv_rows(os.path.join(a.build, 'item-actions.tsv')):
         if r[0] == 'content_index':
             continue
-        actions[int(r[0])] = {'bucket': int(r[3]), 'tier': int(r[4]), 'instanced': r[5] == '1',
+        # keyed by item hash (column 1): a content index shifts between builds of the item table
+        actions[int(r[1], 16)] = {'bucket': int(r[3]), 'tier': int(r[4]), 'instanced': r[5] == '1',
                               'action': r[6], 'reward_set': int(r[7]) if r[7].lstrip('-').isdigit() else -1}
+    missing = [h for h in content if h not in actions]
+    print(f'item-actions rows: {len(actions)}; index hashes without an action row: {len(missing)}')
+    check(len(missing) < len(content) // 10,
+          f'item-actions.tsv matches item-content-index.tsv by hash ({len(missing)} of {len(content)} index hashes have no action row; regenerate with d1-item-actions.py)')
     flags = {}
     for r in tsv_rows(os.path.join(a.build, 'unlock-flags.tsv')):
         if r[0] == 'index':
@@ -181,7 +186,7 @@ def main():
     items = []
     for h, ci in sorted(content.items(), key=lambda kv: kv[1]):
         d = I.get(str(h))
-        act = actions.get(ci)
+        act = actions.get(h)
         if d is None or act is None:
             continue
         fl = (1 if d.get('nonTransferrable') else 0) | (2 if d.get('equippable') else 0) \
@@ -203,7 +208,7 @@ def main():
     votes = collections.defaultdict(collections.Counter)
     for h, ci in content.items():
         d = I.get(str(h))
-        act = actions.get(ci)
+        act = actions.get(h)
         if d is None or act is None or act['bucket'] == 255:
             continue
         votes[act['bucket']][d.get('bucketTypeHash', 0)] += 1
@@ -285,7 +290,7 @@ def main():
                 continue
             d = I.get(str(x['itemHash']), {})
             ci = content.get(x['itemHash'])
-            act = actions.get(ci, {})
+            act = actions.get(x['itemHash'], {})
             if ci is None:
                 continue
             eng.append((vi, k, ci, d.get('tierType', 0), ordinal_of.get(d.get('bucketTypeHash'), -1), d.get('classType', 3)))
