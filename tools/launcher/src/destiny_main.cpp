@@ -2500,8 +2500,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         const bool ourServers = d1_hosted::servers(d1l_wizard::testerMode()) == d1l::Servers::Hosted;
         const bool setting = d1l::settingsFromKnobs(d1l::parseKnobs(readFile(settingsFile()))).startItems;
         if (d1l::startItemsWithLauncher(setting, d1items::button(ourServers))) {
-            logEvent(L"item manager: started with the launcher (Settings)");
-            d1items::autoStart();
+            logEvent(d1items::autoStart() ? L"item manager: started with the launcher (Settings)"
+                                          : L"item manager: could not start with the launcher (the bundled Python did not run)");
         }
     }
     loadActivities();
