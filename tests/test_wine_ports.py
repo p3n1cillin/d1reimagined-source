@@ -8,6 +8,7 @@ they must give a sane answer, say what they skipped in boot-progress.log, and ne
 from pathlib import Path
 import re
 import socket
+import sys
 import tempfile
 import unittest
 
@@ -166,6 +167,25 @@ function Get-D1TcpListen([int[]]$Owners = $null) { @((L '0.0.0.0' 80), (L '10.77
         self.assertLess(throw, text.index('$profiles = Get-NetFirewallProfile'))
         self.assertLess(text.rindex('} else {', 0, throw), throw)
 
+
+    def test_wine_is_detected_by_wine_itself_not_by_a_registry_key(self):
+        # A Software\Wine key can exist on real Windows (left by another program); it must not decide on its own.
+        text = BOOT.read_text(encoding='utf-8')
+        start = text.index('function Test-D1Wine {')
+        body = text[start:text.index('\n}\n', start)]
+        self.assertIn("GetProcAddress($ntdll, 'wine_get_version')", body)
+        self.assertIn('$env:WINEPREFIX', body)
+        self.assertNotIn('Software\\Wine', body)
+
+    @unittest.skipUnless(sys.platform == 'win32', 'the ntdll export check runs on Windows')
+    def test_real_windows_is_not_wine_even_with_a_wine_environment_variable_unset(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            drv = Path(tmp) / 'wine.ps1'
+            drv.write_text(EXTRACT + '"WINE=$(Test-D1Wine)"\n"AGAIN=$(Test-D1Wine)"\n', encoding='utf-8')
+            env = {'D1_TEST_SRC': str(BOOT), 'D1_TEST_FUNCS': 'Test-D1Wine', 'WINEPREFIX': '', 'WINELOADER': ''}
+            r = run_pwsh(['-File', str(drv)], env)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(r.stdout.split(), ['WINE=False', 'AGAIN=False'])
 
 if __name__ == '__main__':
     unittest.main()
