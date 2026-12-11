@@ -1,5 +1,6 @@
 # Builds the Linux release zip from a published (Windows) tester release.
-# Run it by hand (Actions > linux-release > Run workflow) after a release is published.
+# It runs by itself when a release is published (the tag comes from the release and the zip is attached to it).
+# To redo one by hand: Actions > linux-release > Run workflow.
 #   release_tag:   tag of the d1reimagined-source release whose zip is the base, e.g. v0.1.12
 #   emulator_repo: where the shadPS4 AppImage was published (its release asset)
 #   emulator_tag:  the emulator release to take the AppImage from. Empty: d1-<commit> if it exists, else d1-latest.
@@ -8,6 +9,8 @@
 # if upload=true, attached to the same release by a second job (the only one that can write).
 name: linux-release
 on:
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       release_tag:   { description: "Source release tag (base zip)", required: true }
@@ -22,14 +25,14 @@ jobs:
     runs-on: ubuntu-22.04
     env:
       # inputs reach the scripts only through the environment, never pasted into them
-      RELEASE_TAG: ${{ inputs.release_tag }}
-      EMULATOR_REPO: ${{ inputs.emulator_repo }}
+      RELEASE_TAG: ${{ inputs.release_tag || github.event.release.tag_name }}
+      EMULATOR_REPO: ${{ inputs.emulator_repo || 'p3n1cillin/d1reimagined-shadps4' }}
       EMULATOR_TAG: ${{ inputs.emulator_tag }}
     outputs:
       version: ${{ steps.base.outputs.version }}
     steps:
       - uses: actions/checkout@v7
-        with: { ref: "${{ inputs.release_tag }}" }
+        with: { ref: "${{ inputs.release_tag || github.event.release.tag_name }}" }
       - name: Tools
         run: sudo apt-get update && sudo apt-get install -y protobuf-compiler libatomic1 uuid-dev pkg-config zip unzip
       - uses: dtolnay/rust-toolchain@stable
@@ -49,7 +52,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern 'D1Reimagined-tester-*.zip' --output base.zip
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern 'D1Reimagined-tester-*.zip' --output base.zip --clobber && break
+            [ "$i" = 10 ] && { echo "::error::no D1Reimagined-tester zip on release $RELEASE_TAG"; exit 1; }
+            echo "base zip not there yet, retrying in 60 s"; sleep 60
+          done
           rel="$(unzip -Z1 base.zip | grep -E '(^|/)RELEASE\.txt$' | head -n 1)"
           test -n "$rel" || { echo "::error::the base zip has no RELEASE.txt"; exit 1; }
           unzip -p base.zip "$rel" > base-RELEASE.txt
@@ -114,13 +121,13 @@ jobs:
 
   attach:
     # the only job that can write: it attaches what linux-zip built to the source release
-    if: ${{ inputs.upload }}
+    if: ${{ github.event_name == 'release' || inputs.upload }}
     needs: linux-zip
     runs-on: ubuntu-22.04
     permissions:
       contents: write
     env:
-      RELEASE_TAG: ${{ inputs.release_tag }}
+      RELEASE_TAG: ${{ inputs.release_tag || github.event.release.tag_name }}
       VERSION: ${{ needs.linux-zip.outputs.version }}
     steps:
       - uses: actions/download-artifact@v4
