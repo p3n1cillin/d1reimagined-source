@@ -30,11 +30,19 @@
 #   D1_EMU         the folder holding the built shadps4 (the build folder)
 #   D1_DATA        where generated files and run folders go (default ${XDG_DATA_HOME:-~/.local/share}/D1Reimagined)
 #   D1_SERVER_BIN  the folder of the server programs (default $D1_SRC/ps4/d1-server/target/release)
+#   D1_EMU_BIN     the emulator program when it is not $D1_EMU/shadps4: a path to a program or to a .AppImage (unpacked once
+#                  into $D1_DATA/appimage/ and started from there, so stopping it stops the game)
+#   D1_USE_OWN=1   inside the Linux release zip (a bin/linux/ folder next to this one's folder) the servers and the emulator of the
+#                  zip are used; this keeps your own D1_SRC, D1_EMU, D1_SERVER_BIN and D1_EMU_BIN instead
+#   D1_WIDTH / D1_HEIGHT   render size for config (e.g. 2560 / 1440; blank = 1920x1080)
+#   D1_FPS, D1_FULLSCREEN, D1_OVERLAY, D1_FPS_FAST_GUARD, D1_FPS_FLOOR, D1_MOUSE_*, D1_KBM_PROMPTS, D1_PC_LAYOUT, D1_PAD_KEEP_KEYBOARD
+#                  passed on to the emulator when set (the launcher's Settings; D1_LINUX_EMU_ENV does the same by hand)
 #
 # Hosted play also needs, in ${XDG_CONFIG_HOME:-~/.config}/d1reimagined/:
 #   tester-key     your tester key, one line (mode 600; /tester-key in our Discord). It is only ever handed to d1-relay as a file.
 #   launcher.env   a line D1_RELAY_URL=... (also looked for in $D1_SRC and the folder above this script), or set
-#                  D1_LAUNCHER_RELAY_URL for one run. The address
+#                  D1_LAUNCHER_RELAY_URL for one run. Without either, the address is asked of the project's API with the key,
+#                  as the Windows launcher does (GET https://d1reimagined.com/api/tester/relay). The address
 #                  is never printed, logged or put in a file by this script; only d1-relay's own command line carries it.
 #
 # Containment: nothing here talks to any service except our servers in hosted mode (through d1-relay). With the emulator's
@@ -53,10 +61,18 @@ END='# <<< D1 local redirects'
 CONF_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/d1reimagined"
 CONF="$CONF_DIR/linux.env"
 [[ -f "$CONF" ]] && set -a && . "$CONF" && set +a
+# The Linux release zip: this file is <root>/linux/d1-linux.sh and <root>/bin/linux/ holds the servers and the emulator (an AppImage).
+# They are used unless D1_USE_OWN=1 (a developer testing their own build).
+_here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ -f "$_here/../RELEASE.txt" && -d "$_here/../bin/linux" && "${D1_USE_OWN:-}" != 1 ]]; then
+    D1_SRC="$_here/.."; D1_EMU="$_here/../bin/linux"; D1_SERVER_BIN="$_here/../bin/linux/servers"; D1_EMU_BIN=""
+    [[ -f "$D1_EMU/shadPS4.AppImage" ]] && D1_EMU_BIN="$D1_EMU/shadPS4.AppImage"
+fi
+unset _here
 D1_DATA="${D1_DATA:-${XDG_DATA_HOME:-$HOME/.local/share}/D1Reimagined}"
 D1_UPDATE="${D1_UPDATE:-${D1_GAME:-}-UPDATE}"
 # Absolute, symlink-free paths: the emulator is started after a cd, so a relative one would point somewhere else.
-for _v in D1_GAME D1_UPDATE D1_SRC D1_EMU D1_SERVER_BIN D1_DATA; do
+for _v in D1_GAME D1_UPDATE D1_SRC D1_EMU D1_EMU_BIN D1_SERVER_BIN D1_DATA; do
     [[ -n "${!_v:-}" && "${!_v}" != "-UPDATE" ]] && printf -v "$_v" '%s' "$(realpath -m -- "${!_v}")"
 done
 unset _v
@@ -80,6 +96,9 @@ emu_user() {
 }
 EMU_USER="$(emu_user)"
 
+# sudo through an askpass helper when one is given (the launcher sets SUDO_ASKPASS), plain sudo in a terminal.
+sudo() { if [[ -n "${SUDO_ASKPASS:-}" ]]; then command sudo -A "$@"; else command sudo "$@"; fi; }
+
 say() { printf '%s\n' "$*"; }
 die() { printf 'd1-linux: %s\n' "$*" >&2; exit 1; }
 need() { [[ -n "${!1:-}" ]] || die "set $1 (environment or $CONF)"; }
@@ -95,7 +114,27 @@ has_lab() { has_cmd ip && [[ "$(ip -4 addr show dev lo 2>/dev/null)" == *"inet $
 has_hosts() { [[ -r /etc/hosts && "$(cat /etc/hosts)" == *"$BEGIN"* ]]; }
 port_start() { cat "$PORT_START_FILE" 2>/dev/null || echo 1024; }
 low_ports_ok() { (( $(port_start) <= 80 )); }
-emu_has() { [[ -f "${D1_EMU:-}/shadps4" ]] && grep -aq -- "$1" "$D1_EMU/shadps4"; }
+# The emulator program to start (EMU_EXE) and the file to read for its features (EMU_GREP). An AppImage is compressed, so it is
+# unpacked once into $D1_DATA/appimage/<size-mtime>/; its AppRun execs the emulator, so the process we hold is the game itself.
+EMU_EXE="${D1_EMU:-}/shadps4"; EMU_GREP="$EMU_EXE"
+resolve_emu() {
+    local b="${D1_EMU_BIN:-}" dir tmp
+    if [[ -z "$b" ]]; then EMU_EXE="${D1_EMU:-}/shadps4"; EMU_GREP="$EMU_EXE"; return 0; fi
+    if [[ "$b" != *.AppImage ]]; then EMU_EXE="$b"; EMU_GREP="$b"; return 0; fi
+    [[ -f "$b" ]] || die "no emulator at $b"
+    dir="$D1_DATA/appimage/$(stat -c '%s-%Y' "$b")"
+    if [[ ! -x "$dir/AppRun" ]]; then
+        say "unpacking the emulator (once)..."
+        mkdir -p "$D1_DATA/appimage"; tmp="$(mktemp -d "$D1_DATA/appimage/.unpack.XXXXXX")"
+        if ( cd "$tmp" && "$b" --appimage-extract >/dev/null 2>&1 ) && [[ -x "$tmp/squashfs-root/AppRun" ]]; then
+            rm -rf "$dir"; mv "$tmp/squashfs-root" "$dir"; rm -rf "$tmp"
+        else
+            rm -rf "$tmp"; die "could not unpack $b (is it executable? chmod +x)"
+        fi
+    fi
+    EMU_EXE="$dir/AppRun"; EMU_GREP="$dir/usr/bin/shadps4"
+}
+emu_has() { [[ -f "$EMU_GREP" ]] && grep -aq -- "$1" "$EMU_GREP"; }
 
 # Which network the emulator runs on: contained (its own, no root) or lab (alias + hosts redirects, net-up).
 NET=lab; OFFSET=0; HOST_IP="$LAB_IP"
@@ -198,18 +237,27 @@ cmd_net_down() {
 
 cmd_config() {
     need D1_SRC
-    [[ -f "$EMU_USER/config.json" ]] || die "run the emulator once first so it writes $EMU_USER/config.json"
+    # A current shadPS4 is CLI-only and writes no config until it plays a game: start from an empty one (the emulator fills in
+    # its own defaults for every key that is missing).
+    mkdir -p "$EMU_USER"
+    [[ -f "$EMU_USER/config.json" ]] || { echo '{}' > "$EMU_USER/config.json"; say "created an empty $EMU_USER/config.json"; }
     local stamp; stamp="$(date +%Y%m%d-%H%M%S)"
     cp "$EMU_USER/config.json" "$EMU_USER/config.json.d1-backup-$stamp"
     [[ -f "$EMU_USER/users.json" ]] && cp "$EMU_USER/users.json" "$EMU_USER/users.json.d1-backup-$stamp"
     local npid=D1Guardian   # the Guardian's name, as the launcher passes it: 3 to 16 letters, digits, _ or -
     [[ "${D1_PLAYER_NAME:-}" =~ ^[A-Za-z0-9_-]{3,16}$ ]] && npid="$D1_PLAYER_NAME"
-    python3 -I - "$EMU_USER" "$D1_SRC/tools/ps4_setup/shadps4-config.d1.json" "$npid" <<'PY'
-import json, sys, pathlib
+    D1_WIDTH="${D1_WIDTH:-}" D1_HEIGHT="${D1_HEIGHT:-}" python3 -I - "$EMU_USER" "$D1_SRC/tools/ps4_setup/shadps4-config.d1.json" "$npid" <<'PY'
+import json, os, sys, pathlib
 user, tmpl, npid = pathlib.Path(sys.argv[1]), json.load(open(sys.argv[2])), sys.argv[3]
 cfg_p = user / "config.json"; cfg = json.loads(cfg_p.read_text())
 for sec, kv in tmpl.items():
     cfg.setdefault(sec, {}).update(kv)
+w, h = os.environ.get("D1_WIDTH", ""), os.environ.get("D1_HEIGHT", "")
+if w.isdigit() and h.isdigit() and (int(w), int(h)) != (1920, 1080):
+    cfg["D1Video"] = {"width": int(w), "height": int(h)}   # the render-size route (start_emulator sets D1_VIDEO=1 for it)
+    print(f"ok: render size {w}x{h} (D1Video in config.json)")
+else:
+    cfg.pop("D1Video", None)
 gen = cfg.get("General", {})
 for k in tmpl.get("Network", {}):   # the network keys live in Network only
     gen.pop(k, None)
@@ -287,6 +335,15 @@ start_emulator() {
           [[ -n "$kv" ]] || continue; k="${kv%%=*}"; v="${kv#*=}"
           if [[ -z "$v" ]]; then unset "$k"; else export "$k=$v"; fi
       done < "$envfile"
+      # The launcher's Settings, as plain variables in linux.env (an empty one is skipped)
+      local n
+      for n in D1_FPS D1_FULLSCREEN D1_OVERLAY D1_FPS_FAST_GUARD D1_FPS_FLOOR D1_MOUSE_LOOK_SENS D1_MOUSE_ADS_SENS \
+               D1_MOUSE_INVERT_Y D1_KBM_PROMPTS D1_PC_LAYOUT D1_MOUSE_LOOK D1_MOUSE_BUTTONS D1_MOUSE_CURSOR D1_PAD_KEEP_KEYBOARD; do
+          [[ -n "${!n:-}" ]] && export "$n=${!n}"
+      done
+      if [[ "${D1_WIDTH:-}" =~ ^[0-9]+$ && "${D1_HEIGHT:-}" =~ ^[0-9]+$ ]] && ! [[ "$D1_WIDTH" == 1920 && "$D1_HEIGHT" == 1080 ]]; then
+          export D1_VIDEO=1
+      fi
       for kv in ${D1_LINUX_EMU_ENV:-}; do [[ "$kv" == *=* ]] && export "$kv"; done
       export D1_GUEST_IP="$LAB_IP"
       if [[ "$NET" == contained ]]; then
@@ -297,7 +354,7 @@ start_emulator() {
           unset D1_NET_CONTAINED D1_NET_HOSTS D1_NET_LOW_PORT_OFFSET
       fi
       env | grep -E '^(D1_|VK_|SDL_)' | sort > "$run/emulator-environment.txt"
-      exec ./shadps4 --show-fps -p "$PATCH" -g "$D1_GAME/eboot.bin" ) \
+      exec "$EMU_EXE" --show-fps -p "$PATCH" -g "$D1_GAME/eboot.bin" ) \
         >"$run/emulator.log" 2>&1 &
     EMU_PID=$!
     pids+=("$EMU_PID")
@@ -352,9 +409,10 @@ diagnose() { # $1 = run folder
 cmd_run() {
     need D1_GAME; need D1_SRC; need D1_EMU
     local bin; bin="$(bin_dir)"
+    resolve_emu
     for f in "$ELF" "$MANIFEST" "$PATCH"; do [[ -f "$f" ]] || die "missing $f: run d1-linux.sh prepare"; done
     for s in shadnet-server d1-responder d1-activity-host; do [[ -x "$bin/$s" ]] || die "missing $bin/$s: cd $D1_SRC/ps4/d1-server && cargo build --release"; done
-    [[ -x "$D1_EMU/shadps4" ]] || die "no $D1_EMU/shadps4: build the emulator (linux/README.md)"
+    [[ -x "$EMU_EXE" ]] || die "no emulator at $EMU_EXE: build the emulator (linux/README.md)"
     has_cmd openssl || die "openssl is needed (a short-lived certificate for the sign-on names)"
     choose_net local || exit 1
     [[ "$NET" != contained ]] || say "NOTE: This PC on the emulator's contained network is untested (D1_LINUX_NET=contained); the lab network is the tried route."
@@ -471,10 +529,34 @@ read_relay_url() {
     printf '%s' "$u"
 }
 
+# The address from the project's API with the tester key (the Windows launcher does the same: tools/launcher/src/hosted_win.cpp). The key
+# goes in a header file (mode 600), never on a command line. The address is printed nowhere; only d1-relay's command line carries it.
+RELAY_API="${D1_RELAY_API:-https://d1reimagined.com/api/tester/relay}"
+fetch_relay_url() { # $1 = the key file
+    local hdr body code msg url
+    has_cmd curl || die "curl is needed to ask the project's API for the relay address"
+    hdr="$(mktemp)"; body="$(mktemp)"; chmod 600 "$hdr" "$body"
+    printf 'Authorization: Bearer %s\n' "$(tr -d '[:space:]' < "$1")" > "$hdr"
+    code="$(curl -sS --max-time 20 -H "@$hdr" -o "$body" -w '%{http_code}' "$RELAY_API" 2>/dev/null || echo 000)"
+    rm -f "$hdr"
+    case "$code" in
+        200) url="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1])).get("relay_url",""))' "$body" 2>/dev/null || true)"
+             rm -f "$body"
+             [[ "$url" == wss://* && ${#url} -le 512 && "$url" != *[[:space:]\"\']* ]] || die "the project's API answered, but not with a usable relay address"
+             printf '%s' "$url" ;;
+        401|403|429|503)
+             msg="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1])).get("message",""))' "$body" 2>/dev/null || true)"
+             rm -f "$body"
+             die "the relay lookup said HTTP $code${msg:+: $msg}" ;;
+        *)   rm -f "$body"; die "the relay lookup failed (HTTP $code): is the network up?" ;;
+    esac
+}
+
 cmd_hosted() { # $1 = orbit | mission1, $2 = an activity index (mission1 only)
     set +x
     need D1_GAME; need D1_SRC; need D1_EMU
     local session="${1:-orbit}" activity="${2:-}" bin; bin="$(bin_dir)"
+    resolve_emu
     # tower: on our servers the Tower is Mission 1's own start; the hosted set plays it and goes on to the Tower. Start-D1Session.ps1
     # (hostedTower, relay session = -Session) gives the relay --session tower and the same session-base.env emulator profile.
     case "$session" in orbit|mission1|tower) ;; *) die "hosted plays orbit, mission1 or tower" ;; esac
@@ -484,7 +566,7 @@ cmd_hosted() { # $1 = orbit | mission1, $2 = an activity index (mission1 only)
     fi
     [[ -f "$PATCH" ]] || die "missing $PATCH: run d1-linux.sh prepare hosted"
     [[ -x "$bin/d1-relay" ]] || die "missing $bin/d1-relay: cd $D1_SRC/ps4/d1-server && cargo build --release"
-    [[ -x "$D1_EMU/shadps4" ]] || die "no $D1_EMU/shadps4: build the emulator (linux/README.md)"
+    [[ -x "$EMU_EXE" ]] || die "no emulator at $EMU_EXE: build the emulator (linux/README.md)"
 
     # The tester key is only checked for being there: it is never printed, logged or copied; the relay gets the file's path.
     local keyfile="" f key1
@@ -495,6 +577,7 @@ cmd_hosted() { # $1 = orbit | mission1, $2 = an activity index (mission1 only)
     unset key1
     [[ "$(stat -c %a "$keyfile" 2>/dev/null)" =~ ^[0-7]00$ ]] || say "NOTE: $keyfile can be read by other users: chmod 600 it"
     local _d1_relay_url; _d1_relay_url="$(read_relay_url)"
+    if [[ -z "$_d1_relay_url" ]]; then _d1_relay_url="$(fetch_relay_url "$keyfile")"; fi
     [[ -n "$_d1_relay_url" ]] || die "no relay address: add D1_RELAY_URL=... to $CONF_DIR/launcher.env, or set D1_LAUNCHER_RELAY_URL for one run"
     # Nothing else may carry the address, the key or an ambient D1_SERVERS/D1_RELAY_* setting on to the emulator.
     unset D1_LAUNCHER_RELAY_URL D1_RELAY_URL D1_RELAY_KEY D1_SERVERS
@@ -589,16 +672,17 @@ cmd_status() {
     has_lab && say "lab address: $LAB_IP on lo" || say "lab address: not set (only needed without the contained network)"
     has_hosts && say "hosts redirects: present" || say "hosts redirects: missing (only needed without the contained network)"
     say "ports below 1024 for ordinary programs: $( low_ports_ok && echo yes || echo "no (start $(port_start))" ) (only needed for the lab network)"
-    if [[ -n "${D1_EMU:-}" && -f "$D1_EMU/shadps4" ]]; then
+    resolve_emu 2>/dev/null || true
+    if [[ -n "${D1_EMU:-}" && -f "$EMU_EXE" ]]; then
         choose_net hosted 2>/dev/null || true
-        say "emulator: $D1_EMU/shadps4; network for hosted: $NET$( (( OFFSET > 0 )) && echo ", ports 80/443 at +$OFFSET" ); for run (This PC): $( [[ "${D1_LINUX_NET:-auto}" == contained ]] && echo "contained (untested)" || echo lab )"
+        say "emulator: $EMU_EXE; network for hosted: $NET$( (( OFFSET > 0 )) && echo ", ports 80/443 at +$OFFSET" ); for run (This PC): $( [[ "${D1_LINUX_NET:-auto}" == contained ]] && echo "contained (untested)" || echo lab )"
     else
         say "emulator: not found (set D1_EMU to the folder holding shadps4; linux/README.md says how to build it)"
     fi
     say "emulator user folder: $EMU_USER$( [[ -f "$EMU_USER/config.json" ]] && echo " (config.json present)" || echo " (no config.json yet: start the emulator once)" )"
     local f; for f in "$ELF" "$MANIFEST" "$PATCH"; do [[ -f "$f" ]] && say "ok: $f" || say "missing: $f"; done
     local kf="missing"; for f in "$CONF_DIR/tester-key" "$CONF_DIR/tester-key.txt"; do [[ -s "$f" ]] && kf="present"; done
-    local ru="missing"; [[ -n "$(read_relay_url)" ]] && ru="set"   # only whether it is there, never its value
+    local ru="asked of the project's API"; [[ -n "$(read_relay_url)" ]] && ru="set in launcher.env"   # only whether it is there, never its value
     say "hosted play: tester key $kf; relay address $ru; d1-relay $( [[ -n "${D1_SRC:-}" && -x "$(bin_dir)/d1-relay" ]] && echo built || echo "not built" )"
     local a p
     for a in "$LAB_IP" "$CONTAINED_HOST" 127.0.0.1; do for p in 80 443 4110 8080 20080 20443 31313 31315 32556; do
