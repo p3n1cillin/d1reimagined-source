@@ -7,6 +7,7 @@ Wine answer. An emulator that carries D1_NET_HOST_PORTS may use 127.0.0.1 instea
 Nothing here starts a server or the emulator.
 """
 from pathlib import Path
+import re
 import tempfile
 import unittest
 
@@ -61,8 +62,22 @@ try {{ 'used=' + (Assert-D1ContainedHostBindable '{address}' ${str(loopback_ok).
 "offset20000=" + (Get-D1HostPortsList 20000)
 "offset0=" + (Get-D1HostPortsList 0)
 ''')
-        self.assertIn('offset20000=20080,20443', out)
-        self.assertIn('offset0=80,443', out)
+        self.assertIn('offset20000=20080,20443,3075,4110,8080,8788,31315,32556', out)
+        self.assertIn('offset0=80,443,3075,4110,8080,8788,31315,32556', out)
+
+    def test_host_ports_are_the_relays_role_0_tcp_ports(self):
+        # ports.rs is the relay's allowlist: the script's list must not drift from it.
+        rs = (BOOT.parents[2] / 'ps4' / 'd1-server' / 'crates' / 'd1-relay' / 'src' / 'ports.rs').read_text(encoding='utf-8')
+        std = rs[rs.index('pub fn standard()'):]
+        std = std[:std.index('pub fn from_file')]
+        common = re.search(r'let common = \[([^\]]*)\]', std).group(1)
+        role0 = {int(n) for n in re.findall(r'\d+', common)} | {int(n) for n in re.findall(r'r0\.push\((\d+)\)', std)}
+        self.assertGreater(len(role0), 7)
+        out = self.run_driver('"ports=" + (Get-D1HostPortsList 20000)')
+        got = next(l for l in out.splitlines() if l.startswith('ports=')).split('=', 1)[1].split(',')
+        want = {p + 20000 if p < 1024 else p for p in role0}
+        self.assertEqual({int(p) for p in got}, want)
+        self.assertEqual(len(got), len(want))
 
     def test_host_ports_env_is_set_or_cleared(self):
         out = self.run_driver('''

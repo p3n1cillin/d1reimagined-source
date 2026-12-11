@@ -340,9 +340,13 @@ function Assert-D1ContainedHostBindable([string]$Address = '127.77.0.2', [bool]$
     }
     throw "Refusing: Our servers' address $Address can't be bound on this PC ($err). Check that no security program or network setting blocks the loopback address, then press Play again."
 }
-# The host ports the emulator lets the guest reach when the host side is 127.0.0.1 (D1_NET_HOST_PORTS): the relay's listen ports for the
-# game's 80 and 443, moved up by the low-port offset. Derived from the offset that starts the relay, not written twice.
-function Get-D1HostPortsList([int]$Offset) { "$(80 + $Offset),$(443 + $Offset)" }
+# The host ports the emulator lets the guest reach when the host side is 127.0.0.1 (D1_NET_HOST_PORTS): every role 0 (lab address) TCP
+# port the relay listens on, ports below 1024 moved up by the low-port offset as the relay moves them. The role 0 list is
+# Allowlist::standard() in ps4/d1-server/crates/d1-relay/src/ports.rs (tests/test_wine_loopback.py fails when they differ).
+function Get-D1HostPortsList([int]$Offset) {
+    $role0Tcp = 80, 443, 3075, 4110, 8080, 8788, 31315, 32556
+    ($role0Tcp | ForEach-Object { if ($_ -lt 1024) { $_ + $Offset } else { $_ } }) -join ','
+}
 # The emulator's side: set only for a loopback host side, and never let one be inherited otherwise (as D1_NET_LOW_PORT_OFFSET).
 function Set-D1NetHostPortsEnv([string]$Ports) {
     if ($Ports) { $env:D1_NET_HOST_PORTS = $Ports }
