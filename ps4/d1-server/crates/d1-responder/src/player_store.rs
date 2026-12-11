@@ -1123,6 +1123,45 @@ impl Store {
     /// The profile is decoded for it only when the summary shows no emblem equipped and no object is
     /// held; a decode failure leaves everything as it was. The object is then stale (the caller
     /// re-encodes it). Returns whether it equipped one.
+    /// D1 `D1_UNLOCK_SLOTS` (default on; `0` off): the character screen's padlocks are completion
+    /// subs (one byte each from profile `+0x53C0`, 2 = completed): 614 heavy, 615 primary, 616
+    /// special, 1182 the bottom-right slot (flags 2502/2503/2504/4998), and 609/610/613 the screen
+    /// also reads (tools/item_manager/dress_guardian.py UNLOCK_SUBS). A store saved before the
+    /// geared profile set them (#706, #764) kept special and heavy padlocked, and a fixture exotic
+    /// equipped behind a padlock refused every other exotic while showing none. They are set here at
+    /// sign-on, as the dress step does; flags a re-encode when one changed.
+    pub fn unlock_slots_at_signon(&mut self, decode: impl FnOnce(&[u8]) -> anyhow::Result<Vec<u8>>) -> bool {
+        if std::env::var("D1_UNLOCK_SLOTS").is_ok_and(|v| v.trim() == "0") {
+            return false;
+        }
+        if let Some(m) = self.chr().summary.as_ref() {
+            if UNLOCK_SLOT_SUBS.iter().all(|s| m.completion_subs.get(s) == Some(&2)) {
+                return false;
+            }
+        }
+        let mut object = match self.chr().profile_object.clone() {
+            Some(o) => o,
+            None => {
+                let Some(payload) = self.chr().profile.clone() else { return false };
+                match decode(&payload) {
+                    Ok(o) => o,
+                    Err(e) => {
+                        tracing::warn!("      ⛔ player store: the stored profile did not decode for the slot padlocks ({e:#})");
+                        return false;
+                    }
+                }
+            }
+        };
+        if !unlock_slots(&mut object) {
+            return false;
+        }
+        let c = self.chr_mut();
+        c.profile_object = Some(object);
+        c.profile_stale = true;
+        tracing::warn!("      🔓 D1_UNLOCK_SLOTS: the weapon and gear slot padlocks are completed");
+        true
+    }
+
     pub fn equip_held_emblem_at_signon(&mut self, decode: impl FnOnce(&[u8]) -> anyhow::Result<Vec<u8>>) -> bool {
         if self.chr().summary.as_ref().is_some_and(|m| m.equipped.iter().any(|(i, _)| *i as usize == EMBLEM_INDEX)) {
             return false;
@@ -1830,6 +1869,7 @@ fn global() -> Option<&'static Mutex<Store>> {
                     |o| Ok(crate::vendor::encode(&oracle, "0x80801732", o, &crate::vendor::unique_name("signon-item-out"))?.0),
                     template.as_deref(),
                 );
+                s.unlock_slots_at_signon(|p| crate::vendor::decode_object(&oracle, "0x80801743", p, &crate::vendor::unique_name("signon-slots")));
                 if s.chr().profile_stale {
                     match reencode(&mut s) {
                         Ok(()) => tracing::warn!("      💾 the stored profile was edited since it was encoded: re-encoded"),
@@ -3923,6 +3963,25 @@ pub fn roster_cards() -> Option<Vec<(String, Vec<u8>)>> {
     read_roster_dir(&std::env::var("D1_ROSTER_DIR").ok().filter(|d| !d.is_empty())?)
 }
 
+/// The padlock completion subs [`Store::unlock_slots_at_signon`] sets.
+pub const UNLOCK_SLOT_SUBS: [u16; 7] = [614, 615, 616, 1182, 609, 610, 613];
+
+/// Set the padlock completions in a decoded profile object. True when one changed.
+pub fn unlock_slots(object: &mut [u8]) -> bool {
+    if object.len() != layout::OBJECT_BYTES {
+        return false;
+    }
+    let mut changed = false;
+    for sub in UNLOCK_SLOT_SUBS {
+        let at = crate::store::PROFILE_COMPLETIONS + usize::from(sub);
+        if object[at] != 2 {
+            object[at] = 2;
+            changed = true;
+        }
+    }
+    changed
+}
+
 /// The select tile's object: family 3 / type 1, `0x80801954`, 2,688 B.
 const SELECT_CARD_TAG: &str = "0x80801954";
 // The peer view (`0x808017FD`, 2,632 B) and the select card (2,688 B) carry one shared block; mirrors
@@ -5182,6 +5241,18 @@ mod tests {
     /// of +0x20), weighted 10 armour / 8 class item, Ghost, artifact / 12 weapons of 100. A level-40
     /// helmet with curve offset 70 is 40 + 7 = 47 -> 270; level-40 items with offset 0 are 200;
     /// special, heavy and artifact are empty: (2700 + 6000 + 1600 + 1600 + 2400) / 100 = 143.
+    #[test]
+    fn the_slot_padlocks_are_completed_once() {
+        use super::*;
+        let mut object = vec![0u8; layout::OBJECT_BYTES];
+        assert!(unlock_slots(&mut object));
+        for sub in [614usize, 615, 616, 1182] {
+            assert_eq!(object[crate::store::PROFILE_COMPLETIONS + sub], 2);
+        }
+        assert!(!unlock_slots(&mut object), "a second pass changes nothing");
+        assert!(!unlock_slots(&mut vec![0u8; 100]), "a short object is left alone");
+    }
+
     #[test]
     fn gear_light_weights_the_equipped_items_by_curve_0() {
         use super::*;
