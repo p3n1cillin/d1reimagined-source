@@ -87,11 +87,15 @@ int main() {
         const std::vector<WorkSection> s = parseWhatWorks(ss.str());
         EXPECT(s.size() == 3);
         if (s.size() == 3) {
-            EXPECT(s[0].kind == WorkKind::Works && s[0].bullets.size() == 3);
-            EXPECT(s[1].kind == WorkKind::Experimental && s[1].bullets.size() == 2);
-            EXPECT(s[2].kind == WorkKind::NotYet && s[2].bullets.size() == 2);
+            // The structure, not the bullet counts: a docs update that adds or drops a bullet must not break this.
+            EXPECT(s[0].kind == WorkKind::Works && !s[0].bullets.empty());
+            EXPECT(s[1].kind == WorkKind::Experimental && !s[1].bullets.empty());
+            EXPECT(s[2].kind == WorkKind::NotYet && !s[2].bullets.empty());
             for (const WorkSection& one : s) {
-                for (const std::string& b : one.bullets) EXPECT(b.find("...") == std::string::npos);  // nothing in the file is cut by a cap
+                for (const std::string& b : one.bullets) {
+                    EXPECT(!b.empty());
+                    EXPECT(b.find("...") == std::string::npos);  // nothing in the file is cut by a cap
+                }
             }
         }
     }

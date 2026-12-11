@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <map>
 #include <string>
 #include <string_view>
@@ -103,10 +104,34 @@ struct FolderFacts {
     Val driveType, fileSystem, freeSpace;
     int pathLength = 0;
     bool nonAscii = false, inOneDrive = false;
-    std::vector<std::string> onlineOnly;  // names of the files checked that are online-only (at most 30)
+    std::vector<std::string> onlineOnly;  // names of the online-only files checked (a scan keeps only the first kOnlineNamesKept)
     int onlineOnlyTotal = 0;              // how many were online-only in all (0: use onlineOnly.size())
     std::string checked;                  // what was checked for that, "shadPS4.exe and 5 server programs" ("" none)
+    std::string notChecked;               // why the check could not be made ("" when it was); then `checked` is not shown
 };
+
+// --- the game dump's package files, looked at for online-only (OneDrive) placeholders -----------------------------------------------
+
+constexpr std::size_t kOnlineNamesKept = 30;  // names listed in system.txt; the count is always the full one
+constexpr int kPackageScanBudget = 20000;     // directory entries looked at in all (a 56578 dump has about 2100 package files)
+// The attributes of a file (0xFFFFFFFF: not readable). Windows: GetFileAttributesW; a test passes its own. Never opens the file.
+using AttributesFn = std::function<unsigned long(const std::filesystem::path&)>;
+// The "packages" folders of the game dump that the emulator reads, base first: the layouts pickDumpFolder (setup.h, the C++ twin of
+// Resolve-D1Dump in tools/ps4_setup/D1Sfo.ps1) accepts give the base's packages and the update's packages (a split dump, an update
+// folder, a parent holding both). A folder that is not recognised as a dump is tried as it is (<game>/packages). Only those that
+// exist; empty when there is none.
+std::vector<std::filesystem::path> gamePackageDirs(const std::filesystem::path& game);
+struct PackageScan {
+    int checked = 0;                    // files looked at
+    int onlineTotal = 0;                // of those, online-only
+    std::vector<std::string> names;     // the first kOnlineNamesKept online-only ones
+    bool budgetHit = false;             // the scan stopped at the budget: the numbers are lower bounds
+};
+// Looks at every file under `dirs` (subfolders to depth 2, links not followed), at most `budget` entries in all.
+PackageScan scanPackageDirs(const std::vector<std::filesystem::path>& dirs, int budget, const AttributesFn& attributes);
+// How the scan reads in system.txt's "among ..." text: "2100 package files in 2 packages folders (stopped after the first 20000 entries)".
+std::string packageScanText(const PackageScan& scan, std::size_t folderCount);
+
 struct SystemFacts {
     Val windows, elevated;
     Val cpuName, cpuCount, cpuFeatures;

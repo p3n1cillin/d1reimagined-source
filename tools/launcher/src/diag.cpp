@@ -184,6 +184,65 @@ std::string onlineGameWarningText(int count) {
            ". Right-click the game folder in File Explorer and choose \"Always keep on this device\", or move it out of OneDrive.";
 }
 
+std::vector<std::filesystem::path> gamePackageDirs(const std::filesystem::path& game) {
+    namespace fs = std::filesystem;
+    std::vector<fs::path> candidates;
+    const DumpPick pick = pickDumpFolder(game);
+    if (pick.ok) {
+        candidates.push_back(pathFromUtf8(pick.folder) / "packages");
+        if (!pick.update.empty()) candidates.push_back(pathFromUtf8(pick.update) / "packages");
+    } else {
+        candidates.push_back(game / "packages");  // not recognised as a dump: the folder as given
+    }
+    std::vector<fs::path> found;
+    std::error_code ec;
+    for (const fs::path& c : candidates) {
+        if (fs::is_directory(c, ec)) found.push_back(c);
+    }
+    return found;
+}
+
+namespace {
+
+void scanPackageDir(const std::filesystem::path& dir, int depth, int* budget, const AttributesFn& attributes, PackageScan& out) {
+    constexpr unsigned long kInvalid = 0xFFFFFFFFul, kDirectory = 0x10ul, kReparsePoint = 0x400ul;
+    std::error_code ec;
+    for (std::filesystem::directory_iterator it(dir, std::filesystem::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
+        if (--*budget < 0) {
+            out.budgetHit = true;
+            return;
+        }
+        const unsigned long a = attributes(it->path());
+        if (a == kInvalid) continue;
+        if (a & kDirectory) {
+            if (depth < 2 && !(a & kReparsePoint)) scanPackageDir(it->path(), depth + 1, budget, attributes, out);
+            if (out.budgetHit) return;
+            continue;
+        }
+        ++out.checked;
+        if (!isRecallAttribute(a)) continue;
+        ++out.onlineTotal;
+        if (out.names.size() < kOnlineNamesKept) out.names.push_back(it->path().filename().string());
+    }
+}
+
+}  // namespace
+
+PackageScan scanPackageDirs(const std::vector<std::filesystem::path>& dirs, int budget, const AttributesFn& attributes) {
+    PackageScan out;
+    for (const std::filesystem::path& d : dirs) {
+        scanPackageDir(d, 0, &budget, attributes, out);
+        if (out.budgetHit) break;
+    }
+    return out;
+}
+
+std::string packageScanText(const PackageScan& scan, std::size_t folderCount) {
+    std::string t = std::to_string(scan.checked) + " package files in " + std::to_string(folderCount) + (folderCount == 1 ? " packages folder" : " packages folders");
+    if (scan.budgetHit) t += " (stopped after the first " + std::to_string(kPackageScanBudget) + " entries)";
+    return t;
+}
+
 std::string onlineOnlyNote(std::string_view name) { return std::string(name) + ": online only (stored in the cloud, not on this PC), not read"; }
 
 bool hasNonAscii(std::string_view path) {
@@ -265,7 +324,9 @@ std::string formatSystemText(const SystemFacts& f) {
         t += "drive type: " + showVal(d.driveType) + ", file system: " + showVal(d.fileSystem) + "\n";
         t += "free space: " + showVal(d.freeSpace) + "\n";
         t += "inside OneDrive: " + yesNo(d.inOneDrive) + "\n";
-        if (!d.checked.empty()) {
+        if (!d.notChecked.empty()) {
+            t += "online-only files (data fetched when opened): not checked: " + d.notChecked + "\n";
+        } else if (!d.checked.empty()) {
             t += "online-only files (data fetched when opened), among " + d.checked + ": ";
             const std::size_t total = std::max<std::size_t>(d.onlineOnly.size(), d.onlineOnlyTotal > 0 ? static_cast<std::size_t>(d.onlineOnlyTotal) : 0);
             if (total == 0) t += "none\n";

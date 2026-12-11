@@ -54,6 +54,41 @@ std::string plainOf(const std::vector<d1l::ReportFile>& files) {
 // A tester key shape and a server address, made up (the key is d1t_ and 32 letters or digits).
 const std::string kKey = "d1t_" "0123456789abcdefghijklmnopqrstuv";
 const std::string kAddress = "wss://relay.example.test/session/abc123";
+
+// A synthetic dump folder: eboot.bin and a param.sfo with CATEGORY and TITLE_ID (the public SFO layout), no game bytes.
+void writeDump(const std::filesystem::path& dir, const std::string& titleId, const std::string& category) {
+    namespace fs = std::filesystem;
+    const std::pair<std::string, std::string> rows[] = {{"CATEGORY", category}, {"TITLE_ID", titleId}};
+    std::string keys, data, ents;
+    const auto le = [](std::string& o, unsigned v, int n) { for (int i = 0; i < n; ++i) o += static_cast<char>((v >> (8 * i)) & 0xFF); };
+    for (const auto& [k, v] : rows) {
+        le(ents, static_cast<unsigned>(keys.size()), 2);
+        le(ents, 0x0204, 2);
+        le(ents, static_cast<unsigned>(v.size() + 1), 4);
+        le(ents, static_cast<unsigned>(v.size() + 1), 4);
+        le(ents, static_cast<unsigned>(data.size()), 4);
+        keys += k + '\0';
+        data += v + '\0';
+    }
+    std::string head("\0PSF", 4);
+    le(head, 0x101, 4);
+    le(head, static_cast<unsigned>(20 + ents.size()), 4);
+    le(head, static_cast<unsigned>(20 + ents.size() + keys.size()), 4);
+    le(head, 2, 4);
+    fs::create_directories(dir / "sce_sys");
+    std::ofstream(dir / "sce_sys" / "param.sfo", std::ios::binary) << head << ents << keys << data;
+    std::ofstream(dir / "eboot.bin", std::ios::binary) << "x";
+}
+void writeFiles(const std::filesystem::path& dir, const std::string& prefix, int count) {
+    std::filesystem::create_directories(dir);
+    for (int i = 0; i < count; ++i) std::ofstream(dir / (prefix + std::to_string(i) + ".pkg"), std::ios::binary) << "x";
+}
+// Test attributes: a folder, an ordinary file, or (a name starting "online") a file with the recall-on-data-access bit.
+unsigned long fakeAttributes(const std::filesystem::path& p) {
+    std::error_code ec;
+    if (std::filesystem::is_directory(p, ec)) return 0x10ul;
+    return p.filename().string().rfind("online", 0) == 0 ? 0x20ul | 0x00400000ul : 0x20ul;
+}
 }  // namespace
 
 int main() {
@@ -198,6 +233,59 @@ int main() {
         f.folders[0].onlineOnly.clear();
         f.folders[0].onlineOnlyTotal = 0;
         EXPECT(has(formatSystemText(f), "game dump): none\n"));
+        // A layout that was not found is not "0 files: none".
+        f.folders[0].checked.clear();
+        f.folders[0].notChecked = "packages folder not found";
+        const std::string nf = formatSystemText(f);
+        EXPECT(has(nf, "not checked: packages folder not found\n") && !has(nf, "among"));
+    }
+
+    // The scan of the game dump's packages folders, on a temporary tree (the attributes are the test's own).
+    {
+        namespace fs = std::filesystem;
+        const fs::path tmp = fs::temp_directory_path() / ("d1l-pkgscan-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+        fs::create_directories(tmp);
+        // Not there, and empty: nothing found / nothing counted.
+        EXPECT(gamePackageDirs(tmp / "nothing").empty() && gamePackageDirs(tmp).empty());
+        PackageScan s = scanPackageDirs({tmp / "nothing"}, 100, fakeAttributes);
+        EXPECT(s.checked == 0 && s.onlineTotal == 0 && !s.budgetHit);
+        fs::create_directories(tmp / "empty" / "packages");
+        EXPECT(gamePackageDirs(tmp / "empty").size() == 1);
+        s = scanPackageDirs(gamePackageDirs(tmp / "empty"), 100, fakeAttributes);
+        EXPECT(s.checked == 0 && s.onlineTotal == 0 && !s.budgetHit && packageScanText(s, 1) == "0 package files in 1 packages folder");
+        // Plain files count, online-only ones too (the total is the full one, the names the first 30); subfolders are looked into.
+        writeFiles(tmp / "one" / "packages", "p", 12);
+        writeFiles(tmp / "one" / "packages", "online", 35);
+        writeFiles(tmp / "one" / "packages" / "sub", "q", 3);
+        s = scanPackageDirs(gamePackageDirs(tmp / "one"), 1000, fakeAttributes);
+        EXPECT(s.checked == 50 && s.onlineTotal == 35 && s.names.size() == kOnlineNamesKept && !s.budgetHit);
+        // The budget runs out: a lower bound, and it says so.
+        s = scanPackageDirs(gamePackageDirs(tmp / "one"), 10, fakeAttributes);
+        EXPECT(s.budgetHit && s.checked <= 10 && has(packageScanText(s, 1), "stopped after the first " + std::to_string(kPackageScanBudget) + " entries"));
+        // An unreadable file is skipped.
+        s = scanPackageDirs(gamePackageDirs(tmp / "one"), 1000, [](const fs::path&) -> unsigned long { return 0xFFFFFFFFul; });
+        EXPECT(s.checked == 0);
+
+        // Layouts: a merged dump, a base with its update beside it (named or not), the update itself, a parent holding both.
+        writeDump(tmp / "m" / "CUSA00219", "CUSA00219", "gd");
+        writeFiles(tmp / "m" / "CUSA00219" / "packages", "b", 2);
+        EXPECT(gamePackageDirs(tmp / "m" / "CUSA00219") == std::vector<fs::path>{tmp / "m" / "CUSA00219" / "packages"});
+        writeDump(tmp / "s" / "CUSA00219", "CUSA00219", "gd");
+        writeDump(tmp / "s" / "CUSA00219-UPDATE", "CUSA00219", "gp");
+        writeFiles(tmp / "s" / "CUSA00219" / "packages", "b", 2);
+        writeFiles(tmp / "s" / "CUSA00219-UPDATE" / "packages", "u", 3);
+        const std::vector<fs::path> both = {tmp / "s" / "CUSA00219" / "packages", tmp / "s" / "CUSA00219-UPDATE" / "packages"};
+        for (const fs::path& given : {tmp / "s" / "CUSA00219", tmp / "s" / "CUSA00219-UPDATE", tmp / "s"}) {
+            const std::vector<fs::path> got = gamePackageDirs(given);
+            EXPECT(got.size() == 2 && got[0] == both[0] && got[1] == both[1]);
+        }
+        EXPECT(scanPackageDirs(gamePackageDirs(tmp / "s"), 100, fakeAttributes).checked == 5);
+        // A base whose update has no packages folder: only the base's. Any names for the pair (a parent holding exactly one of each).
+        writeDump(tmp / "a" / "dumpA", "CUSA00568", "gd");
+        writeDump(tmp / "a" / "dumpB", "CUSA00568", "gp");
+        writeFiles(tmp / "a" / "dumpA" / "packages", "b", 1);
+        EXPECT(gamePackageDirs(tmp / "a").size() == 1);
+        fs::remove_all(tmp);
     }
 
     // --- Windows' event records: a sample of the XML Windows renders (made-up names), parsed and filtered.

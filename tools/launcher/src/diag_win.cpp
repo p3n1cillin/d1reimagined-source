@@ -333,36 +333,36 @@ bool wantServerProgram(const std::string& lowerName) {
 }
 
 // Looks at the attributes of files under `dir` (never opens or reads one, so nothing is fetched from a cloud): counts the ones `want`
-// accepts and lists the online-only ones (the first 30 names; `total`, when given, counts them all). At most `*budget` directory entries in all.
-void scanForOnlineOnly(const fs::path& dir, int depth, int maxDepth, int* budget, bool (*want)(const std::string&), int& checked, std::vector<std::string>& online, int* total = nullptr) {
+// accepts and lists the online-only ones. At most `*budget` directory entries in all.
+void scanForOnlineOnly(const fs::path& dir, int depth, int maxDepth, int* budget, bool (*want)(const std::string&), int& checked, std::vector<std::string>& online) {
     std::error_code ec;
     for (fs::directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
         if (--*budget < 0) return;
         const DWORD a = GetFileAttributesW(it->path().c_str());
         if (a == INVALID_FILE_ATTRIBUTES) continue;
         if (a & FILE_ATTRIBUTE_DIRECTORY) {
-            if (depth < maxDepth && !(a & FILE_ATTRIBUTE_REPARSE_POINT)) scanForOnlineOnly(it->path(), depth + 1, maxDepth, budget, want, checked, online, total);
+            if (depth < maxDepth && !(a & FILE_ATTRIBUTE_REPARSE_POINT)) scanForOnlineOnly(it->path(), depth + 1, maxDepth, budget, want, checked, online);
             continue;
         }
         const std::string name = narrow(it->path().filename().wstring());
         if (!want(lowerAscii(name))) continue;
         ++checked;
-        if (!d1l::isRecallAttribute(a)) continue;
-        if (total) ++*total;
-        if (online.size() < 30) online.push_back(name);
+        if (d1l::isRecallAttribute(a) && online.size() < 30) online.push_back(name);
     }
 }
 
-bool wantAnyFile(const std::string&) { return true; }
-
-// The game dump's package files (<game>\packages, about 2100 of them) are looked at as well: a package OneDrive fetches while the game
-// reads it can fail the game's own header check. Attributes only.
-constexpr int kGamePackagesBudget = 20000;
+// The game dump's package files (the base's and the update's "packages" folders, see d1l::gamePackageDirs) are looked at as well: a package
+// OneDrive fetches while the game reads it can fail the game's own header check. Attributes only.
 void scanGamePackages(const std::wstring& game, d1l::FolderFacts& f) {
-    int checked = 0, budget = kGamePackagesBudget, total = 0;
-    scanForOnlineOnly(fs::path(game) / L"packages", 0, 2, &budget, wantAnyFile, checked, f.onlineOnly, &total);
-    f.onlineOnlyTotal = total;
-    f.checked = std::to_string(checked) + " package files (the packages folder of the game dump" + (budget < 0 ? ", the first " + std::to_string(kGamePackagesBudget) + " entries" : std::string()) + ")";
+    const std::vector<fs::path> dirs = d1l::gamePackageDirs(fs::path(game));
+    if (dirs.empty()) {
+        f.notChecked = "packages folder not found";
+        return;
+    }
+    const d1l::PackageScan scan = d1l::scanPackageDirs(dirs, d1l::kPackageScanBudget, [](const fs::path& p) -> unsigned long { return GetFileAttributesW(p.c_str()); });
+    f.onlineOnly = scan.names;
+    f.onlineOnlyTotal = scan.onlineTotal;
+    f.checked = d1l::packageScanText(scan, dirs.size());
 }
 
 d1l::FolderFacts folderFacts(const std::string& label, const std::wstring& path, const std::vector<std::string>& oneDrive) {
