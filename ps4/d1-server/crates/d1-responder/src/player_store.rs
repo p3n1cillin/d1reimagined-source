@@ -2681,6 +2681,34 @@ pub fn write_look(object: &mut [u8], look: &[u8; d1_bap::character_lifecycle::LO
     }
 }
 
+/// A created Guardian's profile gets the completion progressions (117 character level, 118, 124,
+/// 249, 250: `progression::COMPLETION_PROGRESSIONS`), each with zero progress when absent; entries
+/// already there are left as they are. The creation profile the store edits (the tutorial fixture,
+/// 20764 B) has an empty progression table, and the 56578 client's XP collector (eboot+0x573950,
+/// called after an activity) scans that table and crashes at eboot+0x573a73 when the ids are
+/// missing; until this, a Guardian created and saved before its first post-game push kept the empty
+/// table (VPS tester set 00b5, 11 Dec 2026). The values are not from a captured new character: zero
+/// progress is the level-1 state (the client accepted these ids at XP 0 in that set's
+/// activity-start profile push), and the ids are the ones the completion path reads.
+pub fn seed_created_progressions(obj: &mut [u8]) -> String {
+    use crate::progression::{ensure_progressions, layout, progressions, COMPLETION_PROGRESSIONS};
+    if obj.len() != layout::OBJECT_BYTES {
+        return format!("⛔ created profile: completion progressions not added (the object is {} bytes, not {})", obj.len(), layout::OBJECT_BYTES);
+    }
+    let before = progressions(obj).len();
+    match ensure_progressions(obj, &COMPLETION_PROGRESSIONS) {
+        Ok(()) => {
+            let after = progressions(obj).len();
+            if after > before {
+                format!("created profile: {} completion progression(s) added ({before} -> {after})", after - before)
+            } else {
+                format!("created profile: the completion progressions were already there ({after})")
+            }
+        }
+        Err(e) => format!("⛔ created profile: completion progressions not added ({e:#})"),
+    }
+}
+
 /// The peer view (`0x808017FD`): the family-0 type-1 roster card.
 const PEER_VIEW_TAG: &str = "0x808017FD";
 
@@ -2957,6 +2985,7 @@ pub fn apply_created_look(look: [u8; d1_bap::character_lifecycle::LOOK_BYTES], g
             } else {
                 events.push("created look written into the profile".into());
             }
+            events.push(seed_created_progressions(&mut obj));
             let swapped = apply_kit_to_profile(&mut obj, &wants);
             let mut swapped = swapped;
             if let Some((content, instance)) = second {
@@ -4498,6 +4527,29 @@ mod tests {
         assert_eq!(u32::from_le_bytes(obj[0x28..0x2C].try_into().unwrap()), 0x9320_15BB, "the destination");
         assert_eq!(obj[0x2C], 1, "the helmet field");
         assert!(!super::write_look(&mut vec![0u8; 0x20], &look), "too short: left alone");
+    }
+
+    /// A created profile with an empty progression table gets the five completion progressions at
+    /// zero; one that already has some keeps their values and gains only the missing ones.
+    #[test]
+    fn a_created_profile_gets_the_completion_progressions() {
+        use crate::progression::{layout, progressions, set_progress, COMPLETION_PROGRESSIONS};
+        let mut obj = vec![0u8; layout::OBJECT_BYTES];
+        let msg = super::seed_created_progressions(&mut obj);
+        assert!(msg.contains("5 completion progression(s) added (0 -> 5)"), "{msg}");
+        let p = progressions(&obj);
+        for id in COMPLETION_PROGRESSIONS {
+            assert_eq!(p.get(&id), Some(&(0, 0, 0)), "progression {id}");
+        }
+
+        let mut obj = vec![0u8; layout::OBJECT_BYTES];
+        set_progress(&mut obj, 117, 4_000).unwrap();
+        let msg = super::seed_created_progressions(&mut obj);
+        assert!(msg.contains("4 completion progression(s) added (1 -> 5)"), "{msg}");
+        assert_eq!(progressions(&obj)[&117].0, 4_000, "existing progress kept");
+        assert!(super::seed_created_progressions(&mut obj).contains("already there (5)"));
+
+        assert!(super::seed_created_progressions(&mut vec![0u8; 0x40]).starts_with("⛔"), "not a profile object");
     }
 
     /// The class kit goes into each bucket's first occupied slot and keeps its instance; an empty
