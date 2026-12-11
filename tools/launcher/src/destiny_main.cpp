@@ -897,6 +897,28 @@ bool applySessionFiles(std::wstring& problem) {
 // Never runs the script outside the job: any failure to make the job or to put the (suspended) script in it
 // terminates the script and stops the start.
 void launch() {
+    // Before anything is changed: the emulator needs Windows to commit its memory at once (d1l/preflight.h). Refused only when it is
+    // known not to fit; when the page-file growth cannot be read it is a log line (and the system facts of a report) and the start goes on.
+    {
+        std::string config;
+        if (!app.emulatorDir.empty()) d1l::readFileBytes(std::filesystem::path(app.emulatorDir) / L"user" / L"config.json", config);
+        const d1_diag::CommitReading c = d1_diag::readCommit();
+        if (!c.ok) {
+            logEvent(L"memory check skipped: " + widen(c.error));
+        } else {
+            const std::string drive = c.growth.drive ? std::string(1, c.growth.drive) + ":" : std::string();
+            const d1l::Preflight p = d1l::commitPreflight(d1l::commitNeededMb(d1l::extraMemoryMb(config)), c.availBytes, c.growth.bytes, c.growth.known, drive);
+            logEvent(widen(p.log));
+            if (p.verdict == d1l::Verdict::Refuse) {
+                app.phase = Phase::Choose;
+                showChoice(true);
+                setStatus(L"Choose where to start");
+                setOutcome(L"the start was stopped before the script ran (not enough memory for the emulator)");
+                fail(widen(p.message), false, "commit-low", "Not enough free memory to start");
+                return;
+            }
+        }
+    }
     std::wstring problem;
     if (!applySessionFiles(problem)) {
         restoreFiles();

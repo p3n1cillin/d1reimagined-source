@@ -400,6 +400,15 @@ hash of the backup verify: a partial, empty or mismatching backup leaves the fil
 to look at. The start window says when a recovery ran, and `%LOCALAPPDATA%/d1reimagined/destiny-launcher-events.log`
 keeps a line for it, for a settings value that was ignored, and for a restore that failed.
 
+## The memory check before a start
+
+The emulator asks Windows to commit about 8.3 GB at once (7936 MB + 512 MB, plus `extra_dmem_in_mbytes` and
+`extra_fmem_in_mbytes` from `user/config.json`); when Windows cannot, it ends at boot with no window. Before a start
+changes anything, `d1l::commitPreflight` (`include/d1l/preflight.h`) compares that need plus a 512 MB margin with the free
+commit and with how far the page files can grow (the registry's `PagingFiles` list and the free space of their drives). It
+refuses, saying how much to free, only when it is known not to fit. When the page-file growth cannot be read it logs a
+line in the events log and starts anyway.
+
 ## Settings file and paths
 
 - `launcher.env` is read tolerantly by both sides: a BOM and blanks around the key and the value are ignored, a line that is
