@@ -2110,7 +2110,7 @@ pub fn grant_equipment(grant_peer: &[u8]) -> anyhow::Result<(Vec<u8>, Vec<u8>)> 
     };
     let character = s.chr().character.clone().ok_or_else(|| anyhow::anyhow!("no stored character object"))?;
     let mut peer_obj = decoded(&oracle, PEER_TAG, &peer)?;
-    write_peer_level(&mut peer_obj, store_level(&s));
+    write_peer_level(&mut peer_obj, store_level(&s), store_gear_light(&s));
     peer_obj[PEER_EQUIPMENT_AT..PEER_EQUIPMENT_AT + EQUIPMENT_BYTES].copy_from_slice(&list);
     let mut char_obj = decoded(&oracle, CARD_TAG, &character)?;
     char_obj
@@ -2480,7 +2480,8 @@ pub fn follow_equip(instance: u64, content: u16, index: usize) -> anyhow::Result
     };
     let (arrangement, weapon_object) = art_numbers(&oracle, &element, content, class)?;
     let mut peer_obj = decoded(&oracle, PEER_TAG, &peer)?;
-    write_peer_level(&mut peer_obj, m.lock().ok().and_then(|s| store_level(&s)));
+    let (level, light) = m.lock().ok().map(|s| (store_level(&s), store_gear_light(&s))).unwrap_or((None, None));
+    write_peer_level(&mut peer_obj, level, light);
     let mut char_obj = decoded(&oracle, CARD_TAG, &character)?;
     let p = PEER_EQUIPMENT_AT + 64 * index;
     let c = CHARACTER_EQUIPMENT_AT + 64 * index;
@@ -3428,12 +3429,70 @@ fn store_level(s: &Store) -> Option<u32> {
         .or_else(|| s.curves.by_name(progression::CHARACTER_LEVEL).map(|c| c.level(0)))
 }
 
-/// Write `level` into a decoded peer view (u32 at +0x30, f32 at +0x38), so a peer card re-encoded
-/// for a push carries the store character's level even before [`cards_following_level`] ran.
-fn write_peer_level(obj: &mut [u8], level: Option<u32>) {
+/// 56578 decoded peer view (`0x808017FD`): the Light stat entry's value (stat table at +0x838, key 0
+/// = Light; notes/ps4-56578-level1-2026-11-02.md). The roster fixtures carry 385 here.
+const PEER_LIGHT_AT: usize = 0x83C;
+/// 56578 decoded roster card (`0x80801810`): Light, after the level at +0x10 (same note: 385 -> 5).
+const ROSTER_LIGHT_AT: usize = 0x14;
+
+/// `D1_LIGHT_FROM_GEAR`: the character's Light from its equipped gear, the way the client sums stat 0
+/// when the profile carries no override. Each weighted equip index (curve 0's `slot_weights` in the
+/// exported stat curves, keyed `index << 8`: weapons 12, armour 10, class item, Ghost and artifact 8,
+/// of 100) contributes its item's Light: curve 0 at the element's level (+0x18) plus the quality of
+/// its curve offset (+0x20), floored. An empty slot counts 0; the weighted sum is floored. None with
+/// the knob off, without a decoded profile, or when an equipped item's element is missing or does
+/// not decode (the cards then keep what they carry).
+fn store_gear_light(s: &Store) -> Option<u32> {
+    if !light_from_gear() {
+        return None;
+    }
+    let profile = s.chr().profile_object.as_ref()?;
+    let items = &s.chr().items;
+    gear_light(profile, |soid| {
+        let wire = &items.iter().find(|i| i.soid == soid)?.element;
+        d1_rsat::decode(ITEM_ELEMENT_TAG, wire).ok().map(|d| d.object)
+    })
+}
+
+/// [`store_gear_light`] on a decoded profile; `element` gives an equipped SOID's decoded element.
+fn gear_light(profile: &[u8], element: impl Fn(u64) -> Option<Vec<u8>>) -> Option<u32> {
+    use crate::progression::layout::EQUIPPED;
+    use crate::investment::snapshot::element as el;
+    let curve = crate::content::stat_curves().first()?; // curve 0 = Light (stat key 0)
+    let total: u64 = curve.slot_weights.iter().map(|[_, w]| u64::from(*w)).sum();
+    if total == 0 {
+        return None;
+    }
+    let mut sum = 0u64;
+    for [key, weight] in &curve.slot_weights {
+        let at = EQUIPPED + 8 * usize::from(key >> 8);
+        let soid = u64::from_le_bytes(profile.get(at..at + 8)?.try_into().ok()?);
+        if soid == 0 {
+            continue;
+        }
+        let e = element(soid)?;
+        if e.len() < el::CURVE_OFFSET + 2 {
+            return None;
+        }
+        let light = curve.primary(el::i32_at(&e, el::LEVEL), el::i16_at(&e, el::CURVE_OFFSET))?;
+        sum += u64::from(*weight) * u64::from(light);
+    }
+    u32::try_from(sum / total).ok()
+}
+
+/// The item element tag (`0x80801732`), for the native codec.
+const ITEM_ELEMENT_TAG: u32 = 0x8080_1732;
+
+/// Write `level` into a decoded peer view (u32 at +0x30, f32 at +0x38), and `light` at
+/// [`PEER_LIGHT_AT`], so a peer card re-encoded for a push carries the store character's own values
+/// even before [`cards_following_level`] ran.
+fn write_peer_level(obj: &mut [u8], level: Option<u32>, light: Option<u32>) {
     if let (Some(l), Some(w)) = (level, obj.get_mut(0x30..0x3C)) {
         w[..4].copy_from_slice(&l.to_le_bytes());
         w[8..12].copy_from_slice(&(l as f32).to_le_bytes());
+    }
+    if let (Some(l), Some(w)) = (light, obj.get_mut(PEER_LIGHT_AT..PEER_LIGHT_AT + 4)) {
+        w.copy_from_slice(&l.to_le_bytes());
     }
 }
 
@@ -3441,8 +3500,8 @@ fn write_peer_level(obj: &mut [u8], level: Option<u32>) {
 /// card) with the store character's level written in ([`card_with_level`]). Without a store, a level,
 /// or a decodable card, the payload goes out as it is.
 pub fn card_at_store_level(name: &str, payload: Vec<u8>) -> Vec<u8> {
-    let Some(level) = view(store_level).flatten() else { return payload };
-    match card_with_level(&crate::vendor::oracle_path(), name, &payload, level) {
+    let Some((Some(level), light)) = view(|s| (store_level(s), store_gear_light(s))) else { return payload };
+    match card_with_level(&crate::vendor::oracle_path(), name, &payload, level, light) {
         Ok(Some(encoded)) => encoded,
         Ok(None) => payload,
         Err(e) => {
@@ -3452,30 +3511,35 @@ pub fn card_at_store_level(name: &str, payload: Vec<u8>) -> Vec<u8> {
     }
 }
 
-/// Cards already checked for a level: (name, payload hash, level).
-fn level_settled() -> &'static Mutex<std::collections::HashSet<(String, u64, u32)>> {
-    static S: OnceLock<Mutex<std::collections::HashSet<(String, u64, u32)>>> = OnceLock::new();
+/// Cards already checked for a level and Light: (name, payload hash, level, Light or u32::MAX).
+fn level_settled() -> &'static Mutex<std::collections::HashSet<(String, u64, u32, u32)>> {
+    static S: OnceLock<Mutex<std::collections::HashSet<(String, u64, u32, u32)>>> = OnceLock::new();
     S.get_or_init(Default::default)
 }
 
-/// Re-encode a peer view (`f0t1-*`: level u32 at +0x30, f32 at +0x38) or roster card (`f2t1-*`:
-/// level u32 at +0x10) so it carries `level`. Ok(None) when the card has neither tag or already
-/// carries it. The re-encoded card must read back the level; any failure is an Err and the caller
-/// keeps the card as it was.
-fn card_with_level(oracle: &str, name: &str, payload: &[u8], level: u32) -> anyhow::Result<Option<Vec<u8>>> {
-    let (tag, at, float_at) = if name.starts_with("f0t1-") {
-        (PEER_VIEW_TAG, 0x30usize, Some(0x38usize))
+/// Re-encode a peer view (`f0t1-*`: level u32 at +0x30, f32 at +0x38, Light at [`PEER_LIGHT_AT`])
+/// or roster card (`f2t1-*`: level u32 at +0x10, Light at [`ROSTER_LIGHT_AT`]) so it carries `level`
+/// and, when given, `light` (`D1_LIGHT_FROM_GEAR`). Ok(None) when the card has neither tag or already
+/// carries them. The re-encoded card must read back what was written; any failure is an Err and the
+/// caller keeps the card as it was.
+fn card_with_level(oracle: &str, name: &str, payload: &[u8], level: u32, light: Option<u32>) -> anyhow::Result<Option<Vec<u8>>> {
+    let (tag, at, float_at, light_at) = if name.starts_with("f0t1-") {
+        (PEER_VIEW_TAG, 0x30usize, Some(0x38usize), PEER_LIGHT_AT)
     } else if name.starts_with("f2t1-") {
-        (ROSTER_CARD_TAG, 0x10usize, None)
+        (ROSTER_CARD_TAG, 0x10usize, None, ROSTER_LIGHT_AT)
     } else {
         return Ok(None);
     };
     let mut obj = crate::vendor::decode_object(oracle, tag, payload, "level-card")?;
-    anyhow::ensure!(obj.len() >= float_at.unwrap_or(at) + 4, "the decoded card is too short");
+    let need = float_at.unwrap_or(at).max(if light.is_some() { light_at } else { 0 }) + 4;
+    anyhow::ensure!(obj.len() >= need, "the decoded card is too short");
     let before = obj.clone();
     obj[at..at + 4].copy_from_slice(&level.to_le_bytes());
     if let Some(f) = float_at {
         obj[f..f + 4].copy_from_slice(&(level as f32).to_le_bytes());
+    }
+    if let Some(l) = light {
+        obj[light_at..light_at + 4].copy_from_slice(&l.to_le_bytes());
     }
     if obj == before {
         return Ok(None);
@@ -3483,27 +3547,39 @@ fn card_with_level(oracle: &str, name: &str, payload: &[u8], level: u32) -> anyh
     let encoded = crate::vendor::encode(oracle, tag, &obj, &crate::vendor::unique_name("level-card"))?.0;
     let back = crate::vendor::decode_object(oracle, tag, &encoded, "level-card-check")?;
     anyhow::ensure!(back.get(at..at + 4) == Some(&level.to_le_bytes()[..]), "the re-encoded card does not read back the level");
+    if let Some(l) = light {
+        anyhow::ensure!(back.get(light_at..light_at + 4) == Some(&l.to_le_bytes()[..]), "the re-encoded card does not read back the Light");
+    }
     Ok(Some(encoded))
 }
 
 /// The store's roster cards carrying the character's own level ([`store_level`]), not the level of
 /// the fixture they were seeded from (the roster fixtures are level-40 cards), kept in the store,
-/// under the caller's one lock. Light is not touched here. A card that does not decode keeps its
-/// bytes.
+/// under the caller's one lock. With `D1_LIGHT_FROM_GEAR` the cards also carry the Light of the
+/// equipped gear ([`store_gear_light`]), not the fixture's 385; otherwise Light is not touched. A
+/// card that does not decode keeps its bytes.
 fn cards_following_level(s: &mut Store, mut cards: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
     let Some(level) = store_level(s) else { return cards };
     if !cards.iter().any(|(n, _)| n.starts_with("f0t1-") || n.starts_with("f2t1-")) {
         return cards;
     }
+    let light = store_gear_light(s);
+    if light_from_gear() && light.is_none() {
+        tracing::warn!("      ⛔ roster Light: the equipped gear's Light could not be worked out; the cards keep theirs");
+    }
+    let key_light = light.unwrap_or(u32::MAX);
     let oracle = crate::vendor::oracle_path();
     let mut changed = Vec::new();
     for (name, payload) in cards.iter_mut() {
-        if level_settled().lock().map(|g| g.contains(&(name.clone(), payload_hash(payload), level))).unwrap_or(false) {
+        if level_settled().lock().map(|g| g.contains(&(name.clone(), payload_hash(payload), level, key_light))).unwrap_or(false) {
             continue;
         }
-        match card_with_level(&oracle, name, payload, level) {
+        match card_with_level(&oracle, name, payload, level, light) {
             Ok(Some(encoded)) => {
-                tracing::warn!("      💾 roster level: {name} now carries level {level}");
+                match light {
+                    Some(l) => tracing::warn!("      💾 roster level: {name} now carries level {level}, Light {l} (the equipped gear)"),
+                    None => tracing::warn!("      💾 roster level: {name} now carries level {level}"),
+                }
                 *payload = encoded.clone();
                 changed.push((name.clone(), encoded));
             }
@@ -3512,7 +3588,7 @@ fn cards_following_level(s: &mut Store, mut cards: Vec<(String, Vec<u8>)>) -> Ve
             Err(e) => tracing::warn!("      ⛔ roster level: {name} kept as it was ({e:#})"),
         }
         if let Ok(mut g) = level_settled().lock() {
-            g.insert((name.clone(), payload_hash(payload), level));
+            g.insert((name.clone(), payload_hash(payload), level, key_light));
         }
     }
     if !changed.is_empty() {
@@ -4773,6 +4849,42 @@ mod hex64 {
 
 #[cfg(test)]
 mod tests {
+    /// The gear's Light: each weighted equip index's item at curve 0 (level +0x18 plus the quality
+    /// of +0x20), weighted 10 armour / 8 class item, Ghost, artifact / 12 weapons of 100. A level-40
+    /// helmet with curve offset 70 is 40 + 7 = 47 -> 270; level-40 items with offset 0 are 200;
+    /// special, heavy and artifact are empty: (2700 + 6000 + 1600 + 1600 + 2400) / 100 = 143.
+    #[test]
+    fn gear_light_weights_the_equipped_items_by_curve_0() {
+        use super::*;
+        use crate::investment::snapshot::element as el;
+        let mut profile = vec![0u8; 29_560];
+        let element = |soid: u64, level: i32, offset: i16| {
+            let mut e = vec![0u8; crate::rewards::item_instance::ELEMENT_BYTES];
+            e[..8].copy_from_slice(&soid.to_le_bytes());
+            e[el::LEVEL..el::LEVEL + 4].copy_from_slice(&level.to_le_bytes());
+            e[el::CURVE_OFFSET..el::CURVE_OFFSET + 2].copy_from_slice(&offset.to_le_bytes());
+            (soid, e)
+        };
+        let mut items = Vec::new();
+        // equip index: 1 head, 2 arms, 3 chest, 4 legs, 5 class item, 6 primary, 11 Ghost.
+        for (index, offset) in [(1usize, 70i16), (2, 0), (3, 0), (4, 0), (5, 0), (6, 0), (11, 0)] {
+            let soid = 0xD100_0000_0000_1000 + index as u64;
+            let at = crate::progression::layout::EQUIPPED + 8 * index;
+            profile[at..at + 8].copy_from_slice(&soid.to_le_bytes());
+            items.push(element(soid, 40, offset));
+        }
+        let lookup = |items: &Vec<(u64, Vec<u8>)>| {
+            let items = items.clone();
+            move |soid: u64| items.iter().find(|(s, _)| *s == soid).map(|(_, e)| e.clone())
+        };
+        assert_eq!(gear_light(&profile, lookup(&items)), Some(143));
+        // A missing element is not guessed: None, and the cards keep their Light.
+        items.pop();
+        assert_eq!(gear_light(&profile, lookup(&items)), None);
+        // Nothing equipped is Light 0.
+        assert_eq!(gear_light(&vec![0u8; 29_560], |_| None), Some(0));
+    }
+
     /// A created look replaces identity and customization f0..f9 and nothing else: the object's
     /// key, the profile's last-orbited destination (f10, +0x28) and the wear-helmet field (+0x2C)
     /// stay.
@@ -5232,7 +5344,7 @@ mod tests {
     /// changed. Needs the owned eboot (`D1_EBOOT`) for the native codec's schemas.
     #[test]
     fn re_encoded_cards_carry_the_level() {
-        assert!(card_with_level("unused", "f2t0-d100000000000001.bin", &[1, 2, 3], 1).unwrap().is_none(), "not a card");
+        assert!(card_with_level("unused", "f2t0-d100000000000001.bin", &[1, 2, 3], 1, None).unwrap().is_none(), "not a card");
         if !std::env::var_os("D1_EBOOT").is_some_and(|p| Path::new(&p).exists()) {
             eprintln!("SKIP: set D1_EBOOT to the owned build 56578 executable (the codec's schemas)");
             return;
@@ -5246,8 +5358,8 @@ mod tests {
         assert_eq!(&before0[0x30..0x34], &40u32.to_le_bytes(), "fixture peer level");
         assert_eq!(&before2[0x10..0x14], &40u32.to_le_bytes(), "fixture card level");
         let oracle = "unused: the native codec takes these";
-        let new0 = card_with_level(oracle, "f0t1-d100000000000501.bin", &f0, 1).unwrap().expect("re-encoded");
-        let new2 = card_with_level(oracle, "f2t1-d100000000000501.bin", &f2, 1).unwrap().expect("re-encoded");
+        let new0 = card_with_level(oracle, "f0t1-d100000000000501.bin", &f0, 1, None).unwrap().expect("re-encoded");
+        let new2 = card_with_level(oracle, "f2t1-d100000000000501.bin", &f2, 1, None).unwrap().expect("re-encoded");
         let (after0, after2) = (decode(PEER_VIEW_TAG, &new0), decode(ROSTER_CARD_TAG, &new2));
         let mut want0 = before0.clone();
         want0[0x30..0x34].copy_from_slice(&1u32.to_le_bytes());
@@ -5256,8 +5368,8 @@ mod tests {
         let mut want2 = before2.clone();
         want2[0x10..0x14].copy_from_slice(&1u32.to_le_bytes());
         assert_eq!(after2, want2, "roster card: only the level word changes");
-        assert!(card_with_level(oracle, "f0t1-d100000000000501.bin", &new0, 1).unwrap().is_none(), "already at the level");
-        assert!(card_with_level(oracle, "f2t1-d100000000000501.bin", &new2, 1).unwrap().is_none(), "already at the level");
+        assert!(card_with_level(oracle, "f0t1-d100000000000501.bin", &new0, 1, None).unwrap().is_none(), "already at the level");
+        assert!(card_with_level(oracle, "f2t1-d100000000000501.bin", &new2, 1, None).unwrap().is_none(), "already at the level");
     }
 
     /// The stat override cleared: present 0, every entry `{0xFF, 0}`, every other byte unchanged.
