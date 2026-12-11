@@ -1161,6 +1161,7 @@ class SkuConfigTextModeCopy(unittest.TestCase):
             self.assertNotIn('-UPDATE', self.row(lay)['detail'])
 
 
+@unittest.skipUnless(PWSH, 'pwsh is not installed')
 class SplitDump(unittest.TestCase):
     """A dump that came as a base folder and an update (patch) folder: base category gd at VERSION 01.01 / APP_VER 01.00,
     update category gp at APP_VER 01.33 (the shape of a console dump; synthetic files)."""
