@@ -318,7 +318,7 @@ shows a `sku_config` warning (it never stops **Play**) when that file looks chan
 
 ## Reporting a problem
 
-**Save bug report** (on the home screen and in the Setup window) writes `D1Reimagined-report-<time>.zip` to your Desktop and
+**Save bug report** (on the home screen and in the Setup window) writes `ProjectTiger-report-<time>.zip` to your Desktop and
 opens the folder. It holds the launcher version and `RELEASE.txt` (with the commit), the results of the setup checks, and the
 server and launcher logs of your last run (error logs first). `report.txt` opens with a summary (what the launcher did last,
 how the emulator ended and, when the emulator's log has one, a plain explanation of a known fatal line, with that log line).
