@@ -49,7 +49,7 @@ def _location(name, default=""):
 
 
 SELF_MAGIC = bytes([0x4F, 0x15, 0x3D, 0x1D])  # first bytes of an encrypted SELF, as the dump's eboot.bin is
-RUN_KEYS = ("D1_STORE_DIR", "D1_STORE_CONTROL", "D1_PROFILE_PUSH_FILE", "D1_ACCOUNT_PUSH_FILE", "D1_EBOOT", "D1_ORACLE")
+RUN_KEYS = ("D1_STORE", "D1_STORE_DIR", "D1_STORE_CONTROL", "D1_PROFILE_PUSH_FILE", "D1_ACCOUNT_PUSH_FILE", "D1_EBOOT", "D1_ORACLE")
 
 
 # Everything this tool downloads or caches: the item database, icons, codec work files, backups.
@@ -1247,6 +1247,16 @@ def element_template(rec):
     raise Refused("the Guardian has no item to model a new one on")
 
 
+def session_has_store():
+    """True when the running responder keeps a player store (D1_STORE=1, as the responder reads it).
+
+    Read from this process's environment, else from the newest run folder's server env. Without the
+    store the responder records nothing, so the store file on disk is not the live profile and a push
+    built from it would replace the game's own. Not found means not on."""
+    v = os.environ.get("D1_STORE") or _discover_run_files().get("D1_STORE") or ""
+    return v.strip() == "1"
+
+
 def push(profile_obj, item, what):
     """Encode and hand to the responder; wait for the game to take it."""
     push_path = _push_path()
@@ -1254,8 +1264,16 @@ def push(profile_obj, item, what):
         raise Refused("D1_PROFILE_PUSH_FILE is not set: launch the game with This PC servers or set D1_PROFILE_PUSH_FILE")
     if not responder_running():
         raise Refused("the game's servers are not running: launch the game first")
+    if not session_has_store():
+        # A session without a player store (This PC from the first mission) serves the game's own
+        # profile and records nothing: a profile built from the stored Guardian would replace it
+        # (tester crash 0.1.12: no progressions, the post-game collector looked one up and faulted).
+        raise Refused("this session has no saved Guardian, so items cannot be changed live and nothing was changed. "
+                      "Items work in a session started from orbit with a saved Guardian")
     if os.path.exists(push_path):
         raise Refused("the last change is still waiting for the game (is it signed in?). Try again in a moment")
+    import dress_guardian
+    dress_guardian.ensure_progressions_present(profile_obj)
     profile = encode(PROFILE_TAG, profile_obj, "profile")
     base = os.path.splitext(push_path)[0]
     if item:
