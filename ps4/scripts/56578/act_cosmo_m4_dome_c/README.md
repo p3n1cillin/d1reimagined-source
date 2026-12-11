@@ -38,7 +38,7 @@ an arrangement we chose; **inferred** = a reading of ours with the way to confir
 
 **The squads are the ones one run of the live capture serves, in the order it serves them.** The upper level `enc_dome_a_m4` (on entering 64): the Hive and Fallen upper squads. The control level `enc_dome_c_m4` (once 72 is entered): the corridor squads, the landing, flank and raised squads, the control entrance, the control ambush, then the placement and the satellite objects with `obj_m4_o3a`, and the Hive assault in three groups. Which objective each belongs to is ours. The sequence bundle `0xf9e600a7` is not written.
 
-**No community source was consulted.** Every flow below is read from row names and is labelled ours or inferred.
+**One community source:** the gate and the auto door opening (device position 1; ours: both at the mission's start, the reference does it at startup), the satellite objects (a01 set to 1 when the terminal appears, the reference first holds it at 0; a02 at 0, then 1 three seconds later) and the console's device position 0.28 follow Blam Network's restored 56578 mission scripts (Fukugen Daihon, read from a local checkout; see THIRD_PARTY.md), as values, order and timing in our own words; the console's flicker is not written. Every other flow below is read from row names and is labelled ours or inferred.
 
 ## Bundle names
 
@@ -87,7 +87,7 @@ Everything the scripts do about them is ours and labelled so above.
 
 - The mission's dialogue and music sequences (the sequence bundle `0xf9e600a7`) and the objectives' own incoming and completion lines beyond waiting on them.
 - `obj_m4_o3b`, the loot and squad rows of `obj_m4_o1b`, the volumes `tv_obj_m4_o1b` and `tv_assault_start`, the action point `ap_mission05b`, and the objectives' phase-side objects and nav points.
-- The door and monitors of the upper level; the other thrall elements, troopers, heavies, second landing and `sq_ds_*` squads, the sniper squad, the auto door, the spawn monitors, the wave announce sequence and action points of the control level.
+- The monitors of the upper level; the other thrall elements, troopers, heavies, second landing and `sq_ds_*` squads, the sniper squad, the spawn monitors, the wave announce sequence and action points of the control level.
 - The other slice bundles (patrols, chests, events, ambient squads of the world).
 - Checkpoints and rewards: not in the rows.
 
