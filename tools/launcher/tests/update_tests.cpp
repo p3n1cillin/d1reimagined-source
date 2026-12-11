@@ -65,7 +65,8 @@ void testVersions() {
 
 void testUrlsAndReleaseJson() {
     using namespace d1l;
-    EXPECT(urlAllowed("https://api.github.com/repos/p3n1cillin/project-tiger-source/releases/latest"));
+    EXPECT(urlAllowed("https://d1reimagined.com/api/releases/latest"));
+    EXPECT(urlAllowed("https://api.github.com/repos/p3n1cillin/d1reimagined-source/releases/latest"));
     EXPECT(urlAllowed("HTTPS://objects.githubusercontent.com/file.zip"));
     EXPECT(urlAllowed("http://127.0.0.1:8080/latest.json"));
     EXPECT(urlAllowed("http://localhost/release.zip"));

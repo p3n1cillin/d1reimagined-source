@@ -32,7 +32,10 @@ std::string releaseVersionText(std::string_view releaseTxt);
 bool installedVersion(std::string_view releaseTxt, Version& out);
 
 // --- where to fetch from ----------------------------------------------------------------------------------------------------
-constexpr const char* kLatestReleaseUrl = "https://api.github.com/repos/p3n1cillin/project-tiger-source/releases/latest";
+// Our own domain, not a code host: the Worker answers in the GitHub "latest release" JSON shape (tag_name,
+// assets[name, browser_download_url, size, digest]) for wherever the releases are hosted, so moving hosts never
+// strands an installed launcher again (launchers up to 0.1.14 point at api.github.com).
+constexpr const char* kLatestReleaseUrl = "https://d1reimagined.com/api/releases/latest";
 constexpr const char* kApiOverrideEnv = "D1_UPDATE_API";
 // https always; plain http only to 127.0.0.1 or localhost (a fake release server for the tests). No user name in the URL.
 bool urlAllowed(std::string_view url);
