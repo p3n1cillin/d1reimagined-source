@@ -190,8 +190,9 @@ rust-workspace:
   image: rust:1-bookworm
   timeout: 30m
   script:
-    # Native build dependencies for shadnet-proto and d1-oracle.
-    - apt-get update -q && apt-get install -y -q protobuf-compiler libclang-dev ninja-build
+    # Native build dependencies for shadnet-proto, d1-oracle and unicorn-engine-sys (cmake).
+    - apt-get update -q && apt-get install -y -q protobuf-compiler libclang-dev ninja-build cmake
+    - rustup component add rustfmt
     - |
       cd ps4/d1-server
       cargo test --locked --no-fail-fast --workspace --exclude d1-activity-host --exclude d1-pkg --exclude d1-live
