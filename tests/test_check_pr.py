@@ -78,5 +78,32 @@ class Titles(unittest.TestCase):
             self.assertFalse(check_pr.TITLE.match(title), title)
 
 
+class GitLabVariables(unittest.TestCase):
+    def test_merge_request_variables_are_read(self):
+        got = check_pr.ci_defaults({
+            "CI_MERGE_REQUEST_TITLE": "ci: GitLab CI",
+            "CI_MERGE_REQUEST_DIFF_BASE_SHA": "abc123",
+            "CI_MERGE_REQUEST_DESCRIPTION": "### What\nx",
+        })
+        self.assertEqual((got["title"], got["base"], got["description"]), ("ci: GitLab CI", "abc123", "### What\nx"))
+
+    def test_absent_variables_leave_the_github_defaults(self):
+        got = check_pr.ci_defaults({})
+        self.assertEqual((got["title"], got["base"], got["description"]), (None, None, ""))
+
+    def test_description_is_scanned(self):
+        errors = []
+        check_pr.check_text("description", "token " + "ghp_" + "a" * 36, errors)
+        self.assertEqual(len(errors), 1)
+        errors = []
+        check_pr.check_text("description", "ran the tests, nothing private here", errors)
+        self.assertEqual(errors, [])
+
+    def test_missing_template_sections(self):
+        full = "### What\n### Tested\n### Seen in the game\n### Checklist\n"
+        self.assertEqual(check_pr.missing_sections(full), [])
+        self.assertEqual(check_pr.missing_sections("### What\nonly"), ["Tested", "Seen in the game", "Checklist"])
+
+
 if __name__ == "__main__":
     unittest.main()
