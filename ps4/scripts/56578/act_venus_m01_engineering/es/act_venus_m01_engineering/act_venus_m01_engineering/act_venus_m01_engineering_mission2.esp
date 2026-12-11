@@ -6,8 +6,11 @@
 # Phase 2, phase_shattered_coast_sensors: the shattered coast. Two objectives in the order one run
 # of the live capture shows them: the first sensor (active in slice 24) and the second (active in
 # slice 160). Neither has a trigger of its own and each has an encounter binding row of its own
-# (not written); what completes a sensor is not observed: each 10 s wait is an open value, a
-# placeholder of ours.
+# (not written). The scan runs its course with no player input: the first sensor completes after a
+# 54 s wait and the second after a 40 s wait (the 56578 reference timing); each completion plays
+# the objective's completion line and the phase waits for it, as the reference waits for its Ghost
+# line. The reference's nag line on the way to the second sensor and its closing line are not rows
+# of this bundle and are not written.
 
 act_venus_m01_engineering_objective pf_sensor01
 act_venus_m01_engineering_objective pf_sensor02
@@ -18,8 +21,8 @@ script complete(): pass
 
 script main():
     pf_sensor01.announce()
-    sleep(10)  # open value: ours, nothing observed says what the sensor needs
+    sleep(54)  # the 56578 reference timing: the first scan runs its course
     pf_sensor01.finish()
     pf_sensor02.announce()
-    sleep(10)  # open value: ours, nothing observed says what the sensor needs
+    sleep(40)  # the 56578 reference timing: the second scan runs its course
     pf_sensor02.finish()
