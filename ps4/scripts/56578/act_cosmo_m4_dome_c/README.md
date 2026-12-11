@@ -38,7 +38,7 @@ an arrangement we chose; **inferred** = a reading of ours with the way to confir
 
 **The squads are the ones one run of the live capture serves, in the order it serves them.** The upper level `enc_dome_a_m4` (on entering 64): the Hive and Fallen upper squads. The control level `enc_dome_c_m4` (once 72 is entered): the corridor squads, the landing, flank and raised squads, the control entrance, the control ambush, then the placement and the satellite objects with `obj_m4_o3a`, and the Hive assault in three groups. Which objective each belongs to is ours. The sequence bundle `0xf9e600a7` is not written.
 
-**No community source was consulted.** Every flow below is read from row names and is labelled ours or inferred.
+**One community source:** the gate and the auto door opening at startup (device position 1), the satellite objects (0, then 1 and, 3 s later, 1) and the console's device position 0.28 follow Blam Network's restored 56578 mission scripts (Fukugen Daihon, read from a local checkout; see THIRD_PARTY.md), as values, order and timing in our own words; the console's flicker is not written. Every other flow below is read from row names and is labelled ours or inferred.
 
 ## Bundle names
 

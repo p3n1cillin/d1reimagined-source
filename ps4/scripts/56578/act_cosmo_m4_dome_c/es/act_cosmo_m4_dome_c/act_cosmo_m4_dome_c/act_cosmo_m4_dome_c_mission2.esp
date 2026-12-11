@@ -23,5 +23,6 @@ script main():
     enc_dome_c_m4.begin_corridors()
     sleep_until(enc_dome_c_m4.corridors_cleared())
     enc_dome_c_m4.arm_o2()
+    enc_dome_c_m4.begin_console()
     sleep_until(enc_dome_c_m4.o2_used())
     obj_m4_o2.finish()
