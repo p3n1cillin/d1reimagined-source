@@ -54,7 +54,7 @@ describe("The Dark Within's dialogue script text", () => {
     ].map((s) => at(s, main));
     assert.deepEqual(order, [...order].sort((a, b) => a - b));
     const door = lines.slice(lines.indexOf("def door_line():"));
-    assert.ok(door.indexOf("seq_d_o2_s02.start()") < door.indexOf("sc_scan_line.wake()"));
+    assert.ok(door.indexOf("seq_d_o2_s02.start()") < door.indexOf("sc_door_followup.wake()"));
     assert.ok(lines.includes("sleep_until_timeout(seq_d_o2_s02.is_done(), 30)"), "the scan line waits with the reference timeout");
     assert.ok(!phase.includes("sequence "), "the phase file declares no sequence: its members must be rows of its own bundle");
   });

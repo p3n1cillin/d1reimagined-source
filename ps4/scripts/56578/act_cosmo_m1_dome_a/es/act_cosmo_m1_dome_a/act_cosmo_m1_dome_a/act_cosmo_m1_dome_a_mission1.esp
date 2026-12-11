@@ -16,10 +16,10 @@
 # reference script's order and timing: five lines start when the party is ready (the sequence
 # bundle), the first of the mission 1.5 s plus 1.3 s after that (seq_d_o1_s015), the line that
 # sends the player to the door (seq_d_o2_s02) as the first objective is reached, the scan line
-# (seq_d_o2_s03) once that one is done (a timeout of its duration plus 1 s, ours), three of the
-# early lines stop 5 s after the first objective ends, and the line on reaching the basement
-# (seq_d_o3_s012) as the third is reached. Trigger firing is never on the wire: what completes
-# obj_m1_o1b is ours (the placement's use).
+# (seq_d_o2_s03) once that one is done (waiting at most 30 s, the reference script's timeout),
+# three of the early lines stop 5 s after the first objective ends, and the line on reaching the
+# basement (seq_d_o3_s012) as the third is reached. Trigger firing is never on the wire: what
+# completes obj_m1_o1b is ours (the placement's use).
 
 act_cosmo_m1_dome_a_goto_nav obj_m1_o1a
 act_cosmo_m1_dome_a_objective_nav obj_m1_o1b

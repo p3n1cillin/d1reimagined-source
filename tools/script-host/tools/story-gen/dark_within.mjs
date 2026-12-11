@@ -29,7 +29,7 @@ export const spec = {
       name: P0,
       region: "delta_s",
       short: "the dome, the basement (the start)",
-      comment: `the start, so once the party is ready the activity goes live here. Three objectives in the order one run of the live capture shows them: obj_m1_o1a (a volume with its own trigger, active in the start slice 56 and announced again on entering 64; that its trigger is done when the party is in the volume is inferred from the row names), obj_m1_o1b (no trigger of its own; the basement's placement, an object with an interactable, and the basement squads belong to it, ours: the capture shows the squads of the Hive bundle served once slice 64 is entered, not which objective they belong to) and obj_m1_o1c (a volume with its own trigger). The tank and road bundles are served by the capture from the start until slice 64 is entered; the script places their squads as the first objective starts (ours; whether they must die is not observed). The phase's monitor pm_dome_a is declared. The Ghost's lines follow the 56578 reference script's order and timing: five lines start when the party is ready (the sequence bundle), the first of the mission 1.5 s plus 1.3 s after that (seq_d_o1_s015), the line that sends the player to the door (seq_d_o2_s02) as the first objective is reached, the scan line (seq_d_o2_s03) once that one is done (a timeout of its duration plus 1 s, ours), three of the early lines stop 5 s after the first objective ends, and the line on reaching the basement (seq_d_o3_s012) as the third is reached. Trigger firing is never on the wire: what completes obj_m1_o1b is ours (the placement's use).`,
+      comment: `the start, so once the party is ready the activity goes live here. Three objectives in the order one run of the live capture shows them: obj_m1_o1a (a volume with its own trigger, active in the start slice 56 and announced again on entering 64; that its trigger is done when the party is in the volume is inferred from the row names), obj_m1_o1b (no trigger of its own; the basement's placement, an object with an interactable, and the basement squads belong to it, ours: the capture shows the squads of the Hive bundle served once slice 64 is entered, not which objective they belong to) and obj_m1_o1c (a volume with its own trigger). The tank and road bundles are served by the capture from the start until slice 64 is entered; the script places their squads as the first objective starts (ours; whether they must die is not observed). The phase's monitor pm_dome_a is declared. The Ghost's lines follow the 56578 reference script's order and timing: five lines start when the party is ready (the sequence bundle), the first of the mission 1.5 s plus 1.3 s after that (seq_d_o1_s015), the line that sends the player to the door (seq_d_o2_s02) as the first objective is reached, the scan line (seq_d_o2_s03) once that one is done (waiting at most 30 s, the reference script's timeout), three of the early lines stop 5 s after the first objective ends, and the line on reaching the basement (seq_d_o3_s012) as the third is reached. Trigger firing is never on the wire: what completes obj_m1_o1b is ours (the placement's use).`,
       objectives: ["obj_m1_o1a", "obj_m1_o1b", "obj_m1_o1c"],
       monitors: ["pm_dome_a"],
       decls: [["location", "dome_a"]],
@@ -142,9 +142,9 @@ def upper_cleared():
     seq_m_intro.start()
 
 def first_line():
-    sc_first_line.wake()
+    sc_ghost_opening.wake()
 
-script sc_first_line():
+script sc_ghost_opening():
     sleep(1.3)  # the 56578 reference script's timing
     seq_d_o1_s015.start()
 
@@ -152,9 +152,9 @@ script sc_first_line():
 # (the 56578 reference script's timeout)
 def door_line():
     seq_d_o2_s02.start()
-    sc_scan_line.wake()
+    sc_door_followup.wake()
 
-script sc_scan_line():
+script sc_door_followup():
     sleep_until_timeout(seq_d_o2_s02.is_done(), 30)
     seq_d_o2_s03.start()
 
