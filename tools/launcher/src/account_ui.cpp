@@ -33,6 +33,7 @@ struct State {
     int openedFrame = -1;
     bool submit = false;
     bool cancel = false;
+    bool boxIdle = false;  // last frame: the name box held the navigation focus without being active (typing would go nowhere)
 } s;
 
 bool nameValid() { return d1l::accountNameOk(s.name); }
@@ -153,12 +154,17 @@ bool draw(ImVec2 size) {
     // The box takes the keyboard when the dialog opens and after an error, and whenever nothing else holds it (a click on the card or on the
     // dimmed screen leaves no item active): typing, paste and backspace always reach the name. Tab to a button keeps the nav focus there, so
     // that is left alone. (The preview, a snapshot, never takes it.)
-    if (live && !s.busy && !s.preview && (s.focusBox || (!ImGui::IsAnyItemActive() && !ImGui::IsAnyItemFocused() && !ImGui::IsMouseDown(0)))) {
+    if (live && !s.busy && !s.preview && (s.focusBox || (!ImGui::IsAnyItemActive() && (s.boxIdle || !ImGui::IsAnyItemFocused()) && !ImGui::IsMouseDown(0)))) {
         ImGui::SetKeyboardFocusHere();
         s.focusBox = false;
     }
     bool committed = false;
     if (textField("##guardianname", ImVec2(x, y), innerW, s.name, sizeof s.name, live && !s.busy, false, "Guardian name", 0, &committed)) s.error.clear();
+    // Only Enter in the box saves. textField's `committed` also fires when the box is left after an edit, which a click outside the card
+    // or on Cancel did: it saved what was typed. Leaving the dialog any other way discards the name.
+    const bool enterInBox = ImGui::IsItemActive() && (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false));
+    s.boxIdle = ImGui::IsItemFocused() && !ImGui::IsItemActive();
+    (void)committed;
     y += fieldH + S(10);
     const bool valid = nameValid();
     const bool typed = s.name[0] != '\0';
@@ -195,7 +201,7 @@ bool draw(ImVec2 size) {
     }
 
     if (live && ImGui::GetFrameCount() > s.openedFrame && !s.busy) {
-        if (committed && canSend) send = true;  // Enter in the box
+        if (enterInBox && canSend) send = true;  // Enter in the box
         if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) cancel = true;
     }
     if (send && canSend && !s.preview) {
