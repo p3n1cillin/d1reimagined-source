@@ -18,10 +18,11 @@ import { loadBullshcript } from "../src/bullshcript.mjs";
 import { IncidentTable } from "../src/incidents.mjs";
 import { ScriptSet, synthesiseLifetimeBinders } from "../src/scripts.mjs";
 import { ActivitySession, bundlesPathFor, readBundlesFile } from "../src/session.mjs";
+import { types56578 } from "../src/types56578.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const SCRIPTS = resolve(HERE, "../../../ps4/scripts/56578");
-const NAV_POINT_TYPE = 0x2c;
+const NAV_POINT_TYPE = 0x2c; // NavPoint in the 56578 type table; checked against types56578 in replay()
 
 const classes = [];
 const worlds = [];
@@ -75,6 +76,7 @@ const ASSIST_SECONDS = 20; // ours: the lab assist's delay in these offline repl
 
 async function replay(world) {
   const bs = await loadBullshcript();
+  assert.equal(types56578(bs.api.ActivityBundleItemType).NavPoint, NAV_POINT_TYPE, "NavPoint row type");
   const bundles = readBundlesFile(bundlesPathFor(world, process.env));
   const synth = synthesiseLifetimeBinders(ScriptSet.fromDir(bs.api, join(SCRIPTS, world)), bundles);
   const session = await ActivitySession.create({
