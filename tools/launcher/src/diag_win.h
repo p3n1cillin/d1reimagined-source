@@ -27,6 +27,9 @@ struct Inputs {
 
 // The facts. Never throws. Bounded work (folder scans stop at a fixed number of entries).
 d1l::SystemFacts gatherSystemFacts(const Inputs& in);
+// How many package files of the game dump folder `game` are online-only (OneDrive files on demand). Reads attributes only, so nothing is
+// downloaded. 0 when the folder is empty/unknown or nothing is online-only. Never throws.
+int gameOnlineOnlyCount(const std::wstring& game);
 // system.txt, ready to put in a report (not yet redacted).
 std::string systemText(const Inputs& in);
 // windows-events.txt: the Application log's records of our programs and the System log's display-driver resets, last 14 days. `roots`

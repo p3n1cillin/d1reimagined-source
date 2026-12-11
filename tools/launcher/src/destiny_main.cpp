@@ -63,6 +63,7 @@
 #include "d1l/first_playthrough.h"
 #include "d1l/hosted.h"
 #include "destiny_settings.h"
+#include "diag_win.h"
 #include "home_ui.h"
 #include "hosted_win.h"
 #include "report_upload.h"
@@ -133,6 +134,7 @@ struct App {
     // The emulator's files (config.json, the input_config ini files) while they are changed for the session.
     std::vector<std::unique_ptr<d1l::FileGuard>> guards;
     bool setupNeeded = false;  // tester mode: the preflight failed on something the setup window fixes
+    std::wstring gameWarning;  // set by the checking thread: game files that are online-only in OneDrive (non-blocking; shown as the notice)
     std::wstring notice;  // shown on the progress screen: a stale recovery ran, a setting was ignored
     // Presentation.
     std::wstring statusLine = L"Choose where to start", detailLine;  // the home note / the progress screen's text
@@ -698,6 +700,7 @@ std::string shown(const std::string& text) { return d1l::hideSecretsIn(text, d1_
 std::wstring localChecks(std::wstring root, std::wstring pwsh) {
     // In tester mode a failure of the setup (not "already running") opens the setup window instead of an error dialog.
     app.setupNeeded = false;
+    app.gameWarning.clear();
     const bool tester = d1l_wizard::testerMode();
     const auto needsSetup = [tester](std::wstring message) {
         app.setupNeeded = tester;
@@ -733,6 +736,18 @@ std::wstring localChecks(std::wstring root, std::wstring pwsh) {
         const std::wstring setupProblems = d1l_wizard::blockingProblems(root, pwsh);
         if (!setupProblems.empty()) {
             return needsSetup(L"The setup is not finished.\n\n" + setupProblems);
+        }
+    }
+    // Not blocking: game files that OneDrive keeps online only are fetched when the game reads them, which can fail its package check.
+    // Attributes only (nothing is downloaded). The game folder comes from the same resolver as the setup's.
+    std::string gameOut;
+    DWORD gameCode = 0;
+    const std::wstring gameCmd = L"\"" + pwsh + L"\" -NoProfile -ExecutionPolicy Bypass -File \"" + root + L"\\tools\\ps4_setup\\D1Paths.ps1\" Game";
+    if (d1lw::runCapture(gameCmd, root, 60000, gameOut, gameCode) && gameCode == 0) {
+        const int count = d1_diag::gameOnlineOnlyCount(widen(d1l::lastLines(gameOut, 1)));
+        if (count > 0) {
+            app.gameWarning = widen(d1l::onlineGameWarningText(count));
+            logEvent(L"warning: " + std::to_wstring(count) + L" files of the game folder are online only in OneDrive (the start goes on)");
         }
     }
     return {};
@@ -795,12 +810,15 @@ std::wstring preflight(d1l::Session s, std::wstring root, std::wstring pwsh) {
     return dryRunChecks(s, root, pwsh);
 }
 
+// A notice for the progress screen is added after the ones already there (the OneDrive warning must not be lost to a later notice).
+void addNotice(const std::wstring& text) { app.notice += (app.notice.empty() ? L"" : L"  ") + text; }
+
 // What a session changes in the emulator's folder, all of it undone when the session ends (FileGuard): the render
 // size in user\config.json and the player's key bindings in user\input_config. Backups left by a session that
 // was killed are put back first (a partial or mismatching one is not: that file is left alone and the change is
 // skipped for it). Returns false (with the reason) when the start must stop.
 bool applySessionFiles(std::wstring& problem) {
-    app.notice.clear();
+    app.notice = app.gameWarning;  // the OneDrive warning, if any, later notices are added after it (addNotice)
     if (app.emulatorDir.empty()) return true;
     // A crash summary left by an earlier run is set aside (d1_crash.previous.txt) so this session's report cannot carry it; the emulator
     // writes a new d1_crash.txt itself if this run crashes.
@@ -812,7 +830,7 @@ bool applySessionFiles(std::wstring& problem) {
     std::vector<std::string> warnings;
     const d1l::LauncherSettings v = d1l::settingsFromKnobs(d1l::parseKnobs(readFile(settingsFile()), &warnings));
     for (const std::string& w : warnings) logEvent(L"settings: " + widen(w));
-    if (!warnings.empty()) app.notice = L"some settings were ignored (see destiny-launcher-events.log)";
+    if (!warnings.empty()) addNotice(L"some settings were ignored (see destiny-launcher-events.log)");
 
     // The panel's kept settings (field of view, sensitivities, invert Y, stats), merged with the size in the same write.
     std::string panelExtras = d1lw::readFile(panelFile().wstring());
@@ -836,13 +854,13 @@ bool applySessionFiles(std::wstring& problem) {
         if (!guard->recoverStale(error, recovered)) {
             // Left alone and logged; this session does not change that file on top of an unverified backup.
             logEvent(widen(error));
-            app.notice = widen(error);
+            addNotice(widen(error));
             continue;
         }
         if (recovered) {
             const std::wstring what = L"restored " + t.file.filename().wstring() + L" left by an earlier session that did not end cleanly";
             logEvent(what);
-            app.notice = what;
+            addNotice(what);
         }
         if (t.wantsSize) {
             // The chosen size, 1920 x 1080 included: a size the F10 panel saved earlier must not win. config.json is left
@@ -853,7 +871,7 @@ bool applySessionFiles(std::wstring& problem) {
                     // left as it is and the game starts, as it did before the size was applied at 1920 x 1080 too.
                     const std::wstring what = L"left config.json as it is (the render size could not be applied: " + widen(error) + L")";
                     logEvent(what);
-                    app.notice = what;
+                    addNotice(what);
                     continue;
                 }
                 problem = L"The render size could not be applied for this session: " + widen(error) + L".";
