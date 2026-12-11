@@ -3204,9 +3204,15 @@ pub fn items_matching_profile(
                     if had == content && id == soid {
                         return Ok(None);
                     }
+                    // The old element's grid and stats belong to the other item (possibly another
+                    // bucket), so with a template the element is built fresh, as a purchase's is.
+                    if let Some(t) = template {
+                        let (_, encoded) = crate::vendor::item_sidecar(t, soid, content, &encode_item)?;
+                        return Ok(Some((encoded, format!("its element named content {had} (instance {id:#x}); profile slot {slot} holds content {content}: built from the item template"))));
+                    }
                     set_item_content(&mut item, content);
                     item[0..8].copy_from_slice(&soid.to_le_bytes());
-                    Ok(Some((encode_item(&item)?, format!("its element named content {had} (instance {id:#x}); profile slot {slot} holds content {content}: element rewritten"))))
+                    Ok(Some((encode_item(&item)?, format!("its element named content {had} (instance {id:#x}); profile slot {slot} holds content {content}: content rewritten (no item template)"))))
                 }
                 None => {
                     let t = template.ok_or_else(|| anyhow::anyhow!("no item template (D1_VENDOR_ITEM_TEMPLATE) to build it from"))?;
@@ -6351,7 +6357,8 @@ mod tests {
 
     /// A saved Guardian's originals: an element naming another item (the client refuses to equip
     /// it) is rewritten to its profile slot's content, a slot instance with no element at all is
-    /// built from the template, and a matching element is left alone.
+    /// built from the template, and a matching element is left alone. The slots, instances and
+    /// contents are synthetic test inputs shaped like one saved Guardian's, not constants.
     #[test]
     fn items_are_made_to_match_the_profile_slots() {
         let mut obj = vec![0u8; layout::OBJECT_BYTES];
@@ -6379,13 +6386,18 @@ mod tests {
         let fixes: Vec<_> = items_matching_profile(&obj, &items, same, same, Some(&template)).into_iter().map(Result::unwrap).collect();
         assert_eq!(fixes.len(), 2);
         assert_eq!((fixes[0].0, &fixes[0].1[0x24..0x26]), (0xD100_0000_0000_0301, &6514u16.to_le_bytes()[..]));
+        assert_eq!(fixes[0].1[0x30 - 1], 0xAB, "a mismatched element is rebuilt from the template");
         assert_eq!(fixes[1].0, 0xD100_0000_0000_0401);
         assert_eq!(&fixes[1].1[0..8], &0xD100_0000_0000_0401u64.to_le_bytes()[..]);
         assert_eq!(&fixes[1].1[0x24..0x26], &3598u16.to_le_bytes()[..]);
         assert_eq!(fixes[1].1[0x30 - 1], 0xAB, "the rest of a built element is the template");
         // Without a template the missing instance is an error for it alone.
+        // Without a template: the mismatched element keeps its body with the slot's content, and
+        // the missing instance is an error for it alone.
         let r = items_matching_profile(&obj, &items, same, same, None);
         assert_eq!((r.len(), r.iter().filter(|x| x.is_err()).count()), (2, 1));
+        let kept = r[0].as_ref().unwrap();
+        assert_eq!((&kept.1[0x24..0x26], kept.1[0x30 - 1]), (&6514u16.to_le_bytes()[..], 0));
     }
 
     #[test]
