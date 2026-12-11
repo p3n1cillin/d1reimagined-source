@@ -278,7 +278,8 @@ The short list of known problems in the current build is [KNOWN-ISSUES.md](KNOWN
 Every release zip is checked on the project's own PC before it is published: unzipped to a new folder with a
 never-run emulator, the setup checks pass, **Orbit** reaches orbit, **Mission 1** reaches its first area and **the
 Tower** plays the short Mission 1 to Activity Rewards (build 0.1.11, 10 December 2026, US dump, on our servers, in a
-folder without any network setup; build 0.1.10 also went on to Tower North after a CONTINUE hold). That PC still has the network
+folder without any network setup; build 0.1.10 also went on to Tower North after a CONTINUE hold). Build 0.1.12
+(11 December 2026) was checked the same way for Orbit and Mission 1; its Tower was not re-checked. That PC still has the network
 setup of older builds, so a PC with nothing of ours installed is tested only by testers. The status page's other runs used scripts, not this launcher. Expect setup problems as well
 as game problems, and report both.
 
