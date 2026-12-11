@@ -27,7 +27,7 @@ if(MSVC)
 endif()
 
 # Portable core (unit tested): JSON, settings knobs, session commands, key bindings, first-run setup.
-add_library(d1l_core STATIC src/json.cpp src/session.cpp src/session_track.cpp src/bindings.cpp src/file_guard.cpp src/setup.cpp src/report.cpp src/upload.cpp src/hosted.cpp src/diag.cpp src/tester_id.cpp src/update.cpp src/account.cpp src/ui_bridge.cpp src/activities.cpp src/what_works.cpp src/first_playthrough.cpp src/deflate.cpp src/terms.cpp)
+add_library(d1l_core STATIC src/json.cpp src/session.cpp src/session_track.cpp src/bindings.cpp src/file_guard.cpp src/setup.cpp src/report.cpp src/upload.cpp src/hosted.cpp src/diag.cpp src/tester_id.cpp src/update.cpp src/account.cpp src/ui_bridge.cpp src/activities.cpp src/what_works.cpp src/first_playthrough.cpp src/deflate.cpp src/terms.cpp src/preflight.cpp)
 target_include_directories(d1l_core PUBLIC include)
 target_link_libraries(d1l_core PRIVATE d1l_options)
 
@@ -129,6 +129,9 @@ if(D1L_BUILD_TESTS)
     add_executable(diag_tests tests/diag_tests.cpp)
     target_link_libraries(diag_tests PRIVATE d1l_core d1l_options)
     add_test(NAME diag_tests COMMAND diag_tests)
+    add_executable(preflight_tests tests/preflight_tests.cpp)
+    target_link_libraries(preflight_tests PRIVATE d1l_core d1l_options)
+    add_test(NAME preflight_tests COMMAND preflight_tests)
     add_executable(update_tests tests/update_tests.cpp src/update_win.cpp)
     target_include_directories(update_tests PRIVATE src)
     target_link_libraries(update_tests PRIVATE d1l_core d1l_options winhttp bcrypt)

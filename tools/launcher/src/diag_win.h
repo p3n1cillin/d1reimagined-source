@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "d1l/diag.h"
+#include "d1l/preflight.h"
 
 namespace d1_diag {
 
@@ -30,6 +31,14 @@ d1l::SystemFacts gatherSystemFacts(const Inputs& in);
 // How many package files of the game dump folder `game` are online-only (OneDrive files on demand). Reads attributes only, so nothing is
 // downloaded. 0 when the folder is empty/unknown or nothing is online-only. Never throws.
 int gameOnlineOnlyCount(const std::wstring& game);
+// What the memory check (d1l/preflight.h) needs from Windows: the free commit now and how far the page files can grow. Never throws.
+struct CommitReading {
+    bool ok = false;  // false: the memory status could not be read (`error` says why)
+    unsigned long long availBytes = 0;
+    d1l::Growth growth;  // known = false when the page-file list could not be read or followed
+    std::string error;
+};
+CommitReading readCommit();
 // system.txt, ready to put in a report (not yet redacted).
 std::string systemText(const Inputs& in);
 // windows-events.txt: the Application log's records of our programs and the System log's display-driver resets, last 14 days. `roots`
