@@ -4,16 +4,14 @@
 # es\mission_turing\mission_turing\bundle_a21381dc.es
 #
 # Rasputin's vendor: the encounter of goto_rasputin_phase, in the bundle 0xa21381dc (no name found
-# for it). Written: the vendor (sq_rasputin_vendor, member __vendor) and the repairing Fallen
-# (sq_fotc_repairing), the squads one run of the live capture serves briefly at the load of slice
-# 144, placed by the bundle's startup thread (ours: the capture never spawns them). Not written:
-# the doors' devices, the two performance sensors, the proximity trigger and the location.
-# Authored from the row names.
+# for it). Written: nothing is placed. The vendor (sq_rasputin_vendor, member __vendor) and the
+# repairing Fallen (sq_fotc_repairing) are served by the host with the bundle at slice 144's load
+# (capture); never placed: the capture never spawns them (they stay in their initial state) and
+# the runtime has no place without spawn. Not written: the doors' devices, the two performance
+# sensors, the proximity trigger and the location. Authored from the row names.
 
 @activity_bundle(0xa21381dc)
-squad_member sq_rasputin_vendor__vendor
-squad sq_rasputin_vendor
-squad sq_fotc_repairing
+
 
 def place_group(squads):
     for sq in squads:
@@ -55,7 +53,4 @@ def wait_fall(boss):
     sleep_until_timeout(boss.is_alive(), 30)  # open value: ours
     sleep_until(not boss.is_alive())
 
-# The bundle's own thread: it runs once slice 144 is loaded (capture: the rows are first served then).
-@startup()
-script ss_place_vendor():
-    place_squads([sq_rasputin_vendor, sq_fotc_repairing], [])
+# No thread: the squads are never placed (capture: served at the slice 144 load, never spawned).

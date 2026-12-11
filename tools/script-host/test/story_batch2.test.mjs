@@ -325,7 +325,7 @@ for (const strike of STRIKES) {
   });
 }
 
-// The Promethean Code places the vendor's and the Rasputin hall's squads from their own bundles' startup threads (they run once
+// The Promethean Code places the Rasputin hall's squads from its own bundle's startup thread and never places the vendor's (they run once
 // the bundle's slice is loaded: 144 and 136 in the capture), not from the phases at the start. Source text only: offline.
 describe("The Promethean Code places its squads when their slice is loaded", () => {
   const dir = join(SCRIPTS, "mission_turing/es/mission_turing/mission_turing");
@@ -339,10 +339,10 @@ describe("The Promethean Code places its squads when their slice is loaded", () 
     }
   });
 
-  it("the vendor bundle places its two squads in a startup thread", () => {
+  it("the vendor bundle places nothing (the capture serves its two squads at the slice 144 load and never spawns them)", () => {
     const text = code(read("bundle_a21381dc.es"));
-    assert.match(text, /@startup\(\)\nscript ss_place_vendor\(\):\n    place_squads\(\[sq_rasputin_vendor, sq_fotc_repairing\], \[\]\)/);
-    assert.doesNotMatch(text, /def place_vendor/);
+    assert.doesNotMatch(text, /@startup|place_vendor|sq_rasputin_vendor|sq_fotc_repairing/);
+    assert.match(text, /^@activity_bundle\(0xa21381dc\)$/m);
   });
 
   it("the hall bundle places the six squads the capture spawns, then thrall 02 and 03, and never the front sniper", () => {

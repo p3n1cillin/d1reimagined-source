@@ -23,7 +23,7 @@ export const spec = {
       name: "goto_rasputin_phase",
       region: S88,
       short: "goto Rasputin's vendor (the start)",
-      comment: `the start, so once the party is ready the activity goes live here. One objective, goto the vendor (a volume with its own trigger): active from the start slice 88 and done around the entry to slice 136, rasputin (capture). The vendor's squad (sq_rasputin_vendor, member __vendor) and the repairing Fallen (sq_fotc_repairing), the two squads one run of the live capture serves briefly at the load of slice 144, are placed by the vendor bundle's own startup thread, which runs once the bundle is active, that is when slice 144 is loaded (capture: both are first served 0.4 s after that load, never in slice 88). The capture shows both staying in their initial state and never spawning; the runtime only places a squad (it cannot place without spawning), so placing them spawns them: ours. The vendor's machine, doors and performance sensors are not written.`,
+      comment: `the start, so once the party is ready the activity goes live here. One objective, goto the vendor (a volume with its own trigger): active from the start slice 88 and done around the entry to slice 136, rasputin (capture). The vendor's squad (sq_rasputin_vendor, member __vendor) and the repairing Fallen (sq_fotc_repairing), the two squads one run of the live capture serves briefly at the load of slice 144, are served by the host with the bundle at slice 144's load (capture: first served 0.4 s after that load, never in slice 88); never placed: the capture never spawns them and the runtime has no place without spawn, so the script does not place them. The vendor's machine, doors and performance sensors are not written.`,
       objectives: ["goto_rasputin_vendor"],
             body: `${READY}
 goto_rasputin_vendor.announce()
@@ -92,13 +92,9 @@ set_activity_complete()`,
     {
       bundle: VEND,
       id: 0xa21381dc,
-      header: `Rasputin's vendor: the encounter of goto_rasputin_phase, in the bundle 0xa21381dc (no name found for it). Written: the vendor (sq_rasputin_vendor, member __vendor) and the repairing Fallen (sq_fotc_repairing), the squads one run of the live capture serves briefly at the load of slice 144, placed by the bundle's startup thread (ours: the capture never spawns them). Not written: the doors' devices, the two performance sensors, the proximity trigger and the location. Authored from the row names.`,
+      header: `Rasputin's vendor: the encounter of goto_rasputin_phase, in the bundle 0xa21381dc (no name found for it). Written: nothing is placed. The vendor (sq_rasputin_vendor, member __vendor) and the repairing Fallen (sq_fotc_repairing) are served by the host with the bundle at slice 144's load (capture); never placed: the capture never spawns them (they stay in their initial state) and the runtime has no place without spawn. Not written: the doors' devices, the two performance sensors, the proximity trigger and the location. Authored from the row names.`,
       body(e) {
-        e.member("sq_rasputin_vendor__vendor");
-        return `# The bundle's own thread: it runs once slice 144 is loaded (capture: the rows are first served then).
-@startup()
-script ss_place_vendor():
-    ${e.P("sq_rasputin_vendor", "sq_fotc_repairing")}`;
+        return `# No thread: the squads are never placed (capture: served at the slice 144 load, never spawned).`;
       },
     },
     {
