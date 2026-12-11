@@ -328,19 +328,16 @@ pub mod element {
         e[at..at + 4].copy_from_slice(&v.to_le_bytes());
     }
 
-    /// D1: the highest item value (level `+0x18` plus the quality curve at `+0x20`) an item may
-    /// carry. Attack, Defense and Light all sample the same curve at that value, and 60 is 400,
-    /// the game's own cap (stat-curves.json: 60 -> 400, 70 -> 500). `D1_ITEM_LEVEL_CAP` sets
-    /// another value; `0` turns the cap off.
+    /// D1 `D1_ITEM_LEVEL_CAP`: the highest item value (level `+0x18` plus the quality curve at
+    /// `+0x20`) an item may carry. Attack, Defense and Light all sample the same curve at that value.
+    /// Off unless the knob holds a positive level. stat-curves.json continues past level 60 (70 gives
+    /// 500, 80 gives 600), so the knob's `60` (400) is a cap we chose to opt in to, not a limit the game
+    /// has. Unset, `0`, negative or unparsable: no cap.
     pub fn item_level_cap() -> Option<i32> {
-        match std::env::var("D1_ITEM_LEVEL_CAP").ok().and_then(|v| v.trim().parse::<i32>().ok()) {
-            Some(0) => None,
-            Some(n) if n > 0 => Some(n),
-            _ => Some(60),
-        }
+        std::env::var("D1_ITEM_LEVEL_CAP").ok().and_then(|v| v.trim().parse::<i32>().ok()).filter(|n| *n > 0)
     }
 
-    /// D1: an item above [`item_level_cap`] becomes exactly the cap (level = cap, curve offset 0,
+    /// D1 `D1_ITEM_LEVEL_CAP`: an item above [`item_level_cap`] becomes exactly the cap (level = cap, curve offset 0,
     /// where the quality curve adds nothing). True when `e` was changed.
     pub fn cap_item_level(e: &mut [u8]) -> bool {
         let Some(cap) = item_level_cap() else { return false };
