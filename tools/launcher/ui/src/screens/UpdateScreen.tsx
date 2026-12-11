@@ -19,7 +19,7 @@ export function UpdateScreen({ state, releaseLabel, onAction }: UpdateScreenProp
   return (
     <main className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
       <div className="w-full max-w-lg">
-        <div className="mb-5 text-sm font-semibold">D1 Reimagined</div>
+        <div className="mb-5 text-sm font-semibold">Project Tiger</div>
         <Card className="rounded-lg shadow-none">
           <CardHeader>
             <CardTitle className="font-sans text-xl">{state.title}</CardTitle>

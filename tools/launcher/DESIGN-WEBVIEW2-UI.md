@@ -140,7 +140,7 @@ tools/launcher/
    - `build.ps1` builds `ui/` when Node is present (or accepts `-UiDist <path>` in split CI jobs), embeds the built assets via generated `.rc` / CMake header resource, compiles `d1l_core`, `destiny_launcher`, and all CTest suites (`launcher_tests`, `bridge_tests`, `update_tests`, etc.), and produces `Destiny.exe`.
    - `WebView2.h` and static `WebView2LoaderStatic.lib` (BSD-3-Clause, Microsoft Edge WebView2 SDK) are linked cleanly with no extra side-by-side DLL required.
 3. **Tester Release Packaging (`tools/release/New-TesterRelease.ps1`):**
-   - `New-TesterRelease.ps1` runs against committed artifacts only (never ships `node_modules/`). Only the compiled `Destiny.exe` (with embedded `dist/` assets) goes into `D1Reimagined-tester-<version>.zip`, hashed cleanly into `SHA256SUMS.txt` and `RELEASE.txt`.
+   - `New-TesterRelease.ps1` runs against committed artifacts only (never ships `node_modules/`). Only the compiled `Destiny.exe` (with embedded `dist/` assets) goes into `ProjectTiger-tester-<version>.zip`, hashed cleanly into `SHA256SUMS.txt` and `RELEASE.txt`.
 4. **CI Integration (`.github/workflows/ci.yml`):**
    - Add a `launcher-ui` job (`ubuntu-latest`, Node 22 LTS): runs `npm ci`, `npm run typecheck`, `npm test`, and `npm run build`.
    - Keep `check_pr.py` hygiene checks over `tools/launcher/ui/src/` (no personal paths, no external runtime URLs, SPDX headers where required).

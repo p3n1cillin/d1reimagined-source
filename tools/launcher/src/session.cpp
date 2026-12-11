@@ -343,7 +343,7 @@ std::map<std::string, std::string> parseKnobs(std::string_view text, std::vector
 
 std::string writeKnobs(const std::map<std::string, std::string>& knobs) {
     std::string out =
-        "# D1 Reimagined launcher settings. Written by Destiny.exe (Settings); each line is an emulator knob\n"
+        "# Project Tiger launcher settings. Written by Destiny.exe (Settings); each line is an emulator knob\n"
         "# (the fork's d1/README.md has the table). An empty value unsets the knob. Applied at the next start.\n";
     for (const auto& [k, v] : knobs) out += k + "=" + v + "\n";
     return out;

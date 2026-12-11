@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// D1 Reimagined launcher - the first-run setup of the tester release: the dump-folder pick, the paths.json
+// Project Tiger launcher - the first-run setup of the tester release: the dump-folder pick, the paths.json
 // the lab scripts read, the setup script's check lines and the commands the wizard runs. Portable (std only,
 // no Windows calls), unit tested.
 #pragma once

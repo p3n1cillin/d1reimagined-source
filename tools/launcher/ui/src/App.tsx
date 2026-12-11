@@ -20,7 +20,7 @@ const initialUpdate: UpdateState = {
 export default function App() {
   const [init, setInit] = useState<InitState>({
     version: "",
-    releaseLabel: "D1 Reimagined",
+    releaseLabel: "Project Tiger",
     testerMode: true,
     serversMode: "hosted",
   });

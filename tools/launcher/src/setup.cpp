@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// D1 Reimagined launcher - first-run setup logic (see d1l/setup.h).
+// Project Tiger launcher - first-run setup logic (see d1l/setup.h).
 #include "d1l/setup.h"
 
 #include <algorithm>
