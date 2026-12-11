@@ -2003,7 +2003,9 @@ fn start_periodic_save(every: std::time::Duration) {
     });
 }
 
-/// 56578 decoded layout (profile object 0x80801743): the stat-override present byte.
+/// 56578 decoded layout (profile object 0x80801743): the stat-override present byte. Source:
+/// notes/ps4-56578-level1-2026-11-02.md (the flag at +0x6FDC, key +0x6FE0, Light 385 at +0x6FE4,
+/// edited through the client's codec).
 const STAT_OVERRIDE_PRESENT_AT: usize = 0x6FDC;
 /// 56578 decoded layout: the first of the stat-override entries.
 const STAT_OVERRIDE_ENTRIES_AT: usize = 0x6FE0;
@@ -3837,13 +3839,6 @@ pub fn apply_pickup(current: &[u8], base: &[u8], after: &[u8]) -> (Vec<u8>, usiz
     (out, applied, kept)
 }
 
-/// F43 (run agr20): with the store on, a loot grant's fixture profile replaced the character's
-/// profile, from which the store had moved on (the started activity's field [6], pushed as the
-/// family-4 delta before it), and the client crashed applying it. The pickup is instead the change
-/// between the profile the grant's was built against (`D1_PROFILE_FILE`, the seed) and the grant's
-/// profile (the pending record cleared, the item in its slot and bucket, the slot's completion),
-/// applied to the store's current profile object and re-encoded. None when the store is off or an
-/// object is unavailable: the grant then sends its fixture profile as before.
 /// `D1_LIGHT_FROM_GEAR`: an encoded profile about to be served, without its stat override (decode,
 /// clear, encode). Off, already clear, or a decode/encode failure: the payload as it is.
 pub fn profile_without_override(payload: Vec<u8>) -> Vec<u8> {
@@ -3873,6 +3868,13 @@ pub fn profile_without_override(payload: Vec<u8>) -> Vec<u8> {
     }
 }
 
+/// F43 (run agr20): with the store on, a loot grant's fixture profile replaced the character's
+/// profile, from which the store had moved on (the started activity's field [6], pushed as the
+/// family-4 delta before it), and the client crashed applying it. The pickup is instead the change
+/// between the profile the grant's was built against (`D1_PROFILE_FILE`, the seed) and the grant's
+/// profile (the pending record cleared, the item in its slot and bucket, the slot's completion),
+/// applied to the store's current profile object and re-encoded. None when the store is off or an
+/// object is unavailable: the grant then sends its fixture profile as before.
 pub fn loot_grant_profile(grant: &[u8]) -> Option<Vec<u8>> {
     let m = current_store()?;
     let seed_path = std::env::var("D1_PROFILE_FILE").ok().filter(|p| !p.trim().is_empty())?;
@@ -4857,6 +4859,7 @@ mod tests {
     fn gear_light_weights_the_equipped_items_by_curve_0() {
         use super::*;
         use crate::investment::snapshot::element as el;
+        // The decoded profile object (0x80801743) is 29,560 bytes (`Character::profile_object`).
         let mut profile = vec![0u8; 29_560];
         let element = |soid: u64, level: i32, offset: i16| {
             let mut e = vec![0u8; crate::rewards::item_instance::ELEMENT_BYTES];
@@ -4881,6 +4884,15 @@ mod tests {
         // A missing element is not guessed: None, and the cards keep their Light.
         items.pop();
         assert_eq!(gear_light(&profile, lookup(&items)), None);
+        // Every weighted index filled (special 7, heavy 8, artifact 16 at level 40, offset 0 = 200):
+        // + 2400 + 2400 + 1600 = 20700 / 100 = 207.
+        for index in [7usize, 8, 16, 11] {
+            let soid = 0xD100_0000_0000_1000 + index as u64;
+            let at = crate::progression::layout::EQUIPPED + 8 * index;
+            profile[at..at + 8].copy_from_slice(&soid.to_le_bytes());
+            items.push(element(soid, 40, 0));
+        }
+        assert_eq!(gear_light(&profile, lookup(&items)), Some(207));
         // Nothing equipped is Light 0.
         assert_eq!(gear_light(&vec![0u8; 29_560], |_| None), Some(0));
     }
