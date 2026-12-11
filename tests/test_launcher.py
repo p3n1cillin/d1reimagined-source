@@ -6,6 +6,7 @@ SPDX header and the contributor's copyright line, the README documents every kno
 writes, no launcher source changes the system (admin, firewall, hosts; the one exception is the `runas` verb in setup_wizard.cpp: Destiny.exe never elevates itself, the tester release's Setup window can start d1-lab-net.cmd as administrator through Windows' own UAC prompt, only when the tester presses "Set up network (administrator)"), and the session script parses and,
 on Windows, prints a dry run for each session without starting anything.
 """
+import hashlib
 import os
 import re
 import shutil
@@ -154,6 +155,33 @@ class SessionScript(unittest.TestCase):
             self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
             self.assertFalse(Path(lab, "d1preservation-main").exists(), "a dry run wrote into the lab folder")
             return out.stdout
+
+    @unittest.skipUnless(os.name == "nt", "the lab scripts' dry runs are Windows paths")
+    def test_a_geared_profile_built_by_an_older_script_is_built_again(self):
+        # Before #706 the built profile kept the weapon slots padlocked, with the fixture's exotics hidden in them
+        # (a tester's game refused every other exotic). It is built once per staging folder, so a stale copy stayed.
+        flags = ROOT / "tools" / "ps4_setup" / "d1-geared-profile-flags.ps1"
+        sha = hashlib.sha256(flags.read_bytes()).hexdigest().upper()
+        for stamp, rebuilt in ((None, True), ("0" * 64, True), (sha, False)):
+            env = dict(os.environ)
+            with tempfile.TemporaryDirectory() as lab:
+                env["D1_ROOT"] = lab
+                staging = subprocess.run([PWSH, "-NoProfile", "-File", str(ROOT / "tools" / "ps4_setup" / "D1Paths.ps1"), "Staging"],
+                                         capture_output=True, text=True, env=env, timeout=60).stdout.strip()
+                self.assertTrue(staging, "D1Paths.ps1 gave no staging folder")
+                profile = Path(staging) / "profile" / "profile-geared-unlocked.bin"
+                profile.parent.mkdir(parents=True, exist_ok=True)
+                profile.write_bytes(b"old")
+                if stamp:
+                    Path(str(profile) + ".script-sha256").write_text(stamp, encoding="utf-8")
+                settings = Path(lab) / "launcher.env"
+                settings.write_text("", encoding="utf-8")
+                out = subprocess.run(
+                    [PWSH, "-NoProfile", "-File", str(LAUNCHER / "Start-D1Session.ps1"), "-Session", "orbit", "-Name", "t-geared",
+                     "-Settings", str(settings), "-DryRun"], capture_output=True, text=True, env=env, timeout=180)
+                self.assertEqual(out.returncode, 0, out.stdout + out.stderr)
+                self.assertEqual("would rebuild" in out.stdout, rebuilt, f"stamp {stamp!r}: {out.stdout[-2000:]}")
+                self.assertTrue(profile.is_file(), "a dry run removed the staged profile")
 
     @unittest.skipUnless(os.name == "nt", "the lab scripts' dry runs are Windows paths")
     def test_mission1_dry_run_names_the_lab_scripts_and_starts_nothing(self):
