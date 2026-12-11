@@ -970,6 +970,10 @@ impl Store {
         if self.chr().profile.as_deref() != Some(payload) {
             return Ok(vec!["a decoded profile that is no longer the served one: ignored".into()]);
         }
+        let mut object = object;
+        // D1_LIGHT_FROM_GEAR: a delivered profile with the override is cleared in the object; the
+        // object is then stale, so the next push or serve re-encodes it without the override.
+        let light_cleared = light_from_gear() && clear_stat_override(&mut object);
         let new = summarize(&object, &self.curves);
         let revision = self.record.revision + 1;
         let old = self.chr().summary.clone();
@@ -978,6 +982,10 @@ impl Store {
         let c = self.chr_mut();
         c.profile_object = Some(object);
         c.summary = Some(new.clone());
+        if light_cleared {
+            c.profile_stale = true;
+            log_light_override_off();
+        }
         let mut events = Vec::new();
         let was = old.as_ref().and_then(|o| o.activity);
         if let Some((activity, completed)) = new.activity {
@@ -1036,6 +1044,39 @@ impl Store {
             (Some(_), None) => true,
             (None, _) => false,
         }
+    }
+
+    /// `D1_LIGHT_FROM_GEAR` at sign-on: the stored profile without its stat override. The decoded
+    /// object is edited and marked stale (the caller re-encodes); with only the payload, it is
+    /// decoded first. A profile that does not decode is served as stored. Returns whether the
+    /// profile changed.
+    pub fn clear_light_override_at_signon(&mut self, decode: impl FnOnce(&[u8]) -> anyhow::Result<Vec<u8>>) -> bool {
+        if !light_from_gear() {
+            return false;
+        }
+        let mut object = match (self.chr().profile_object.clone(), self.chr().profile.clone()) {
+            (Some(o), _) => o,
+            (None, Some(p)) => match decode(&p) {
+                Ok(o) if o.len() == layout::OBJECT_BYTES => o,
+                Ok(o) => {
+                    tracing::warn!("      ⛔ player store: the stored profile decoded to {} bytes, not {}; its Light override stays", o.len(), layout::OBJECT_BYTES);
+                    return false;
+                }
+                Err(e) => {
+                    tracing::warn!("      ⛔ player store: the stored profile did not decode ({e:#}); its Light override stays");
+                    return false;
+                }
+            },
+            (None, None) => return false,
+        };
+        if !clear_stat_override(&mut object) {
+            return false;
+        }
+        let c = self.chr_mut();
+        c.profile_object = Some(object);
+        c.profile_stale = true;
+        log_light_override_off();
+        true
     }
 
     /// Fold the store's reputation into the decoded profile through each curve's exported runtime
@@ -1718,6 +1759,7 @@ fn global() -> Option<&'static Mutex<Store>> {
                     tracing::warn!("      ⛔ player store: reputation not folded into the profile ({e:#})");
                 }
                 s.equip_held_emblem_at_signon(|p| crate::vendor::decode_object(&oracle, "0x80801743", p, &crate::vendor::unique_name("signon-emblem")));
+                s.clear_light_override_at_signon(|p| crate::vendor::decode_object(&oracle, "0x80801743", p, &crate::vendor::unique_name("signon-light")));
                 if s.chr().profile_stale {
                     match reencode(&mut s) {
                         Ok(()) => tracing::warn!("      💾 the stored profile was edited since it was encoded: re-encoded"),
@@ -1954,10 +1996,56 @@ fn start_periodic_save(every: std::time::Duration) {
     });
 }
 
+/// 56578 decoded layout (profile object 0x80801743): the stat-override present byte.
+const STAT_OVERRIDE_PRESENT_AT: usize = 0x6FDC;
+/// 56578 decoded layout: the first of the stat-override entries.
+const STAT_OVERRIDE_ENTRIES_AT: usize = 0x6FE0;
+/// 56578 decoded layout: the number of stat-override entries.
+const STAT_OVERRIDE_ENTRIES: usize = 7;
+/// 56578 decoded layout: bytes per entry, `{ u8 key at +0, i32 LE value at +4 }`.
+const STAT_OVERRIDE_STRIDE: usize = 8;
+/// 56578 decoded layout: the key of an absent entry.
+const STAT_OVERRIDE_ABSENT: u8 = 0xFF;
+
+/// `D1_LIGHT_FROM_GEAR=1`: the served profile carries no Light/stat override, so the client derives
+/// Light from the equipped gear.
+fn light_from_gear() -> bool {
+    std::env::var("D1_LIGHT_FROM_GEAR").is_ok_and(|v| v == "1")
+}
+
+/// Clear the profile's stat override: the present byte 0 and every entry `{0xFF, 0}` (the bulk
+/// reader 0x281860 applies each non-0xFF entry, and `{0, 0}` would set Light to 0). Every other
+/// byte is untouched. Returns whether anything changed; a too-short object is left alone.
+pub fn clear_stat_override(obj: &mut [u8]) -> bool {
+    let end = STAT_OVERRIDE_ENTRIES_AT + STAT_OVERRIDE_ENTRIES * STAT_OVERRIDE_STRIDE;
+    if obj.len() < end {
+        return false;
+    }
+    let before = obj[STAT_OVERRIDE_PRESENT_AT..end].to_vec();
+    obj[STAT_OVERRIDE_PRESENT_AT] = 0;
+    for i in 0..STAT_OVERRIDE_ENTRIES {
+        let at = STAT_OVERRIDE_ENTRIES_AT + i * STAT_OVERRIDE_STRIDE;
+        obj[at] = STAT_OVERRIDE_ABSENT;
+        obj[at + 4..at + 8].copy_from_slice(&0i32.to_le_bytes());
+    }
+    obj[STAT_OVERRIDE_PRESENT_AT..end] != before[..]
+}
+
+fn log_light_override_off() {
+    static ONCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if !ONCE.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        tracing::warn!("      💾 profile: the Light override is off (Light follows the gear)");
+    }
+}
+
 /// Encode the edited profile object into the served payload (the client's codec).
 fn reencode(s: &mut Store) -> anyhow::Result<()> {
     s.sync_reputation()?;
-    let obj = s.chr().profile_object.clone().ok_or_else(|| anyhow::anyhow!("no profile object"))?;
+    let mut obj = s.chr().profile_object.clone().ok_or_else(|| anyhow::anyhow!("no profile object"))?;
+    if light_from_gear() && clear_stat_override(&mut obj) {
+        log_light_override_off();
+        s.chr_mut().profile_object = Some(obj.clone());
+    }
     let oracle = crate::vendor::oracle_path();
     let (encoded, _) = crate::vendor::encode(&oracle, "0x80801743", &obj, &crate::vendor::unique_name("store-reencode"))?;
     let c = s.chr_mut();
@@ -5095,6 +5183,64 @@ mod tests {
         assert_eq!(after2, want2, "roster card: only the level word changes");
         assert!(card_with_level(oracle, "f0t1-d100000000000501.bin", &new0, 1).unwrap().is_none(), "already at the level");
         assert!(card_with_level(oracle, "f2t1-d100000000000501.bin", &new2, 1).unwrap().is_none(), "already at the level");
+    }
+
+    /// The stat override cleared: present 0, every entry `{0xFF, 0}`, every other byte unchanged.
+    #[test]
+    fn clear_stat_override_clears_only_the_override() {
+        let end = STAT_OVERRIDE_ENTRIES_AT + STAT_OVERRIDE_ENTRIES * STAT_OVERRIDE_STRIDE;
+        let mut obj = vec![0x5Au8; end + 16];
+        obj[STAT_OVERRIDE_PRESENT_AT] = 1;
+        for i in 0..STAT_OVERRIDE_ENTRIES {
+            let at = STAT_OVERRIDE_ENTRIES_AT + i * STAT_OVERRIDE_STRIDE;
+            obj[at..at + 8].copy_from_slice(&[0xFF, 0x5A, 0x5A, 0x5A, 0, 0, 0, 0]);
+        }
+        obj[STAT_OVERRIDE_ENTRIES_AT..STAT_OVERRIDE_ENTRIES_AT + 8].copy_from_slice(&[0, 0x5A, 0x5A, 0x5A, 0x81, 0x01, 0, 0]);
+        let before = obj.clone();
+        assert!(clear_stat_override(&mut obj));
+        assert_eq!(obj[STAT_OVERRIDE_PRESENT_AT], 0);
+        for i in 0..STAT_OVERRIDE_ENTRIES {
+            let at = STAT_OVERRIDE_ENTRIES_AT + i * STAT_OVERRIDE_STRIDE;
+            assert_eq!(obj[at], 0xFF, "entry {i} key");
+            assert_eq!(&obj[at + 4..at + 8], &[0u8; 4], "entry {i} value");
+        }
+        // Everything but the present byte, the keys and the values is as it was.
+        for (i, (a, b)) in obj.iter().zip(&before).enumerate() {
+            let in_entry = i >= STAT_OVERRIDE_ENTRIES_AT && i < end && matches!((i - STAT_OVERRIDE_ENTRIES_AT) % STAT_OVERRIDE_STRIDE, 0 | 4..=7);
+            if i != STAT_OVERRIDE_PRESENT_AT && !in_entry {
+                assert_eq!(a, b, "byte {i:#x} changed");
+            }
+        }
+        assert!(!clear_stat_override(&mut obj), "already clear");
+    }
+
+    #[test]
+    fn clear_stat_override_leaves_a_short_object_alone() {
+        let mut obj = vec![1u8; STAT_OVERRIDE_ENTRIES_AT + 8];
+        assert!(!clear_stat_override(&mut obj));
+        assert_eq!(obj, vec![1u8; STAT_OVERRIDE_ENTRIES_AT + 8]);
+    }
+
+    /// The fixture profile, cleared and re-encoded with the client's codec, decodes back with the
+    /// override cleared and nothing else changed. Needs the owned eboot (`D1_EBOOT`).
+    #[test]
+    fn re_encoded_profile_has_no_light_override() {
+        if !std::env::var_os("D1_EBOOT").is_some_and(|p| Path::new(&p).exists()) {
+            eprintln!("SKIP: set D1_EBOOT to the owned build 56578 executable (the codec's schemas)");
+            return;
+        }
+        let Ok(profile) = std::fs::read(fixtures().join("characters/profile-tutorial-t.bin")) else {
+            eprintln!("SKIP: no fixture profile (characters/profile-tutorial-t.bin)");
+            return;
+        };
+        let before = d1_rsat::decode(0x8080_1743, &profile).expect("native decode").object;
+        let mut cleared = before.clone();
+        clear_stat_override(&mut cleared);
+        let encoded = d1_rsat::encode(0x8080_1743, &cleared).expect("native encode").payload;
+        let after = d1_rsat::decode(0x8080_1743, &encoded).expect("native decode").object;
+        assert_eq!(after, cleared, "only the override block changed");
+        assert_eq!(after[STAT_OVERRIDE_PRESENT_AT], 0);
+        assert!(!clear_stat_override(&mut after.clone()), "the override reads cleared");
     }
 
     /// The fixture cards, re-encoded with the client's codec to carry an emblem, decode back with it
