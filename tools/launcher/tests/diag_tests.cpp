@@ -872,7 +872,6 @@ int main() {
             {"emulator/shad_log.txt", "connect relay.example.test and https://game.example.test/x and 203.0.113.9:443\n"},
             {"previous-1/emulator.log", "https://game.example.test/y relay.example.test\n"},
         };
-        const std::string emulatorBefore = files[3].bytes + files[4].bytes;
         hideServerAddresses(files);
         const std::string& relayErr = files[0].bytes;
         EXPECT(!has(relayErr, "relay.example.test") && !has(relayErr, "8443") && !has(relayErr, "203.0.113.9") && !has(relayErr, "elsewhere") && !has(relayErr, "bob") && !has(relayErr, "other.example"));
@@ -882,8 +881,9 @@ int main() {
         EXPECT(has(relayErr, "(hidden)") && has(relayErr, "relay connect failed: "));
         EXPECT(files[1].bytes == "resolving (hidden) ... host (hidden) again; relay.example.testing is another; ((hidden))\n");
         EXPECT(!has(files[2].bytes, "203.0.113.9 ") && has(files[2].bytes, "203.0.113.99"));
-        EXPECT(files[3].bytes + files[4].bytes == emulatorBefore);  // the game's own host names stay in the emulator's logs
-        EXPECT(!serverAddressesApplyTo("run/emulator.log") && !serverAddressesApplyTo("previous-1/boot/emulator.log") && !serverAddressesApplyTo("emulator/shad_log.txt") &&
+        // the emulator's logs are hidden like the others: hosts and addresses
+        EXPECT(files[3].bytes == "connect (hidden) and (hidden) and (hidden)\n" && files[4].bytes == "(hidden) (hidden)\n");
+        EXPECT(serverAddressesApplyTo("run/emulator.log") && serverAddressesApplyTo("previous-1/boot/emulator.log") && serverAddressesApplyTo("emulator/shad_log.txt") &&
                serverAddressesApplyTo("run/relay.log") && serverAddressesApplyTo("run/boot.console") && serverAddressesApplyTo("launcher/destiny-launcher.log"));
         // nothing to hide: nothing changes
         std::vector<ReportFile> calm = {{"run/relay.log", "d1-relay: ready session=s-1 slot=2 from http://localhost:8080\n"}};
