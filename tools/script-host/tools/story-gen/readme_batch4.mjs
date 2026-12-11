@@ -192,7 +192,7 @@ const STRANGER = {
   title: "A Stranger's Call",
   activity: 184,
   spec: "venus_m01.mjs",
-  extraClass: "the cutscene, the Vex block",
+  extraClass: "the cutscene, the Vex block interaction",
   encLayout: "| `es/act_venus_m01_engineering/act_venus_m01_engineering/enc_entrance_m01.es` | the entrance encounter, named for its bundle |\n",
   provenance: `**The start slice is \`capture\`: slice set 161** (the intro cinematic; \`shattered_coast\` is the region hash of 160 and 161), which matches the fixture.
 
@@ -210,17 +210,17 @@ const STRANGER = {
   orderLabel: "`capture` except the first and last phases, which are inferred (above)",
   phases: [
     ["1", "`phase_shattered_coast_intro`", "`shattered_coast` (161, the start)", "none", "none", "ready, then the intro cinematic until it is done (inferred first)"],
-    ["2", "`phase_shattered_coast_sensors`", "`0x8E80D8BE` (24)", "sensor 1, sensor 2", "none", "a wait each (open values, ours)"],
+    ["2", "`phase_shattered_coast_sensors`", "`0x8E80D8BE` (24)", "sensor 1, sensor 2", "none", "a wait each, 54 s and 40 s (the 56578 reference timing), each followed by the objective's completion line"],
     ["3", "`phase_entrance_goto`", "`shattered_coast` (160)", "enter the academy", "none", "the phase's trigger (`pt_entrance`)"],
-    ["4", "`phase_entrance_vex_conflux`", "`entrance` (64)", "Vex block, kill the Vex", "`enc_entrance_m01`", "the block, the dummies and the marchers; the middle and centre waves (ours)"],
+    ["4", "`phase_entrance_vex_conflux`", "`entrance` (64)", "Vex block, kill the Vex", "`enc_entrance_m01`", "the block is done when a player uses the conflux (interaction, activity-flag filter form); the dummies and the marchers are placed with it; the middle and centre waves (ours)"],
     ["5", "`phase_entrance_resist_vex`", "`entrance` (64)", "resist the Vex", "`enc_entrance_m01`", "the defensive waves, done once they are dead (ours)"],
     ["6", "`phase_engineering_outro`", "`entrance` (65)", "none (inferred)", "none", "the outro cinematic, a 3 s wait (open value, ours), then `set_activity_complete()` and the lifetime's `end_game(30)`"],
   ],
   regionNote: "Regions: a phase's region is the slice its first objective is served in in that run (the intro and outro: the slices of their cinematics).",
-  replay: "`phase_shattered_coast_intro` begins at 0 s, `phase_shattered_coast_sensors` 21, `phase_entrance_goto` 46, `phase_entrance_vex_conflux` 68, `phase_entrance_resist_vex` 117, `phase_engineering_outro` 141, `activity_complete` at about 165 s with 6 assists",
+  replay: "`phase_shattered_coast_intro` begins at 0 s, `phase_shattered_coast_sensors` 21, `phase_entrance_goto` 120, `phase_entrance_vex_conflux` 143, `phase_entrance_resist_vex` 191, `phase_engineering_outro` 215, `activity_complete` at about 239 s with 7 assists (one of them the player's use of the conflux; without that assist the replay stops at the Vex block)",
   members: 48,
-  openValues: "- 10 s (twice): how long each sensor objective waits: nothing in the rows or the capture says what a sensor needs. Open value, placeholder of ours.\n- 3 s: the wait before the activity completes. Open value, ours.\n- That the Vex block and the waves belong to the objectives above, and that kill and resist end separately, are ours (that run shows kill and resist overlapping and ending together).\n",
-  openList: "Here kill the Vex (phase 4) and resist the Vex (phase 5) run one after the other, not overlapping as in that run. Open: what a sensor needs; what the Vex block asks of the party; the objectives' own overlap; the squads that run does not show change.",
+  openValues: "- 54 s and 40 s: how long the first and the second sensor objective wait: the 56578 reference timing (the reference scan runs its course with no player input). The reference's nag line before the second sensor and its closing line are not rows of this bundle and are not written.\n- The Vex block is done by a player using the conflux (the reference completes it on the block's interactable); the marching squads no longer end it. Ours: the interaction is the activity-flag filter form (an object, a filter and an interactable).\n- 3 s: the wait before the activity completes. Open value, ours.\n- That the Vex block and the waves belong to the objectives above, and that kill and resist end separately, are ours (that run shows kill and resist overlapping and ending together).\n",
+  openList: "Here kill the Vex (phase 4) and resist the Vex (phase 5) run one after the other, not overlapping as in that run. Open: what a sensor needs beyond the wait; what using the conflux does in the world; the objectives' own overlap; the squads that run does not show change.",
   notWritten: [
     "The mission's dialogue and music sequences and the objectives' own incoming and completion lines beyond waiting on them.",
     "The sensors' encounter binding rows, the phase's globals, the nav points and action points, the kill and resist volumes, `pt_in_baby_shat` and its location `baby_shat`.",

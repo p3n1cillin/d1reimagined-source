@@ -1,7 +1,8 @@
 // SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
 // SPDX-License-Identifier: GPL-2.0-or-later
 import { READY, build } from "../strike-gen/build.mjs";
-import { CUTSCENE_CLASS, OBJECT_PAIR_CLASS } from "./batch4_common.mjs";
+import { CUTSCENE_CLASS } from "./batch4_common.mjs";
+import { INTERACT_CLASS } from "./common.mjs";
 
 export const W = "act_venus_m01_engineering";
 const ENT = "enc_entrance_m01";
@@ -22,7 +23,7 @@ export const spec = {
   pad: 32,
   extraClasses: [
     [`${W}_cutscene`, CUTSCENE_CLASS(W)],
-    [`${W}_block`, OBJECT_PAIR_CLASS(W, "Used by the Vex block of the entrance.")],
+    [`${W}_interact`, INTERACT_CLASS(W, "Used by the Vex block (the conflux) of the entrance.")],
   ],
   encountersComment: `The encounter is the mission's own bundle, in the file named for its bundle (the FNV-1 of the file name is the bundle's group id; the name was recovered by hashing candidates against the export's group ids, see the README). Which phase and objective a squad belongs to is ours; that one run of the live capture serves it, and in which order, is capture (see the README).`,
   rootComment: `A Stranger's Call (world ${W}; activity 184 and the activities that name the same world). The root starts nothing of its own: it declares the six phase rows of its bundle (named ${W}: the FNV-1 of that name is the bundle's group id) in the order they are played, and each phase is the mission file beside it. Authored for this project from the rows of the content export; the start slice, the objective order and the slice sequence come from one run of the live capture (Xbox 360, build 51539) of this same world (provenance label capture); the places of the intro phase (phase_shattered_coast_intro, the cinematic of the start slice) and the outro phase (phase_engineering_outro) are inferred; the flow inside a phase is read from row names and is ours or inferred wherever it says so. It is not Bungie's script (see the README beside the scripts). The bundle lists the phases in no order. The mission's dialogue and music sequences and checkpoints are not written.`,
@@ -44,13 +45,13 @@ sleep_until(pf_112_vnr.done())`,
       name: "phase_shattered_coast_sensors",
       region: "0x8E80D8BE",
       short: "the two sensors",
-      comment: `the shattered coast. Two objectives in the order one run of the live capture shows them: the first sensor (active in slice 24) and the second (active in slice 160). Neither has a trigger of its own and each has an encounter binding row of its own (not written); what completes a sensor is not observed: each 10 s wait is an open value, a placeholder of ours.`,
+      comment: `the shattered coast. Two objectives in the order one run of the live capture shows them: the first sensor (active in slice 24) and the second (active in slice 160). Neither has a trigger of its own and each has an encounter binding row of its own (not written). The scan runs its course with no player input: the first sensor completes after a 54 s wait and the second after a 40 s wait (the 56578 reference timing); each completion plays the objective's completion line and the phase waits for it, as the reference waits for its Ghost line. The reference's nag line on the way to the second sensor and its closing line are not rows of this bundle and are not written.`,
       objectives: ["pf_sensor01", "pf_sensor02"],
       body: `pf_sensor01.announce()
-sleep(10)  # open value: ours, nothing observed says what the sensor needs
+sleep(54)  # the 56578 reference timing: the first scan runs its course
 pf_sensor01.finish()
 pf_sensor02.announce()
-sleep(10)  # open value: ours, nothing observed says what the sensor needs
+sleep(40)  # the 56578 reference timing: the second scan runs its course
 pf_sensor02.finish()`,
     },
     {
@@ -68,13 +69,13 @@ pf_enter_academy.finish()`,
       name: "phase_entrance_vex_conflux",
       region: "entrance",
       short: "the Vex block, kill the Vex",
-      comment: `the academy entrance, slice 64. Two objectives in the order one run of the live capture shows them: the Vex block and kill the Vex. The block's object and filter (pf_vex_block of ${ENT}; one run of the live capture shows its object change with the objective) are placed as the objective starts (ours). The target dummies, the first cloud and the three marching squads (the order one run of the live capture shows them activate, with the block) are placed with it and the objective is done once the cloud and the marching squads are dead (ours: that the dummies need not die, and what the block asks, are not observed). Kill the Vex places the middle snipers and goblins, the fifth cloud, the anchor, the centre squad and the second cloud (the same order) and is done once they are dead (ours). The phase's kill volume and action point are not written.`,
+      comment: `the academy entrance, slice 64. Two objectives in the order one run of the live capture shows them: the Vex block and kill the Vex. The block's object, filter and interactable (pf_vex_block of ${ENT}; one run of the live capture shows its object change with the objective) are armed as the objective starts, and the objective is done when a player uses the conflux, as the 56578 reference completes it on the block's interactable (the activity-flag filter form). The target dummies, the first cloud and the three marching squads (the order one run of the live capture shows them activate, with the block) are placed with it and march on (ours: that the dummies need not die, and what the squads do, are not observed). Kill the Vex places the middle snipers and goblins, the fifth cloud, the anchor, the centre squad and the second cloud (the same order) and is done once they are dead (ours). The phase's kill volume and action point are not written.`,
       objectives: ["pf_vex_block", "pf_kill_vex"],
       encs: [ENT],
       body: `pf_vex_block.announce()
 ${ENT}.arm_block()
 ${ENT}.begin_march()
-sleep_until(${ENT}.march_cleared())
+sleep_until(${ENT}.block_used())
 pf_vex_block.finish()
 pf_kill_vex.announce()
 ${ENT}.begin_mid()
@@ -111,13 +112,16 @@ set_activity_complete()`,
     {
       bundle: ENT,
       header: `The entrance: the bundle ${ENT} (slice set 64). Written: the Vex block prefab (pf_vex_block: an object and its filter), the target dummies and the squads one run of the live capture shows activate, in that order (the first cloud and the three marching squads, the middle snipers and goblins and the fifth cloud, the anchor, centre and second cloud, the defensive centre squads, the right and left ledge snipers and clouds, the defensive anchors and the fourth cloud), and the three monitors of the defensive front. Not written: the Vex block network object (o_vex_block_network_a), the door hack prefab, the minotaur, the tier 2 anchors, the squad members, the marchers' control point paths, the spawn volumes and the action point, the squad groups (the rows list no children), the candy objects and the loot: one run of the live capture does not show them change and what places them is not in the rows.`,
-      extraDecls: [`${W}_block pf_vex_block`],
+      extraDecls: [`${W}_interact pf_vex_block`],
       body(e) {
         e.bools.push("march_done = false", "mid_done = false", "defence_done = false");
         e.mon("pm_spawn02", "pm_top_left", "pm_top_right");
         const defence = DEFENCE.map((g) => `    ${e.P(...g)}`).join("\n");
         return `def arm_block():
     pf_vex_block.arm()
+
+def block_used():
+    return pf_vex_block.used()
 
 def begin_march():
     sc_march.wake()
