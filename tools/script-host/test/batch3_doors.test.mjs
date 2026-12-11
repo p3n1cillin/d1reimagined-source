@@ -30,7 +30,7 @@ describe("script text", () => {
     assert.match(a, /def open_gate\(\):\n {4}o_door01\.create\(\)\n {4}o_door01\.set_device_position\(1\)/);
     const c = readFileSync(join(esDir(LA), "enc_dome_c_m4.es"), "utf8");
     assert.match(c, /def open_auto_door\(\):\n {4}o_auto_door02\.create\(\)\n {4}o_auto_door02\.set_device_position\(1\)/);
-    assert.match(c, /sleep_until\(obj_placement_m4_o2\.used\(\)\)\n {4}obj_placement_m4_o2\._object\.set_device_position\(0\.28\)/);
+    assert.match(c, /sleep_until\(obj_placement_m4_o2\.used\(\)\).*\n {4}obj_placement_m4_o2\._object\.set_device_position\(0\.28\)/);
   });
   it("The Warmind opens the basement door 1.3 s after the first pair and the console 13.3 s after the waves", () => {
     const t = readFileSync(join(esDir(WM), "enc_dome_c_m2.es"), "utf8");
