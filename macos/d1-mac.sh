@@ -3,12 +3,18 @@
 # d1-mac.sh - Project Tiger on macOS (Apple Silicon): the macOS stand-in for the Windows tester flow
 # (d1-tester-setup.ps1 -MakeManifest, d1-lab-net.cmd, Start-D1ContainedBoot.ps1 -LabIp 10.77.0.2).
 #
-#   d1-mac.sh prepare    plain ELF + served manifest from your dump (once)
-#   d1-mac.sh net-up     lo0 alias 10.77.0.2 + hosts redirects (sudo, once per boot of the Mac; needs brew install socat)
+# Two ways to play:
+#   This PC   the servers run on this Mac (run)
+#   hosted    the game plays on our servers through d1-relay and your tester key (hosted)
+#
+#   d1-mac.sh prepare [hosted]  plain ELF + served manifest from your dump (once); "prepare hosted" writes only the client patch
+#   d1-mac.sh net-up     lo0 aliases 10.77.0.2 (the lab address) and 127.77.0.2 (the contained network's host side) + hosts
+#                        redirects (sudo, once per boot of the Mac; needs brew install socat)
 #   d1-mac.sh net-down   undo net-up (sudo)
 #   d1-mac.sh config     emulator config.json + users.json: local shadNet on (backs both up first)
 #   d1-mac.sh run [orbit|mission1|PROFILE]  servers + activity host + emulator, as the launcher's Orbit
 #                        (default) or Mission 1 (A Guardian Rises) tile; Ctrl-C or closing the game stops all
+#   d1-mac.sh hosted [orbit|mission1 [ACTIVITY]|tower]  the same on our servers: d1-relay + emulator, no local servers
 #   d1-mac.sh tune fast [WxH]  speed settings in config.json: asynchronous, quieter logging and a lower
 #                        internal resolution (default 1280x720); tune default puts them back; tune show
 #   d1-mac.sh perfcheck  while the game runs (second Terminal tab): where the time goes, saved to the run folder
@@ -16,6 +22,8 @@
 # Per-run knobs (environment or mac.env):
 #   D1_MAC_EMU_ENV="K=V K=V"  extra emulator knobs after the profile's, e.g. "D1_FPS=30 D1_DRAW_STATS=1"
 #   D1_MAC_VK_ICD=FILE.json   another Vulkan driver (an x86_64 or universal one, e.g. the LunarG SDK's MoltenVK)
+#   D1_MAC_NET=auto|contained|lab  which network hosted uses. auto: the emulator's own contained network when its binary has one,
+#                        else the lab network that net-up makes
 #
 # Controllers: add Terminal to System Settings > Privacy & Security > Input Monitoring, then quit and
 # reopen Terminal. Without it macOS hands no gamepad to the emulator.
@@ -27,16 +35,33 @@
 #   D1_SRC      the project-tiger-source checkout
 #   D1_EMU      the folder holding the built shadps4 (build-d1)
 #   D1_DATA     where generated files and run folders go (default ~/Library/Application Support/D1Reimagined)
+#   D1_PLAYER_NAME  the Guardian name a run signs in as (3 to 16 letters, digits, _ or -; default D1Guardian): users.json user
+#               1000's shadnet_npid is set to it by config and at every hosted start
+#
+# Hosted play also needs, in ~/.config/d1reimagined/:
+#   tester-key     your tester key, one line (mode 600; /tester-key in our Discord). It is only ever handed to d1-relay as a file.
+#   launcher.env   a line D1_RELAY_URL=... (also looked for in $D1_SRC and the folder above this script), or set
+#                  D1_LAUNCHER_RELAY_URL for one run. Without either, the address is asked of the project's API with the key,
+#                  as the Windows launcher does (GET https://d1reimagined.com/api/tester/relay). The address
+#                  is never printed, logged or put in a file by this script; only d1-relay's own command line carries it.
 #
 # Containment note: the Windows setup also firewalls the emulator off the internet. This script does
 # the redirects and the lab address only (pf is not used: on macOS it dropped the lab address's traffic). Nothing here talks to
-# any public service: every Destiny/PSN name in d1-hosts.txt resolves to the lab address.
+# any public service: every Destiny/PSN name in d1-hosts.txt resolves to the lab address. In hosted mode nothing talks to any
+# service except our servers (through d1-relay). With the emulator's contained network the guest sees 10.77.0.2, the host side is
+# 127.77.0.2 (an lo0 alias: macOS, unlike Linux, carries only 127.0.0.1 on lo0 until net-up adds it), only the names in
+# tools/ps4_setup/d1-hosts.txt resolve and every other destination is refused inside the emulator.
+set +x   # the relay address must never reach a trace: no xtrace, inherited or asked for
+unset SHELLOPTS BASHOPTS BASH_XTRACEFD _d1_relay_url _d1_relay_args 2>/dev/null || true
 set -euo pipefail
 
-LAB_IP=10.77.0.2
+LAB_IP=10.77.0.2            # the guest's own address (what the game sees)
+CONTAINED_HOST=127.77.0.2   # the contained network's host side
+LOW_PORT_OFFSET=20000       # d1-relay listens for the guest's ports 80 and 443 at 20080 and 20443 (no root for the relay)
 BEGIN='# >>> D1 local redirects (d1-mac.sh)'
 END='# <<< D1 local redirects'
-CONF="$HOME/.config/d1reimagined/mac.env"
+CONF_DIR="$HOME/.config/d1reimagined"
+CONF="$CONF_DIR/mac.env"
 [[ -f "$CONF" ]] && set -a && . "$CONF" && set +a
 D1_DATA="${D1_DATA:-$HOME/Library/Application Support/D1Reimagined}"
 D1_UPDATE="${D1_UPDATE:-${D1_GAME:-}-UPDATE}"
@@ -55,6 +80,7 @@ RELAYS=("80 8080" "443 8443")
 MANIFEST_PIN=50f2b13866773d7143f65218c3205179147406ac3d32d50c536028d9de515bb0
 
 has_lab() { [[ "$(ifconfig lo0)" == *"inet $LAB_IP "* ]]; }
+has_contained() { [[ "$(ifconfig lo0)" == *"inet $CONTAINED_HOST "* ]]; }
 has_hosts() { [[ "$(cat /etc/hosts)" == *"$BEGIN"* ]]; }
 # A port is up when a TCP connect to it succeeds (macOS nc: -z scan only, -G connect timeout).
 port_up() { nc -z -G 2 "$1" "$2" >/dev/null 2>&1; }
@@ -63,8 +89,14 @@ die() { printf 'd1-mac: %s\n' "$*" >&2; exit 1; }
 need() { [[ -n "${!1:-}" ]] || die "set $1 (environment or $CONF)"; }
 bin_dir() { echo "$D1_SRC/ps4/d1-server/target/release"; }
 
-cmd_prepare() {
+cmd_prepare() { # $1 = hosted: only the client patch
     need D1_GAME; need D1_SRC
+    if [[ "${1:-}" == hosted ]]; then
+        mkdir -p "$D1_DATA"
+        sed 's/AppVer="01.00"/AppVer="01.33"/g' "$D1_SRC/ps4/patches/CUSA00219-56578-lab-orbit.xml" > "$PATCH"
+        say "ok: client patch $PATCH ($(grep -c 'AppVer="01.33"' "$PATCH") sections)"
+        say "hosted only: no ELF or manifest needed (our servers have their own)"; return 0
+    fi
     [[ -d "$D1_UPDATE" ]] || die "no update folder at $D1_UPDATE (set D1_UPDATE)"
     local pkg; pkg="$(bin_dir)/d1-pkg"
     [[ -x "$pkg" ]] || die "build the servers first: cd $D1_SRC/ps4/d1-server && cargo build --release"
@@ -104,18 +136,20 @@ pf_off() { # remove the old pf rule and release the pf enable this script took (
 cmd_net_up() {
     need D1_SRC
     has_lab || sudo ifconfig lo0 alias "$LAB_IP" netmask 255.255.255.255
+    has_contained || sudo ifconfig lo0 alias "$CONTAINED_HOST" netmask 255.255.255.255
     write_hosts "$LAB_IP"
     pf_off   # an earlier version used pf for port 80; pf drops the lab address's traffic, so it is removed
     command -v socat >/dev/null || say "NOTE: install socat for the port 80/443 relays: brew install socat"
-    say "ok: $LAB_IP on lo0, $(hosts_names | wc -l | tr -d ' ') names -> $LAB_IP (undo: d1-mac.sh net-down)"
+    say "ok: $LAB_IP and $CONTAINED_HOST on lo0, $(hosts_names | wc -l | tr -d ' ') names -> $LAB_IP (undo: d1-mac.sh net-down)"
 }
 
 cmd_net_down() {
     need D1_SRC
     ! has_lab || sudo ifconfig lo0 -alias "$LAB_IP"
+    ! has_contained || sudo ifconfig lo0 -alias "$CONTAINED_HOST"
     write_hosts ""
     pf_off
-    say "ok: lab address and redirects removed"
+    say "ok: lab and contained addresses and redirects removed"
 }
 
 cmd_config() {
@@ -124,9 +158,11 @@ cmd_config() {
     local stamp; stamp="$(date +%Y%m%d-%H%M%S)"
     cp "$EMU_USER/config.json" "$EMU_USER/config.json.d1-backup-$stamp"
     [[ -f "$EMU_USER/users.json" ]] && cp "$EMU_USER/users.json" "$EMU_USER/users.json.d1-backup-$stamp"
-    python3 -I - "$EMU_USER" "$D1_SRC/tools/ps4_setup/shadps4-config.d1.json" <<'PY'
+    local npid=D1Guardian   # the Guardian's name, as the launcher passes it: 3 to 16 letters, digits, _ or -
+    [[ "${D1_PLAYER_NAME:-}" =~ ^[A-Za-z0-9_-]{3,16}$ ]] && npid="$D1_PLAYER_NAME"
+    python3 -I - "$EMU_USER" "$D1_SRC/tools/ps4_setup/shadps4-config.d1.json" "$npid" <<'PY'
 import json, sys, pathlib
-user, tmpl = pathlib.Path(sys.argv[1]), json.load(open(sys.argv[2]))
+user, tmpl, npid = pathlib.Path(sys.argv[1]), json.load(open(sys.argv[2])), sys.argv[3]
 cfg_p = user / "config.json"; cfg = json.loads(cfg_p.read_text())
 for sec, kv in tmpl.items():
     cfg.setdefault(sec, {}).update(kv)
@@ -139,7 +175,7 @@ if users_p.exists():
     u = json.loads(users_p.read_text())
     for e in u.get("Users", {}).get("user", []):
         if e.get("user_id") == 1000:
-            e.update(shadnet_enabled=True, shadnet_npid="D1Guardian", shadnet_password="d1-local")
+            e.update(shadnet_enabled=True, shadnet_npid=npid, shadnet_password="d1-local")
     users_p.write_text(json.dumps(u, indent=4) + "\n")
     print("ok: users.json user 1000 signs in to the local shadNet")
 else:
@@ -368,6 +404,261 @@ print(f"pipeline cache: {cfg.get('Vulkan', {}).get('pipeline_cache_enabled')}")
 PY
 }
 
+# -- hosted: d1-relay stands in for the servers ------------------------------------------------------
+# The emulator program and the network hosted runs on. contained: the emulator's own (guest 10.77.0.2, host side 127.77.0.2, an lo0
+# alias from net-up); lab: 10.77.0.2 on lo0 and the hosts redirects of net-up. HOST_IP is where the relay listens for the guest's
+# ports; RELAY80 says whether root socat relays carry the guest's 80 and 443 to the relay's 20080 and 20443 (a program that is not
+# root cannot bind a specific address below 1024 on macOS, so the relay always listens above and the emulator or socat bridges).
+NET=lab; HOST_IP="$LAB_IP"; EMU_OFFSET=0; RELAY80=1
+emu_has() { [[ -f "$D1_EMU/shadps4" ]] && grep -aq -- "$1" "$D1_EMU/shadps4"; }
+choose_net() {
+    local want="${D1_MAC_NET:-auto}"
+    case "$want" in auto|contained|lab) ;; *) say "d1-mac: D1_MAC_NET must be auto, contained or lab" >&2; return 1 ;; esac
+    if [[ "$want" != lab ]] && emu_has D1_NET_CONTAINED; then
+        NET=contained; HOST_IP="$CONTAINED_HOST"
+        if emu_has D1_NET_LOW_PORT_OFFSET; then EMU_OFFSET="$LOW_PORT_OFFSET"; RELAY80=0; fi
+    elif [[ "$want" == contained ]]; then
+        say "d1-mac: this emulator has no contained network (D1_NET_CONTAINED is not in it): build the d1 branch, or unset D1_MAC_NET" >&2
+        return 1
+    fi
+}
+
+# The relay's address, from the environment (D1_LAUNCHER_RELAY_URL) or launcher.env's D1_RELAY_URL (last line wins; blanks and a
+# BOM tolerated). Printed, logged or written nowhere by this script.
+read_relay_url() {
+    local u="${D1_LAUNCHER_RELAY_URL:-}" f
+    # The config folder first, then the source/release root, then the folder above this script.
+    for f in "$CONF_DIR/launcher.env" "${D1_SRC:-/nonexistent}/launcher.env" "$HERE/../launcher.env"; do
+        [[ -z "$u" && -f "$f" ]] || continue
+        u="$(LC_ALL=C sed $'s/^\xEF\xBB\xBF//; s/\r$//' "$f" |
+             awk -F= '{k=$1; gsub(/^[ \t]+|[ \t]+$/, "", k)} k=="D1_RELAY_URL"{v=substr($0, index($0,"=")+1); gsub(/^[ \t]+|[ \t]+$/, "", v)} END{print v}')"
+    done
+    printf '%s' "$u"
+}
+
+# The address from the project's API with the tester key (the Windows launcher does the same: tools/launcher/src/hosted_win.cpp). The key
+# goes in a header file (mode 600), never on a command line. The address is printed nowhere; only d1-relay's command line carries it.
+RELAY_API="${D1_RELAY_API:-https://d1reimagined.com/api/tester/relay}"
+fetch_relay_url() { # $1 = the key file
+    local hdr body code msg url
+    command -v curl >/dev/null || die "curl is needed to ask the project's API for the relay address"
+    hdr="$(mktemp)"; body="$(mktemp)"; chmod 600 "$hdr" "$body"
+    printf 'Authorization: Bearer %s\n' "$(tr -d '[:space:]' < "$1")" > "$hdr"
+    code="$(curl -sS --max-time 20 -H "@$hdr" -o "$body" -w '%{http_code}' "$RELAY_API" 2>/dev/null || echo 000)"
+    rm -f "$hdr"
+    case "$code" in
+        200) url="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1])).get("relay_url",""))' "$body" 2>/dev/null || true)"
+             rm -f "$body"
+             [[ "$url" == wss://* && ${#url} -le 512 && "$url" != *[[:space:]\"\']* ]] || die "the project's API answered, but not with a usable relay address"
+             printf '%s' "$url" ;;
+        401|403|429|503)
+             msg="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1])).get("message",""))' "$body" 2>/dev/null || true)"
+             rm -f "$body"
+             die "the relay lookup said HTTP $code${msg:+: $msg}" ;;
+        *)   rm -f "$body"; die "the relay lookup failed (HTTP $code): is the network up?" ;;
+    esac
+}
+
+# The Guardian name this run signs in as: D1_PLAYER_NAME when it is 3 to 16 letters, digits, _ or -, else D1Guardian. It goes into
+# the emulator's users.json (user 1000) at every hosted start; the name is never printed.
+set_npid() {
+    local npid=D1Guardian
+    [[ "${D1_PLAYER_NAME:-}" =~ ^[A-Za-z0-9_-]{3,16}$ ]] && npid="$D1_PLAYER_NAME"
+    [[ -f "$EMU_USER/users.json" ]] || return 0
+    python3 -I -c '
+import json, pathlib, sys
+p, npid = pathlib.Path(sys.argv[1]), sys.argv[2]
+u = json.loads(p.read_text()); changed = False
+for e in u.get("Users", {}).get("user", []):
+    if e.get("user_id") == 1000 and e.get("shadnet_npid") != npid:
+        e["shadnet_npid"] = npid; changed = True
+if changed: p.write_text(json.dumps(u, indent=4) + "\n")
+' "$EMU_USER/users.json" "$npid" || say "note: the Guardian name could not be set in users.json"
+}
+
+hosted_cleanup() { # stops what hosted started, by exact PID; the root relays by PID and by their exact command line
+    trap - EXIT INT TERM HUP
+    local p
+    say "stopping: ${pids[*]:-}"
+    for p in ${pids[@]+"${pids[@]}"}; do [[ -n "$p" ]] && kill "$p" 2>/dev/null || true; done
+    for p in ${root_pids[@]+"${root_pids[@]}"}; do [[ -n "$p" ]] && sudo kill "$p" 2>/dev/null || true; done
+    sudo pkill -f "socat TCP-LISTEN:(80|443),bind=$HOST_IP,reuseaddr,fork TCP:$HOST_IP:200(80|43)" 2>/dev/null || true
+    sleep 1
+    for p in ${pids[@]+"${pids[@]}"}; do [[ -n "$p" ]] && kill -9 "$p" 2>/dev/null || true; done
+    [[ -z "$out" ]] || say "run folder: $out"
+}
+
+cmd_hosted() { # $1 = orbit | mission1 | tower, $2 = an activity index (mission1 only)
+    set +x
+    need D1_GAME; need D1_SRC; need D1_EMU
+    local session="${1:-orbit}" activity="${2:-}" bin; bin="$(bin_dir)"
+    # tower: on our servers the Tower is Mission 1's own start; the hosted set plays it and goes on to the Tower (relay --session tower).
+    case "$session" in orbit|mission1|tower) ;; *) die "hosted plays orbit, mission1 or tower" ;; esac
+    if [[ -n "$activity" ]]; then
+        [[ "$session" == mission1 && "$activity" =~ ^[0-9]+$ ]] && (( activity >= 1 && activity <= 65535 )) ||
+            die "an activity index (1-65535, tools/launcher/activities.tsv) goes only with: hosted mission1 INDEX"
+    fi
+    [[ -f "$PATCH" ]] || die "missing $PATCH: run d1-mac.sh prepare hosted"
+    [[ -x "$bin/d1-relay" ]] || die "missing $bin/d1-relay: cd $D1_SRC/ps4/d1-server && cargo build --release"
+    [[ -x "$D1_EMU/shadps4" ]] || die "no emulator at $D1_EMU/shadps4: build the emulator (branch d1)"
+
+    # The tester key is only checked for being there: it is never printed, logged or copied; the relay gets the file's path.
+    local keyfile="" f key1
+    for f in "$CONF_DIR/tester-key" "$CONF_DIR/tester-key.txt"; do [[ -f "$f" ]] && { keyfile="$f"; break; }; done
+    [[ -n "$keyfile" ]] || die "no tester key: put it in $CONF_DIR/tester-key (one line, chmod 600). Get one with /tester-key in our Discord."
+    IFS= read -r key1 < "$keyfile" || true
+    [[ -n "${key1//[[:space:]]/}" ]] || die "the tester key file is empty: $keyfile"
+    unset key1
+    [[ "$(stat -f %Lp "$keyfile" 2>/dev/null)" =~ ^[0-7]00$ ]] || say "NOTE: $keyfile can be read by other users: chmod 600 it"
+    local _d1_relay_url; _d1_relay_url="$(read_relay_url)"
+    if [[ -z "$_d1_relay_url" ]]; then _d1_relay_url="$(fetch_relay_url "$keyfile")"; fi
+    [[ -n "$_d1_relay_url" ]] || die "no relay address: add D1_RELAY_URL=... to $CONF_DIR/launcher.env, or set D1_LAUNCHER_RELAY_URL for one run"
+    # Nothing else may carry the address, the key or an ambient D1_SERVERS/D1_RELAY_* setting on to the emulator.
+    unset D1_LAUNCHER_RELAY_URL D1_RELAY_URL D1_RELAY_KEY D1_SERVERS
+    local v; for v in $(compgen -e | grep '^D1_RELAY_' || true); do unset "$v"; done
+
+    # The install id: one lowercase UUIDv4 line, made once and kept. The release: RELEASE.txt's first line, when there is one.
+    local idfile="$CONF_DIR/install-id" id="" release="" rel
+    [[ -f "$idfile" ]] && IFS= read -r id < "$idfile" || true
+    if ! [[ "$id" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$ ]]; then
+        id="$(uuidgen | tr 'A-F' 'a-f')"
+        mkdir -p "$CONF_DIR"; printf '%s\n' "$id" > "$idfile"
+    fi
+    for rel in "$D1_SRC/RELEASE.txt" "$HERE/../RELEASE.txt"; do
+        if [[ -f "$rel" ]]; then release="$(head -n 1 "$rel" | sed -n 's/.*tester release \([^[:space:]]*\).*/\1/p')"; break; fi
+    done
+
+    choose_net || exit 1
+    if [[ "$NET" == lab ]]; then
+        has_lab || die "$LAB_IP is not on lo0: run d1-mac.sh net-up"
+        has_hosts || die "hosts redirects missing: run d1-mac.sh net-up"
+    else
+        has_contained || die "$CONTAINED_HOST is not on lo0 (macOS carries only 127.0.0.1 there): run d1-mac.sh net-up"
+    fi
+    if (( RELAY80 )); then
+        command -v socat >/dev/null || die "socat is needed for the port 80/443 relays: brew install socat"
+        say "sudo is needed for the two port relays (80 and 443 need root on macOS):"
+        sudo -v || die "sudo refused"
+    fi
+    if pgrep -x shadps4 >/dev/null || pgrep -x d1-relay >/dev/null; then
+        die "a game or relay is already running (close the game window and wait a few seconds)"
+    fi
+    if (( RELAY80 )); then   # leftovers of an earlier hosted run that ended without its cleanup: this project's own relays only
+        sudo pkill -f "socat TCP-LISTEN:(80|443),bind=$HOST_IP,reuseaddr,fork TCP:$HOST_IP:200(80|43)" 2>/dev/null || true
+    fi
+
+    out="$D1_DATA/runs/$(date -u +%Y%m%d-%H%M%S)-hosted"; mkdir -p "$out"
+    mkdir -p "$D1_DATA/staging"
+    python3 -I "$HERE/d1-profile.py" "$D1_SRC/tools/launcher/session-base.env" "$out/profile" REPO="$D1_SRC" \
+        FIXTURES="$D1_SRC/ps4/fixtures/56578" PROFILES="$D1_SRC/ps4/profiles" RUN="$out" BIN="$bin" STAGING="$D1_DATA/staging" \
+        ROOT="$D1_DATA" TOOLS="$D1_DATA/tools" WORKSPACE="$D1_DATA" || die "the profile could not be read"
+    trap hosted_cleanup EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap 'exit 129' HUP
+
+    local _d1_relay_args=(client --url "$_d1_relay_url" --key-file "$keyfile" --install-id "$id" --release "$release" --session "$session")
+    # The relay listens above 1024 for the guest's 80 and 443 (see choose_net). On the contained network its host side is 127.77.0.2
+    # and the loopback side carries only the game's shadNet ports; the lab network's loopback side does too, as a program that is
+    # not root cannot bind 127.0.0.1:80 or :443 here.
+    _d1_relay_args+=(--low-port-offset "$LOW_PORT_OFFSET" --loop-ports 31313,31315)
+    if [[ "$NET" == contained ]]; then _d1_relay_args+=(--lab-addr "$CONTAINED_HOST"); fi
+    [[ -z "$activity" ]] || _d1_relay_args+=(--activity "$activity")
+    # The address is on d1-relay's own command line and nowhere else.
+    "$bin/d1-relay" ${_d1_relay_args[@]+"${_d1_relay_args[@]}"} </dev/null >"$out/relay.log" 2>"$out/relay.err.log" & local relay=$!; pids+=("$relay")
+    unset _d1_relay_url _d1_relay_args
+    if (( RELAY80 )); then
+        local r
+        for r in "80 $((80 + LOW_PORT_OFFSET))" "443 $((443 + LOW_PORT_OFFSET))"; do
+            set -- $r
+            sudo socat "TCP-LISTEN:$1,bind=$HOST_IP,reuseaddr,fork" "TCP:$HOST_IP:$2" </dev/null \
+                >"$out/relay-$HOST_IP-$1.log" 2>&1 & root_pids+=($!)
+        done
+    fi
+    say "connecting to our servers (the first start of a session can take a few minutes)..."
+    local t=0 line="" bad=""
+    while (( t < 300 )); do
+        line="$(grep -hE '^d1-relay: ready session=[^[:space:]]+ slot=[0-9]+[[:space:]]*$' "$out/relay.log" "$out/relay.err.log" 2>/dev/null | head -n 1 || true)"
+        [[ -z "$line" ]] || break
+        bad="$(grep -hE '^d1-relay: (refused: |cannot bind )' "$out/relay.log" "$out/relay.err.log" 2>/dev/null | head -n 1 || true)"
+        if [[ -z "$bad" ]] && ! kill -0 "$relay" 2>/dev/null; then
+            bad="d1-relay exited before it was ready"
+        fi
+        if [[ -n "$bad" ]]; then
+            case "$bad" in
+                *"refused: server full"*) say "Hosted servers: $bad"; say "All places are taken: wait a while and start again."; exit 75 ;;
+                *"refused: unknown key"*) say "Hosted servers: $bad"; say "Check your tester key with /tester-key in our Discord."; exit 76 ;;
+                *"cannot bind"*) die "Hosted servers: $bad (is the address on lo0? run d1-mac.sh net-up)" ;;
+                *) die "Hosted servers: $bad (the relay's own lines are in $out/relay.log and relay.err.log; they may name our servers, so do not post them as they are)" ;;
+            esac
+        fi
+        sleep 1; t=$((t + 1))
+    done
+    [[ -n "$line" ]] || die "Hosted servers: d1-relay was not ready after ${t}s"
+    say "relay ready (${line#d1-relay: ready }; network: $NET). Starting the game; press X at the title."
+    start_emulator_hosted "$out" "$out/profile/emulator.env"
+    if [[ "$NET" == contained ]]; then confirm_contained "$out"; fi
+    watch_progress "$out/emulator.log"
+    wait "$EMU_PID" || true
+}
+
+# Starts the emulator (background; its pid is $EMU_PID) with the profile's knobs. $1 = run folder, $2 = a file of KEY=VALUE lines.
+start_emulator_hosted() {
+    local run="$1" envfile="$2"
+    set_npid
+    touch "$run/emu-started"
+    ( cd "$D1_EMU"
+      local kv k v
+      while IFS= read -r kv; do
+          [[ -n "$kv" ]] || continue; k="${kv%%=*}"; v="${kv#*=}"
+          if [[ -z "$v" ]]; then unset "$k"; else export "$k=$v"; fi
+      done < "$envfile"
+      export SDL_JOYSTICK_MFI="${SDL_JOYSTICK_MFI:-0}"   # see run: gamepads as HID devices
+      for kv in ${D1_MAC_EMU_ENV:-}; do [[ "$kv" == *=* ]] && export "$kv"; done
+      if [[ -n "${D1_MAC_VK_ICD:-}" ]]; then export VK_DRIVER_FILES="$D1_MAC_VK_ICD" VK_ICD_FILENAMES="$D1_MAC_VK_ICD"; fi
+      export D1_GUEST_IP="$LAB_IP"
+      if [[ "$NET" == contained ]]; then
+          # The emulator reads D1_NET_HOSTS as a plain path; it fails closed (refuses everything) on a bad value.
+          export D1_NET_CONTAINED="$CONTAINED_HOST" D1_NET_HOSTS="$D1_SRC/tools/ps4_setup/d1-hosts.txt"
+          if (( EMU_OFFSET > 0 )); then export D1_NET_LOW_PORT_OFFSET="$EMU_OFFSET"; else unset D1_NET_LOW_PORT_OFFSET; fi
+      else
+          unset D1_NET_CONTAINED D1_NET_HOSTS D1_NET_LOW_PORT_OFFSET
+      fi
+      env | grep -E '^(D1_|VK_|SDL_)' | grep -v '^D1_PLAYER_NAME=' | sort > "$run/emulator-environment.txt"
+      exec ./shadps4 --show-fps -p "$PATCH" -g "$D1_GAME/eboot.bin" ) \
+        >"$run/emulator.log" 2>&1 &
+    EMU_PID=$!
+    pids+=("$EMU_PID")
+}
+
+# The emulator must say it has the contained network, or it is stopped (its own refusals would otherwise go unseen).
+confirm_contained() { # $1 = run folder; waits up to 120 s
+    # The host address must end there: 127.77.0.2 is not 127.77.0.20.
+    local run="$1" t=0 log="$EMU_USER/log/shad_log.txt"
+    local want="D1 contained network: ${LAB_IP//./\\.} -> ${CONTAINED_HOST//./\\.}([^0-9]|\$)"
+    while (( t < 120 )); do
+        if grep -qE "$want" "$run/emulator.log" 2>/dev/null ||
+           { [[ "$log" -nt "$run/emu-started" ]] && grep -qE "$want" "$log" 2>/dev/null; }; then
+            say "ok: the emulator confirms its contained network ($LAB_IP -> $CONTAINED_HOST)"; return 0
+        fi
+        kill -0 "$EMU_PID" 2>/dev/null || die "the emulator exited before it confirmed its contained network; see $run/emulator.log"
+        sleep 1; t=$((t + 1))
+    done
+    kill "$EMU_PID" 2>/dev/null || true
+    die "the emulator did not confirm its contained network in 120 s and was stopped; see $run/emulator.log"
+}
+
+# Progress as the game logs it, polled (no tail -F, so no orphan to clean up).
+watch_progress() { # $1 = emulator log
+    ( local n=0 m
+      while kill -0 "$EMU_PID" 2>/dev/null; do
+          m="$(wc -l < "$1" 2>/dev/null | tr -d ' ' || echo 0)"
+          if (( m > n )); then tail -n +$((n + 1)) "$1" | grep -oE "(Entering state '[^']*'|for reason 'error\.[a-z_]+')" || true; n="$m"; fi
+          sleep 2
+      done ) &
+    pids+=($!)
+}
+
 cmd_perfcheck() {
     local pid run rep
     need D1_EMU
@@ -413,10 +704,18 @@ cmd_perfcheck() {
 
 cmd_status() {
     has_lab && say "lab address: $LAB_IP on lo0" || say "lab address: not set"
+    has_contained && say "contained network host side: $CONTAINED_HOST on lo0" || say "contained network host side: $CONTAINED_HOST not set (run net-up; hosted needs it)"
     has_hosts && say "hosts redirects: present" || say "hosts redirects: missing"
     [[ -s "$PF_TOKEN" ]] && say "old pf rule: STILL ACTIVE (run net-up to remove it)" || say "old pf rule: none (good)"
     command -v socat >/dev/null && say "socat: installed" || say "socat: missing (brew install socat)"
     for f in "$ELF" "$MANIFEST" "$PATCH"; do [[ -f "$f" ]] && say "ok: $f" || say "missing: $f"; done
+    if [[ -n "${D1_EMU:-}" && -f "$D1_EMU/shadps4" ]]; then
+        choose_net 2>/dev/null || true
+        say "emulator: $D1_EMU/shadps4; network for hosted: $NET$( (( EMU_OFFSET > 0 )) && echo ", ports 80/443 at +$EMU_OFFSET" )"
+    fi
+    local kf="missing"; for f in "$CONF_DIR/tester-key" "$CONF_DIR/tester-key.txt"; do [[ -s "$f" ]] && kf="present"; done
+    local ru="asked of the project's API"; [[ -n "$(read_relay_url)" ]] && ru="set in launcher.env"   # only whether it is there, never its value
+    say "hosted play: tester key $kf; relay address $ru; d1-relay $( [[ -n "${D1_SRC:-}" && -x "$(bin_dir)/d1-relay" ]] && echo built || echo "not built" )"
     local a p
     for a in "$LAB_IP" 127.0.0.1; do for p in 80 443 8080 8443 31313 31315 32556; do
         port_up "$a" "$p" && say "listening: $a:$p"
@@ -424,8 +723,8 @@ cmd_status() {
 }
 
 case "${1:-}" in
-    prepare) cmd_prepare ;; net-up) cmd_net_up ;; net-down) cmd_net_down ;;
-    config) cmd_config ;; run) cmd_run "${2:-}" ;; status) cmd_status ;;
+    prepare) cmd_prepare "${2:-}" ;; net-up) cmd_net_up ;; net-down) cmd_net_down ;;
+    config) cmd_config ;; run) cmd_run "${2:-}" ;; hosted) cmd_hosted "${2:-orbit}" "${3:-}" ;; status) cmd_status ;;
     tune) cmd_tune "${2:-show}" "${3:-}" ;; perfcheck) cmd_perfcheck ;;
-    *) sed -n '3,20p' "$0"; exit 2 ;;
+    *) sed -n '3,30p' "$0"; exit 2 ;;
 esac
