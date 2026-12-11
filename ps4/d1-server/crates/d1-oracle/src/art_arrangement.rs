@@ -191,6 +191,15 @@ pub fn weapon_object(d: &[u8]) -> Result<Option<u16>> {
     if dc < 0 {
         return Err(OracleError::Shape(format!("def_client self-relative {rel:#x} is negative")));
     }
+    // D1: the weapon object is the u32 0x64 bytes after the client record's 0x80801020 block tag, as for
+    // sparrows and shells. In a 776 B weapon that is +0x1C8; swords (728 B: fewer stat blocks before it,
+    // e.g. Arc Edge 5140, block at +0x12C) and other short weapon definitions put it earlier, and +0x1C8
+    // there is a list header (2), a Ghost-type record. Their own value (93 for every sword) is a weapon record.
+    if matches!(d.get(dc as usize + 0x18), Some(6) | Some(7) | Some(8)) {
+        if let Some(o) = block_object(d, dc as usize)? {
+            return Ok(Some(o));
+        }
+    }
     // Armor and other non-weapon definitions are shorter (546 B against a weapon's 776 B): their
     // client record ends before +0x1C8, which means "no weapon object", not a malformed entry.
     if at > d.len() as i64 - 2 {
@@ -216,6 +225,11 @@ fn vehicle_or_ghost_object(d: &[u8], dc: usize) -> Result<Option<u16>> {
     if !matches!(d.get(dc + 0x18), Some(10) | Some(11)) {
         return Ok(None);
     }
+    block_object(d, dc)
+}
+
+/// The u32 [`DEF_CLIENT_OBJECT_FROM_BLOCK`] bytes after the client record's [`DEF_CLIENT_OBJECT_BLOCK`] tag, as a u16.
+fn block_object(d: &[u8], dc: usize) -> Result<Option<u16>> {
     let tag = DEF_CLIENT_OBJECT_BLOCK.to_le_bytes();
     let Some(at) = d.get(dc..).and_then(|t| t.windows(4).position(|w| w == tag)) else { return Ok(None) };
     let o = dc + at + DEF_CLIENT_OBJECT_FROM_BLOCK;

@@ -93,7 +93,7 @@ def main():
                 problems.append(f"the game puts it in equipment entry {slot}, not {want}")
             if obj == 0xFFFF or not records.get(obj, False):
                 problems.append(f"no in-hand weapon behaviour (weapon object {obj} is an empty record"
-                                + (", as for every sword" if d.get("type") == "Sword" else "") + ")")
+                                + ")")
             if arrangement == 0xFFFF:
                 problems.append("no model (art arrangement is empty)")
         g = m.grid_for(d.get("hash"))
