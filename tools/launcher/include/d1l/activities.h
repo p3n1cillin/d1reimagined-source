@@ -54,6 +54,7 @@ std::string activityStatus(const std::vector<Activity>& list, int index);
 // The note under the picker's list.
 constexpr const char* kActivityNote =
     "Experimental. In our lab these were played to the end with a helper that does the fights for it; nobody has played them through by hand "
-    "yet. Tell us how far you get.";
+    "yet. Tell us how far you get. A brand-new Guardian plays A Guardian Rises first (that is where you get your first weapon); the "
+    "mission you pick here opens after that.";
 
 }  // namespace d1l
