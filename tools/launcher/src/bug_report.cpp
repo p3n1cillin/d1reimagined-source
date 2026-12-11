@@ -270,7 +270,7 @@ void addPath(d1l::Redaction& r, const std::wstring& path, const char* replacemen
 }
 
 void addName(d1l::Redaction& r, const std::wstring& name, const char* replacement) {
-    if (name.size() < 3) return;
+    if (name.empty()) return;  // a short name (under 3 characters) is kept: redactUserPaths matches it only as a path segment (or the computer-name token)
     r.names.push_back({narrow(name), replacement});
     const std::string ansi = ansiBytes(name);
     if (!ansi.empty() && ansi != r.names.back().first) r.names.push_back({ansi, replacement});
@@ -356,7 +356,23 @@ d1l::Redaction thisPcRedaction() {
         if (!p.empty() && (profile.empty() || !d1l::pathInside(fs::path(p), fs::path(profile)))) addPath(r, p, f.repl);
     }
     addName(r, d1lw::envVar(L"USERNAME"), "%USERNAME%");
-    addName(r, d1lw::envVar(L"COMPUTERNAME"), "%COMPUTERNAME%");
+    addName(r, d1lw::envVar(L"COMPUTERNAME"), "%COMPUTERNAME%");  // under Wine this is cut to 15 characters: the full host name follows
+    addName(r, d1lw::envVar(L"HOSTNAME"), "%COMPUTERNAME%");
+    for (const COMPUTER_NAME_FORMAT format : {ComputerNameDnsHostname, ComputerNamePhysicalDnsHostname}) {
+        wchar_t host[256] = {};
+        DWORD size = static_cast<DWORD>(sizeof(host) / sizeof(host[0]));
+        if (GetComputerNameExW(format, host, &size)) addName(r, std::wstring(host, size), "%COMPUTERNAME%");
+    }
+    // Under Wine the account is a Unix one: $HOME (/home/<user>) and its last folder name. (Z:\home\<user>\ and /home/<user>/ in the text
+    // are also caught by the rule in redactUserPaths.)
+    const std::wstring unixHome = d1lw::envVar(L"HOME");
+    if (!unixHome.empty() && unixHome != profile) {
+        addPath(r, unixHome, "%USERPROFILE%");
+        std::wstring last = unixHome;
+        while (!last.empty() && (last.back() == L'/' || last.back() == L'\\')) last.pop_back();
+        const size_t cut = last.find_last_of(L"/\\");
+        if (cut != std::wstring::npos && cut + 1 < last.size()) addName(r, last.substr(cut + 1), "%USERNAME%");
+    }
     r.secrets = d1_hosted::secretsForRedaction();  // the tester key and the relay address, as this process knows them
     return r;
 }

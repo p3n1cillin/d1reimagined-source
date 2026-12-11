@@ -91,6 +91,32 @@ int main(int argc, char** argv) {
         EXPECT(has(t, "%USERPROFILE%\\dump on %COMPUTERNAME%") && !has(t, "Jane") && has(t, "notes:") && has(t, "not inside the data folder"));
     }
 
+    // --- short names, Wine paths, a truncated computer name, login tickets.
+    {
+        Redaction r;
+        r.names = {{"ab", "%USERNAME%"}, {"X1", "%COMPUTERNAME%"}, {"my-long-hostname-01", "%COMPUTERNAME%"}, {"MY-LONG-HOSTNA", "%COMPUTERNAME%"}};
+        // a 2-character user: as a path segment only
+        EXPECT(redactUserPaths("C:\\Programs\\ab\\x and /srv/ab/y and D:\\Dumps\\AB", r) == "C:\\Programs\\%USERNAME%\\x and /srv/%USERNAME%/y and D:\\Dumps\\%USERNAME%");
+        EXPECT(redactUserPaths("ab and cab and abc and tab/ab2 and lab\\x and a.b", r) == "ab and cab and abc and tab/ab2 and lab\\x and a.b");
+        EXPECT(redactUserPaths("C:\\Users\\ab\\AppData and C%3A%5CUsers%5Cab%5Cx", r) == "%USERPROFILE%\\AppData and %USERPROFILE%%5Cx");
+        // a 2-character computer name: the exact token, in its own case
+        EXPECT(redactUserPaths("host X1 (X1) x1 X12 AX1", r) == "host %COMPUTERNAME% (%COMPUTERNAME%) x1 X12 AX1");
+        // the full host name and the 15-character one Wine reports, both
+        EXPECT(redactUserPaths("on my-long-hostname-01 / MY-LONG-HOSTNA", r) == "on %COMPUTERNAME% / %COMPUTERNAME%");
+        // Wine: the Unix user from Z:\home\<user>\ and /home/<user>/ (no name given), also JSON-escaped and %5C
+        const Redaction none;
+        EXPECT(redactUserPaths("Z:\\home\\tester7\\.wine\\x.log", none) == "Z:\\home\\%USERNAME%\\.wine\\x.log");
+        EXPECT(redactUserPaths("/home/zz/.local/share and \"/home/zz\"", none) == "/home/%USERNAME%/.local/share and \"/home/%USERNAME%\"");
+        EXPECT(redactUserPaths("{\"p\":\"Z:\\\\home\\\\jo\\\\a\"}", none) == "{\"p\":\"Z:\\\\home\\\\%USERNAME%\\\\a\"}");
+        EXPECT(redactUserPaths("Z%3A%5Chome%5Cqq%5Cf", none) == "Z%3A%5Chome%5C%USERNAME%%5Cf");
+        EXPECT(redactUserPaths("homesick /homework/x home/ not-a-home/x", none) == "homesick /homework/x home/ not-a-home/x");
+        EXPECT(redactUserPaths("/home/%USERNAME%/x", none) == "/home/%USERNAME%/x");
+        // login tickets are never collected
+        EXPECT(!reportFileAllowed("uploads/ticket_drop-0001.bin") && !reportFileAllowed("uploads\\ticket_drop-0001.log") && !reportFileAllowed("run/ticket_drop.log"));
+        EXPECT(!reportFileAllowed("run/uploads/ticket-abc.log") && !reportFileAllowed("run\\boot\\uploads\\Ticket.err"));
+        EXPECT(reportFileAllowed("run/uploads/other.log") && reportFileAllowed("run/ticketing.log"));
+    }
+
     // --- pathInside: below, not equal, not a sibling that shares a prefix; case, "." and ".." do not matter.
     {
         namespace fs = std::filesystem;

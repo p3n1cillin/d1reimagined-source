@@ -148,10 +148,15 @@ std::string redactUserPaths(std::string_view text, const Redaction& what) {
         if (!f.empty()) paths.push_back({std::string(f), repl});
     }
     std::stable_sort(paths.begin(), paths.end(), [](const auto& a, const auto& b) { return a.first.size() > b.first.size(); });
-    std::vector<std::pair<std::string, std::string>> names;
+    std::vector<std::pair<std::string, std::string>> names, shortNames;
     for (const auto& n : what.names) {
         if (n.first.size() >= 3) names.push_back(n);
+        else if (!n.first.empty()) shortNames.push_back(n);  // a 1-2 character name: only as a path segment or, for the computer name, the exact token
     }
+    // A path separator ends at `i` (plain, or written %5C / %2F): the text before `i` is a folder boundary.
+    const auto segmentBefore = [&](const std::string_view t, size_t i) {
+        return i == 0 ? false : isSlash(t[i - 1]) || (i >= 3 && (percentIs(t, i - 3, '5', 'C') || percentIs(t, i - 3, '2', 'F')));
+    };
     // A word character: a name only matches as a whole token (bytes of a multi-byte character count as word characters).
     const auto isWord = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) || c == '_' || static_cast<unsigned char>(c) >= 0x80; };
 
@@ -209,6 +214,37 @@ std::string redactUserPaths(std::string_view text, const Redaction& what) {
                 break;
             }
         }
+        // Short names (under 3 characters): a whole path segment (\ab\, /ab/, or at the end of the text), or, for the computer name, the
+        // exact token in its own case. Never a substring.
+        if (end == std::string_view::npos) {
+            for (const auto& [name, r] : shortNames) {
+                const size_t e = matchAt(text, i, name);
+                if (e == std::string_view::npos) continue;
+                const bool segment = segmentBefore(text, i) && (e == text.size() || slashLen(text, e) != 0 || text[e] == '"' || text[e] == '\'');
+                const bool token = r == "%COMPUTERNAME%" && text.compare(i, name.size(), name) == 0 && (i == 0 || encodedBefore || !isWord(text[i - 1])) &&
+                                   (e >= text.size() || !isWord(text[e]));
+                if (!segment && !token) continue;
+                end = e;
+                repl = r;
+                break;
+            }
+        }
+        // Wine and Unix home folders: /home/<user>/ and Z:\home\<user>\ (the user is taken up to the next separator, a quote or a blank).
+        if (end == std::string_view::npos && segmentBefore(text, i) && (text[i] == 'h' || text[i] == 'H')) {
+            const size_t e = matchAt(text, i, "home/");
+            if (e != std::string_view::npos && slashLen(text, i + 4) != 0) {
+                size_t n = e;
+                while (n < text.size() && slashLen(text, n) == 0 && static_cast<unsigned char>(text[n]) > 0x20 && text[n] != '"' && text[n] != '\'' && text[n] != '<' && text[n] != '>' &&
+                       text[n] != '|' && text[n] != '*' && text[n] != '?')
+                    ++n;
+                if (n > e && text[e] != '%') {
+                    out.append(text.substr(i, e - i));  // "home/" as written
+                    out += "%USERNAME%";
+                    i = n;
+                    continue;
+                }
+            }
+        }
         if (end != std::string_view::npos) {
             out += repl;
             i = end;
@@ -244,10 +280,13 @@ bool reportFileAllowed(std::string_view relativePath) {
     const std::string base = slash == std::string::npos ? p : p.substr(slash + 1);
     // The exclusion list first (every part of the path counts).
     static const char* const kNever[] = {"config.json", "paths.json", "manifest", "eboot", "param.sfo", "screenshot", "frame", "capture",
-                                         "secret", "token", "password", ".key", ".pem", "credential", "keystore", ".pkg", ".elf"};
+                                         "secret", "token", "password", ".key", ".pem", "credential", "keystore", ".pkg", ".elf",
+                                         "ticket_drop"};  // the login ticket a client uploads (it carries the account's id)
     for (const char* bad : kNever) {
         if (p.find(bad) != std::string::npos) return false;
     }
+    // Client uploads: any file under an uploads/ folder whose name starts with "ticket" is a login ticket.
+    if (base.rfind("ticket", 0) == 0 && (p.rfind("uploads/", 0) == 0 || p.find("/uploads/") != std::string::npos)) return false;
     const auto ends = [&](std::string_view suffix) { return base.size() > suffix.size() && base.compare(base.size() - suffix.size(), suffix.size(), suffix) == 0; };
     // An allow-list: the log kinds, and exact names of the small files a run leaves (an unknown name is never taken).
     if (ends(".log") || ends(".err") || ends(".console")) return true;
@@ -538,11 +577,8 @@ std::string hideKnownHosts(std::string_view t, const std::vector<std::string>& s
 }  // namespace
 
 bool serverAddressesApplyTo(std::string_view name) {
-    std::string p = lowerStr(name);
-    for (char& c : p) c = isSlash(c) ? '/' : c;
-    const size_t slash = p.rfind('/');
-    const std::string base = slash == std::string::npos ? p : p.substr(slash + 1);
-    return base != "emulator.log" && base != "shad_log.txt";  // the game's own host names stay in the emulator's logs
+    (void)name;
+    return true;  // every file, the emulator's logs too (streamed in one pass each, so a big log costs no more than another)
 }
 
 void hideServerAddresses(std::vector<ReportFile>& files) {

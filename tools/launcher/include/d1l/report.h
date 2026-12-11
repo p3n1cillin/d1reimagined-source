@@ -92,10 +92,9 @@ std::string toUtf8Text(std::string_view bytes, TextEncoding encoding = TextEncod
 // even offset.
 bool looksUtf16(std::string_view head);
 
-// Server addresses in logs other than the emulator's own: every ws, wss, http or https URL whose host is not d1reimagined.com,
+// Server addresses in every log, the emulator's own included: every ws, wss, http or https URL whose host is not d1reimagined.com,
 // github.com or this PC, and every non-loopback address:port, becomes (hidden); so does any bare host or host:port that stood in such
-// a URL anywhere in `files` (whole names only). The emulator's logs (emulator.log, shad_log.txt) are left alone: their host names are
-// the game's own.
+// a URL anywhere in `files` (whole names only).
 bool serverAddressesApplyTo(std::string_view name);
 void hideServerAddresses(std::vector<ReportFile>& files);
 
