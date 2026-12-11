@@ -455,7 +455,8 @@ pub fn completion_subs(obj: &[u8]) -> BTreeMap<u16, u8> {
 /// that wrote only the index left it there. A saved Guardian on Our servers whose activity was
 /// cleared and then started again this way (`a4 00 ff ff`) saw the Director's destinations but no
 /// activity nodes in any of them, while a Guardian whose record was never cleared (`a4 00 00 00`)
-/// saw them all. So a start over a cleared record also zeroes +2; any other value there stays.
+/// saw them all (a correlation across two profiles; no client read of +2 is traced). So a start
+/// over a cleared record also zeroes +2, as the never-cleared record has it; any other value stays.
 pub fn start_activity(obj: &mut [u8], activity: u16) -> anyhow::Result<String> {
     check(obj)?;
     let a = layout::ACTIVITY;
