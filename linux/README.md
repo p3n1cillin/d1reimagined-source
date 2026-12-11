@@ -100,9 +100,10 @@ Environment variables or `${XDG_CONFIG_HOME:-~/.config}/d1reimagined/linux.env` 
 | `D1_USE_OWN` | `1`: inside the Linux release zip, keep your own `D1_SRC`, `D1_EMU`, `D1_SERVER_BIN` and `D1_EMU_BIN` (see below) |
 | `D1_WIDTH`, `D1_HEIGHT` | render size for `config` (blank is 1920x1080) |
 | `D1_FPS`, `D1_FULLSCREEN`, `D1_OVERLAY`, `D1_FPS_FAST_GUARD`, `D1_FPS_FLOOR`, `D1_MOUSE_*`, `D1_KBM_PROMPTS`, `D1_PC_LAYOUT`, `D1_PAD_KEEP_KEYBOARD` | passed on to the emulator when set (what `d1-launcher.py` writes; `D1_LINUX_EMU_ENV` does the same by hand) |
+| `D1_FPS60` | `1`: the 60 Hz engine clock client patch instead of the stock 30 Hz one (the launcher's "Frame rate above 30 (experimental)"; the first mission's Breach to Divide transition can crash above 30, issue 662) |
 | `D1_LINUX_EMU_ENV` | extra emulator knobs for one run, e.g. `"D1_FPS=30"` |
 | `D1_LINUX_NET` | `auto` (default: lab for `run`, contained for `hosted` when the emulator has it), `contained` or `lab`; see below |
-| `D1_PLAYER_NAME` | your Guardian's name for `config` (3 to 16 letters, digits, `_` or `-`; default `D1Guardian`) |
+| `D1_PLAYER_NAME` | your Guardian's name (3 to 16 letters, digits, `_` or `-`; default `D1Guardian`): `config` and every start put it in `users.json` as the name the emulator signs in with. The launcher passes the name of your account on the project's servers for hosted runs |
 
 ## Play on This PC
 
@@ -208,7 +209,11 @@ would rather not change it, build the emulator from the `d1` branch and use the 
 A Linux release zip is the normal release with the Windows-only parts swapped for Linux ones (`linux/LINUX-RELEASE.md`): the
 emulator is `bin/linux/shadPS4.AppImage` and the servers are in `bin/linux/servers/`. When `linux/` sits next to a
 `RELEASE.txt` and a `bin/linux/` folder, `d1-linux.sh` uses those and needs only `D1_GAME`; `D1_USE_OWN=1` keeps your own settings
-instead. `d1-launcher.py`, a small Qt window, runs the same commands (game folder, tester key, Play and Stop).
+instead. `d1-launcher.py`, a small Qt window, runs the same commands (game folder, tester key, Play and Stop). Like the Windows launcher's one Play
+button, Play ("Automatic") starts A Guardian Rises then the Tower until the first story has been through, then signs in to Orbit: the marker is
+`~/.config/d1reimagined/first-playthrough.txt` (an ISO date, written when the emulator log shows the Tower; Settings > Story > Start over as a new
+Guardian removes it). On the project's servers Play first asks for your account: the Guardian name other players see (and "Start fresh" or "Jump in" the first time),
+as the Windows launcher does; Settings > Guardian name changes it. The Play tab also shows "What works now" (`tools/launcher/what-works.txt` of the release) and a Known issues button.
 
 An AppImage is unpacked once and started through its own `AppRun`, which execs the emulator, so closing the game or pressing
 Ctrl-C ends the emulator itself. A Linux emulator is built against the glibc of the machine that built it: use the AppImage
