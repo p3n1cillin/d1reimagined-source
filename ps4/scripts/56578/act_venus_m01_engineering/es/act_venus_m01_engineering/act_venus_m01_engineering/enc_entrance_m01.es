@@ -42,7 +42,7 @@ squad sq_cloud05
 squad sq_anchor
 squad sq_center01
 squad sq_cloud02
-act_venus_m01_engineering_block pf_vex_block
+act_venus_m01_engineering_interact pf_vex_block
 
 def place_group(squads):
     for sq in squads:
@@ -86,6 +86,9 @@ def wait_fall(boss):
 
 def arm_block():
     pf_vex_block.arm()
+
+def block_used():
+    return pf_vex_block.used()
 
 def begin_march():
     sc_march.wake()

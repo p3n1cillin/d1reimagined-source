@@ -4,15 +4,16 @@
 # es\act_venus_m01_engineering\act_venus_m01_engineering\act_venus_m01_engineering_mission4.esp
 #
 # Phase 4, phase_entrance_vex_conflux: the academy entrance, slice 64. Two objectives in the order
-# one run of the live capture shows them: the Vex block and kill the Vex. The block's object and
-# filter (pf_vex_block of enc_entrance_m01; one run of the live capture shows its object change
-# with the objective) are placed as the objective starts (ours). The target dummies, the first
-# cloud and the three marching squads (the order one run of the live capture shows them activate,
-# with the block) are placed with it and the objective is done once the cloud and the marching
-# squads are dead (ours: that the dummies need not die, and what the block asks, are not
-# observed). Kill the Vex places the middle snipers and goblins, the fifth cloud, the anchor, the
-# centre squad and the second cloud (the same order) and is done once they are dead (ours). The
-# phase's kill volume and action point are not written.
+# one run of the live capture shows them: the Vex block and kill the Vex. The block's object,
+# filter and interactable (pf_vex_block of enc_entrance_m01; one run of the live capture shows its
+# object change with the objective) are armed as the objective starts, and the objective is done
+# when a player uses the conflux, as the 56578 reference completes it on the block's interactable;
+# the activity-flag filter form is ours (the form the activity host can encode). The target
+# dummies, the first cloud and the three marching squads (the order one run of the live capture
+# shows them activate, with the block) are placed with it and march on (ours: that the dummies
+# need not die, and what the squads do, are not observed). Kill the Vex places the middle snipers
+# and goblins, the fifth cloud, the anchor, the centre squad and the second cloud (the same order)
+# and is done once they are dead (ours). The phase's kill volume and action point are not written.
 
 act_venus_m01_engineering_objective pf_vex_block
 act_venus_m01_engineering_objective pf_kill_vex
@@ -26,7 +27,7 @@ script main():
     pf_vex_block.announce()
     enc_entrance_m01.arm_block()
     enc_entrance_m01.begin_march()
-    sleep_until(enc_entrance_m01.march_cleared())
+    sleep_until(enc_entrance_m01.block_used())
     pf_vex_block.finish()
     pf_kill_vex.announce()
     enc_entrance_m01.begin_mid()
