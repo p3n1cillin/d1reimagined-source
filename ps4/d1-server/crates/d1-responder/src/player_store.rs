@@ -2684,11 +2684,12 @@ pub fn write_look(object: &mut [u8], look: &[u8; d1_bap::character_lifecycle::LO
 /// A created Guardian's profile gets the completion progressions (117 character level, 118, 124,
 /// 249, 250: `progression::COMPLETION_PROGRESSIONS`), each with zero progress when absent; entries
 /// already there are left as they are. The creation profile the store edits (the tutorial fixture,
-/// 20764 B) has an empty progression table, and the client's XP collector (eboot+0x573950, called
-/// after an activity) scans that table and crashes at eboot+0x573a73 when the ids are missing; until
-/// this, a Guardian created and saved before its first post-game push kept the empty table (VPS
-/// tester set 00b5, 11 Dec 2026). The values are not from a captured new character: zero progress
-/// is the level-1 state, and the ids are the ones the completion path reads.
+/// 20764 B) has an empty progression table, and the 56578 client's XP collector (eboot+0x573950,
+/// called after an activity) scans that table and crashes at eboot+0x573a73 when the ids are
+/// missing; until this, a Guardian created and saved before its first post-game push kept the empty
+/// table (VPS tester set 00b5, 11 Dec 2026). The values are not from a captured new character: zero
+/// progress is the level-1 state (the client accepted these ids at XP 0 in that set's
+/// activity-start profile push), and the ids are the ones the completion path reads.
 pub fn seed_created_progressions(obj: &mut [u8]) -> String {
     use crate::progression::{ensure_progressions, layout, progressions, COMPLETION_PROGRESSIONS};
     if obj.len() != layout::OBJECT_BYTES {
