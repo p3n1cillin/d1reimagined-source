@@ -2,11 +2,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import { READY, build } from "../strike-gen/build.mjs";
 import { CUTSCENE_CLASS } from "./batch4_common.mjs";
+import { HDR, comment } from "../strike-gen/lib.mjs";
 import { INTERACT_CLASS } from "./common.mjs";
 
 export const W = "act_mars_m01_valley";
 const PL = "enc_plains_m01";
 const CP = "enc_checkpoint_m01";
+const VAL = "enc_valley_amb1";
 
 // The squads of the plains bundle, in the order one run of the live capture shows them activate (sq_anchor_phalanx never changed in that run).
 const BASE = ["sq_base_legionary_a", "sq_base_legionary_b", "sq_base_legionary_c", "sq_base_phalanx"];
@@ -20,6 +22,22 @@ const BOSS_ADDS = [
   ["sq_boss_psion_a", "sq_boss_psion_b", "sq_boss_psion_c"],
 ];
 
+const GATE = `${HDR.trim()}
+#
+# es\\${W}\\${W}_gate.esu
+#
+${comment(`The valley's gate prefab as the bundle keeps it (row scp_specops_gate.o_sunken_warpgate): the warp gate that stands shut in the valley and opens by device position. The script places it shut and opens it later; the prefab's other objects (the cable, the overload sequence) are not written. Our name for the class.`)}
+
+object o_sunken_warpgate
+
+def place():
+    o_sunken_warpgate.create()
+    o_sunken_warpgate.set_device_position(0)
+
+def open():
+    o_sunken_warpgate.set_device_position(1)
+`;
+
 export const spec = {
   world: W,
   phaseBundle: W,
@@ -27,6 +45,7 @@ export const spec = {
   pad: 28,
   extraClasses: [
     [`${W}_interact`, INTERACT_CLASS(W, "Used by the vent, control and console placements.")],
+    [`${W}_gate`, GATE],
     [`${W}_cutscene`, CUTSCENE_CLASS(W).replace("es${world}${world}_cutscene.esu", "es\\" + W + "\\" + W + "_cutscene.esu")], // the shared class text names its own file with an unexpanded template; written out here
   ],
   encountersComment: `The encounters are the mission's own bundles, each in the file named for its bundle (the FNV-1 of the file name is the bundle's group id; the names were recovered by hashing candidates against the export's group ids, see the README). Which phase and objective a squad belongs to is ours; that one run of the live capture serves it, and in which order, is capture (see the README).`,
@@ -53,7 +72,8 @@ sleep_until(sp_cinematic_bookend.done())`,
       objectives: ["sp_objective_vent", "sp_objective_control"],
       trigs: ["pt_dunes", "pt_control", "pt_control_near"],
       encs: [PL],
-      body: `sp_objective_vent.announce()
+      body: `${PL}.place_garage()
+sp_objective_vent.announce()
 sleep_until(pt_dunes.is_triggered())
 ${PL}.begin_plains()
 ${PL}.arm_vent()
@@ -62,7 +82,8 @@ sp_objective_vent.finish()
 sp_objective_control.announce()
 sleep_until(pt_control_near.is_triggered())
 ${PL}.arm_control()
-sleep_until(${PL}.control_used())
+${PL}.begin_garage_control()
+sleep_until(${PL}.garage_opened())
 sp_objective_control.finish()`,
     },
     {
@@ -112,8 +133,11 @@ sp_objective_loot.finish()`,
       comment: `the valley and the end of the mission. One objective, the monitor (no trigger of its own): one run of the live capture shows it served in slices 24 and then 208, after which the activity completes. The phase's own trigger (pt_overlook_near, volume tv_overlook_near) is the party near the overlook (ours, read from the names); what completes the objective is not observed: the 10 s wait after it is an open value, a placeholder of ours. The phase then waits a short time and completes the activity. The lifetime then ends the game after the results (30 follows the #506 scripts' usage, unverified; the restored scripts were not read for this folder).`,
       objectives: ["sp_objective_monitor"],
       trigs: ["pt_overlook_near"],
+      encs: [VAL],
       body: `sp_objective_monitor.announce()
+${VAL}.place_warpgate()
 sleep_until(pt_overlook_near.is_triggered())
+${VAL}.open_warpgate()
 sleep(10)  # open value: ours, nothing observed says what the monitor needs
 sp_objective_monitor.finish()
 sleep(3)  # open value: ours
@@ -123,10 +147,11 @@ set_activity_complete()`,
   encounters: [
     {
       bundle: PL,
-      header: `The plains: the bundle ${PL} (slice set 144). Written: the squads one run of the live capture shows activate, in that order (the base dropship; the base's legionaries and phalanx; the backup legionaries; the sand dropship, the anchor centurion and the sand legionaries), the three triggers (pt_plains, pt_base_mid, pt_door, each behind a volume; pt_plains is read as watching tv_base, ours: it has no volume of its own name) and the vent and control placements. sq_anchor_phalanx never changed in that run and is not placed. The pilots, firing areas, squad groups, objects, sequences and nav points are not written. Which trigger starts which group is read from the names (ours).`,
+      header: `The plains: the bundle ${PL} (slice set 144). Written: the squads one run of the live capture shows activate, in that order (the base dropship; the base's legionaries and phalanx; the backup legionaries; the sand dropship, the anchor centurion and the sand legionaries), the three triggers (pt_plains, pt_base_mid, pt_door, each behind a volume; pt_plains is read as watching tv_base, ours: it has no volume of its own name) and the vent and control placements. sq_anchor_phalanx never changed in that run and is not placed. The pilots, firing areas, squad groups, objects, sequences and nav points are not written. Which trigger starts which group is read from the names (ours). Written besides (the 56578 reference script's values, order and timing): the garage door and lights (created shut as the intro phase starts, device position 1 once the control has been used and its cage has been raised), the garage control (created 6 s after the control objective starts, position 1 14 s later) and the cage (created with it, position 1 3 s after).`,
       extraDecls: [`${W}_interact sp_placement_vent`, `${W}_interact sp_placement_control`],
       body(e) {
-        e.bools.push("plains_done = false");
+        e.bools.push("plains_done = false", "garage_done = false");
+        e.obj("o_door", "o_lights", "o_garage_holo_control", "o_sparrow_terminal_cage");
         e.trig("pt_plains:tv_base", "pt_base_mid", "pt_door");
         const all = [...BASE, ...BACKUP, ...SAND, "sq_dropship_base"];
         return `def begin_plains():
@@ -147,6 +172,33 @@ script sc_plains():
 def plains_cleared():
     return plains_done
 
+# the garage's door and lights stand shut from the start (the 56578 reference script creates them at startup)
+def place_garage():
+    o_door.create()
+    o_lights.create()
+
+def begin_garage_control():
+    sc_garage_control.wake()
+
+# the garage control and its cage, then the door and the lights. The values, the order and the 6, 14 and 3 s are the 56578 reference script's; the
+# reference then waits for the cage to be destroyed before it opens the door, which nothing here does, so the door opens once the control placement has
+# been used (ours: the party cannot go on without it)
+script sc_garage_control():
+    sleep(6)
+    o_garage_holo_control.create()
+    sleep(14)
+    o_sparrow_terminal_cage.create()
+    o_garage_holo_control.set_device_position(1)
+    sleep(3)
+    o_sparrow_terminal_cage.set_device_position(1)
+    sleep_until(sp_placement_control.used())
+    o_door.set_device_position(1)
+    o_lights.set_device_position(1)
+    garage_done = true
+
+def garage_opened():
+    return garage_done
+
 def arm_vent():
     sp_placement_vent.arm()
 
@@ -166,12 +218,13 @@ def control_used():
       extraDecls: [`${W}_interact sp_placement_console`],
       body(e) {
         e.bools.push("boss_done = false");
+        e.obj("o_checkpoint_ghost_cage");
         e.trig("pt_road", "pt_front", "pt_bunker");
         return `def begin_road():
-    sc_road.wake()
+    sc_checkpoint_road.wake()
 
 # The groups in the order one run of the live capture shows them activate; the triggers are read from the names (ours).
-script sc_road():
+script sc_checkpoint_road():
     sleep_until(pt_road.is_triggered())
     ${e.P(...ROAD.slice(0, 2))}
     sleep_until(pt_front.is_triggered())
@@ -188,7 +241,16 @@ def console_used():
     return sp_placement_console.used()
 
 def begin_boss():
+    sc_ghost_cage.wake()
     sc_boss.wake()
+
+# the Ghost's cage: created 11 s after the console is used, device position 1 4 s after that (the 56578 reference script's timing; the reference
+# then waits for the cage to be destroyed, which nothing here does)
+script sc_ghost_cage():
+    sleep(11)
+    o_checkpoint_ghost_cage.create()
+    sleep(4)
+    o_checkpoint_ghost_cage.set_device_position(1)
 
 script sc_boss():
     ${e.P("sq_dropship_boss")}
@@ -201,6 +263,18 @@ script sc_boss():
 
 def boss_cleared():
     return boss_done`;
+      },
+    },
+    {
+      bundle: VAL,
+      header: `The valley: the bundle ${VAL} (slice set 208; an ambient bundle of the world, shared with the free-roam valley). Written: the sunken warp gate of the gate prefab (scp_specops_gate.o_sunken_warpgate), created shut as the last phase starts and opened once the party is near the overlook (ours: the 56578 reference script opens it 2.5 s after the Vex squad at the gate is dead, and the squads of this bundle are not written). Not written: the strike squads, the beacons, the cable, the taken base, the monitor placement and the rest of the ambient rows.`,
+      extraDecls: [`${W}_gate scp_specops_gate`],
+      body() {
+        return `def place_warpgate():
+    scp_specops_gate.place()
+
+def open_warpgate():
+    scp_specops_gate.open()`;
       },
     },
   ],

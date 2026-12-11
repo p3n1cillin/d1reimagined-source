@@ -41,7 +41,7 @@ its values are test targets, not constants, and no timing is taken from it (phas
 
 **The squads are the ones one run of the live capture shows activate; which objective each belongs to is ours.** The checkpoint ambush's two psions (served on the entry to 24); the catacombs' hall, pit and foyer squads (served on the entry to 32); the upper garden's squads, the boss among them (served on the entry to 200); and the lower garden's foyer, glyph, centre and nexus squads (served on the entry to 104), its five minion waves (served in 105) and the three heart minotaurs of the heart prefab, which also appears in the phase bundle under the cinematic phase. Which trigger starts which group is read from the names (ours). The follow-on cinematic, A Hero's Return (activity 206), is a separate activity and is not part of this script.
 
-**No community source was consulted.** Every flow below is read from row names and is labelled ours or inferred.
+**One community source:** the upper garden's door to the lower garden (device position 1, 1 s after the boss is dead) and the lower garden's devices (the two controls and ghost cages, the spire's scaffolding, eye and tower, the block, the kiosk's positions, the key and its lasers and the door to the heart, 27 s after the lasers appear; ours: the glyph and kiosk steps wait for the party reaching the glyph and the kiosk placement's use, where the reference waits for objects we do not write) follow Blam Network's restored 56578 mission scripts (Fukugen Daihon, read from a local checkout; see THIRD_PARTY.md), as values, order and timing in our own words. Every other flow below is read from row names and is labelled ours or inferred.
 
 ## Bundle names
 

@@ -41,7 +41,7 @@ its values are test targets, not constants, and no timing is taken from it (phas
 
 **The squads are the ones one run of the live capture shows activate; which objective each belongs to is ours.** The Rubicon bundle's second floor squads and the countdown squads (served on the entry to 160); the gatehouse's three waves and mini-boss (served on the entry to 72); and the warbase's bridge, last line, pre-boss and boss squads in order (slice 224). Which trigger starts which group is read from the names (ours).
 
-**No community source was consulted.** Every flow below is read from row names and is labelled ours or inferred.
+**One community source:** the gatehouse's doors (the side doors, the ambush door and the invisible ambush device created at 0, the side doors and the device set to 1 as the first wave is placed and the side doors back to 0 with the second, the ambush door set to 1 0.7 s after the door button is used) follow Blam Network's restored 56578 mission scripts (Fukugen Daihon, read from a local checkout; see THIRD_PARTY.md), as values, order and timing in our own words. Every other flow below is read from row names and is labelled ours or inferred.
 
 ## Bundle names
 

@@ -8,11 +8,16 @@
 # the gulch's cyclops, the landing's harpies and the gulch goblins; the overlook goblin and the
 # pit's goblins; the boss with its cloud; the pit's last goblins; the stairs; the bottom), and the
 # four triggers (pt_gulch, pt_pit, pt_stair, pt_bottom, each behind a volume; read from the names,
-# ours). Not written: the squads that never changed in that run (the gulch minotaur, the pit
-# hobgoblins), the members, the door, the kill volumes and nav points.
+# ours). Written besides: the door to the lower garden (o_door_lowergarden), created shut as the
+# upper garden begins and set to device position 1 1 s after the boss is dead (the 56578 reference
+# script's value and timing). Not written: the squads that never changed in that run (the gulch
+# minotaur, the pit hobgoblins), the members, the kill volumes and nav points.
 
 @activity_bundle("enc_uppergarden_m07")
 bool upper_done = false
+bool boss_placed = false
+bool pit_door_done = false
+object o_door_lowergarden
 trigger_volume tv_gulch
 player_trigger pt_gulch bind(tv_gulch)
 trigger_volume tv_pit
@@ -21,6 +26,7 @@ trigger_volume tv_stair
 player_trigger pt_stair bind(tv_stair)
 trigger_volume tv_bottom
 player_trigger pt_bottom bind(tv_bottom)
+squad sq_boss
 squad sq_overlook_hobgoblin
 squad sq_gulch_cyclops
 squad sq_cloud_gulch_cyclops
@@ -34,7 +40,6 @@ squad sq_gulch_goblin_b_a
 squad sq_overlook_goblin
 squad sq_pit_goblin_a
 squad sq_pit_goblin_b
-squad sq_boss
 squad sq_cloud_boss
 squad sq_pit_goblin_c
 squad sq_stair_goblin
@@ -85,7 +90,17 @@ def wait_fall(boss):
     sleep_until(not boss.is_alive())
 
 def begin_upper():
+    o_door_lowergarden.create()
+    sc_pit_door.wake()
     sc_upper.wake()
+
+# the door to the lower garden opens 1 s after the boss is dead (the 56578 reference script's timing; it stands shut from the start)
+script sc_pit_door():
+    sleep_until(boss_placed)
+    sleep_until(squads_dead([sq_boss], []))
+    sleep(1)
+    o_door_lowergarden.set_device_position(1)
+    pit_door_done = true
 
 # The squads in the order one run of the live capture shows them activate; the triggers are read from the names (ours).
 script sc_upper():
@@ -98,6 +113,7 @@ script sc_upper():
     sleep_until(pt_pit.is_triggered())
     place_squads([sq_overlook_goblin, sq_pit_goblin_a, sq_pit_goblin_b], [])
     place_squads([sq_boss, sq_cloud_boss], [])
+    boss_placed = true
     place_squads([sq_pit_goblin_c], [])
     sleep_until(pt_stair.is_triggered())
     place_squads([sq_stair_goblin, sq_stair_hobgoblin_a, sq_stair_hobgoblin_b], [])
@@ -107,4 +123,4 @@ script sc_upper():
     upper_done = true
 
 def upper_cleared():
-    return upper_done
+    return upper_done and pit_door_done

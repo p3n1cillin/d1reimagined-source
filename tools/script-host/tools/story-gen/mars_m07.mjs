@@ -45,6 +45,44 @@ def dead_c():
     return sq_bg_mino_c.alive_count() == 0
 `;
 
+const DOOR = `${HDR.trim()}
+#
+# es\\${W}\\${W}_door.esu
+#
+${comment(`The spec-ops door prefab as the bundle keeps it (rows sp_specops_door.o_tower, .o_scaffolding, .o_tower_eye, .o_door, .o_key_lasers and .o_key): the spire's scaffolding, tower and eye, the key with its lasers and the door to the heart. The script creates them and sets their device positions as the glyphs and the kiosk are used; the tower's own animation is not written. Our name for the class.`)}
+
+object o_tower
+object o_scaffolding
+object o_tower_eye
+object o_door
+object o_key_lasers
+object o_key
+
+def place_door():
+    o_door.create()
+
+def raise_scaffolding():
+    o_scaffolding.create()
+    o_scaffolding.set_device_position(1)
+    o_tower_eye.create()
+
+def raise_tower():
+    o_tower.create()
+
+def lower_scaffolding():
+    o_scaffolding.set_device_position(0)
+
+def place_key():
+    o_key.create()
+    o_key_lasers.create()
+
+def open_door():
+    o_door.set_device_position(1)
+
+def remove_lasers():
+    o_key_lasers.delete_object()
+`;
+
 // The squads of each bundle, in the order one run of the live capture shows them activate.
 const BUNKER = ["sq_bunker_psion_a", "sq_bunker_psion_b"];
 const CAT_HALL = [["sq_hall_goblin_a", "sq_hall_goblin_b", "sq_hall_goblin_c"], ["sq_hall_anchor_minotaur", "sq_hall_anchor_harpy"]];
@@ -77,6 +115,7 @@ export const spec = {
     [`${W}_interact`, INTERACT_CLASS(W, "Used by the kiosk placement.")],
     [`${W}_cutscene`, CUTSCENE_CLASS(W).replace("es${world}${world}_cutscene.esu", "es\\" + W + "\\" + W + "_cutscene.esu")], // the shared class text names its own file with an unexpanded template; written out here
     [`${W}_heart`, HEART],
+    [`${W}_door`, DOOR],
   ],
   encountersComment: `The encounters are the mission's own bundles, each in the file named for its bundle (the FNV-1 of the file name is the bundle's group id; the names were recovered by hashing candidates against the export's group ids, see the README). Which phase and objective a squad belongs to is ours; that one run of the live capture serves it, and in which order, is capture (see the README).`,
   rootComment: `The Black Garden (world ${W}; activity 204 and the activities that name the same world; the follow-on cinematic, A Hero's Return, activity 206, is a separate activity and not part of this script). The root starts nothing of its own: it declares the ten phase rows of its bundle (named ${W}: the FNV-1 of that name is the bundle's group id) in the order they are played, and each phase is the mission file beside it. Authored for this project from the rows of the content export; the start slice, the objective order and the slice sequence come from one run of the live capture (Xbox 360, build 51539) of this same world (provenance label capture); the places of the first phase (phase_plains), of the cinematic phase and of the last phase (phase_lowergarden_final) are inferred; the flow inside a phase is read from row names and is ours or inferred wherever it says so. It is not Bungie's script (see the README beside the scripts). The bundle lists the phases in no order. The mission's dialogue and music sequences, its cinematic playback and checkpoints are not written.`,
@@ -160,6 +199,7 @@ sleep_until(${LOW}.kiosk_used())
 sp_objective_kiosk.finish()
 sp_objective_heart_goto.announce()
 sleep_until(sp_objective_heart_goto.reached())
+sleep_until(${LOW}.heart_door_opened())
 sp_objective_heart_goto.finish()`,
     },
     {
@@ -233,9 +273,9 @@ set_activity_complete()`,
         e.bools.push("bunker_done = false");
         e.trig("pt_bunker");
         return `def begin_bunker():
-    sc_bunker.wake()
+    sc_bunker_psions.wake()
 
-script sc_bunker():
+script sc_bunker_psions():
     ${e.P(...BUNKER)}
     sleep_until(${e.D(...BUNKER)})
     bunker_done = true
@@ -266,13 +306,24 @@ script sc_catacombs():
     },
     {
       bundle: UPP,
-      header: `The upper garden: the bundle ${UPP} (slice set 200). Written: the squads one run of the live capture shows activate on the entry to 200, in that order (the overlook's hobgoblin; the gulch's cyclops, the landing's harpies and the gulch goblins; the overlook goblin and the pit's goblins; the boss with its cloud; the pit's last goblins; the stairs; the bottom), and the four triggers (pt_gulch, pt_pit, pt_stair, pt_bottom, each behind a volume; read from the names, ours). Not written: the squads that never changed in that run (the gulch minotaur, the pit hobgoblins), the members, the door, the kill volumes and nav points.`,
+      header: `The upper garden: the bundle ${UPP} (slice set 200). Written: the squads one run of the live capture shows activate on the entry to 200, in that order (the overlook's hobgoblin; the gulch's cyclops, the landing's harpies and the gulch goblins; the overlook goblin and the pit's goblins; the boss with its cloud; the pit's last goblins; the stairs; the bottom), and the four triggers (pt_gulch, pt_pit, pt_stair, pt_bottom, each behind a volume; read from the names, ours). Written besides: the door to the lower garden (o_door_lowergarden), created shut as the upper garden begins and set to device position 1 1 s after the boss is dead (the 56578 reference script's value and timing). Not written: the squads that never changed in that run (the gulch minotaur, the pit hobgoblins), the members, the kill volumes and nav points.`,
       body(e) {
-        e.bools.push("upper_done = false");
+        e.bools.push("upper_done = false", "boss_placed = false", "pit_door_done = false");
+        e.obj("o_door_lowergarden");
         e.trig("pt_gulch", "pt_pit", "pt_stair", "pt_bottom");
         const all = [...UPP_FIRST, ...UPP_GULCH.flat(), ...UPP_PIT.flat(), ...UPP_STAIR, ...UPP_BOTTOM];
         return `def begin_upper():
+    o_door_lowergarden.create()
+    sc_pit_door.wake()
     sc_upper.wake()
+
+# the door to the lower garden opens 1 s after the boss is dead (the 56578 reference script's timing; it stands shut from the start)
+script sc_pit_door():
+    sleep_until(boss_placed)
+    sleep_until(${e.D("sq_boss")})
+    sleep(1)
+    o_door_lowergarden.set_device_position(1)
+    pit_door_done = true
 
 # The squads in the order one run of the live capture shows them activate; the triggers are read from the names (ours).
 script sc_upper():
@@ -280,7 +331,7 @@ script sc_upper():
     sleep_until(pt_gulch.is_triggered())
 ${UPP_GULCH.map((s) => `    ${e.P(...s)}`).join("\n")}
     sleep_until(pt_pit.is_triggered())
-${UPP_PIT.map((s) => `    ${e.P(...s)}`).join("\n")}
+${UPP_PIT.map((s, i) => `    ${e.P(...s)}${i === 1 ? "\n    boss_placed = true" : ""}`).join("\n")}
     sleep_until(pt_stair.is_triggered())
     ${e.P(...UPP_STAIR)}
     sleep_until(pt_bottom.is_triggered())
@@ -289,21 +340,92 @@ ${UPP_PIT.map((s) => `    ${e.P(...s)}`).join("\n")}
     upper_done = true
 
 def upper_cleared():
-    return upper_done`;
+    return upper_done and pit_door_done`;
       },
     },
     {
       bundle: LOW,
-      header: `The lower garden: the bundle ${LOW} (slice sets 104 and 105). Written: the squads one run of the live capture shows activate, in that order (on the entry to 104 the foyer's goblins and hobgoblin and the two glyphs' squads; then the centre's hydra, the glyph anchors and the nexus squads; in 105 the five minion waves, and the three heart minotaurs of the heart prefab sp_specops_heart), the four triggers (pt_foyer, pt_glyph_a, pt_glyph_b, pt_center, each behind a volume; read from the names, ours) and the kiosk placement. Not written: the glyph placements' object arrays, the door prefab, the glyph, door and ghost-cage objects, the devices, the monitor and kill volumes, the minion objectives, the nav points and the boss row of type 62.`,
-      extraDecls: [`${W}_interact sp_placement_kiosk`, `${W}_heart sp_specops_heart`],
+      header: `The lower garden: the bundle ${LOW} (slice sets 104 and 105). Written: the squads one run of the live capture shows activate, in that order (on the entry to 104 the foyer's goblins and hobgoblin and the two glyphs' squads; then the centre's hydra, the glyph anchors and the nexus squads; in 105 the five minion waves, and the three heart minotaurs of the heart prefab sp_specops_heart), the four triggers (pt_foyer, pt_glyph_a, pt_glyph_b, pt_center, each behind a volume; read from the names, ours) and the kiosk placement. Written besides (the 56578 reference script's values, order and timing; the trigger each waits on is ours where the reference's glyph or kiosk object is not written): the two control devices (o_device_control_east and _west) created at 0 and set to 1 as the glyphs are reached, the two ghost cages (created and set to 1, then deleted), the spire's scaffolding, eye and tower of the door prefab (sp_specops_door), the block (up once the hydra is dead, down when the kiosk is used), the kiosk's own positions (0.1, then 1), the key and its lasers and the door to the heart (position 1, 27 s after the lasers appear). Not written: the glyph placements' object arrays, the glyph objects, the monitor and kill volumes, the minion objectives, the nav points and the boss row of type 62.`,
+      extraDecls: [`${W}_interact sp_placement_kiosk`, `${W}_heart sp_specops_heart`, `${W}_door sp_specops_door`],
       body(e) {
-        e.bools.push("glyphs_done = false", "center_done = false", "minions_done = false");
+        e.bools.push("glyphs_done = false", "center_done = false", "minions_done = false", "center_placed = false", "block_up = false", "kiosk_seen = false", "heart_door_done = false");
+        e.obj("o_block", "o_east_ghost_cage", "o_west_ghost_cage", "o_device_control_east", "o_device_control_west");
         e.trig("pt_foyer", "pt_glyph_a", "pt_glyph_b", "pt_center");
         const glyphs = [...GLYPH_A, ...GLYPH_B];
         const center = CENTER.flat();
         const waves = MINIONS.map((w) => `    ${e.F(...w)}`).join("\n");
-        return `def begin_lower():
+        return `# the two control devices and the door to the heart stand shut from the start (the 56578 reference script's value, 0)
+def begin_lower():
+    o_device_control_east.create()
+    o_device_control_east.set_device_position(0)
+    o_device_control_west.create()
+    o_device_control_west.set_device_position(0)
+    sp_specops_door.place_door()
+    sc_west_devices.wake()
+    sc_east_devices.wake()
     sc_lower.wake()
+
+# the west glyph's devices: the Ghost's cage appears 1 s after the party reaches the glyph (ours: the reference waits for the glyph placement, which
+# is not written), the control goes to 1 4 s later, and 2 s after that the spire's scaffolding and eye appear and the cage goes to 1 (the 56578
+# reference script's order and timing; its glyph objects are not written)
+script sc_west_devices():
+    sleep_until(pt_glyph_a.is_triggered())
+    sleep(1)
+    o_west_ghost_cage.create()
+    sleep(4)
+    o_device_control_west.set_device_position(1)
+    sleep(2)
+    sp_specops_door.raise_scaffolding()
+    o_west_ghost_cage.set_device_position(1)
+    sleep(1)
+    o_west_ghost_cage.delete_object()
+
+# the east glyph's devices, the same with the tower (the cage 1 s after the glyph is reached, the control 2 s later, the tower and the cage's position 2 s
+# after that); once the hydra is dead and 3 s have passed the scaffolding goes to 0 and the block comes up for 1 s before it goes to 1 (the block is
+# only raised while the kiosk has not been used, ours: it is cleared when the kiosk is used and must never stay up)
+script sc_east_devices():
+    sleep_until(pt_glyph_b.is_triggered())
+    sleep(1)
+    o_east_ghost_cage.create()
+    sleep(2)
+    o_device_control_east.set_device_position(1)
+    sleep(2)
+    sp_specops_door.raise_tower()
+    o_east_ghost_cage.set_device_position(1)
+    sleep(1)
+    o_east_ghost_cage.delete_object()
+    sleep_until(center_placed)
+    sleep_until(${e.D("sq_center_hydra")})
+    sleep(3)
+    sp_specops_door.lower_scaffolding()
+    if not kiosk_seen:
+        block_up = true
+        o_block.create()
+        sleep(1)
+        o_block.set_device_position(1)
+        if kiosk_seen:
+            o_block.set_device_position(0)
+
+# the kiosk: 1 s after it is used its position is 0.1, 5 s later 1 and the block, if it is up, goes to 0; 3 s after that the key and its lasers
+# appear, 27 s after them the door to the heart goes to 1 and 4 s later the lasers are gone (the 56578 reference script's values and timing; ours
+# waits for the kiosk placement's use where the reference waits for the kiosk to be active)
+script sc_kiosk_devices():
+    sleep_until(sp_placement_kiosk.used())
+    kiosk_seen = true
+    sleep(1)
+    sp_placement_kiosk._object.set_device_position(0.1)
+    sleep(5)
+    sp_placement_kiosk._object.set_device_position(1)
+    if block_up:
+        o_block.set_device_position(0)
+        o_block.delete_object()
+    sleep(3)
+    sp_specops_door.place_key()
+    sleep(27)
+    sp_specops_door.open_door()
+    heart_door_done = true
+    sleep(4)
+    sp_specops_door.remove_lasers()
 
 # The squads in the order one run of the live capture shows them activate; the triggers are read from the names (ours).
 script sc_lower():
@@ -317,6 +439,7 @@ script sc_lower():
     glyphs_done = true
     sleep_until(pt_center.is_triggered())
 ${CENTER.map((s) => `    ${e.P(...s)}`).join("\n")}
+    center_placed = true
     sleep_until(${e.D(...center)})
     center_done = true
 
@@ -325,9 +448,13 @@ def glyphs_cleared():
 
 def arm_kiosk():
     sp_placement_kiosk.arm()
+    sc_kiosk_devices.wake()
 
 def kiosk_used():
     return sp_placement_kiosk.used()
+
+def heart_door_opened():
+    return heart_door_done
 
 def begin_minions():
     sc_minions.wake()
