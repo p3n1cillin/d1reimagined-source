@@ -3,13 +3,14 @@
 #
 # es\act_cosmo_m2_dome_c\act_cosmo_m2_dome_c\bundle_a2f66e1a.es
 #
-# The Cosmodrome ambient bundle 0xa2f66e1a (no name found for it; every Cosmodrome activity loads
-# it, and it is not in this mission's phase bundle). Written: the vehicle grid's placement
-# (obj_placement_m2_o1, an object with an interactable and a filter), armed as obj_m2_o1 starts
-# and used to end that objective. That arming is inferred: the original mission script declares
-# the placement but does not arm it. Not written: the Sparrow pod cage (o_sparrow_pod_cage, which
-# the original script never uses), what using the grid does in the world, and the rest of the
-# bundle. Authored from the row names.
+# The shared public bundle 0xa2f66e1a (no name found for it; the public Earth activities listed in
+# the public bubbles fixture, bubbles.tsv, name it as a shared group, and it is not in this
+# mission's phase bundle). Written: the vehicle grid's placement (obj_placement_m2_o1, an object
+# with an interactable and a filter), armed as obj_m2_o1 starts and used to end that objective (or
+# the area fallback, ours, ends it first). That arming is inferred: the original mission script
+# declares the placement but does not arm it. Not written: the Sparrow pod cage
+# (o_sparrow_pod_cage, which the original script never uses), what using the grid does in the
+# world, and the rest of the bundle. Authored from the row names.
 
 @activity_bundle(0xa2f66e1a)
 act_cosmo_m2_dome_c_interact obj_placement_m2_o1
