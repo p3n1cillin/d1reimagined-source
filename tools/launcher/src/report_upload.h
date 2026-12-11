@@ -43,6 +43,8 @@ void setTesterId(const std::string& id);
 
 // The tester terms are accepted (true) or not: while not, the quiet retry leaves automatic reports and reports holding a play trace unsent.
 void setTermsInForce(bool inForce);
+// The Settings "Automatic reports" switch: off, the quiet retry leaves queued automatic reports unsent (they stay queued).
+void setAutoReportsSwitch(bool on);
 // Decline or Withdraw: deletes every queued report that is automatic or holds a play trace (d1l::pendingMaySend); a manual one without a trace stays.
 // Returns how many were deleted.
 int purgePendingForDecline();

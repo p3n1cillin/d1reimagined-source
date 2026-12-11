@@ -243,6 +243,7 @@ std::string save() {
     // The knobs: what was in the file, with the ones this window owns replaced.
     std::map<std::string, std::string> knobs = s.knobs;
     for (const auto& [k, val] : d1l::settingsToKnobs(v)) knobs[k] = val;
+    if (knobs.count("D1_DISCORD") && knobs["D1_DISCORD"].empty()) knobs.erase("D1_DISCORD");  // an empty line would read as "set" in the session script
     // "Default" frame rate writes no D1_FPS line: an empty one would unset the session profile's own default (60).
     if (v.fps < 0) knobs.erase("D1_FPS");
     // Which servers (a tester release only): written whichever is chosen, so the choice stays when a later release changes the default.

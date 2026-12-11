@@ -163,7 +163,7 @@ $knobs['D1_VIDEO'] = '1'
 # D1_DISCORD=0; a D1_DISCORD_STATE or D1_DISCORD_APP_ID there wins. An emulator build without these knobs ignores them.
 # The Settings switch "Show what I'm playing in Discord" is D1_LAUNCHER_DISCORD (0 = off; the launcher's own key, so it is in $own).
 if ($own['D1_LAUNCHER_DISCORD'] -eq '0') { $knobs['D1_DISCORD'] = '0' }
-elseif (-not $knobs.Contains('D1_DISCORD')) { $knobs['D1_DISCORD'] = '1' }
+elseif (-not $knobs.Contains('D1_DISCORD') -or $knobs['D1_DISCORD'] -eq '') { $knobs['D1_DISCORD'] = '1' }
 if (-not $knobs.Contains('D1_DISCORD_STATE')) {
     $knobs['D1_DISCORD_STATE'] = switch ($Session) { 'orbit' { 'In orbit' } 'mission1' { if ($activityName) { $activityName } else { 'A Guardian Rises' } } 'tower' { 'The Tower' } }
 }
