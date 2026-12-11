@@ -334,11 +334,31 @@ if ($Session -in 'orbit', 'tower' -and -not $missionTower) {
         $gearedDir = Get-Loc Staging 'profile'
         $geared = Join-Path $gearedDir 'profile-geared-unlocked.bin'
         $flags = Join-Path $Setup 'd1-geared-profile-flags.ps1'
+        # The profile is built once per staging folder, so a copy built by an older script keeps that script's
+        # flags: before #706 the weapon slots stayed padlocked and the fixture's exotics (Gjallarhorn, Thousand
+        # Yard Stare) sat hidden in them, refusing every other exotic. The build records the script's hash
+        # next to the profile; a different hash (or none) builds it again.
+        $stamp = "$geared.script-sha256"
+        # A hash that cannot be read (a locked file) skips the check: the start goes on with the copy it has.
+        $want = ''; $have = ''
+        try { if (Test-Path -LiteralPath $flags) { $want = (Get-FileHash -LiteralPath $flags -Algorithm SHA256).Hash } } catch { $want = '' }
+        try { if (Test-Path -LiteralPath $stamp) { $have = "$(Get-Content -LiteralPath $stamp -Raw)".Trim() } } catch { $have = '' }
+        if ((Test-Path -LiteralPath $geared) -and $want -and $have -ne $want) {
+            if ($DryRun) { $planned += "would rebuild $geared (built by an older d1-geared-profile-flags.ps1)" }
+            else { Remove-Item -LiteralPath $geared, $stamp -Force -ErrorAction SilentlyContinue }
+        }
         if (-not (Test-Path -LiteralPath $geared)) {
             if ($DryRun) { Show-Command 'once, if the geared profile is not built yet' @($pwsh, '-NoProfile', '-File', $flags) }
             else {
-                try { & $pwsh -NoProfile -File $flags; if ($LASTEXITCODE -ne 0) { throw "exit $LASTEXITCODE" } }
-                catch { Write-Warning "The geared profile could not be built ($($_.Exception.Message)); serving the stock geared profile." }
+                try {
+                    & $pwsh -NoProfile -File $flags; if ($LASTEXITCODE -ne 0) { throw "exit $LASTEXITCODE" }
+                    if ($want -and (Test-Path -LiteralPath $geared)) { [IO.File]::WriteAllText($stamp, $want) }
+                }
+                catch {
+                    # A build that failed after writing (its decode check) leaves no half-checked profile behind.
+                    Remove-Item -LiteralPath $geared, $stamp -Force -ErrorAction SilentlyContinue
+                    Write-Warning "The geared profile could not be built ($($_.Exception.Message)); serving the stock geared profile."
+                }
             }
         }
         if (Test-Path -LiteralPath $geared) { $set += 'server:D1_PROFILE_FILE=${STAGING}/profile/profile-geared-unlocked.bin' }
