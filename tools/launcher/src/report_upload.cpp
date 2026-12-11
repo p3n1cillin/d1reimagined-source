@@ -353,7 +353,7 @@ void retryPending(HWND notify) {
             continue;
         }
         const std::string stem = narrow(base.filename().wstring());
-        const Result r = sendOnce(meta, "ProjectTiger-report-" + stem.substr(0, 8) + ".zip", zip);
+        const Result r = sendOnce(meta, "D1Reimagined-report-" + stem.substr(0, 8) + ".zip", zip);
         const d1l::PendingStep step = d1l::pendingAfterAttempt(before, r.outcome);
         switch (step.action) {
         case d1l::PendingAction::Sent: removePending(base); break;
@@ -577,7 +577,7 @@ void open(const Inputs& in, const char* kind) {
 
     // The files, as the "Save bug report" zip has them, trimmed to the size limit: gathered on a worker thread (the window keeps
     // drawing; Send is disabled until they are ready). The worker gets copies of everything it reads, taken here on the UI thread.
-    s.zipName = "ProjectTiger-report-" + stampLocal() + ".zip";
+    s.zipName = "D1Reimagined-report-" + stampLocal() + ".zip";
     s.gathering = true;
     s.gather = std::make_shared<Gather>();
     const d1l::SessionFacts sessionSnapshot = d1_report::sessionFacts();
@@ -622,7 +622,7 @@ void submitAuto(const Inputs& in, const char* kind, const std::string& descripti
     }
     meta.description = description;
     meta.uploadUid = newUploadUid();  // made once, before the report is first queued; the queued meta keeps it for every retry
-    const std::string zipName = "ProjectTiger-report-" + stampLocal() + ".zip";
+    const std::string zipName = "D1Reimagined-report-" + stampLocal() + ".zip";
     const int timeoutMs = 30000;  // a closing launcher gets the same send budget (the entry is queued first, so a cut-off send is only retried)
     {
         std::lock_guard<std::mutex> g(autoLock);
