@@ -176,6 +176,14 @@ bool isRecallAttribute(unsigned long attributes) {
 
 bool mayOpenForReport(unsigned long attributes) { return attributes != 0xFFFFFFFFul && !isRecallAttribute(attributes); }
 
+std::string onlineGameWarningText(int count) {
+    if (count <= 0) return {};
+    const std::string n = std::to_string(count);
+    return (count == 1 ? "1 game file is stored online only in OneDrive. " : n + " game files are stored online only in OneDrive. ") +
+           "The game can fail to start (or stop with a package error) while Windows downloads " + (count == 1 ? "it" : "them") +
+           ". Right-click the game folder in File Explorer and choose \"Always keep on this device\", or move it out of OneDrive.";
+}
+
 std::string onlineOnlyNote(std::string_view name) { return std::string(name) + ": online only (stored in the cloud, not on this PC), not read"; }
 
 bool hasNonAscii(std::string_view path) {
@@ -259,10 +267,12 @@ std::string formatSystemText(const SystemFacts& f) {
         t += "inside OneDrive: " + yesNo(d.inOneDrive) + "\n";
         if (!d.checked.empty()) {
             t += "online-only files (data fetched when opened), among " + d.checked + ": ";
-            if (d.onlineOnly.empty()) t += "none\n";
+            const std::size_t total = std::max<std::size_t>(d.onlineOnly.size(), d.onlineOnlyTotal > 0 ? static_cast<std::size_t>(d.onlineOnlyTotal) : 0);
+            if (total == 0) t += "none\n";
             else {
-                t += std::to_string(d.onlineOnly.size()) + "\n";
+                t += std::to_string(total) + "\n";
                 for (const std::string& n : d.onlineOnly) t += "  " + n + "\n";
+                if (total > d.onlineOnly.size()) t += "  ... and " + std::to_string(total - d.onlineOnly.size()) + " more\n";
             }
         }
     }

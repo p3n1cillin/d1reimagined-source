@@ -113,6 +113,11 @@ int main() {
         EXPECT(cpuFeatureText(b) == "AVX yes, AVX2 no, BMI1 no, BMI2 no, F16C no, FMA yes, SSE4.2 yes");
         EXPECT(formatBytes(700) == "700 B" && formatBytes(512ull << 20) == "512.0 MB" && formatBytes(3ull << 30) == "3.0 GB" && formatBytes(1536) == "1.5 KB");
         EXPECT(isRecallAttribute(0x00400000) && isRecallAttribute(0x00040000) && isRecallAttribute(0x1000) && !isRecallAttribute(0x20) && !isRecallAttribute(0));
+        // The warning before a start for online-only game files: nothing for none, singular and plural, the fix named.
+        EXPECT(onlineGameWarningText(0).empty() && onlineGameWarningText(-3).empty());
+        EXPECT(onlineGameWarningText(2100) == "2100 game files are stored online only in OneDrive. The game can fail to start (or stop with a package error) while Windows downloads them. "
+                                             "Right-click the game folder in File Explorer and choose \"Always keep on this device\", or move it out of OneDrive.");
+        EXPECT(onlineGameWarningText(1).rfind("1 game file is stored online only", 0) == 0 && onlineGameWarningText(1).find("downloads it.") != std::string::npos);
         EXPECT(hasNonAscii("E:\\caf\xC3\xA9") && !hasNonAscii("E:\\cafe"));
         EXPECT(pathInOneDrive("X:\\Cloud\\OneDrive\\game", {"X:\\Cloud\\OneDrive"}) && pathInOneDrive("x:/cloud/onedrive/game", {"X:\\Cloud\\OneDrive\\"}));
         EXPECT(pathInOneDrive("X:\\OneDrive - Example\\game", {}) && !pathInOneDrive("X:\\data\\game", {"X:\\Cloud\\OneDrive"}));
@@ -177,6 +182,22 @@ int main() {
         EXPECT(has(t, "online-only files (data fetched when opened), among 40 programs and libraries: 1\n  shadPS4.exe") && has(t, "D1_FPS=60"));
         EXPECT(has(t, "session: not readable: no session was started") && has(t, "mode: our servers"));
         EXPECT(!has(t, "COMPUTERNAME") && !has(t, "USERNAME"));
+    }
+
+    // The game folder's package count is the real total, not the 30 names kept for the list.
+    {
+        SystemFacts f;
+        FolderFacts game;
+        game.label = "game";
+        game.checked = "2100 package files (the packages folder of the game dump)";
+        for (int i = 0; i < 30; ++i) game.onlineOnly.push_back("p" + std::to_string(i) + ".pkg");
+        game.onlineOnlyTotal = 42;
+        f.folders.push_back(game);
+        const std::string t = formatSystemText(f);
+        EXPECT(has(t, "[folder: game]") && has(t, "among 2100 package files (the packages folder of the game dump): 42\n  p0.pkg") && has(t, "  ... and 12 more\n"));
+        f.folders[0].onlineOnly.clear();
+        f.folders[0].onlineOnlyTotal = 0;
+        EXPECT(has(formatSystemText(f), "game dump): none\n"));
     }
 
     // --- Windows' event records: a sample of the XML Windows renders (made-up names), parsed and filtered.
