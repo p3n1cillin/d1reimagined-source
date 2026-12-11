@@ -1,0 +1,534 @@
+# GitLab CI for Project Tiger: the jobs .github/workflows/ci.yml, conventions.yml and linux-release.yml ran
+# on GitHub (the workflows stay in .github/ for reference). CI has no game files: tests that need them skip
+# here and run on contributors' machines.
+#
+# Runners this file expects:
+#   - untagged jobs: a Linux Docker runner (each job names its image);
+#   - jobs tagged `windows`: a Windows shell runner with pwsh, Python 3.14, rustup (MSVC), protoc and LLVM
+#     preinstalled, and LIBCLANG_PATH set machine-wide. Nothing is installed at run time.
+# Job names are the required contexts of the merge request rule "pipelines must succeed", so rename them
+# only together with that setting. See docs/TESTING.md for running the same checks locally.
+
+stages:
+  - test
+  - release
+  - schedule
+
+# Merge request pipelines, pushes to the default branch, `v*` tags (linux-release) and schedules; a branch
+# with an open merge request runs only the merge request pipeline (no duplicate branch + MR pipelines).
+# A new commit cancels the older pipeline's interruptible jobs (GitHub's concurrency cancel-in-progress).
+workflow:
+  auto_cancel:
+    on_new_commit: interruptible
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+    - if: $CI_COMMIT_TAG =~ /^v/
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+    - if: $CI_PIPELINE_SOURCE == "web"
+
+variables:
+  # Caches must live inside the project directory.
+  CARGO_HOME: $CI_PROJECT_DIR/.cargo
+  PIP_CACHE_DIR: $CI_PROJECT_DIR/.cache/pip
+  npm_config_cache: $CI_PROJECT_DIR/.cache/npm
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  GIT_TERMINAL_PROMPT: "0"
+
+default:
+  interruptible: true
+
+# ---------------------------------------------------------------------------------------------------------
+# Shared pieces
+
+# The checks run on merge requests, on pushes to the default branch and by hand; not on tags or schedules.
+.on_ci:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: $CI_COMMIT_TAG
+      when: never
+    - when: on_success
+
+.on_merge_request:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+
+.python_cache:
+  cache:
+    key:
+      files: [requirements.txt]
+      prefix: pip
+    paths: [.cache/pip/]
+
+.cargo_cache:
+  cache:
+    key:
+      files: [ps4/d1-server/Cargo.lock]
+      prefix: rust-workspace
+    paths:
+      - .cargo/registry/
+      - .cargo/git/
+      - ps4/d1-server/target/
+
+.cargo_cache_windows:
+  cache:
+    key:
+      files: [ps4/d1-server/Cargo.lock]
+      prefix: rust-workspace-windows
+    paths:
+      - .cargo/registry/
+      - .cargo/git/
+      - ps4/d1-server/target/
+
+# Windows jobs: tools are preinstalled on the runner. Fail clearly when they are not.
+.windows:
+  tags: [windows]
+  before_script:
+    - |
+      protoc --version
+      if ($LASTEXITCODE -ne 0) { Write-Host "protoc is not installed on this runner (it is not installed at run time)"; exit 1 }
+      if (-not $env:LIBCLANG_PATH -or -not (Test-Path -LiteralPath $env:LIBCLANG_PATH)) {
+        Write-Host "LIBCLANG_PATH is not set to an existing folder on this runner (value: '$env:LIBCLANG_PATH')"
+        exit 1
+      }
+      Write-Host "LIBCLANG_PATH=$env:LIBCLANG_PATH"
+
+# ---------------------------------------------------------------------------------------------------------
+# ci.yml: Python
+
+python:
+  extends: [.on_ci, .python_cache]
+  stage: test
+  needs: []
+  image: python:3.14-bookworm
+  timeout: 15m
+  script:
+    - python -m pip install -r requirements.txt pyyaml
+    - |
+      for dir in server scripts tests tools/content_capture; do
+        echo "--- $dir"
+        python -m unittest discover -s "$dir" -p 'test_*.py' || exit 1
+      done
+
+python-windows:
+  extends: [.on_ci, .python_cache, .windows]
+  stage: test
+  needs: []
+  # The pwsh-driven tests/ suite alone takes about 14 minutes on a desktop.
+  timeout: 30m
+  script:
+    - python -m pip install -r requirements.txt pyyaml
+    - |
+      foreach ($dir in @('server', 'scripts', 'tests', 'tools/content_capture')) {
+        Write-Host "--- $dir"
+        python -m unittest discover -s $dir -p 'test_*.py'
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      }
+
+# ---------------------------------------------------------------------------------------------------------
+# ci.yml: Rust
+
+# The matrix's Linux and Windows halves are two jobs.
+rust-package-tools:
+  extends: [.on_ci, .cargo_cache]
+  stage: test
+  needs: []
+  image: rust:1-bookworm
+  timeout: 30m
+  script:
+    - cd ps4/d1-server
+    - cargo test --locked -p d1-pkg --bin d1-byte-scan --bin d1-platform --bin d1-pkg-header-audit
+    - cargo run --locked -p d1-pkg --bin d1-byte-scan -- controls
+    - cargo run --locked -p d1-pkg --bin d1-platform -- controls
+    - cargo test --locked --manifest-path ../d1-trace/Cargo.toml --no-default-features
+
+rust-package-tools-windows:
+  extends: [.on_ci, .cargo_cache_windows, .windows]
+  stage: test
+  needs: []
+  timeout: 30m
+  script:
+    - |
+      Set-Location ps4/d1-server
+      cargo test --locked -p d1-pkg --bin d1-byte-scan --bin d1-platform --bin d1-pkg-header-audit
+      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      cargo run --locked -p d1-pkg --bin d1-byte-scan -- controls
+      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      cargo run --locked -p d1-pkg --bin d1-platform -- controls
+      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      cargo test --locked --manifest-path ../d1-trace/Cargo.toml --no-default-features
+      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+# Left out: d1-activity-host (needs private game inputs), d1-pkg (covered above),
+# and d1-live live-process tests (a fixture process and ptrace debug registers).
+rust-workspace:
+  extends: [.on_ci, .cargo_cache]
+  stage: test
+  needs: []
+  image: rust:1-bookworm
+  timeout: 30m
+  script:
+    # Native build dependencies for shadnet-proto and d1-oracle.
+    - apt-get update -q && apt-get install -y -q protobuf-compiler libclang-dev ninja-build
+    - cd ps4/d1-server
+    - cargo test --locked --no-fail-fast --workspace --exclude d1-activity-host --exclude d1-pkg --exclude d1-live
+    # Explain d1-oracle tests skipped without private inputs.
+    - cargo test --locked -p d1-oracle -- --show-output
+    - cargo test --locked -p d1-live --lib
+
+rust-workspace-windows:
+  extends: [.on_ci, .cargo_cache_windows, .windows]
+  stage: test
+  needs: []
+  timeout: 30m
+  script:
+    - python tools/check.py --rust
+    - |
+      Set-Location ps4/d1-server
+      cargo test --locked -p d1-live --lib
+      if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+# ---------------------------------------------------------------------------------------------------------
+# ci.yml: Node
+
+# The mission-script sidecar's Node tests (tools/script-host), against BullShcript (MIT) built from Blam
+# Network's public tiger repository at a pinned commit. The sparse checkout leaves out
+# packages/fukugen-daihon: those scripts are unlicensed and stay out of CI as well as the repo, so the tests
+# that need them skip here. Not a required check. Since 22 Nov 2026 that repository is no longer public.
+# When it can't be cloned, the job warns and skips instead of failing every merge request. Run the tests
+# locally against your own copy: D1_TIGER_DIR=<your tiger checkout> node --test (in tools/script-host).
+script-host:
+  extends: [.on_ci]
+  stage: test
+  needs: []
+  image: node:22-bookworm
+  timeout: 15m
+  variables:
+    TIGER_COMMIT: 82c57cb482767e0ba07030e988b7bfaa6b1a4bd9
+  cache:
+    key:
+      files: [tools/launcher/ui/package-lock.json]
+      prefix: npm
+    paths: [.cache/npm/]
+  script:
+    - |
+      tiger="$(mktemp -d)/tiger"
+      if ! git clone --quiet --filter=blob:none --no-checkout https://github.com/Blam-Network/tiger.git "$tiger"; then
+        echo "WARNING script-host tests skipped: Blam Network's tiger repository could not be cloned (it is no longer public). The script-host Node tests did not run; run them locally with D1_TIGER_DIR set."
+        exit 0
+      fi
+      (
+        cd "$tiger"
+        git sparse-checkout set --cone packages/bullshcript packages/gibbon packages/poodle packages/rsat packages/datamine packages/tiger-packets scripts
+        git checkout --quiet "$TIGER_COMMIT"
+        npm ci --ignore-scripts --no-audit --no-fund
+        npm run build -w @blamnetwork/bullshcript
+      ) || exit 1
+      cd tools/script-host
+      D1_TIGER_DIR="$tiger" node --test
+
+launcher-ui:
+  extends: [.on_ci]
+  stage: test
+  needs: []
+  image: node:22-bookworm
+  timeout: 15m
+  cache:
+    key:
+      files: [tools/launcher/ui/package-lock.json]
+      prefix: npm
+    paths: [.cache/npm/]
+  script:
+    - cd tools/launcher/ui
+    - npm ci --no-audit --no-fund
+    - npm run typecheck
+    - npm test
+    - npm run build
+
+# ---------------------------------------------------------------------------------------------------------
+# ci.yml: inputs and lint
+
+# No game files, firmware, keys or large binaries. After reviewing an exception, a maintainer adds the label
+# "inputs-reviewed" to the merge request and starts a new pipeline (labels are read when a pipeline is made).
+# Pushes to the default branch compare against the commit before the push.
+inputs:
+  stage: test
+  needs: []
+  image: python:3.14-bookworm
+  timeout: 5m
+  variables:
+    GIT_DEPTH: "0"
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" || $CI_COMMIT_TAG
+      when: never
+    - if: $CI_MERGE_REQUEST_LABELS =~ /(^|,)inputs-reviewed(,|$)/
+      when: never
+    - when: on_success
+  script:
+    - |
+      BASE="${CI_MERGE_REQUEST_DIFF_BASE_SHA:-$CI_COMMIT_BEFORE_SHA}"
+      case "$BASE" in ""|0000000000000000000000000000000000000000)
+        echo "No base commit to compare against (first push of a branch); nothing to check."
+        exit 0;;
+      esac
+      git cat-file -e "$BASE^{commit}" || git fetch --quiet origin "$BASE" || { echo "base $BASE is not available"; exit 1; }
+      git diff --name-only --diff-filter=A "$BASE"...HEAD > added-files.txt
+      status=0
+      while IFS= read -r file; do
+        name="${file,,}"; name="${name%.part[0-9]*}"
+        case "$name" in
+          *.pkg|*.elf|*.self|*.sprx|*.prx|*.sfo|*.edat|*.sdat|*.rap|*.rif|*.pup|*.iso|*.exe|*.dll|*.key|*.pem|*.p12|*.pfx)
+            echo "ERROR $file: This file type can't be contributed: game files, firmware, binaries and keys stay out of the repository."
+            status=1;;
+        esac
+        size=$(git cat-file -s "HEAD:$file" 2>/dev/null || echo 0)
+        if [ "$size" -gt 5242880 ]; then
+          echo "ERROR $file: Files over 5 MB need a maintainer's review (label: inputs-reviewed)."
+          status=1
+        fi
+      done < added-files.txt
+      exit $status
+
+# Lint findings on the lines a merge request adds (.github/scripts/new_findings.py). Not a required check:
+# existing code has warnings of its own, and these are review hints (the findings never fail the job).
+lint:
+  extends: [.on_merge_request, .cargo_cache]
+  stage: test
+  needs: []
+  image: rust:1-bookworm
+  timeout: 30m
+  allow_failure: true
+  variables:
+    GIT_DEPTH: "0"
+  script:
+    - |
+      BASE="${CI_MERGE_REQUEST_DIFF_BASE_SHA:-$CI_COMMIT_BEFORE_SHA}"
+      git cat-file -e "$BASE^{commit}" || git fetch --quiet origin "$BASE"
+      PY="$(git diff --name-only --diff-filter=AM "$BASE"...HEAD -- '*.py' | paste -sd ' ')"
+      RS="$(git diff --name-only --diff-filter=AM "$BASE"...HEAD -- 'ps4/d1-server/*.rs' | paste -sd ' ')"
+      echo "$BASE" > .lint-base
+      echo "$PY" > .lint-py
+      echo "$RS" > .lint-rs
+    - |
+      BASE="$(cat .lint-base)"; FILES="$(cat .lint-py)"
+      if [ -n "$FILES" ]; then
+        apt-get update -q && apt-get install -y -q python3-pip
+        python3 -m pip install -q --break-system-packages ruff
+        read -ra changed <<< "$FILES"
+        # Syntax errors, undefined names, unused imports and variables, redefinitions.
+        ruff check --no-cache --output-format=concise --select E9,F63,F7,F82,F401,F811,F841 "${changed[@]}" |
+          python3 .github/scripts/new_findings.py --base "$BASE" --tool ruff || true
+      fi
+    - |
+      BASE="$(cat .lint-base)"; FILES="$(cat .lint-rs)"
+      if [ -n "$FILES" ]; then
+        rustup component add rustfmt clippy
+        read -ra changed <<< "$FILES"
+        rustfmt --check --edition 2021 "${changed[@]}" 2>&1 | python3 .github/scripts/new_findings.py --base "$BASE" --tool rustfmt || true
+        # protoc for shadnet-proto
+        apt-get update -q && apt-get install -y -q protobuf-compiler
+        cd ps4/d1-server
+        cargo clippy --locked --workspace --exclude d1-oracle --exclude d1-activity-host --all-targets \
+          --message-format=short 2>&1 |
+          python3 ../../.github/scripts/new_findings.py --base "$BASE" --tool clippy --prefix ps4/d1-server || true
+      fi
+
+# Lints the CI configuration itself (the GitHub job linted the workflows with actionlint): the YAML parses,
+# stages exist and every `needs` names a real job. Not a required check.
+workflows:
+  extends: [.on_ci]
+  stage: test
+  needs: []
+  image: python:3.14-bookworm
+  timeout: 5m
+  script:
+    - python -m pip install pyyaml
+    - python -m unittest discover -s tests -p 'test_gitlab_ci.py'
+
+# ---------------------------------------------------------------------------------------------------------
+# conventions.yml: the `conventions` check (title, no secrets, no broken relative links) on merge requests.
+# It runs check_pr.py from the default branch, so a branch cannot change the check that judges it, and reads
+# the merge request's commits as git objects only; no merge request code is executed.
+conventions:
+  extends: [.on_merge_request]
+  stage: test
+  needs: []
+  image: python:3.14-bookworm
+  timeout: 5m
+  variables:
+    GIT_DEPTH: "0"
+  script:
+    - |
+      git fetch --quiet --no-tags origin "$CI_DEFAULT_BRANCH"
+      checker="$(mktemp -d)/check_pr.py"
+      git show "FETCH_HEAD:.github/scripts/check_pr.py" > "$checker" || cp .github/scripts/check_pr.py "$checker"
+      # The description reaches the checker through CI_MERGE_REQUEST_DESCRIPTION (read by current versions).
+      python3 -I "$checker" --base "$CI_MERGE_REQUEST_DIFF_BASE_SHA" --head "$CI_COMMIT_SHA" \
+        --title "$CI_MERGE_REQUEST_TITLE" --author "$GITLAB_USER_LOGIN" --owner "${MAINTAINER_LOGIN:-p3n1cillin}"
+
+# ---------------------------------------------------------------------------------------------------------
+# linux-release.yml: builds the Linux release zip from a published (Windows) tester release.
+# Runs on a `v*` tag; the version is the tag without the `v` (v0.1.12 -> 0.1.12).
+# This job only creates the artifact. Uploading it to the release is done elsewhere (the release host is
+# handled by another team): take ProjectTiger-linux-<version>.zip and SHA256SUMS-linux.txt from this job's
+# artifacts.
+#
+# Variables (CI/CD settings):
+#   RELEASE_BASE_URL          optional. A direct .zip URL of the base zip, or a folder URL holding
+#                             ProjectTiger-tester-<version>.zip (or the legacy D1Reimagined-tester-<version>.zip).
+#   RELEASE_API_URL           optional. JSON describing the latest release; default
+#                             https://d1reimagined.com/api/releases/latest. Any URL in it that ends in
+#                             ProjectTiger-tester-*.zip (or the legacy name) is taken, the tag's version first.
+#   EMULATOR_APPIMAGE_URL     required. URL of shadps4-d1-linux-appimage.zip (a zip holding the AppImage).
+#   EMULATOR_RELEASE_COMMIT   optional. The emulator commit that AppImage was built from; when set it must
+#                             match the commit RELEASE.txt of the base zip names, or the job fails.
+linux-release:
+  stage: release
+  needs: []
+  interruptible: false
+  # an older Ubuntu keeps the servers runnable on older distros (glibc is forward-compatible only)
+  image: ubuntu:22.04
+  timeout: 60m
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v/
+  variables:
+    RUSTFLAGS: "-C link-arg=-latomic"
+  script:
+    - |
+      apt-get update -q
+      DEBIAN_FRONTEND=noninteractive apt-get install -y -q ca-certificates curl git build-essential \
+        protobuf-compiler libatomic1 uuid-dev pkg-config zip unzip libclang-dev clang cmake ninja-build
+      curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
+    - |
+      . "$HOME/.cargo/env"
+      cd ps4/d1-server && cargo build --release
+    - |
+      mkdir -p linux-servers
+      for b in d1-activity-host d1-oracle d1-pkg d1-relay d1-responder shadnet-server; do
+        install -m 755 "ps4/d1-server/target/release/$b" linux-servers/
+      done
+    # Fetch the Windows base zip; read its version and emulator commit.
+    - |
+      TAG_VERSION="${CI_COMMIT_TAG#v}"
+      url=""
+      if [ -n "${RELEASE_BASE_URL:-}" ]; then
+        case "$RELEASE_BASE_URL" in
+          *.zip) url="$RELEASE_BASE_URL";;
+        esac
+      fi
+      for i in 1 2 3 4 5 6 7 8 9 10; do
+        got=0
+        if [ -n "$url" ]; then
+          curl -fsSL -o base.zip "$url" && got=1
+        elif [ -n "${RELEASE_BASE_URL:-}" ]; then
+          # Releases before the rename carry only the D1Reimagined-tester zip; newer ones carry both names.
+          curl -fsSL -o base.zip "${RELEASE_BASE_URL%/}/ProjectTiger-tester-$TAG_VERSION.zip" && got=1
+          [ "$got" = 1 ] || { curl -fsSL -o base.zip "${RELEASE_BASE_URL%/}/D1Reimagined-tester-$TAG_VERSION.zip" && got=1; }
+        else
+          json="$(curl -fsSL "${RELEASE_API_URL:-https://d1reimagined.com/api/releases/latest}" || true)"
+          links="$(printf '%s' "$json" | grep -oE 'https://[^" \\]+(ProjectTiger|D1Reimagined)-tester-[^" \\]+\.zip' | sort -u)"
+          pick="$(printf '%s\n' "$links" | grep -F "tester-$TAG_VERSION.zip" | grep -F ProjectTiger- | head -n 1)"
+          [ -n "$pick" ] || pick="$(printf '%s\n' "$links" | grep -F "tester-$TAG_VERSION.zip" | head -n 1)"
+          [ -z "$pick" ] || { curl -fsSL -o base.zip "$pick" && got=1; }
+        fi
+        [ "$got" = 1 ] && break
+        [ "$i" = 10 ] && { echo "ERROR: no tester zip for $CI_COMMIT_TAG (set RELEASE_BASE_URL)"; exit 1; }
+        echo "base zip not there yet, retrying in 60 s"; sleep 60
+      done
+      rel="$(unzip -Z1 base.zip | grep -E '(^|/)RELEASE\.txt$' | head -n 1)"
+      test -n "$rel" || { echo "ERROR: the base zip has no RELEASE.txt"; exit 1; }
+      unzip -p base.zip "$rel" > base-RELEASE.txt
+      version="$(head -n 1 base-RELEASE.txt | sed -E 's/^(Project Tiger|D1 Reimagined) tester release //')"
+      commit="$(sed -n 's/^Emulator commit ([^)]*): *\([0-9a-f]\{7,40\}\).*/\1/p' base-RELEASE.txt | head -n 1)"
+      expr "$version" : '[0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*$' > /dev/null || { echo "ERROR: no release version in RELEASE.txt line 1"; exit 1; }
+      test -n "$commit" || { echo "ERROR: RELEASE.txt names no emulator commit"; exit 1; }
+      printf 'VERSION=%s\nCOMMIT=%s\n' "$version" "$commit" > base.env
+      echo "base: $version, emulator commit $commit"
+    # Fetch the AppImage of that emulator commit.
+    - |
+      . ./base.env
+      test -n "${EMULATOR_APPIMAGE_URL:-}" || { echo "ERROR: set the CI variable EMULATOR_APPIMAGE_URL (zip with the Linux AppImage)"; exit 1; }
+      if [ -n "${EMULATOR_RELEASE_COMMIT:-}" ]; then
+        case "$EMULATOR_RELEASE_COMMIT" in
+          "${COMMIT:0:7}"*|"$COMMIT"*) ;;
+          *) echo "ERROR: the AppImage is of emulator commit $EMULATOR_RELEASE_COMMIT, not the release's emulator commit $COMMIT"; exit 1;;
+        esac
+      fi
+      curl -fsSL -o emu.zip "$EMULATOR_APPIMAGE_URL"
+      unzip -q -o emu.zip -d emu
+      app="$(find emu -name '*.AppImage' | head -n 1)"
+      test -n "$app" && cp "$app" shadPS4.AppImage && chmod +x shadPS4.AppImage
+    - |
+      . ./base.env
+      bash linux/make-linux-release.sh --base base.zip --servers linux-servers \
+        --appimage shadPS4.AppImage --linux-src linux --emulator-commit "$COMMIT" \
+        --emulator-note "AppImage from the emulator release (EMULATOR_APPIMAGE_URL)" --out "ProjectTiger-linux-$VERSION.zip"
+      sha256sum "ProjectTiger-linux-$VERSION.zip" > SHA256SUMS-linux.txt
+      cat SHA256SUMS-linux.txt
+    # Smoke test.
+    - |
+      . ./base.env
+      sha256sum -c SHA256SUMS-linux.txt
+      unzip -q "ProjectTiger-linux-$VERSION.zip" -d out && d=$(ls -d out/*/)
+      apt-get install -y -q python3 > /dev/null
+      bash -n "$d/linux/d1-linux.sh" && python3 -I -m py_compile "$d/linux/d1-launcher.py"
+      test -x "$d/bin/linux/shadPS4.AppImage" && test -x "$d/bin/linux/servers/d1-relay"
+      grep -q "^Linux build: .*emulator commit $(sed -n 's/^Emulator commit ([^)]*): *\([0-9a-f]*\).*/\1/p' base-RELEASE.txt)" "$d/RELEASE.txt"
+      (cd "$d" && sha256sum -c SHA256SUMS.txt --quiet)
+    # UPLOAD IS NOT DONE HERE: attaching the zip to the release is handled elsewhere. Take
+    # ProjectTiger-linux-<version>.zip and SHA256SUMS-linux.txt from this job's artifacts.
+  artifacts:
+    name: ProjectTiger-linux
+    expire_in: 30 days
+    paths:
+      - ProjectTiger-linux-*.zip
+      - SHA256SUMS-linux.txt
+
+# ---------------------------------------------------------------------------------------------------------
+# sweep.yml: the weekly progress release. Create a pipeline schedule on the default branch (cron
+# `30 17 * * 0`) with the variable SWEEP_TASK=weekly, and a masked CI/CD variable GITLAB_TOKEN (a project or
+# bot access token with `api` scope and the Maintainer role). Without the token the job says so and passes.
+# The other sweep tasks (review states, labels, stale reminders, health issue) are not ported.
+weekly-release:
+  stage: schedule
+  needs: []
+  interruptible: false
+  image: debian:bookworm-slim
+  timeout: 5m
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $SWEEP_TASK == "weekly"
+  script:
+    - |
+      if [ -z "${GITLAB_TOKEN:-}" ]; then
+        echo "GITLAB_TOKEN is not set: skipping the weekly release (add it as a masked CI/CD variable to enable)."
+        exit 0
+      fi
+      apt-get update -q && apt-get install -y -q curl jq ca-certificates
+      api="$CI_API_V4_URL/projects/$CI_PROJECT_ID"
+      get() { curl -fsS --header "PRIVATE-TOKEN: $GITLAB_TOKEN" "$@"; }
+      # The last weekly post, by tag: tester builds are releases too, and must not start the notes.
+      last="$(get "$api/releases?per_page=100" | jq -r '[.[] | select(.tag_name | startswith("weekly-"))][0] // empty')"
+      if [ -n "$last" ]; then
+        since="$(printf '%s' "$last" | jq -r .released_at)"
+      else
+        since="$(date -u -d '7 days ago' +%Y-%m-%dT%H:%M:%SZ)"
+      fi
+      merged="$(get --get --data-urlencode "updated_after=$since" "$api/merge_requests?state=merged&target_branch=$CI_DEFAULT_BRANCH&per_page=100" |
+        jq --arg since "$since" '[.[] | select(.merged_at > $since)]')"
+      if [ "$(printf '%s' "$merged" | jq length)" -eq 0 ]; then
+        echo "Nothing merged since $since; no release this week."
+        exit 0
+      fi
+      tag="weekly-$(date -u +%Y-%m-%d)"
+      if get "$api/releases/$tag" > /dev/null 2>&1; then
+        echo "$tag already exists."
+        exit 0
+      fi
+      notes="$(printf '%s' "$merged" | jq -r '.[] | "- \(.title) (!\(.iid)) @\(.author.username)"')"
+      body="$(jq -n --arg tag "$tag" --arg ref "$CI_DEFAULT_BRANCH" --arg name "Weekly progress - $(date -u '+%-d %B %Y')" --arg notes "$notes" \
+        '{tag_name: $tag, ref: $ref, name: $name, description: $notes}')"
+      curl -fsS --header "PRIVATE-TOKEN: $GITLAB_TOKEN" --header "Content-Type: application/json" --data "$body" "$api/releases" > /dev/null
+      echo "Created release $tag."

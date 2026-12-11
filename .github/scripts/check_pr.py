@@ -5,8 +5,13 @@ Errors fail the check; notices are informational. Run it locally before pushing;
 against origin/main, and the title too when you pass the one you'll use:
 
     python3 .github/scripts/check_pr.py [--title "area: summary"]
+
+In a GitLab merge request pipeline the title, the diff base and the description come from the
+CI_MERGE_REQUEST_TITLE, CI_MERGE_REQUEST_DIFF_BASE_SHA and CI_MERGE_REQUEST_DESCRIPTION variables
+(flags win over them). GitHub callers pass flags as before.
 """
 import argparse
+import os
 import posixpath
 import re
 import subprocess
@@ -59,25 +64,63 @@ LINK = re.compile(r"\]\(([^)\s#]+)(?:#[^)\s]*)?\)")
 CODE = re.compile(r"^(```|~~~).*?^\1|`[^`\n]*`", re.S | re.M)
 
 
+# Sections the merge request / pull request templates ask for; a missing one is a notice, not an error.
+TEMPLATE_SECTIONS = ("What", "Tested", "Seen in the game", "Checklist")
+
+
+def ci_defaults(env):
+    """Title, diff base and description from a GitLab merge request pipeline's variables ('' / None when absent)."""
+    return {
+        "title": env.get("CI_MERGE_REQUEST_TITLE") or None,
+        "base": env.get("CI_MERGE_REQUEST_DIFF_BASE_SHA") or None,
+        "description": env.get("CI_MERGE_REQUEST_DESCRIPTION") or "",
+        "author": env.get("GITLAB_USER_LOGIN") or "",
+    }
+
+
+def check_text(label, text, errors):
+    """Secrets and personal or lab paths in free text (a merge request description)."""
+    for pattern, what in SECRETS:
+        if pattern.search(text):
+            errors.append((label, f"Looks like {what}. Remove it, revoke it, and never commit credentials"))
+    personal = PERSONAL.search(text)
+    if personal:
+        errors.append((label, f"Personal path {personal.group(0)!r}: use a placeholder such as <home>, or an environment variable"))
+    lab = LAB_PATH.search(text)
+    if lab:
+        errors.append((label, f"Local path {lab.group(0)!r}: write a placeholder (e.g. {lab_placeholder(lab)}), or read the location from d1paths / an environment variable"))
+
+
+def missing_sections(description):
+    return [s for s in TEMPLATE_SECTIONS if not re.search(rf"^#+\s*{re.escape(s)}\b", description, re.M | re.I)]
+
+
 def git(*args):
     return subprocess.run(["git", "-c", "core.quotePath=false", *args], capture_output=True, check=True).stdout.decode("utf-8", "replace")
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--base", default="origin/main")
+    ci = ci_defaults(os.environ)
+    ap.add_argument("--base", default=ci["base"] or "origin/main")
     ap.add_argument("--head", default="HEAD")
-    ap.add_argument("--title", help="the pull request title; not checked when omitted")
+    ap.add_argument("--title", default=ci["title"], help="the pull request title; not checked when omitted")
     ap.add_argument("--author", default="")
     ap.add_argument("--owner", default="")
+    ap.add_argument("--description", default=ci["description"], help="the pull request description; scanned when given")
     a = ap.parse_args()
     errors, notices = [], []
+    if a.description:
+        check_text("description", a.description, errors)
+        missing = missing_sections(a.description)
+        if missing:
+            notices.append(("description", "The template's sections are missing: " + ", ".join(missing)))
     if a.title is not None and not a.author.endswith("[bot]") and not TITLE.match(a.title):
         errors.append(("", f"Title {a.title!r} should read 'area: summary', e.g. 'host: serve the Tower's sensor list'"))
     base = git("merge-base", a.base, a.head).strip()
     changed = [l.split("\t", 1) for l in git("diff", "--name-status", "--no-renames", base, a.head).splitlines() if l]
-    if a.author and a.author != a.owner and any(p.startswith(".github/") for _, p in changed):
-        notices.append((".github", "Changes workflows or repository automation: a maintainer merges these by hand"))
+    if a.author and a.author != a.owner and any(p.startswith((".github/", ".gitlab/", ".gitlab-ci.yml")) for _, p in changed):
+        notices.append((".github", "Changes workflows, CI or repository automation: a maintainer merges these by hand"))
     current = None
     for line in git("diff", "-U0", "--no-color", base, a.head).splitlines():
         if line.startswith("+++ "):
