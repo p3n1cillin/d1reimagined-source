@@ -173,7 +173,7 @@ if ($DryRun) {
     Write-Host "  bin/pwsh/  <-  PowerShell $($Pwsh.Version) ($($pwshEntries.Count) entries, hash verified)"
     if ($PythonZip) { Write-Host "  bin/python/  <-  Python $($Python.Version) embeddable ($($pythonEntries.Count) entries, hash verified)" }
     Write-Host '  RELEASE.txt'; Write-Host '  SHA256SUMS.txt'
-    Write-Host "  beside the ZIP: $zipSumsName"
+    Write-Host "  beside the ZIP: $zipSumsName$(if (-not $IsTestPin) { ' and the legacy copy D1Reimagined-tester-' + $Version + '.zip (launchers 0.1.14 and older)' })"
     return
 }
 
@@ -253,8 +253,18 @@ try {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::CreateFromDirectory($stage, $archiveTemp, [IO.Compression.CompressionLevel]::Optimal, $false)
     $zipSha = (Get-FileHash -LiteralPath $archiveTemp -Algorithm SHA256).Hash.ToLowerInvariant()
-    [IO.File]::WriteAllText($zipSumsTemp, "$zipSha  $zipName`n", $utf8)
+    $sumsText = "$zipSha  $zipName`n"
+    # Launchers 0.1.14 and older update from the asset named D1Reimagined-tester-<version>.zip, so a release publishes the
+    # identical zip under that legacy name too, with its own line in the sums file. It stays until the owner retires it.
+    $legacyZip = $null
+    if (-not $IsTestPin) {
+        $legacyName = "D1Reimagined-tester-$Version.zip"
+        $legacyZip = Join-Path $Out $legacyName
+        $sumsText += "$zipSha  $legacyName`n"
+    }
+    [IO.File]::WriteAllText($zipSumsTemp, $sumsText, $utf8)
     [IO.File]::Move($archiveTemp, $zip, $true)
+    if ($legacyZip) { [IO.File]::Copy($zip, $legacyZip, $true); Write-Host $legacyZip }
     [IO.File]::Move($zipSumsTemp, $zipSums, $true)
     Write-Host $zip
     Write-Host $zipSums
