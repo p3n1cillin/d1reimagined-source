@@ -11,8 +11,8 @@
 # (ours: inferred from the names). What completes each is not known: each wait is an open value of
 # ours.
 
-mission_pitbull_objective pitbull_penthouse_interactable_objective
-mission_pitbull_objective pitbull_penthouse_terminal_objective
+mission_pitbull_objective_nav pitbull_penthouse_interactable_objective
+mission_pitbull_objective_nav pitbull_penthouse_terminal_objective
 encounter_handle bundle_88fb49f0
 
 script init(): pass

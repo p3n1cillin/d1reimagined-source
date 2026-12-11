@@ -11,8 +11,8 @@
 # (bundle_e45dbdc3, slice 0) places the surprise squad and the top squad with the first and the
 # centre platform and door defence squads with the second (ours).
 
-mission_pitbull_objective pitbull_atrium_open_door_objective
-mission_pitbull_goto pitbull_atrium_drop_down_objective
+mission_pitbull_objective_nav pitbull_atrium_open_door_objective
+mission_pitbull_goto_nav pitbull_atrium_drop_down_objective
 encounter_handle bundle_e45dbdc3
 
 script init(): pass

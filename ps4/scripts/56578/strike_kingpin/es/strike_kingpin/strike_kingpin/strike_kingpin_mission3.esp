@@ -8,8 +8,8 @@
 # (pf_obj_fight_taken) is the fight with the Taken (enc: strike_kingpin_lowercitadel) and ends
 # in its volume. The phase plays in slice set 40 (capture, Xbox 360, build 51539).
 
-strike_kingpin_goto_area pf_obj_goto_lowercitadel
-strike_kingpin_goto pf_obj_fight_taken
+strike_kingpin_goto_area_nav pf_obj_goto_lowercitadel
+strike_kingpin_goto_nav pf_obj_fight_taken
 location lowercitadel
 encounter_handle strike_kingpin_lowercitadel
 

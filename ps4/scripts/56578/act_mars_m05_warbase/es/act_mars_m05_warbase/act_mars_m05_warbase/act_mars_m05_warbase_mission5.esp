@@ -12,9 +12,9 @@
 # objective is done once a player has used it (ours). What using it does in the world is not
 # written.
 
-act_mars_m05_warbase_goto pf_trigger_wall
+act_mars_m05_warbase_goto_nav pf_trigger_wall
 act_mars_m05_warbase_objective pf_gen_obj_ambush
-act_mars_m05_warbase_objective pf_objective_button_door
+act_mars_m05_warbase_objective_nav pf_objective_button_door
 act_mars_m05_warbase_interact pf_placement_button_door
 encounter_handle enc_gatehouse_m05
 

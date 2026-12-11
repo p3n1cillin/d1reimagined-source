@@ -12,7 +12,7 @@
 # the last step is dead (ours: what counts is not observed). The phase's hold trigger and
 # navigation and the hold location are not written.
 
-mission_toaster_goto goto_volume_hold
+mission_toaster_goto_nav goto_volume_hold
 mission_toaster_objective kill_ai
 encounter_handle bundle_438dbb7b
 

@@ -15,7 +15,7 @@
 # fallback monitor (pm_obj_m7_o1a_fallback) is declared; the o1a fallback volume and the o1b
 # volume and action point are not written.
 
-mission_pact_goto obj_m7_o1a
+mission_pact_goto_nav obj_m7_o1a
 mission_pact_objective obj_m7_o1b
 encounter_handle bundle_99f4fbfa
 player_monitor pm_obj_m7_o1a_fallback

@@ -10,7 +10,7 @@
 # encounter release the waves. The pad's altar, volume and monitor, the pad's action point and the
 # door device are not written.
 
-strike_lobster_goto trigger_volume_dig_site
+strike_lobster_goto_nav trigger_volume_dig_site
 strike_lobster_objective carry_objective
 strike_lobster_objective pad_objective
 encounter_handle enc_dig_site_lobster

@@ -13,8 +13,8 @@
 # The music trigger (pt_checkpoint_music_start) is a row of the phase bundle outside every phase
 # and is not written.
 
-act_mars_m01_valley_goto sp_objective_goto
-act_mars_m01_valley_objective sp_objective_console
+act_mars_m01_valley_goto_nav sp_objective_goto
+act_mars_m01_valley_objective_nav sp_objective_console
 encounter_handle enc_checkpoint_m01
 
 script init(): pass

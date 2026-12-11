@@ -13,10 +13,10 @@
 # waited on before the fodder; the action points ap_contain_first and ap_contain_second and
 # pt_bubble are not used.
 
-strike_reliquary_goto goto_mind_a
+strike_reliquary_goto_nav goto_mind_a
 strike_reliquary_objective generic_objective_contain1
-strike_reliquary_objective destructible_objective_mind_a
-strike_reliquary_goto goto_carry_mind_a
+strike_reliquary_objective_nav destructible_objective_mind_a
+strike_reliquary_goto_nav goto_carry_mind_a
 trigger_volume tv_dialog_roomentry
 player_trigger pt_dialog_roomentry bind(tv_dialog_roomentry)
 encounter_handle enc_mind_a_reliquary

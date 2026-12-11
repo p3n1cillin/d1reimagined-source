@@ -5,7 +5,7 @@
 #
 # Phase 4, phase03: to the blast furnace. One goto objective, done at its volume.
 
-strike_starfish_goto obj_s1_phase03_m1
+strike_starfish_goto_nav obj_s1_phase03_m1
 
 script init(): pass
 

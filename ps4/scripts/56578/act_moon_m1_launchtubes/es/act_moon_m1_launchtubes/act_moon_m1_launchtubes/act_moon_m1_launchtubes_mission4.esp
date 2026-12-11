@@ -8,7 +8,7 @@
 # done when the party enters the launch tubes (24). The phase's music trigger pt_music_lt_start
 # and its volume are not written.
 
-act_moon_m1_launchtubes_goto_area pf_objective_goto
+act_moon_m1_launchtubes_goto_area_nav pf_objective_goto
 location launchtubes
 
 script init(): pass

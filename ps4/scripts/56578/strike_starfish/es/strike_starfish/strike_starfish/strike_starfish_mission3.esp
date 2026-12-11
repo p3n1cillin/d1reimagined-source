@@ -8,7 +8,7 @@
 # major, then the Hive and the suppressors. The objective's encounter binding row (a countdown)
 # and the five dialogue lines (m02_x20 to m02_x60) are not used.
 
-strike_starfish_objective obj_s1_phase02_m1
+strike_starfish_objective_nav obj_s1_phase02_m1
 player_objective po_repel_fallen01
 encounter_handle enc_refinery_starfish
 sequence m02_alarm

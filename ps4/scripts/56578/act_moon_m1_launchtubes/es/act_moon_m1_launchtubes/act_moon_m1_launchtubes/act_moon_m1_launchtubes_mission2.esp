@@ -14,7 +14,7 @@
 # are not written.
 
 act_moon_m1_launchtubes_objective pf_gen_obj_explore
-act_moon_m1_launchtubes_objective pf_objective_button_a
+act_moon_m1_launchtubes_objective_nav pf_objective_button_a
 act_moon_m1_launchtubes_objective pf_gen_obj_defend
 act_moon_m1_launchtubes_interact pf_placement_button_a
 encounter_handle bundle_2495f541

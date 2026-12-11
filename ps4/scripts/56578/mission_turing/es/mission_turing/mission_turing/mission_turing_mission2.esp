@@ -14,7 +14,7 @@
 # capture serves on the load of slice 128 (ours: the order and the moment; whether they must die
 # is not observed).
 
-mission_turing_goto goto_mind_a
+mission_turing_goto_nav goto_mind_a
 encounter_handle bundle_8c776dc2
 encounter_handle bundle_5e50029c
 

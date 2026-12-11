@@ -11,7 +11,7 @@
 # rest of the hall bundle (knights, thralls, the control room squads, the core door) are not
 # written.
 
-act_cosmo_m6_rasputin_goto sp_objective_goto_terminal
+act_cosmo_m6_rasputin_goto_nav sp_objective_goto_terminal
 encounter_handle enc_rasputin_m6_hall
 trigger_volume tv_hive
 player_trigger pt_hive bind(tv_hive)

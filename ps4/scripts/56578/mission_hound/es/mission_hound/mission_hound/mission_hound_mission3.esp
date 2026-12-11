@@ -10,7 +10,7 @@
 # bluff bundle (bundle_d8f569fa, slice 8) places its squads as the first objective starts (ours).
 
 mission_hound_objective bluff_wait_until_guns_generic_objective
-mission_hound_goto bluff_goto_bunker_objective
+mission_hound_goto_nav bluff_goto_bunker_objective
 encounter_handle bundle_d8f569fa
 
 script init(): pass

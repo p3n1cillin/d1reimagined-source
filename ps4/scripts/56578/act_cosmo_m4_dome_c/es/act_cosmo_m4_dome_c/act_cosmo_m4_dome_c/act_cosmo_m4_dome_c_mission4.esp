@@ -11,7 +11,7 @@
 # ends the game after the results (30 follows the #506 scripts' usage, unverified; the restored
 # scripts were not read for this folder). The phase's monitor pm_trigger_volume is declared.
 
-act_cosmo_m4_dome_c_goto obj_m4_finish
+act_cosmo_m4_dome_c_goto_nav obj_m4_finish
 encounter_handle enc_dome_c_m4
 player_monitor pm_trigger_volume
 

@@ -10,7 +10,7 @@
 # (pt_climb_dropship) has fired (ours: inferred from the names). The phase's campsite, climbing
 # and dialogue triggers are declared and not waited on.
 
-mission_pug_goto obj_ascend_mountain
+mission_pug_goto_nav obj_ascend_mountain
 squad sq_campfire_0
 squad sq_campfire_1
 squad sq_campfire_2

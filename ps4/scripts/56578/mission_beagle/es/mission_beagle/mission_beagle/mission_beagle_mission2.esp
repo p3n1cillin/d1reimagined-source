@@ -11,7 +11,7 @@
 # the sniper, the skiff and the two ketch squads. The phase's dialogue trigger is not written (no
 # volume row of its own name is bound).
 
-mission_beagle_goto_area obj_goto_breach
+mission_beagle_goto_area_nav obj_goto_breach
 location breach
 encounter_handle bundle_d7bf1a45
 

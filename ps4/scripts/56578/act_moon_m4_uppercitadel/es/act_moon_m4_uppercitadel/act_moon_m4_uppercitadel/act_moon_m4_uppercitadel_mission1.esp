@@ -8,7 +8,7 @@
 # bound to the phase's location row (hellmouth): done when the party enters the Hellmouth (slice
 # 16).
 
-act_moon_m4_uppercitadel_goto_area pf_objective_hellmouth_goto
+act_moon_m4_uppercitadel_goto_area_nav pf_objective_hellmouth_goto
 location hellmouth
 
 script init(): pass

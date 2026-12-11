@@ -11,7 +11,7 @@
 # starts, behind pt_bridge_spawn and pt_bridge_approach (read from the names, ours); clear is done
 # once they are dead (ours). The other triggers of the bundle are declared and not waited on.
 
-act_mars_m05_warbase_goto pf_trigger_ascend
+act_mars_m05_warbase_goto_nav pf_trigger_ascend
 act_mars_m05_warbase_objective pf_gen_obj_clear
 encounter_handle enc_warbase_m05
 

@@ -13,8 +13,8 @@
 # once they are dead (nothing observed says what completes it). The phase's monitor pm_array is
 # declared.
 
-act_cosmo_m4_dome_c_goto_area obj_m4_o1a
-act_cosmo_m4_dome_c_objective obj_m4_o1b
+act_cosmo_m4_dome_c_goto_area_nav obj_m4_o1a
+act_cosmo_m4_dome_c_objective_nav obj_m4_o1b
 location array
 encounter_handle enc_dome_a_m4
 player_monitor pm_array

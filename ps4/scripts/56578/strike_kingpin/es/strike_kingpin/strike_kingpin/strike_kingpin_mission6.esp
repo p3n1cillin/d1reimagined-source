@@ -6,7 +6,7 @@
 # Phase 6 of 8, outer_reactor_phase: the outer reactor. The objective ends in its volume (the
 # way to the boss); the outer squads (strike_kingpin_reactor) are fought first.
 
-strike_kingpin_goto pf_obj_goto_boss
+strike_kingpin_goto_nav pf_obj_goto_boss
 encounter_handle strike_kingpin_reactor
 
 script init(): pass

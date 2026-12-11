@@ -9,7 +9,7 @@
 # central volume (pt_refinery_central01). The two dialogue triggers (pt_play_s01_xx45,
 # pt_s01_xx40) are not used.
 
-strike_starfish_goto obj_s1_phase01_m1
+strike_starfish_goto_nav obj_s1_phase01_m1
 strike_starfish_objective obj_s1_phase01_m2
 encounter_handle enc_refinery_starfish
 trigger_volume tv_wake_trash01

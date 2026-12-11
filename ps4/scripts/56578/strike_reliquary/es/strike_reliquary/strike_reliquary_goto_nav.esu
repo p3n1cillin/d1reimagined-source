@@ -1,0 +1,36 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\strike_reliquary\strike_reliquary_goto_nav.esu
+#
+# A phase objective that ends where a party walks into its volume (rows
+# <phase>.<objective>._player_objective, ._incoming_sequence, ._completion_sequence,
+# ._player_trigger and ._trigger_volume). Our name; the line limits are the same open
+# value as in strike_reliquary_objective.esu.
+
+# The objective also has a navigation point (row <phase>.<objective>._nav_point): the waypoint it shows while it is active,
+# set before the objective goes active and cleared when it is finished.
+
+player_objective _player_objective
+sequence _incoming_sequence
+sequence _completion_sequence
+trigger_volume _trigger_volume
+player_trigger _player_trigger bind(_trigger_volume)
+nav_point _nav_point
+
+def announce():
+    _incoming_sequence.start()
+    _player_objective.set_incoming()
+    sleep_until_timeout(_incoming_sequence.is_done(), 15)  # open value (see strike_reliquary_objective.esu)
+    _player_objective.nav_point_activate(_nav_point)
+    _player_objective.set_active()
+
+def reached():
+    return _player_trigger.is_triggered()
+
+def finish():
+    _player_objective.set_complete()
+    _player_objective.nav_point_clear()
+    _completion_sequence.start()
+    sleep_until_timeout(_completion_sequence.is_done(), 15)  # open value (see strike_reliquary_objective.esu)
+    _player_objective.clear()

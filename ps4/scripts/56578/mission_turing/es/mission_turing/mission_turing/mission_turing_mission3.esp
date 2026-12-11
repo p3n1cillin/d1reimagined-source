@@ -7,7 +7,7 @@
 # its own trigger), in the order one run of the live capture shows after the goto to the mind. The
 # echo itself is not written.
 
-mission_turing_goto goto_checkpoint
+mission_turing_goto_nav goto_checkpoint
 
 script init(): pass
 

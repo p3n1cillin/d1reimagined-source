@@ -8,7 +8,7 @@
 # the volume is inferred from the row names. The phase's deck trigger, navigation, deck location,
 # console object and terminal ghost link are not written.
 
-mission_toaster_goto goto_volume_deck
+mission_toaster_goto_nav goto_volume_deck
 
 script init(): pass
 

@@ -8,8 +8,8 @@
 # (the only group the capture serves in this mission, enc_uppercitadel_m4, is the Upper
 # Citadel's), so the kill is a wait of ours: 10 s, an open value, a placeholder.
 
-act_moon_m4_uppercitadel_goto pf_objective_hellmouth_henge_goto
-act_moon_m4_uppercitadel_objective pf_objective_hellmouth_henge_kill
+act_moon_m4_uppercitadel_goto_nav pf_objective_hellmouth_henge_goto
+act_moon_m4_uppercitadel_objective_nav pf_objective_hellmouth_henge_kill
 
 script init(): pass
 

@@ -7,7 +7,7 @@
 # has no volume row and is bound to the phase's location row, launchtubes): one run of the live
 # capture shows it served in slices 16, 48 and 24.
 
-act_moon_m5_strength_goto_area pf_objective_goto
+act_moon_m5_strength_goto_area_nav pf_objective_goto
 location launchtubes
 
 script init(): pass

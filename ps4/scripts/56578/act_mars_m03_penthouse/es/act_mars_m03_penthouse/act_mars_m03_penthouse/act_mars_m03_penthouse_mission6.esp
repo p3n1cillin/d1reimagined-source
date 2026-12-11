@@ -6,7 +6,7 @@
 # Phase 6, phase_m03_penthouse: the penthouse. One objective, trigger (a volume with its own
 # trigger); the penthouse's first three rooms are placed meanwhile (ours).
 
-act_mars_m03_penthouse_goto pf_objective_penthouse_trigger
+act_mars_m03_penthouse_goto_nav pf_objective_penthouse_trigger
 encounter_handle enc_penthouse_m03
 
 script init(): pass

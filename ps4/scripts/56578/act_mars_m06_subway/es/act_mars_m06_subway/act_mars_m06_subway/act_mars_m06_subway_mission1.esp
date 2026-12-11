@@ -8,7 +8,7 @@
 # the phase's location row (battleground): one run of the live capture shows it served in slice
 # 144 and then 8.
 
-act_mars_m06_subway_goto_area pf_objective_battleground_goto
+act_mars_m06_subway_goto_area_nav pf_objective_battleground_goto
 location battleground
 
 script init(): pass

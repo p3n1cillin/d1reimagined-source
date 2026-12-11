@@ -10,7 +10,7 @@
 # the results (30 follows the #506 scripts' usage, unverified; the restored scripts were not read
 # for this folder).
 
-act_moon_m1_launchtubes_objective pf_objective_button_ghost
+act_moon_m1_launchtubes_objective_nav pf_objective_button_ghost
 act_moon_m1_launchtubes_interact pf_placement_button_ghost
 
 script init(): pass

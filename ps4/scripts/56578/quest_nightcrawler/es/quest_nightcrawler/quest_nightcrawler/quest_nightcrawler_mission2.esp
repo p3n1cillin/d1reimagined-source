@@ -13,7 +13,7 @@
 # (bundle_49082d24) one after the other, each once the one before is dead (ours). The objective is
 # done once the captain's squad is dead.
 
-quest_nightcrawler_goto ledge_trigger_volume_objective
+quest_nightcrawler_goto_nav ledge_trigger_volume_objective
 quest_nightcrawler_objective kill_captain_generic_objective
 encounter_handle bundle_651ac41f
 encounter_handle bundle_49082d24

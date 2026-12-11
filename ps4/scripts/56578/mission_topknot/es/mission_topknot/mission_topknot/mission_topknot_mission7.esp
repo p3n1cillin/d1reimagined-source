@@ -10,7 +10,7 @@
 # bridge kickoff trigger and volume, the flame look trigger, the suppress waypoint volume and the
 # orb flame door are not written.
 
-mission_topknot_goto goto_volume_orb
+mission_topknot_goto_nav goto_volume_orb
 encounter_handle bundle_efe9269e
 
 script init(): pass

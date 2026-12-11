@@ -9,7 +9,7 @@
 # the row names; trigger firing is never on the wire, so in game this wait would stall if the
 # trigger never fires. The public instance's content in slice 96 is not ours and is not written.
 
-quest_infidel_goto cliff_trigger_volume_objective
+quest_infidel_goto_nav cliff_trigger_volume_objective
 
 script init(): pass
 

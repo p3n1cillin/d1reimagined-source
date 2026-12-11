@@ -8,7 +8,7 @@
 # way and the phase waits for them to be down. The two ogre-roar lines (moon_portal2_ogreroar01
 # and 02) are not used.
 
-strike_turtle_dlc03_goto pf_tv_lowercitadel_entrance
+strike_turtle_dlc03_goto_nav pf_tv_lowercitadel_entrance
 encounter_handle enc_turtle_lowercitadel_dlc03
 
 script init(): pass

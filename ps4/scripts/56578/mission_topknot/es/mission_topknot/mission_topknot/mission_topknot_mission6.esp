@@ -8,7 +8,7 @@
 # volume is inferred from the row names. The phase's teleport trigger and volume, the shroud
 # trigger and the nav point are not written.
 
-mission_topknot_goto goto_volume_shroud
+mission_topknot_goto_nav goto_volume_shroud
 
 script init(): pass
 

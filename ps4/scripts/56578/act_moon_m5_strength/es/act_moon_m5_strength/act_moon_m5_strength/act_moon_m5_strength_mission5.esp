@@ -10,7 +10,7 @@
 # the order that run shows) are placed as the objective starts (ours: that they belong to it, and
 # whether they must die, is not observed).
 
-act_moon_m5_strength_goto_area pf_objective_goto
+act_moon_m5_strength_goto_area_nav pf_objective_goto
 location strength
 encounter_handle bundle_43f9e8c3
 

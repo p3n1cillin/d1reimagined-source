@@ -9,7 +9,7 @@
 # The entrance bundle's mid squads (the trooper squad and the anchor) are placed as it starts
 # (ours: inferred from their names).
 
-quest_screw_dlc01_goto trigger_volume_objective
+quest_screw_dlc01_goto_nav trigger_volume_objective
 encounter_handle bundle_b3127db4
 
 script init(): pass

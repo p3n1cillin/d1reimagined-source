@@ -6,7 +6,7 @@
 # Phase 2 of 7, overlord_hold_door_phase: the door of the hold. The objective ends in its
 # volume; the hall squads and the firing line (enc_hold_overlord) are fought first.
 
-strike_overlord_goto pf_hold_door
+strike_overlord_goto_nav pf_hold_door
 encounter_handle enc_hold_overlord
 
 script init(): pass

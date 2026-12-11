@@ -9,7 +9,7 @@
 # (inferred; in game this wait would stall if the trigger never fires). The phase's monitor
 # pm_northern_tides and the nav point are not written.
 
-quest_scissors_goto pf_obj_northerntides_tvo
+quest_scissors_goto_nav pf_obj_northerntides_tvo
 
 script init(): pass
 

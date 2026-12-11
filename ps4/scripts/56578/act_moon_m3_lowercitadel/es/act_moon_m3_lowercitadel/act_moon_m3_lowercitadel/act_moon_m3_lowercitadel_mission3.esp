@@ -12,8 +12,8 @@
 # the entry to slice 88) are placed as the kill starts and it is done once they are dead (ours:
 # which squads it counts is not observed).
 
-act_moon_m3_lowercitadel_goto_area pf_objective_goto
-act_moon_m3_lowercitadel_objective pf_objective_kill
+act_moon_m3_lowercitadel_goto_area_nav pf_objective_goto
+act_moon_m3_lowercitadel_objective_nav pf_objective_kill
 location strength
 encounter_handle enc_strength_m3
 trigger_volume tv_music_str_start

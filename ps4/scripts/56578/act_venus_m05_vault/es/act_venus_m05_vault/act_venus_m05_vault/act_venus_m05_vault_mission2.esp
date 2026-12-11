@@ -10,7 +10,7 @@
 # opened: what it does is not written. The phase's two action points are not written.
 
 act_venus_m05_vault_objective pf_po_kill_fallen
-act_venus_m05_vault_objective pf_po_open_door
+act_venus_m05_vault_objective_nav pf_po_open_door
 act_venus_m05_vault_interact pf_ia_open_door
 encounter_handle enc_archive_m05
 

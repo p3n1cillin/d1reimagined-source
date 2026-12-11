@@ -8,7 +8,7 @@
 # done after the party enters slice 24, the launch tubes (capture). The phase's monitor
 # pm_launchtubes is declared.
 
-act_moon_m7_selection_goto sp_objective_goto
+act_moon_m7_selection_goto_nav sp_objective_goto
 location launchtubes
 player_monitor pm_launchtubes
 

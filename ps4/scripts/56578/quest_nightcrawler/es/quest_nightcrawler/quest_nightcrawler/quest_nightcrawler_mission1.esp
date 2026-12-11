@@ -13,7 +13,7 @@
 # second, each step after the one before is dead (ours). The objective is done once every squad is
 # dead.
 
-quest_nightcrawler_goto turret_trigger_volume_objective
+quest_nightcrawler_goto_nav turret_trigger_volume_objective
 quest_nightcrawler_objective kill_thrall_generic_objective
 encounter_handle bundle_94725a35
 

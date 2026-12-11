@@ -11,7 +11,7 @@
 # interactable): the objective is done once a player has used it and the squads that leave (on
 # pt_eng_leaving_spawn, inferred) are dead. The order is ours. The nav point is not written.
 
-quest_rock_objective pf_obj_find_antenna
+quest_rock_objective_nav pf_obj_find_antenna
 encounter_handle bundle_7e4ce41d
 
 script init(): pass

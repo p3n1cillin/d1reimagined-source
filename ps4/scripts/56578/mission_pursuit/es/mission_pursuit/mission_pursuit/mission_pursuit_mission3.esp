@@ -13,7 +13,7 @@
 # (inferred from the trigger's name). The flee performance and the skiff's entry and exit points
 # are not written.
 
-mission_pursuit_goto ledge_trigger_volume_objective
+mission_pursuit_goto_nav ledge_trigger_volume_objective
 encounter_handle bundle_a4930efa
 
 script init(): pass

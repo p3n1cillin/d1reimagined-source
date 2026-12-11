@@ -11,8 +11,8 @@
 # (o_laser1a to d) are raised with the first, the second's two (o_laser2a and b) with the second.
 # The nav points are not written.
 
-mission_marathon_titan_objective pf_obj_activate_laser
-mission_marathon_titan_objective pf_obj_focus_laser
+mission_marathon_titan_objective_nav pf_obj_activate_laser
+mission_marathon_titan_objective_nav pf_obj_focus_laser
 encounter_handle bundle_9bbee020
 
 script init(): pass
