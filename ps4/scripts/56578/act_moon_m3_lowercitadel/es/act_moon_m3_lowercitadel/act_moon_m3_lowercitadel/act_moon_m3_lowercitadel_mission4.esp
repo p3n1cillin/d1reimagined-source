@@ -14,7 +14,7 @@
 # the interaction and the defence). The wave announcement (seq_wave_announce1), the climax trigger
 # group and its volume are not written.
 
-act_moon_m3_lowercitadel_objective pf_obj_strength_interact
+act_moon_m3_lowercitadel_objective_nav pf_obj_strength_interact
 act_moon_m3_lowercitadel_objective pf_obj_strength_defend
 act_moon_m3_lowercitadel_interact pf_obj_strength_interact_place
 encounter_handle enc_strength_m3

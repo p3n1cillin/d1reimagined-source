@@ -11,8 +11,8 @@
 # phase's monitor pm_dry_sea is declared; its volume tv_obj_m2_o2b and its placement objects
 # (obj_m2_o2b._objects) are not written.
 
-act_cosmo_m2_dome_c_goto obj_m2_o2a
-act_cosmo_m2_dome_c_objective obj_m2_o2b
+act_cosmo_m2_dome_c_goto_nav obj_m2_o2a
+act_cosmo_m2_dome_c_objective_nav obj_m2_o2b
 location dry_sea
 encounter_handle bundle_96268dc5
 player_monitor pm_dry_sea

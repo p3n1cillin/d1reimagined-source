@@ -8,7 +8,7 @@
 # sword prefab is placed; the capture shows its rows change with this objective). What completes
 # the relic objective is not observed: the 10 s wait is an open value, a placeholder of ours.
 
-act_moon_m4_uppercitadel_goto pf_objective_uppercitadel_trigger
+act_moon_m4_uppercitadel_goto_nav pf_objective_uppercitadel_trigger
 act_moon_m4_uppercitadel_objective pf_objective_uppercitadel_clear
 act_moon_m4_uppercitadel_objective pf_objective_uppercitadel_relic
 encounter_handle enc_uppercitadel_m4

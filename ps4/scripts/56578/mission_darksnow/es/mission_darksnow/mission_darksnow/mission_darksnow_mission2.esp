@@ -11,7 +11,7 @@
 # starts (ours: that they belong to it is not observed). The phase's two ghost links, its other
 # cinematic (ci_154a_sto) and the stronghold's objects, sequences and triggers are not written.
 
-mission_darksnow_goto enter_base_trigger_volume_objective
+mission_darksnow_goto_nav enter_base_trigger_volume_objective
 encounter_handle bundle_b38f4748
 
 script init(): pass

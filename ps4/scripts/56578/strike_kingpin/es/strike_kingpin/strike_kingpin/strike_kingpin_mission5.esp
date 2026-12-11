@@ -6,7 +6,7 @@
 # Phase 5 of 8, goto_reactor_phase: to the reactor. The objective's trigger has no volume row
 # and is bound to the phase's location row (reactor).
 
-strike_kingpin_goto_area pf_obj_goto_reactor
+strike_kingpin_goto_area_nav pf_obj_goto_reactor
 location reactor
 
 script init(): pass

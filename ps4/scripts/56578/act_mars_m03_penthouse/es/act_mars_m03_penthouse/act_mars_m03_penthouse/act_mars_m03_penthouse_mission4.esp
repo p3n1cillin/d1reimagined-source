@@ -7,7 +7,7 @@
 # the atrium's squads of the encounter are placed meanwhile (ours). The penthouse bubble monitor
 # and the phase's location row (penthouse) are not written.
 
-act_mars_m03_penthouse_goto pf_objective_atrium_trigger
+act_mars_m03_penthouse_goto_nav pf_objective_atrium_trigger
 encounter_handle enc_atrium_m03
 
 script init(): pass

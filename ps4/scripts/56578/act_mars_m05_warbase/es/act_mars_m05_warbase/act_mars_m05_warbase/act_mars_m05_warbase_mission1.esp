@@ -7,7 +7,7 @@
 # here. One objective, goto the Rubicon, whose trigger has no volume row and is bound to the
 # phase's location row (rubicon): one run of the live capture shows it served in slice 144.
 
-act_mars_m05_warbase_goto_area pf_objective_goto
+act_mars_m05_warbase_goto_area_nav pf_objective_goto
 location rubicon
 
 script init(): pass

@@ -9,7 +9,7 @@
 # live capture serves, are placed as the objective starts (ours; which slice load they came with,
 # and whether they must die, is not observed).
 
-act_moon_m7_selection_goto sp_objective_goto
+act_moon_m7_selection_goto_nav sp_objective_goto
 encounter_handle enc_selection_m7
 
 script init(): pass

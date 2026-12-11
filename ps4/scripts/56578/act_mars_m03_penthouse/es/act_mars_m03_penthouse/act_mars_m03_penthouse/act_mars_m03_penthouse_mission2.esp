@@ -9,8 +9,8 @@
 # observed: the 10 s wait is an open value, a placeholder of ours. The overlook trigger, volume
 # and monitor (pt_downtown_overlook) are not written.
 
-act_mars_m03_penthouse_goto pf_objective_downtown_trigger
-act_mars_m03_penthouse_objective pf_objective_downtown_interact
+act_mars_m03_penthouse_goto_nav pf_objective_downtown_trigger
+act_mars_m03_penthouse_objective_nav pf_objective_downtown_interact
 
 script init(): pass
 

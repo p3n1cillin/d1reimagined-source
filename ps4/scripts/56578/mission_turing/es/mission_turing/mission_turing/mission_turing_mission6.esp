@@ -11,7 +11,7 @@
 # the results (30 follows the #506 scripts' usage, unverified; the restored scripts were not read
 # for this folder).
 
-mission_turing_goto goto_elevator
+mission_turing_goto_nav goto_elevator
 
 script init(): pass
 

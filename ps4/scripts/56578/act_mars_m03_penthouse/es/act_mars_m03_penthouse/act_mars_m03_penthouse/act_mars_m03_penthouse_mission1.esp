@@ -7,7 +7,7 @@
 # party is ready the activity goes live here. One objective whose trigger has no volume row and is
 # bound to the phase's location row (downtown): done when the party enters downtown (slice 48).
 
-act_mars_m03_penthouse_goto_area pf_objective_downtown_goto
+act_mars_m03_penthouse_goto_area_nav pf_objective_downtown_goto
 location downtown
 
 script init(): pass

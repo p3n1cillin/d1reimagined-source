@@ -19,7 +19,7 @@
 # done once they are dead. The order of the squads is capture; which objective each belongs to and
 # that the steps are sequential are ours. The phase's other triggers and volumes are not written.
 
-quest_infidel_goto cliff_trigger_volume_objective
+quest_infidel_goto_nav cliff_trigger_volume_objective
 quest_infidel_objective kill_captain_generic_objective
 quest_infidel_objective final_wave
 encounter_handle bundle_bf1d6e1a

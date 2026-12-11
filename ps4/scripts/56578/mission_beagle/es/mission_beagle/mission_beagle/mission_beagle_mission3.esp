@@ -9,7 +9,7 @@
 # slice 16) places its squads as it starts (ours): the dropship and its dudes and the two garage
 # Vandal squads. The phase's audio trigger (pt_audio_fallen) is declared and not waited on.
 
-mission_beagle_goto_area obj_goto_graveyard
+mission_beagle_goto_area_nav obj_goto_graveyard
 location graveyard
 encounter_handle bundle_e5211e7b
 trigger_volume tv_audio_fallen

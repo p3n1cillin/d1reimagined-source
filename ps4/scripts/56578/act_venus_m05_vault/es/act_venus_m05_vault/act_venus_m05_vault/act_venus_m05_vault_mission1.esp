@@ -7,7 +7,7 @@
 # ready the activity goes live here. One objective whose trigger has no volume row and is bound to
 # the phase's location row (archive): done when the party enters the interior slice (slice set 0).
 
-act_venus_m05_vault_goto_area pf_po_enter_bubble
+act_venus_m05_vault_goto_area_nav pf_po_enter_bubble
 location archive
 
 script init(): pass

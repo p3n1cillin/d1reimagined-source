@@ -13,7 +13,7 @@
 # music trigger pt_music_lt_alt and its volume are not written.
 
 act_moon_m1_launchtubes_objective pf_gen_obj_find_guardian
-act_moon_m1_launchtubes_objective pf_objective_button_false
+act_moon_m1_launchtubes_objective_nav pf_objective_button_false
 act_moon_m1_launchtubes_interact pf_placement_button_false
 encounter_handle bundle_43f9e8c0
 trigger_volume tv_guardian_down

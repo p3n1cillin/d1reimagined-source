@@ -13,8 +13,8 @@
 # The phase's weapon-cinematic trigger, its gating trigger and volume and the cinematic itself are
 # not written.
 
-act_cosmo_m0_highway_goto obj_investigate_wall
-act_cosmo_m0_highway_goto obj_get_weapon
+act_cosmo_m0_highway_goto_nav obj_investigate_wall
+act_cosmo_m0_highway_goto_nav obj_get_weapon
 object o_weapon
 
 script init(): pass

@@ -12,8 +12,8 @@
 # trigger pt_wizard and its volumes (tv_wizard, tv_loot, sv_moon_m1_climax_so) are declared or not
 # written; what they gate is not observed.
 
-act_moon_m1_launchtubes_goto pf_trigger_ghost
-act_moon_m1_launchtubes_objective pf_objective_kill
+act_moon_m1_launchtubes_goto_nav pf_trigger_ghost
+act_moon_m1_launchtubes_objective_nav pf_objective_kill
 encounter_handle bundle_43f9e8c0
 trigger_volume tv_wizard
 player_trigger pt_wizard bind(tv_wizard)

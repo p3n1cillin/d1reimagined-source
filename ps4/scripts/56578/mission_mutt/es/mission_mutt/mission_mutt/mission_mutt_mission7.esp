@@ -10,7 +10,7 @@
 # Iron Lord squads and the three waves of adds, one wave after the other, each once the one before
 # is dead, are dead; inferred from the names). The phase's replicator ghost link is not written.
 
-mission_mutt_objective mutt_tomb_press_button_objective
+mission_mutt_objective_nav mutt_tomb_press_button_objective
 mission_mutt_objective mutt_tomb_pick_up_axe_objective
 mission_mutt_objective mutt_tomb_boss_generic_objective
 encounter_handle bundle_eff29b22

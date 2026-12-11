@@ -8,7 +8,7 @@
 # are placed as it starts (ours); it is done once its trigger has fired (trigger firing is never
 # on the wire).
 
-mission_traitor_goto pf_find_boss
+mission_traitor_goto_nav pf_find_boss
 encounter_handle bundle_8a595800
 
 script init(): pass

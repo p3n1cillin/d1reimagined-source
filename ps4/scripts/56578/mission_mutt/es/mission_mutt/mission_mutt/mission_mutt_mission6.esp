@@ -10,7 +10,7 @@
 # inferred). The tomb bundle places the chamber's front squads as the first starts and the
 # interior, bridge and door squads as the second starts (ours).
 
-mission_mutt_goto mutt_tomb_enter_chamber_trigger_objective
+mission_mutt_goto_nav mutt_tomb_enter_chamber_trigger_objective
 mission_mutt_objective mutt_tomb_find_button_objective
 encounter_handle bundle_eff29b22
 

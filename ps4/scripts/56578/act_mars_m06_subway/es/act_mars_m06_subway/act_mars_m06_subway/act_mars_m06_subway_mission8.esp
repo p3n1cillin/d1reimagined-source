@@ -11,7 +11,7 @@
 # results (30 follows the #506 scripts' usage, unverified; the restored scripts were not read for
 # this folder).
 
-act_mars_m06_subway_objective pf_objective_subway_interact
+act_mars_m06_subway_objective_nav pf_objective_subway_interact
 act_mars_m06_subway_interact pf_placement_subway_interact
 
 script init(): pass

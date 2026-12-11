@@ -12,7 +12,7 @@
 # among them), one after the other, not waited on (ours: which objective they belong to is read
 # from when that run shows them change).
 
-act_cosmo_m0_highway_goto obj_goto_graveyard
+act_cosmo_m0_highway_goto_nav obj_goto_graveyard
 encounter_handle bundle_fc0e45a3
 
 script init(): pass

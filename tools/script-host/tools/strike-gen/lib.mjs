@@ -174,14 +174,16 @@ export class Phase {
   has(sub) { return this.rows.byName.has(`${this.name}.${sub}`); }
   // feature flags of an objective row group
   flags(o) {
-    return { inc: this.has(`${o}._incoming_sequence`), comp: this.has(`${o}._completion_sequence`), trig: this.has(`${o}._player_trigger`), vol: this.has(`${o}._trigger_volume`) };
+    return { inc: this.has(`${o}._incoming_sequence`), comp: this.has(`${o}._completion_sequence`), trig: this.has(`${o}._player_trigger`), vol: this.has(`${o}._trigger_volume`), nav: this.has(`${o}._nav_point`) };
   }
 }
 
 export const classKey = (f) => `${f.inc ? "i" : ""}${f.comp ? "c" : ""}${f.trig ? "t" : ""}${f.vol ? "v" : ""}`;
+// An objective whose export holds the row <objective>._nav_point has a class of its own: the same text plus the nav point member and its calls.
 export function classSuffix(f) {
   const k = classKey(f);
-  return { ic: "objective", ictv: "goto", ict: "goto_area", i: "objective_short", "": "objective_bare" }[k] ?? `objective_${k}`;
+  const base = { ic: "objective", ictv: "goto", ict: "goto_area", i: "objective_short", "": "objective_bare" }[k] ?? `objective_${k}`;
+  return f.nav ? `${base}_nav` : base;
 }
 
 export function objectiveClass(world, f) {
@@ -190,23 +192,27 @@ export function objectiveClass(world, f) {
   const what = [
     "player objective" + (f.inc ? ", its incoming line (sequence)" : "") + (f.comp ? ", its completion line (sequence)" : ""),
     f.trig ? "a player trigger" + (f.vol ? " and its volume" : " with no volume row of its own (the phase binds it to a location row it holds, bind_area)") : "",
+    f.nav ? "a navigation point (the waypoint the objective shows while it is active)" : "",
   ].filter(Boolean).join("; ");
-  lines.push(comment(`A phase objective as the bundle keeps it (rows <phase>.<objective>._player_objective${f.inc ? ", ._incoming_sequence" : ""}${f.comp ? ", ._completion_sequence" : ""}${f.trig ? ", ._player_trigger" : ""}${f.vol ? " and ._trigger_volume" : ""}): ${what}. The phase that owns it decides when it is done. Our name and our order; Bungie's are unknown. Open values: how long a line may hold the objective before it moves on is not known from the rows or any other source; 15 s is our placeholder.`));
+  lines.push(comment(`A phase objective as the bundle keeps it (rows <phase>.<objective>._player_objective${f.inc ? ", ._incoming_sequence" : ""}${f.comp ? ", ._completion_sequence" : ""}${f.trig ? ", ._player_trigger" : ""}${f.vol ? " and ._trigger_volume" : ""}${f.nav ? " and ._nav_point" : ""}): ${what}. The phase that owns it decides when it is done. Our name and our order; Bungie's are unknown. Open values: how long a line may hold the objective before it moves on is not known from the rows or any other source; 15 s is our placeholder.`));
   lines.push("");
   lines.push("player_objective _player_objective");
   if (f.inc) lines.push("sequence _incoming_sequence");
   if (f.comp) lines.push("sequence _completion_sequence");
   if (f.vol) lines.push("trigger_volume _trigger_volume");
   if (f.trig) lines.push(f.vol ? "player_trigger _player_trigger bind(_trigger_volume)" : "player_trigger _player_trigger");
+  if (f.nav) lines.push("nav_point _nav_point");
   lines.push("");
   if (f.trig && !f.vol) lines.push("def bind_area(area):\n    _player_trigger.import_only_bind(area)\n");
   lines.push("def announce():");
   if (f.inc) {
     lines.push("    _incoming_sequence.start()", "    _player_objective.set_incoming()", "    sleep_until_timeout(_incoming_sequence.is_done(), 15)  # open value (see above)");
   } else lines.push("    _player_objective.set_incoming()");
+  if (f.nav) lines.push("    _player_objective.nav_point_activate(_nav_point)");
   lines.push("    _player_objective.set_active()", "");
   if (f.trig) lines.push("def reached():\n    return _player_trigger.is_triggered()\n");
   lines.push("def finish():", "    _player_objective.set_complete()");
+  if (f.nav) lines.push("    _player_objective.nav_point_clear()");
   if (f.comp) lines.push("    _completion_sequence.start()", "    sleep_until_timeout(_completion_sequence.is_done(), 15)  # open value (see above)");
   lines.push("    _player_objective.clear()");
   return { cls, text: lines.join("\n") + "\n" };

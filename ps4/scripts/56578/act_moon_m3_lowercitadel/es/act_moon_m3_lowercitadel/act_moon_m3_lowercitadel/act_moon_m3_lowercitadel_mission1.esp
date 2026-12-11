@@ -11,7 +11,7 @@
 # activate, in slice 104) are placed as the objective starts (ours: that they belong to this
 # objective, and whether they must die, is not observed).
 
-act_moon_m3_lowercitadel_goto_area pf_objective_goto
+act_moon_m3_lowercitadel_goto_area_nav pf_objective_goto
 location lowercitadel
 encounter_handle enc_wisdom_amb1
 

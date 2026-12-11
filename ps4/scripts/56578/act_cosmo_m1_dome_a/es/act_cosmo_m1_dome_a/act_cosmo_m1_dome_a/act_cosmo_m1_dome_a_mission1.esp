@@ -15,9 +15,9 @@
 # observed). The phase's monitor pm_dome_a is declared. Trigger firing is never on the wire: what
 # completes obj_m1_o1b is ours (the placement's use).
 
-act_cosmo_m1_dome_a_goto obj_m1_o1a
-act_cosmo_m1_dome_a_objective obj_m1_o1b
-act_cosmo_m1_dome_a_goto obj_m1_o1c
+act_cosmo_m1_dome_a_goto_nav obj_m1_o1a
+act_cosmo_m1_dome_a_objective_nav obj_m1_o1b
+act_cosmo_m1_dome_a_goto_nav obj_m1_o1c
 location dome_a
 encounter_handle bundle_51f665ba
 encounter_handle bundle_6071a5f0

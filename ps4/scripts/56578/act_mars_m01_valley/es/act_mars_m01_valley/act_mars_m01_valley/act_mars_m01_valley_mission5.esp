@@ -9,7 +9,7 @@
 # legionaries), and the objective is done once the boss is dead (ours). The loot row and the squad
 # binding of the objective are not written; what the loot is, is not observed.
 
-act_mars_m01_valley_objective sp_objective_loot
+act_mars_m01_valley_objective_nav sp_objective_loot
 encounter_handle enc_checkpoint_m01
 
 script init(): pass

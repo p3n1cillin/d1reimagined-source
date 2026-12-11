@@ -11,9 +11,9 @@
 # used. The launch tubes' squads (the gate guards, the court, the tubes) are in a bundle with no
 # name found and are not written.
 
-strike_turtle_dlc03_goto pf_tv_uppercitadel_entrance
-strike_turtle_dlc03_goto pf_tv_objective_entrance
-strike_turtle_dlc03_objective pf_i_door
+strike_turtle_dlc03_goto_nav pf_tv_uppercitadel_entrance
+strike_turtle_dlc03_goto_nav pf_tv_objective_entrance
+strike_turtle_dlc03_objective_nav pf_i_door
 trigger_volume tv_spawn_gate_guards
 player_trigger pt_spawn_gate_guards bind(tv_spawn_gate_guards)
 trigger_volume tv_objective_door

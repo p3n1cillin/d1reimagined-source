@@ -12,7 +12,7 @@
 # Nothing observed says what completes the key objectives (the key and its point rows are not
 # written): each wait is an open value of ours.
 
-mission_destroyer_goto goto_carry
+mission_destroyer_goto_nav goto_carry
 mission_destroyer_objective get_key
 mission_destroyer_objective place_key
 encounter_handle bundle_b3cdc348

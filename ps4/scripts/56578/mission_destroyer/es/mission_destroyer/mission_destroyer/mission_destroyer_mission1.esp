@@ -10,7 +10,7 @@
 # activates in one run of the live capture (Xbox 360, build 51539) and is not scripted (open). The
 # phase's block trigger and the volume objective's rows are not written.
 
-mission_destroyer_goto_area goto_bubble_block
+mission_destroyer_goto_area_nav goto_bubble_block
 location block
 
 script init(): pass

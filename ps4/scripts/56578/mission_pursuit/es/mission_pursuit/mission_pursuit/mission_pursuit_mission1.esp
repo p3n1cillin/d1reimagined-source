@@ -16,8 +16,8 @@
 # change in that run and are not written). The phase's other rows (the dialogue and music
 # sequences, the block, tank, cove and baby-exit volumes, the nav points) are not written.
 
-mission_pursuit_goto pike_trigger_volume_objective
-mission_pursuit_goto pool_trigger_volume_objective
+mission_pursuit_goto_nav pike_trigger_volume_objective
+mission_pursuit_goto_nav pool_trigger_volume_objective
 mission_pursuit_objective kill_tank_generic_objective
 encounter_handle bundle_6d57825c
 

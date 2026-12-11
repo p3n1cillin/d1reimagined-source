@@ -11,7 +11,7 @@
 # is ours. The non-combat boss, the teleporter objects, the turret prefab, the dropship's path and
 # the boss-flee performance are not written.
 
-strike_oyster_goto ketch_trigger_volume_objective
+strike_oyster_goto_nav ketch_trigger_volume_objective
 encounter_handle bundle_cc212d95
 trigger_volume tv_to_moonthrone
 player_trigger pt_to_moonthrone bind(tv_to_moonthrone)

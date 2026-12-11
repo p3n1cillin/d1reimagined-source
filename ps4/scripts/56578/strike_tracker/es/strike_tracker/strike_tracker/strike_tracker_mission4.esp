@@ -6,7 +6,7 @@
 # Phase 4, goto_tracker_phase: to the Tracker. One goto objective whose trigger has no volume row
 # and is bound to the phase's location row (tracker).
 
-strike_tracker_goto_area pf_obj_goto_tracker
+strike_tracker_goto_area_nav pf_obj_goto_tracker
 location tracker
 
 script init(): pass

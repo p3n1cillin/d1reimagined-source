@@ -10,7 +10,7 @@
 # trigger of their own) is done when the party reaches the gate (pt_gate). The order is the
 # capture's (Xbox 360, build 51539); the flow inside is ours (row names only).
 
-strike_tracker_goto_area pf_obj_goto_northerntides
+strike_tracker_goto_area_nav pf_obj_goto_northerntides
 strike_tracker_objective pf_tracker_door_obj
 location northern_tides
 encounter_handle strike_tracker_northerntides

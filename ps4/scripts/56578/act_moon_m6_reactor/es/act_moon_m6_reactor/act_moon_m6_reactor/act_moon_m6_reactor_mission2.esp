@@ -9,7 +9,7 @@
 # (declared; the skiff's own dialogue is not written). The hall, ledge, temple and dropship squads
 # of the encounter are ours to order; when the kill is done is not observed.
 
-act_moon_m6_reactor_goto sp_objective_goto
+act_moon_m6_reactor_goto_nav sp_objective_goto
 act_moon_m6_reactor_objective sp_objective_kill
 location uppercitadel
 encounter_handle enc_uppercitadel_m6

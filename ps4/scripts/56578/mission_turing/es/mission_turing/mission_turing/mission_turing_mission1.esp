@@ -13,7 +13,7 @@
 # spawn, so the script does not place them. The vendor's machine, doors and performance sensors
 # are not written.
 
-mission_turing_goto goto_rasputin_vendor
+mission_turing_goto_nav goto_rasputin_vendor
 
 script init(): pass
 

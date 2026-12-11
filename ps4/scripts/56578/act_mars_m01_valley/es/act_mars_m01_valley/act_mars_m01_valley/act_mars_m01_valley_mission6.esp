@@ -12,7 +12,7 @@
 # the results (30 follows the #506 scripts' usage, unverified; the restored scripts were not read
 # for this folder).
 
-act_mars_m01_valley_objective sp_objective_monitor
+act_mars_m01_valley_objective_nav sp_objective_monitor
 trigger_volume tv_overlook_near
 player_trigger pt_overlook_near bind(tv_overlook_near)
 

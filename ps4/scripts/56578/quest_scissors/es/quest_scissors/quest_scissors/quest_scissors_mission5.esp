@@ -12,7 +12,7 @@
 # the restored scripts were not read for this folder). The phase's own object row
 # (pf_obj_northerntides_ghost._object) and nav point are not written.
 
-quest_scissors_objective pf_obj_northerntides_ghost
+quest_scissors_objective_nav pf_obj_northerntides_ghost
 encounter_handle bundle_e33925e9
 
 script init(): pass

@@ -16,8 +16,8 @@
 # the wait is an open value of ours. The phase's other player monitor, volume and nav points are
 # not written.
 
-act_cosmo_m0_5_hangar_goto_area obj_m0_5_goto_hangar
-act_cosmo_m0_5_hangar_objective obj_m0_5_loot
+act_cosmo_m0_5_hangar_goto_area_nav obj_m0_5_goto_hangar
+act_cosmo_m0_5_hangar_objective_nav obj_m0_5_loot
 location hangar
 encounter_handle bundle_7556a7bb
 encounter_handle bundle_b41e2f1d

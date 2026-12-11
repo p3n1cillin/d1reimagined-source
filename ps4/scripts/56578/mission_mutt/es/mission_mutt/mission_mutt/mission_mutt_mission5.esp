@@ -9,7 +9,7 @@
 # bundle places the elevator squads (the dummies, the left, right and anchor squads and the two
 # back reinforcements) as it starts (ours: not waited on).
 
-mission_mutt_goto mutt_tomb_enter_elevator_trigger_objective
+mission_mutt_goto_nav mutt_tomb_enter_elevator_trigger_objective
 encounter_handle bundle_eff29b22
 
 script init(): pass

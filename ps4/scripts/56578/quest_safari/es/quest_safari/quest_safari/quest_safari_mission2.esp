@@ -8,7 +8,7 @@
 # row names; trigger firing is never on the wire, so in game this wait would stall if the trigger
 # never fires. The warp ruins' enter and exit volumes and dialogue are not written.
 
-quest_safari_goto trough_trigger_volume_objective
+quest_safari_goto_nav trough_trigger_volume_objective
 
 script init(): pass
 

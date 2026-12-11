@@ -10,7 +10,7 @@
 # row carries no phase prefix) are declared; what they gate is not observed. The bridge guardian
 # filter and the dialogue and music sequences are not written.
 
-mission_traitor_goto pf_enter_lower_tower
+mission_traitor_goto_nav pf_enter_lower_tower
 location warp_ruins
 trigger_volume tv_venus_m09_cue1_alt2
 player_trigger pt_venus_m09_cue1_alt2 bind(tv_venus_m09_cue1_alt2)
