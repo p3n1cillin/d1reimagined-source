@@ -641,6 +641,99 @@ class CheckReportTests(unittest.TestCase):
             self.assertIn("0 Guardian files", text)
 
 
+class LiveProfileGuardTests(unittest.TestCase):
+    """A push never lacks the completion progressions, and never goes into a session without a store."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.im = load_item_manager()
+        import sys
+        sys.path.insert(0, str(REPO / "tools" / "item_manager"))
+        import dress_guardian
+        cls.dg = dress_guardian
+
+    def profile(self, ids=()):
+        dg = self.dg
+        obj = bytearray(dg.PROG_AT + dg.PROG_STRIDE * dg.PROG_SLOTS + 64)
+        struct.pack_into("<I", obj, dg.PROG_COUNT, 0x80 | len(ids))  # a high bit beside the count
+        for k, i in enumerate(ids):
+            o = dg.PROG_AT + dg.PROG_STRIDE * k
+            struct.pack_into("<I", obj, o, 1000 + k)
+            struct.pack_into("<H", obj, o + 12, i)
+        return obj
+
+    def table(self, obj):
+        dg = self.dg
+        n = struct.unpack_from("<I", obj, dg.PROG_COUNT)[0] & 0x7F
+        return [(struct.unpack_from("<H", obj, dg.PROG_AT + dg.PROG_STRIDE * k + 12)[0],
+                 struct.unpack_from("<I", obj, dg.PROG_AT + dg.PROG_STRIDE * k)[0]) for k in range(n)]
+
+    def test_adds_missing_with_zero_progress_and_keeps_existing(self):
+        dg = self.dg
+        obj = self.profile([118, 500])
+        added = dg.ensure_progressions_present(obj)
+        self.assertEqual(sorted(added), sorted(set(dg.REQUIRED_PROGRESSIONS) - {118}))
+        t = self.table(obj)
+        self.assertEqual(t[:2], [(118, 1000), (500, 1001)])
+        self.assertEqual({i for i, _ in t}, set(dg.REQUIRED_PROGRESSIONS) | {500})
+        self.assertTrue(all(v == 0 for i, v in t[2:]))
+        self.assertEqual(struct.unpack_from("<I", obj, dg.PROG_COUNT)[0] & 0x80, 0x80)
+
+    def test_idempotent(self):
+        obj = self.profile()
+        self.dg.ensure_progressions_present(obj)
+        before = bytes(obj)
+        self.assertEqual(self.dg.ensure_progressions_present(obj), [])
+        self.assertEqual(bytes(obj), before)
+
+    def test_full_table_is_left_alone(self):
+        dg = self.dg
+        obj = self.profile([1000 + k for k in range(dg.PROG_SLOTS)])
+        before = bytes(obj)
+        self.assertEqual(dg.ensure_progressions_present(obj), [])
+        self.assertEqual(bytes(obj), before)
+
+    def _push(self, server_env, profile):
+        from unittest import mock
+        im = self.im
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "full-game" / "run1"
+            run.mkdir(parents=True)
+            (run / "server.env").write_text(server_env.replace("RUN", str(run)), encoding="utf-8")
+            sent = run / "profile-push.bin"
+            with mock.patch.object(im, "STAGING", tmp), mock.patch.object(im, "responder_running", lambda: True),                     mock.patch.object(im, "encode", lambda tag, obj, what: bytes(obj)),                     mock.patch.dict(os.environ, {}, clear=False):
+                for k in ("D1_STORE", "D1_PROFILE_PUSH_FILE"):
+                    os.environ.pop(k, None)
+                try:
+                    r = im.push(profile, None, "test")
+                    err = None
+                except im.Refused as e:
+                    r, err = None, str(e)
+                return r, err, sent.exists()
+
+    def test_push_without_a_store_writes_nothing(self):
+        r, err, wrote = self._push("D1_PROFILE_PUSH_FILE=RUN/profile-push.bin\n", self.profile())
+        self.assertIsNone(r)
+        self.assertIn("no saved Guardian", err)
+        self.assertFalse(wrote)
+
+    def test_push_with_a_store_carries_117(self):
+        from unittest import mock
+        im = self.im
+        with tempfile.TemporaryDirectory() as tmp:
+            run = Path(tmp) / "full-game" / "run1"
+            run.mkdir(parents=True)
+            (run / "server.env").write_text(f"D1_STORE=1\nD1_PROFILE_PUSH_FILE={run}/profile-push.bin\n", encoding="utf-8")
+            sent = run / "profile-push.bin"
+            with mock.patch.object(im, "STAGING", tmp), mock.patch.object(im, "responder_running", lambda: True),                     mock.patch.object(im, "encode", lambda tag, obj, what: bytes(obj)),                     mock.patch.object(im.time, "sleep", lambda s: None), mock.patch.dict(os.environ, {}, clear=False):
+                for k in ("D1_STORE", "D1_PROFILE_PUSH_FILE"):
+                    os.environ.pop(k, None)
+                r = im.push(self.profile(), None, "test")
+                self.assertTrue(r["ok"])
+                pushed = bytearray(sent.read_bytes())
+        self.assertIn(117, {i for i, _ in self.table(pushed)})
+
+
 class ClanUnitTests(unittest.TestCase):
     """Clan text is cut by UTF-16 units, and a store write never races a running responder."""
 

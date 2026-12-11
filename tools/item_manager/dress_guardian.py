@@ -290,6 +290,27 @@ def level_xp(level):
     raise m.Refused("no character_level curve")
 
 
+def ensure_progressions_present(obj):
+    """Add each REQUIRED_PROGRESSIONS id the table lacks, with zero progress. Existing entries and
+    values are never touched; a full table is left as it is. Returns the ids added."""
+    n = struct.unpack_from("<I", obj, PROG_COUNT)[0] & 0x7F
+    have = {struct.unpack_from("<H", obj, PROG_AT + PROG_STRIDE * k + 12)[0] for k in range(n)}
+    added = []
+    for idx in REQUIRED_PROGRESSIONS:
+        if idx in have or n >= PROG_SLOTS:
+            continue
+        o = PROG_AT + PROG_STRIDE * n
+        obj[o:o + PROG_STRIDE] = bytes(PROG_STRIDE)
+        struct.pack_into("<H", obj, o + 12, idx)
+        have.add(idx)
+        n += 1
+        added.append(idx)
+    if added:
+        word = struct.unpack_from("<I", obj, PROG_COUNT)[0]
+        struct.pack_into("<I", obj, PROG_COUNT, (word & ~0x7F) | n)
+    return added
+
+
 def progressions(obj):
     """Ensure the required progressions exist and character level is LEVEL. Returns what changed."""
     n = struct.unpack_from("<I", obj, PROG_COUNT)[0] & 0x7F
