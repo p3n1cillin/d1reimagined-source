@@ -24,6 +24,7 @@
 **Fixed in 0.1.14**
 - Linux (Proton): starts that sometimes closed after ~5 s (`sku_manager`) should now load; if one still does, the log names the file (emulator #61).
 - A new Guardian on our servers has its level data from creation (#741).
+- **This PC** no longer refuses some Windows PCs as "Wine/Proton" (#745).
 
 **Reporting**
 Redacted logs submit automatically on crashes and failed starts. Use **Send report...** to add notes.
