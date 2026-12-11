@@ -192,7 +192,7 @@ pub(crate) fn slot_unlock_enabled() -> bool {
 /// The completion sub the character screen reads for a weapon slot's padlock: primary 615 (flag
 /// 2503), special 616 (2504), heavy 614 (2502), by the weapon buckets 0x02, 0x03, 0x04. The flags are
 /// the ones the 56578 client's unlock evaluator queries when the character screen opens, each served
-/// alone to see which padlock it opens (runs lock1-lock4, loot5, loot6; docs/UNLOCK-FLAGS.md); flag to
+/// alone to see which padlock it opens (runs lock1-lock4, loot5, loot6; notes/ps4-56578-blockers-2026-10-26.md); flag to
 /// sub is the client's unlock-flag table (tools/ps4_setup/d1-flagtable.py), the same subs
 /// tools/ps4_setup/d1-geared-profile-flags.ps1 sets.
 pub(crate) fn weapon_slot_sub(bucket: u8) -> Option<(u16, &'static str)> {
@@ -221,6 +221,10 @@ pub(crate) fn open_weapon_slot<S: PlayerStore + ?Sized>(s: &mut S, chr: Characte
     tracing::warn!("      ⭐ weapon slot: {name} opened (sub {sub}) by content {by}");
     true
 }
+
+/// Held by the tests that set `D1_SLOT_UNLOCK_ON_PICKUP` or assert on the slots it opens.
+#[cfg(test)]
+pub(crate) static KNOB_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// The most one `give` adds: the profile slot's quantity field (`+0x10`) is a u32 in the served layout,
 /// but the client's own limit is not known, so a stack stays far below it (9,999, under `u16::MAX`).
@@ -303,8 +307,9 @@ mod tests {
 
     #[test]
     fn delivering_a_weapon_opens_the_slot_and_the_knob_off_leaves_it() {
-        // The knob is read from the environment: only this test sets it, and only this test
-        // asserts on the completions a delivery writes.
+        // The knob is read from the environment: every test that sets it or asserts on what it
+        // opens holds KNOB_LOCK, so parallel tests never see it switched off.
+        let _knob = KNOB_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let mut s = crate::store::tests::wire();
         deliver(&mut s, CHR, 3598, true, 0x03, 1, 1).unwrap();
         assert_eq!(s.completion(CHR, 616), 2);
