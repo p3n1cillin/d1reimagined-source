@@ -171,7 +171,7 @@ std::string redactUserPaths(std::string_view text, const Redaction& what) {
         if (startsPath) {
             for (const auto& [folder, r] : paths) {
                 size_t e = matchAt(text, i, folder);
-                if (e == std::string_view::npos || (e < text.size() && isNameChar(text[e]))) continue;  // "...\lukem2" is not "...\lukem"
+                if (e == std::string_view::npos || (e < text.size() && isNameChar(text[e]))) continue;  // "...\name2" is not "...\name"
                 end = e;
                 repl = r;
                 break;
