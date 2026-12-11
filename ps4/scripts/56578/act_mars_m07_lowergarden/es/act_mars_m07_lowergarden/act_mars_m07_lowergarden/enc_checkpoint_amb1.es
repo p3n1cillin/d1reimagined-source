@@ -57,9 +57,9 @@ def wait_fall(boss):
     sleep_until(not boss.is_alive())
 
 def begin_bunker():
-    sc_bunker.wake()
+    sc_bunker_psions.wake()
 
-script sc_bunker():
+script sc_bunker_psions():
     place_squads([sq_bunker_psion_a, sq_bunker_psion_b], [])
     sleep_until(squads_dead([sq_bunker_psion_a, sq_bunker_psion_b], []))
     bunker_done = true

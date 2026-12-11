@@ -93,10 +93,10 @@ def wait_fall(boss):
     sleep_until(not boss.is_alive())
 
 def begin_bridge():
-    sc_bridge.wake()
+    sc_bridge_approach.wake()
 
 # The squads in the order one run of the live capture shows them activate; the triggers are read from the names (ours).
-script sc_bridge():
+script sc_bridge_approach():
     sleep_until(pt_bridge_spawn.is_triggered())
     place_squads([sq_bridge_a_a, sq_bridge_b_a, sq_lastline, sq_dropship], [])
     sleep_until(pt_bridge_approach.is_triggered())

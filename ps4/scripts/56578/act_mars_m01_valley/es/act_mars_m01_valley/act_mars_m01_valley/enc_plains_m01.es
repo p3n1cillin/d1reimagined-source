@@ -10,10 +10,19 @@
 # watching tv_base, ours: it has no volume of its own name) and the vent and control placements.
 # sq_anchor_phalanx never changed in that run and is not placed. The pilots, firing areas, squad
 # groups, objects, sequences and nav points are not written. Which trigger starts which group is
-# read from the names (ours).
+# read from the names (ours). Written besides (the 56578 reference script's values, order and
+# timing): the garage door and lights (created shut as the intro phase starts, device position 1
+# once the control has been used and its cage has been raised), the garage control (created 6 s
+# after the control objective starts, position 1 14 s later) and the cage (created with it,
+# position 1 3 s after).
 
 @activity_bundle("enc_plains_m01")
 bool plains_done = false
+bool garage_done = false
+object o_door
+object o_lights
+object o_garage_holo_control
+object o_sparrow_terminal_cage
 trigger_volume tv_base
 player_trigger pt_plains bind(tv_base)
 trigger_volume tv_base_mid
@@ -92,6 +101,33 @@ script sc_plains():
 
 def plains_cleared():
     return plains_done
+
+# the garage's door and lights stand shut from the start (the 56578 reference script creates them at startup)
+def place_garage():
+    o_door.create()
+    o_lights.create()
+
+def begin_garage_control():
+    sc_garage_control.wake()
+
+# the garage control and its cage, then the door and the lights. The values, the order and the 6, 14 and 3 s are the 56578 reference script's; the
+# reference then waits for the cage to be destroyed before it opens the door, which nothing here does, so the door opens once the control placement has
+# been used (ours: the party cannot go on without it)
+script sc_garage_control():
+    sleep(6)
+    o_garage_holo_control.create()
+    sleep(14)
+    o_sparrow_terminal_cage.create()
+    o_garage_holo_control.set_device_position(1)
+    sleep(3)
+    o_sparrow_terminal_cage.set_device_position(1)
+    sleep_until(sp_placement_control.used())
+    o_door.set_device_position(1)
+    o_lights.set_device_position(1)
+    garage_done = true
+
+def garage_opened():
+    return garage_done
 
 def arm_vent():
     sp_placement_vent.arm()
