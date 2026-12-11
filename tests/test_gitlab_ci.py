@@ -132,6 +132,15 @@ class GitLabCi(unittest.TestCase):
                 self.assertEqual(job["rules"][0], guard, name)
                 self.assertEqual(job["rules"][1:], self.jobs[".on_ci"]["rules"], name)
 
+    def test_windows_jobs_pick_python_3_14(self):
+        # The shared Windows runner's default `python` is another project's 3.13; ours is 3.14, as on GitHub.
+        for name in self.visible:
+            job = self.resolved(name)
+            if "windows" in job.get("tags", []):
+                for item in job.get("script", []):
+                    for line in item.splitlines():
+                        self.assertNotRegex(line, r"(^|[\s;(])python(\.exe)?\s", f"{name}: {line.strip()}")
+
     def test_cargo_home_is_not_set_for_windows_jobs(self):
         self.assertNotIn("CARGO_HOME", self.doc.get("variables", {}))
         for name in self.visible:

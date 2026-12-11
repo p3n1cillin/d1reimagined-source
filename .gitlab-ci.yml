@@ -138,11 +138,11 @@ python-windows:
   # The pwsh-driven tests/ suite alone takes about 14 minutes on a desktop.
   timeout: 30m
   script:
-    - python -m pip install -r requirements.txt pyyaml
+    - py -3.14 -m pip install -r requirements.txt pyyaml
     - |
       foreach ($dir in @('server', 'scripts', 'tests', 'tools/content_capture')) {
         Write-Host "--- $dir"
-        python -m unittest discover -s $dir -p 'test_*.py'
+        py -3.14 -m unittest discover -s $dir -p 'test_*.py'
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       }
 
@@ -205,7 +205,7 @@ rust-workspace-windows:
   needs: []
   timeout: 30m
   script:
-    - python tools/check.py --rust
+    - py -3.14 tools/check.py --rust
     - |
       Set-Location ps4/d1-server
       cargo test --locked -p d1-live --lib
