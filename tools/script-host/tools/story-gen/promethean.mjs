@@ -25,7 +25,7 @@ export const spec = {
       short: "goto Rasputin's vendor (the start)",
       comment: `the start, so once the party is ready the activity goes live here. One objective, goto the vendor (a volume with its own trigger): active from the start slice 88 and done around the entry to slice 136, rasputin (capture). The vendor's squad (sq_rasputin_vendor, member __vendor) and the repairing Fallen (sq_fotc_repairing), the two squads one run of the live capture serves briefly at the load of slice 144, are served by the host with the bundle at slice 144's load (capture: first served 0.4 s after that load, never in slice 88); never placed: the capture never spawns them and the runtime has no place without spawn, so the script does not place them. The vendor's machine, doors and performance sensors are not written.`,
       objectives: ["goto_rasputin_vendor"],
-            body: `${READY}
+      body: `${READY}
 goto_rasputin_vendor.announce()
 sleep_until(goto_rasputin_vendor.reached())
 goto_rasputin_vendor.finish()`,
@@ -34,7 +34,7 @@ goto_rasputin_vendor.finish()`,
       name: "goto_mind_a_phase",
       region: "mind_a",
       short: "goto the mind",
-      comment: `the way to the mind. One objective, goto (a volume with its own trigger), active in slices 136 and 40 and done around the entry to 128 (capture). The Rasputin hall's squads are placed by their bundle's own startup thread, which runs once the bundle is active, that is when slice 136 is loaded (the capture serves them 0.5 s after that load, during the previous phase, and spawns them as this objective begins). The crypt's centurion and psion (centurion_squad, psion_squad) are placed as the objective starts (ours; the capture serves them at the load of slice 40); then, once the objective is reached, the entry's upper and lower snipers (entry_upper_sniper_squad, entry_lower_sniper_squad), which one run of the live capture serves on the load of slice 128 (ours: the order and the moment; whether they must die is not observed).`,
+      comment: `the way to the mind. One objective, goto (a volume with its own trigger), active in slices 136 and 40 and done around the entry to 128 (capture). The Rasputin hall's squads are placed by their bundle's own startup thread, which runs once the bundle is active, that is when slice 136 is loaded (the capture serves them 0.5 s after that load and spawns most of them about 7 s later, still in the previous phase). The crypt's centurion and psion (centurion_squad, psion_squad) are placed as the objective starts (ours; the capture serves them at the load of slice 40); then, once the objective is reached, the entry's upper and lower snipers (entry_upper_sniper_squad, entry_lower_sniper_squad), which one run of the live capture serves on the load of slice 128 (ours: the order and the moment; whether they must die is not observed).`,
       objectives: ["goto_mind_a"],
       encs: [CRY, MIND],
       body: `goto_mind_a.announce()
