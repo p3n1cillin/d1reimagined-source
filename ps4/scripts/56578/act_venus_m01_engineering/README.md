@@ -63,7 +63,7 @@ Order is `capture` except the first and last phases, which are inferred (above).
 | 1 | `phase_shattered_coast_intro` | `shattered_coast` (161, the start) | none | none | ready, then the intro cinematic until it is done (inferred first) |
 | 2 | `phase_shattered_coast_sensors` | `0x8E80D8BE` (24) | sensor 1, sensor 2 | none | a wait each, 54 s and 40 s (the 56578 reference timing), each followed by the objective's completion line |
 | 3 | `phase_entrance_goto` | `shattered_coast` (160) | enter the academy | none | the phase's trigger (`pt_entrance`) |
-| 4 | `phase_entrance_vex_conflux` | `entrance` (64) | Vex block, kill the Vex | `enc_entrance_m01` | the block is done when a player uses the conflux (interaction, activity-flag filter form); the dummies and the marchers are placed with it; the middle and centre waves (ours) |
+| 4 | `phase_entrance_vex_conflux` | `entrance` (64) | Vex block, kill the Vex | `enc_entrance_m01` | the block is done when a player uses the conflux (interaction, as in the reference; the activity-flag filter form is ours); the dummies and the marchers are placed with it; the middle and centre waves (ours) |
 | 5 | `phase_entrance_resist_vex` | `entrance` (64) | resist the Vex | `enc_entrance_m01` | the defensive waves, done once they are dead (ours) |
 | 6 | `phase_engineering_outro` | `entrance` (65) | none (inferred) | none | the outro cinematic, a 3 s wait (open value, ours), then `set_activity_complete()` and the lifetime's `end_game(30)` |
 
@@ -78,7 +78,7 @@ The test also checks that every declared member (48 of them) is a row of its bun
 
 - 15 s: how long an objective's incoming and completion lines may hold it (`*_objective*.esu`, `*_goto*.esu`). Open value, placeholder of ours.
 - 30 s: how long a boss's `is_alive()` is waited on before its death is (so a boss killed before it is seen standing does not hang a phase). Ours.
-- 54 s and 40 s: how long the first and the second sensor objective wait: the 56578 reference timing (the scans take that long with no player input); each wait starts after the objective's incoming line has finished (up to 15 s), so completion is a little later than in the reference. An optional reminder line before the second sensor and a closing line are not rows of this bundle and are not written.
+- 54 s and 40 s: how long the first and the second sensor objective wait: the 56578 reference script's timing (one reference; whether a player can shorten a scan is not observed); each wait starts after the objective's incoming line has finished (up to 15 s), so completion is a little later than in the reference. An optional reminder line before the second sensor and a closing line are not rows of this bundle and are not written.
 - The Vex block is done by a player using the conflux (the reference completes it on the block's interactable); the marching squads no longer end it. Ours: the interaction is the activity-flag filter form (an object, a filter and an interactable).
 - 3 s: the wait before the activity completes. Open value, ours.
 - That the Vex block and the waves belong to the objectives above, and that kill and resist end separately, are ours (that run shows kill and resist overlapping and ending together).
