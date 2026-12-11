@@ -235,7 +235,7 @@ script-host:
         git checkout --quiet "$TIGER_COMMIT"
         npm ci --ignore-scripts --no-audit --no-fund
         npm run build -w @blamnetwork/bullshcript
-      ) || exit 1
+      )
       cd tools/script-host
       D1_TIGER_DIR="$tiger" node --test
 
