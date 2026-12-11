@@ -3323,10 +3323,93 @@ fn cards_following_emblem(s: &mut Store) -> Vec<(String, Vec<u8>)> {
     cards
 }
 
+/// The level a store character's cards carry: its profile's character_level progression through
+/// the game's level curve ([`summarize`]), or that curve at 0 XP before a profile was read. None
+/// without the curve (the cards then keep what they carry).
+fn store_level(s: &Store) -> Option<u32> {
+    s.chr().summary.as_ref().map(|m| m.level)
+        .or_else(|| s.curves.by_name(progression::CHARACTER_LEVEL).map(|c| c.level(0)))
+}
+
+/// Cards already checked for a level: (name, payload hash, level).
+fn level_settled() -> &'static Mutex<std::collections::HashSet<(String, u64, u32)>> {
+    static S: OnceLock<Mutex<std::collections::HashSet<(String, u64, u32)>>> = OnceLock::new();
+    S.get_or_init(Default::default)
+}
+
+/// Re-encode a peer view (`f0t1-*`: level u32 at +0x30, f32 at +0x38) or roster card (`f2t1-*`:
+/// level u32 at +0x10) so it carries `level`. Ok(None) when the card has neither tag or already
+/// carries it. The re-encoded card must read back the level; any failure is an Err and the caller
+/// keeps the card as it was.
+fn card_with_level(oracle: &str, name: &str, payload: &[u8], level: u32) -> anyhow::Result<Option<Vec<u8>>> {
+    let (tag, at, float_at) = if name.starts_with("f0t1-") {
+        (PEER_VIEW_TAG, 0x30usize, Some(0x38usize))
+    } else if name.starts_with("f2t1-") {
+        (ROSTER_CARD_TAG, 0x10usize, None)
+    } else {
+        return Ok(None);
+    };
+    let mut obj = crate::vendor::decode_object(oracle, tag, payload, "level-card")?;
+    anyhow::ensure!(obj.len() >= float_at.unwrap_or(at) + 4, "the decoded card is too short");
+    let before = obj.clone();
+    obj[at..at + 4].copy_from_slice(&level.to_le_bytes());
+    if let Some(f) = float_at {
+        obj[f..f + 4].copy_from_slice(&(level as f32).to_le_bytes());
+    }
+    if obj == before {
+        return Ok(None);
+    }
+    let encoded = crate::vendor::encode(oracle, tag, &obj, &crate::vendor::unique_name("level-card"))?.0;
+    let back = crate::vendor::decode_object(oracle, tag, &encoded, "level-card-check")?;
+    anyhow::ensure!(back.get(at..at + 4) == Some(&level.to_le_bytes()[..]), "the re-encoded card does not read back the level");
+    Ok(Some(encoded))
+}
+
+/// The store's roster cards carrying the character's own level ([`store_level`]), not the level of
+/// the fixture they were seeded from (the roster fixtures are level-40 cards), kept in the store,
+/// under the caller's one lock. Light is not touched here. A card that does not decode keeps its
+/// bytes.
+fn cards_following_level(s: &mut Store, mut cards: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
+    let Some(level) = store_level(s) else { return cards };
+    if !cards.iter().any(|(n, _)| n.starts_with("f0t1-") || n.starts_with("f2t1-")) {
+        return cards;
+    }
+    let oracle = crate::vendor::oracle_path();
+    let mut changed = Vec::new();
+    for (name, payload) in cards.iter_mut() {
+        if level_settled().lock().map(|g| g.contains(&(name.clone(), payload_hash(payload), level))).unwrap_or(false) {
+            continue;
+        }
+        match card_with_level(&oracle, name, payload, level) {
+            Ok(Some(encoded)) => {
+                tracing::warn!("      💾 roster level: {name} now carries level {level}");
+                *payload = encoded.clone();
+                changed.push((name.clone(), encoded));
+            }
+            Ok(None) => {}
+            Err(e) => {
+                tracing::warn!("      ⛔ roster level: {name} kept as it was ({e:#})");
+                continue;
+            }
+        }
+        if let Ok(mut g) = level_settled().lock() {
+            g.insert((name.clone(), payload_hash(payload), level));
+        }
+    }
+    if !changed.is_empty() {
+        s.put_cards(changed);
+        s.touch("roster cards carry the character's level");
+    }
+    cards
+}
+
 /// The roster cards: the store's (carrying the equipped emblem), or `D1_ROSTER_DIR`'s. Without
 /// `D1_STORE=1` there is no store and the directory is read untouched.
 pub fn roster_cards() -> Option<Vec<(String, Vec<u8>)>> {
-    if let Some(cards) = current_store().and_then(|m| m.lock().ok().map(|mut s| cards_following_emblem(&mut s))) {
+    if let Some(cards) = current_store().and_then(|m| m.lock().ok().map(|mut s| {
+        let cards = cards_following_emblem(&mut s);
+        cards_following_level(&mut s, cards)
+    })) {
         return Some(cards);
     }
     read_roster_dir(&std::env::var("D1_ROSTER_DIR").ok().filter(|d| !d.is_empty())?)
@@ -4955,6 +5038,39 @@ mod tests {
         assert!(!write_peer_emblem(&mut peer[..0x520], (1, 1)));
         // Nothing equipped leaves a card as served, without a decode.
         assert!(card_with_emblem("unused", "f0t1-d100000000000501.bin", &[1, 2, 3], None).unwrap().is_none());
+    }
+
+    /// The fixture cards (level 40) re-encoded with the client's codec to carry a store character's
+    /// level decode back with it (peer +0x30 u32 / +0x38 f32, roster card +0x10) and nothing else
+    /// changed. Needs the owned eboot (`D1_EBOOT`) for the native codec's schemas.
+    #[test]
+    fn re_encoded_cards_carry_the_level() {
+        assert!(card_with_level("unused", "f2t0-d100000000000001.bin", &[1, 2, 3], 1).unwrap().is_none(), "not a card");
+        if !std::env::var_os("D1_EBOOT").is_some_and(|p| Path::new(&p).exists()) {
+            eprintln!("SKIP: set D1_EBOOT to the owned build 56578 executable (the codec's schemas)");
+            return;
+        }
+        let dir = fixtures().join("characters/rosters-f0-tutorial");
+        let read = |n: &str| std::fs::read(dir.join(n)).unwrap();
+        let (f0, f2) = (read("f0t1-d100000000000501.bin"), read("f2t1-d100000000000501.bin"));
+        let decode = |tag: &str, p: &[u8]| d1_rsat::decode(u32::from_str_radix(&tag[2..], 16).unwrap(), p).expect("native decode").object;
+        let (before0, before2) = (decode(PEER_VIEW_TAG, &f0), decode(ROSTER_CARD_TAG, &f2));
+        // Observations of these fixture cards, used as test targets, not game constants.
+        assert_eq!(&before0[0x30..0x34], &40u32.to_le_bytes(), "fixture peer level");
+        assert_eq!(&before2[0x10..0x14], &40u32.to_le_bytes(), "fixture card level");
+        let oracle = "unused: the native codec takes these";
+        let new0 = card_with_level(oracle, "f0t1-d100000000000501.bin", &f0, 1).unwrap().expect("re-encoded");
+        let new2 = card_with_level(oracle, "f2t1-d100000000000501.bin", &f2, 1).unwrap().expect("re-encoded");
+        let (after0, after2) = (decode(PEER_VIEW_TAG, &new0), decode(ROSTER_CARD_TAG, &new2));
+        let mut want0 = before0.clone();
+        want0[0x30..0x34].copy_from_slice(&1u32.to_le_bytes());
+        want0[0x38..0x3C].copy_from_slice(&1f32.to_le_bytes());
+        assert_eq!(after0, want0, "peer: only the level words change");
+        let mut want2 = before2.clone();
+        want2[0x10..0x14].copy_from_slice(&1u32.to_le_bytes());
+        assert_eq!(after2, want2, "roster card: only the level word changes");
+        assert!(card_with_level(oracle, "f0t1-d100000000000501.bin", &new0, 1).unwrap().is_none(), "already at the level");
+        assert!(card_with_level(oracle, "f2t1-d100000000000501.bin", &new2, 1).unwrap().is_none(), "already at the level");
     }
 
     /// The fixture cards, re-encoded with the client's codec to carry an emblem, decode back with it
