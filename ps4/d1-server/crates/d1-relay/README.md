@@ -132,7 +132,10 @@ start and names the line. With no file every request that carries an activity is
 `activity not offered`, as is an index not in the file. The relay only passes the index on as
 `D1R_ACTIVITY`; what the hook does with it is up to the operator. A running set is reused only for
 the same activity: a different one (or none) restarts it once the tester's old sessions are gone,
-like an account change. A client without `--activity` behaves as before.
+like an account change. A client without `--activity` behaves as before. A hook that starts the set as
+something other than what was asked (it held a pick back, say, until the prologue is played) writes a
+file `no-reuse` in `D1R_LOG_DIR`: once the set has no open session, the next request restarts it
+instead of reusing it.
 
 ### Session map (`--session-map DIR`)
 

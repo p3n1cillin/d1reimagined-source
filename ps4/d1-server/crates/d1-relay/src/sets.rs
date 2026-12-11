@@ -428,7 +428,13 @@ impl Manager {
                     }
                 }
             }
-            if st.running && (st.set_session != set_session || st.set_account != want_account || st.set_activity != activity)
+            // A set whose hook left `no-reuse` in its log folder is not reused once its sessions are gone:
+            // what it was started as no longer matches the request (a pick the hook held back, since played).
+            let marked = st.running && st.refs == 0 && no_reuse_marked(&st.env);
+            if marked {
+                tracing::info!(tester = %ts.tester, slot = ts.slot, "the set is marked no-reuse; restarting set");
+            }
+            if st.running && (marked || st.set_session != set_session || st.set_account != want_account || st.set_activity != activity)
             {
                 // the tester switched session, account or activity: the old set goes, a new one starts in the same slot
                 if st.refs > 0 {
@@ -743,6 +749,13 @@ impl Manager {
 /// `D1R_START` (empty for the lab account) and keys the store by account; without one those three
 /// are absent and the store is keyed by tester.
 #[allow(clippy::too_many_arguments)]
+/// Whether the set's hook marked it not to be reused: a file `no-reuse` in its `D1R_LOG_DIR`.
+fn no_reuse_marked(env: &[(String, String)]) -> bool {
+    env.iter()
+        .find(|(k, _)| k == "D1R_LOG_DIR")
+        .is_some_and(|(_, d)| std::path::Path::new(d).join("no-reuse").exists())
+}
+
 fn hook_env(
     cfg: &SetConfig,
     tester: &str,

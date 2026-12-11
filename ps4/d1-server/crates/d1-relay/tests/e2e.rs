@@ -1980,6 +1980,62 @@ async fn a_fresh_set_maps_to_its_own_session() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_set_marked_no_reuse_restarts_for_the_next_session() {
+    let ready = Switch::new(true).await;
+    let host = Switch::new(false).await;
+    let log = std::env::temp_dir().join(format!("d1relay-noreuse-{}.txt", std::process::id()));
+    let _ = std::fs::remove_file(&log);
+    let log_root = std::env::temp_dir().join(format!("d1relay-log-noreuse-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&log_root);
+    let (launch, stop) = hook_cmds(&log);
+    let mgr = Manager::new(SetConfig {
+        max_sets: 2,
+        launch_cmd: Some(launch),
+        stop_cmd: Some(stop),
+        store_root: std::env::temp_dir().join("d1relay-store-noreuse"),
+        log_root: log_root.clone(),
+        ready_timeout: Duration::from_secs(30),
+        idle_stop: Duration::from_secs(600),
+        lab_template: TARGET_LAB.into(),
+        loop_template: TARGET_LOOP.into(),
+        ready_port: ready.port,
+        target_port_offset: 0,
+        busy_wait: Duration::from_millis(300),
+        exposure: None,
+        host_port: host.port,
+        check_interval: Duration::from_secs(600),
+        check_gap: Duration::from_millis(20),
+        check_failures: 1,
+        check_fail_delay: Duration::ZERO,
+    })
+    .unwrap();
+    let l1 = mgr.acquire("alice", None, "s1", "mission1", Some(187)).await.unwrap();
+    assert_eq!(wait_for_lines(&log, 1).await, ["start-mission1-1"]);
+    // the hook held the pick back and marks the set; while its session is open it is still reused
+    std::fs::write(log_root.join("alice").join("s1").join("no-reuse"), b"pick 187 held
+").unwrap();
+    let l2 = mgr.acquire("alice", None, "s2", "mission1", Some(187)).await.unwrap();
+    assert_eq!(l2.log_session, "s1", "reused while its session is open");
+    l1.finish().await;
+    l2.finish().await;
+    // the same request after the sessions closed: a fresh set, not the marked one
+    let l3 = mgr.acquire("alice", None, "s3", "mission1", Some(187)).await.unwrap();
+    assert_eq!(l3.log_session, "s3", "the fresh set logs to the new session");
+    l3.finish().await;
+    // an unmarked set is reused as before
+    let l4 = mgr.acquire("alice", None, "s4", "mission1", Some(187)).await.unwrap();
+    assert_eq!(l4.log_session, "s3");
+    assert_eq!(
+        wait_for_lines(&log, 3).await,
+        ["start-mission1-1", "stop-mission1", "start-mission1-1"]
+    );
+    drop(l4);
+    let _ = std::fs::remove_file(&log);
+    let _ = std::fs::remove_dir_all(&log_root);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn a_reused_set_maps_later_sessions_to_the_first() {
     let (m, dir) = mapped("reuse").await;
