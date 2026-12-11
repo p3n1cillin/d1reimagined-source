@@ -62,7 +62,7 @@ jobs:
           rel="$(unzip -Z1 base.zip | grep -E '(^|/)RELEASE\.txt$' | head -n 1)"
           test -n "$rel" || { echo "::error::the base zip has no RELEASE.txt"; exit 1; }
           unzip -p base.zip "$rel" > base-RELEASE.txt
-          version="$(head -n 1 base-RELEASE.txt | sed 's/^Project Tiger tester release //')"
+          version="$(head -n 1 base-RELEASE.txt | sed -E 's/^(Project Tiger|D1 Reimagined) tester release //')"
           commit="$(sed -n 's/^Emulator commit ([^)]*): *\([0-9a-f]\{7,40\}\).*/\1/p' base-RELEASE.txt | head -n 1)"
           [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::no release version in RELEASE.txt line 1"; exit 1; }
           test -n "$commit" || { echo "::error::RELEASE.txt names no emulator commit"; exit 1; }

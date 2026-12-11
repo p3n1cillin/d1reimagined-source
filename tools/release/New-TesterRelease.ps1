@@ -13,7 +13,8 @@
     bin/python/ (the official python.org Windows embeddable zip, pinned below; its LICENSE.txt stays): runs the item
       manager (tools/item_manager) for the launcher's "Items (This PC)" button, so a tester installs no Python
     RELEASE.txt, SHA256SUMS.txt (hashes of the bundled files)
-  Publish the ZIP and the separate SHA256SUMS.txt beside it. This second file contains the ZIP's hash for the
+  Publish the ZIP, its byte-identical legacy copy D1Reimagined-tester-<version>.zip (launchers 0.1.14 and older
+  update only from that name) and the separate SHA256SUMS.txt beside it: all three assets, every release. This second file contains the ZIP's hash for the
   launcher's updater. Use a separate -Out directory for each release. A test pin uses SHA256SUMS-TESTPIN.txt.
   -PwshZip must be the official PowerShell-<version>-win-x64.zip: its SHA-256 is pinned in this script and any other
   file is refused. The pinned zip is exempt from the name, folder and size rules; everything else is not.
