@@ -1,6 +1,6 @@
 <!-- SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors -->
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
-# D1 Reimagined on macOS (Apple Silicon)
+# Project Tiger on macOS (Apple Silicon)
 
 Local/contained runner and setup helper (`d1-mac.sh`) for macOS Apple Silicon running the x86_64 `shadPS4` fork build under Rosetta alongside native macOS builds of the D1 servers.
 
@@ -17,7 +17,7 @@ Local/contained runner and setup helper (`d1-mac.sh`) for macOS Apple Silicon ru
 Settings can come from the environment or `~/.config/d1reimagined/mac.env` (`KEY=VALUE`):
 - `D1_GAME`: path to base dump folder (`eboot.bin`, `sce_sys`, `packages`)
 - `D1_UPDATE`: update dump folder (defaults to `${D1_GAME}-UPDATE`)
-- `D1_SRC`: path to `d1reimagined-source` checkout
+- `D1_SRC`: path to `project-tiger-source` checkout
 - `D1_EMU`: folder holding built `shadps4`
 - `D1_DATA`: output folder for generated files and run folders (defaults to `~/Library/Application Support/D1Reimagined`)
 

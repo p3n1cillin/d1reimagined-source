@@ -202,7 +202,7 @@ int main(int argc, char** argv) {
     {
         std::vector<CheckResult> checks = {{"pwsh", true, "PowerShell 7.5", ""},
                                            {"game", false, "not a folder: C:\\Us" "ers\\Jane Doe\\dump", "Choose it"}};
-        const std::string t = buildReportText("Tester release 0.1.0", "D1 Reimagined tester release 0.1.0\ncommit abc123\n", checks,
+        const std::string t = buildReportText("Tester release 0.1.0", "Project Tiger tester release 0.1.0\ncommit abc123\n", checks,
                                               {"run/a.err", "launcher/b.log"}, Redaction::forProfile("C:\\Us" "ers\\Jane Doe"));
         EXPECT(has(t, "Tester release 0.1.0") && has(t, "commit abc123"));
         EXPECT(has(t, "1 of 2 passed") && has(t, "FAIL game") && has(t, "ok   pwsh") && has(t, "fix: Choose it"));

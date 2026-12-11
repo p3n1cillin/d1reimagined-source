@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// D1 Reimagined launcher - updating at start, the pure parts (see update.h).
+// Project Tiger launcher - updating at start, the pure parts (see update.h).
 #include "update.h"
 
 #include <algorithm>
@@ -122,7 +122,7 @@ bool urlAllowed(std::string_view url) {
     return h == "127.0.0.1" || h == "localhost";
 }
 
-std::string zipNameFor(const Version& v) { return "D1Reimagined-tester-" + versionText(v) + ".zip"; }
+std::string zipNameFor(const Version& v) { return "ProjectTiger-tester-" + versionText(v) + ".zip"; }
 
 bool parseLatestRelease(std::string_view json, ReleaseInfo& out, std::string& why) {
     Json root;

@@ -1,4 +1,4 @@
-# Testing D1 Reimagined
+# Testing Project Tiger
 
 This is a preservation project. It revives the online services of Destiny 1 so the final PS4 build can run
 on a PC emulator. It is not affiliated with Bungie or Activision.
@@ -45,7 +45,7 @@ By default the game connects to our servers over the internet. There is no netwo
 PowerShell to install and no settings file to edit. (Playing on your own PC's servers is the separate section "Playing on
 This PC" below.)
 
-1. Download `D1Reimagined-tester-<version>.zip` from the GitHub release and unzip it to a folder with a short path, on a
+1. Download `ProjectTiger-tester-<version>.zip` from the GitHub release and unzip it to a folder with a short path, on a
    normal drive (not a network or WSL path). `RELEASE.txt` inside lists the exact source and emulator commits and a SHA-256
    for every program. The `SHA256SUMS.txt` release asset checks the ZIP itself. The copy inside the ZIP checks
    the bundled files.
@@ -82,7 +82,7 @@ report is still possible without a trace. Withdrawing takes effect from your nex
 
 Choose **This PC** on the Setup screen (**Play on this PC instead (no key needed)**) or under **Settings -> Servers**, to run the game's servers on your own PC instead of using ours (no Discord tester key needed). It needs the one-time network setup (below) and prepared game data. Everything in this section only applies then.
 
-1. Download `D1Reimagined-tester-<version>.zip` from the GitHub release and unzip it to a folder with a
+1. Download `ProjectTiger-tester-<version>.zip` from the GitHub release and unzip it to a folder with a
    short path, on a normal drive (not a network or WSL path). `RELEASE.txt` inside lists the exact source
    and emulator commits and a SHA-256 for every program. `SHA256SUMS.txt` lets you check them.
 2. Run `Destiny.exe`. The first time, with no game dump set, the Setup window opens by itself ("Let's get your
@@ -287,7 +287,7 @@ Crashes, stalls and wrong pictures are expected. That is what the report is for.
 
 ## Discord status
 
-The emulator can show your session on Discord. The header reads "Playing D1 Reimagined", the line under it says
+The emulator can show your session on Discord. The header reads "Playing Project Tiger", the line under it says
 "In orbit" or "A Guardian Rises", and a picture goes with it. This needs tester build 0.1.3 or later (a build
 without it shows the emulator's own name). It is on by default (`D1_DISCORD=1`); the home screen's footer says
 "Discord status on" or "Discord status off". To turn it off, add this line to `launcher.env` and restart the launcher:
@@ -318,7 +318,7 @@ shows a `sku_config` warning (it never stops **Play**) when that file looks chan
 
 ## Reporting a problem
 
-**Save bug report** (on the home screen and in the Setup window) writes `D1Reimagined-report-<time>.zip` to your Desktop and
+**Save bug report** (on the home screen and in the Setup window) writes `ProjectTiger-report-<time>.zip` to your Desktop and
 opens the folder. It holds the launcher version and `RELEASE.txt` (with the commit), the results of the setup checks, and the
 server and launcher logs of your last run (error logs first). `report.txt` opens with a summary (what the launcher did last,
 how the emulator ended and, when the emulator's log has one, a plain explanation of a known fatal line, with that log line).
@@ -334,7 +334,7 @@ read. The window keeps drawing while the report is gathered.
 **Logs folder** and **Data folder** (Setup window) open the last run's folder and your data folder.
 **Send report…** (home screen) sends the same redacted report to the project by hand after you read it and press **Send**: it shows the files that go, lets you open the zip first, and gives you a report id to quote if you want it deleted (reports are kept for 180 days). In tester releases, redacted crash and run reports are also submitted automatically when a start fails, the game crashes or closes unexpectedly, or a session ends (accepting the tester terms turns this on, with the play trace; not accepting, or withdrawing under **Settings -> Servers**, turns it off and the game stays playable; withdrawing takes effect from the next Play). If the network is down, saved reports try again at the next start (up to 3 tries).
 
-Open a [tester report](https://github.com/p3n1cillin/d1reimagined-source/issues/new?template=tester-report.yml).
+Open a [tester report](https://github.com/p3n1cillin/project-tiger-source/issues/new?template=tester-report.yml).
 Fill in every field. Please attach:
 
 - the **bug report zip** (or, by hand: the **emulator log** of the run and the **launcher log**,

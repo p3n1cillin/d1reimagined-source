@@ -1,6 +1,6 @@
 <!-- SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors -->
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
-# D1 Reimagined on Linux
+# Project Tiger on Linux
 
 `d1-linux.sh` runs the game on Linux with a native Linux build of the project's shadPS4 fork. It is the Linux
 counterpart of the Windows tester flow and of [the macOS runner](../macos/README.md). It plays two ways:
@@ -27,7 +27,7 @@ under [What is not proven yet](#what-is-not-proven-yet).
 
 ## Build the emulator
 
-Build the `d1` branch of [d1reimagined-shadps4](https://github.com/p3n1cillin/d1reimagined-shadps4). The steps are the fork's
+Build the `d1` branch of [project-tiger-shadps4](https://github.com/p3n1cillin/project-tiger-shadps4). The steps are the fork's
 own `documents/building-linux.md` (Clang 23 is the recommended compiler; GCC 14 also builds); this is the short form.
 
 Fedora (KDE or any spin):
@@ -53,8 +53,8 @@ sudo apt install build-essential clang-23 git cmake libasound2-dev \
 Then, for either:
 
 ```sh
-git clone --recursive --branch d1 https://github.com/p3n1cillin/d1reimagined-shadps4.git
-cd d1reimagined-shadps4
+git clone --recursive --branch d1 https://github.com/p3n1cillin/project-tiger-shadps4.git
+cd project-tiger-shadps4
 cmake -S . -B build/ -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++   # clang-23 and clang++-23 on Ubuntu
 cmake --build ./build --parallel
 ```
