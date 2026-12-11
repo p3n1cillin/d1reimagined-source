@@ -1,6 +1,6 @@
 # AGENTS.md
 
-D1 Reimagined revives Destiny 1 by rebuilding its online services and running the final PS4 build
+Project Tiger revives Destiny 1 by rebuilding its online services and running the final PS4 build
 (56578) on the project's shadPS4 fork. The game's own code is the reference: the server's job is to send
 what the client expects, found by reading the client. [CONTRIBUTING.md](CONTRIBUTING.md) has the full
 rules. These are the ones agents break.

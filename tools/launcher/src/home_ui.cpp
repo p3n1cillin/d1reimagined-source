@@ -131,8 +131,8 @@ HomeAct drawHome(HomeState& st, const HomeModel& m, ImVec2 size, float dt, bool&
         const float mark = S(36);
         drawMark(dl, ImVec2(side, barCy - mark * 0.5f), mark);
         float x = side + mark + S(12);
-        drawTextMid(dl, fonts.sg600, 19, x, barCy, colour::text, "D1 Reimagined");
-        x += textWidth(fonts.sg600, 19, "D1 Reimagined") + S(16);
+        drawTextMid(dl, fonts.sg600, 19, x, barCy, colour::text, "Project Tiger");
+        x += textWidth(fonts.sg600, 19, "Project Tiger") + S(16);
         const float h = S(28);
         drawPill(dl, ImVec2(x, barCy - h * 0.5f), h, m.releaseLabel.c_str(), Icon::None, pill::neutral(), 12.5f);
     }

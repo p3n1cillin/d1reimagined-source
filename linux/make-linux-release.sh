@@ -7,7 +7,7 @@
 #
 #   --base      the normal (Windows) release. Everything in it is kept except the Windows-only parts.
 #   --servers   Linux builds of d1-activity-host, d1-oracle, d1-pkg, d1-relay, d1-responder, shadnet-server
-#   --appimage  the shadPS4 AppImage built from d1reimagined-shadps4 (branch d1)
+#   --appimage  the shadPS4 AppImage built from project-tiger-shadps4 (branch d1)
 #   --linux-src folder with d1-linux.sh and d1-launcher.py (default: the folder this script is in)
 #   --emulator-commit the fork commit the AppImage was built from; it must be the one the base's RELEASE.txt names
 #                     ("Emulator commit ...: <sha>"), and it goes into the "Linux build" line
@@ -53,7 +53,7 @@ if [[ -f "$base" ]]; then
         src="$(find "$work/in" -mindepth 1 -maxdepth 1)"; else src="$work/in"; fi
 else src="$base"; fi
 [[ -f "$src/RELEASE.txt" ]] || die "$src has no RELEASE.txt: not a release"
-ver="$(head -n1 "$src/RELEASE.txt" | sed 's/^D1 Reimagined tester release //')"
+ver="$(head -n1 "$src/RELEASE.txt" | sed 's/^Project Tiger tester release //')"
 # the AppImage must be of the release's own emulator commit
 bcommit="$(sed -n 's/^Emulator commit ([^)]*): *\([0-9a-f]\{7,40\}\).*/\1/p' "$src/RELEASE.txt" | head -n1)"
 if [[ -n "$ecommit" ]]; then
@@ -63,7 +63,7 @@ if [[ -n "$ecommit" ]]; then
 elif [[ $allow -eq 0 ]]; then
     echo "make-linux-release: note: no --emulator-commit; the AppImage is not checked against the release's emulator commit ${bcommit:-?}" >&2
 fi
-name="D1Reimagined-linux-${ver}"
+name="ProjectTiger-linux-${ver}"
 dst="$work/$name"
 mkdir "$dst"
 # copy everything except the Windows-only parts and anything that must not ship
@@ -85,7 +85,7 @@ else
 fi
 cat > "$dst/Play-Linux.sh" <<'PLAY'
 #!/usr/bin/env bash
-# Starts the D1 Reimagined launcher on Linux. Needs python3 and PyQt6 (the launcher says what is missing).
+# Starts the Project Tiger launcher on Linux. Needs python3 and PyQt6 (the launcher says what is missing).
 cd "$(dirname "$0")" || exit 1
 exec python3 linux/d1-launcher.py "$@"
 PLAY

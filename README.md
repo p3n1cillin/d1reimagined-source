@@ -1,4 +1,4 @@
-# D1 Reimagined
+# Project Tiger
 
 **The original Destiny (2014), running on PC, where it was never released.** An independent, open-source preservation project running Destiny 1's final PS4 version on PC through the shadPS4 emulator, against its own rebuilt services, one mission step at a time, with every step shown in public Dev Blogs and videos.
 
@@ -8,8 +8,8 @@
 [![From the lab](https://img.shields.io/endpoint?url=https%3A%2F%2Fd1reimagined.com%2Fbadge%2Flab.json)](https://d1reimagined.com/progress?ref=github)
 [![YouTube](https://img.shields.io/endpoint?url=https%3A%2F%2Fd1reimagined.com%2Fbadge%2Fyoutube.json)](https://www.youtube.com/@d1reimagined?sub_confirmation=1)
 [![Discord](https://img.shields.io/endpoint?url=https%3A%2F%2Fd1reimagined.com%2Fbadge%2Fdiscord.json)](https://d1reimagined.com/discord?ref=github)
-[![CI](https://github.com/p3n1cillin/d1reimagined-source/actions/workflows/ci.yml/badge.svg)](https://github.com/p3n1cillin/d1reimagined-source/actions/workflows/ci.yml)
-[![Good first issues](https://img.shields.io/github/issues/p3n1cillin/d1reimagined-source/good%20first%20issue?label=good%20first%20issues)](https://github.com/p3n1cillin/d1reimagined-source/labels/good%20first%20issue)
+[![CI](https://github.com/p3n1cillin/project-tiger-source/actions/workflows/ci.yml/badge.svg)](https://github.com/p3n1cillin/project-tiger-source/actions/workflows/ci.yml)
+[![Good first issues](https://img.shields.io/github/issues/p3n1cillin/project-tiger-source/good%20first%20issue?label=good%20first%20issues)](https://github.com/p3n1cillin/project-tiger-source/labels/good%20first%20issue)
 
 [![The latest Dev Blog](https://d1reimagined.com/latest/thumbnail)](https://d1reimagined.com/latest?ref=github)
 
@@ -35,15 +35,15 @@ has all of them with their tables, by activity kind, by system and over time.
 - **Star the repository:** it costs nothing, and stars are how other Destiny players find the project on GitHub.
 - **Everyone is welcome:** anyone who wants to help, including people with their own D1 projects. We'd rather build it together; see [working from a fork or your own project](CONTRIBUTING.md#already-working-in-a-fork-or-your-own-project).
 - **Already changed something in a fork?** Open a pull request, even a rough draft: see [sending work from a fork](CONTRIBUTING.md#already-working-in-a-fork-or-your-own-project). New here? [Getting started](docs/GETTING-STARTED.md) takes about 15 minutes.
-- **Pick up a task:** [good first issues](https://github.com/p3n1cillin/d1reimagined-source/labels/good%20first%20issue) and [help wanted](https://github.com/p3n1cillin/d1reimagined-source/labels/help%20wanted). Many need no game files at all, including research, documentation, tests and CI.
-- **Follow progress:** [Dev Blogs](https://d1reimagined.com/devblogs), and #dev-updates on the [Discord](https://d1reimagined.com/discord). To hear about each milestone here, choose **Watch → Custom → Releases**: every milestone gets a [release](https://github.com/p3n1cillin/d1reimagined-source/releases) with its Dev Blog and video.
+- **Pick up a task:** [good first issues](https://github.com/p3n1cillin/project-tiger-source/labels/good%20first%20issue) and [help wanted](https://github.com/p3n1cillin/project-tiger-source/labels/help%20wanted). Many need no game files at all, including research, documentation, tests and CI.
+- **Follow progress:** [Dev Blogs](https://d1reimagined.com/devblogs), and #dev-updates on the [Discord](https://d1reimagined.com/discord). To hear about each milestone here, choose **Watch → Custom → Releases**: every milestone gets a [release](https://github.com/p3n1cillin/project-tiger-source/releases) with its Dev Blog and video.
 - **Ask first:** the Discord help and ideas forums are the place for questions and early ideas. Issues are for confirmed problems and planned work.
 - **Testing:** want to try a tester release with your own game dump? [docs/TESTING.md](docs/TESTING.md) is the guide and the report template. Another region? [docs/REGIONS.md](docs/REGIONS.md) says how to send us your dump's build id.
-- **Emulator:** the project's shadPS4 build is [d1reimagined-shadps4](https://github.com/p3n1cillin/d1reimagined-shadps4) (branch `d1`).
+- **Emulator:** the project's shadPS4 build is [project-tiger-shadps4](https://github.com/p3n1cillin/project-tiger-shadps4) (branch `d1`).
 
 ## Scope
 
-The active target is **PlayStation 4 CUSA00219 version 01.33** (internal build 56578, the final PS4 patch) with [the project's shadPS4 build](https://github.com/p3n1cillin/d1reimagined-shadps4).
+The active target is **PlayStation 4 CUSA00219 version 01.33** (internal build 56578, the final PS4 patch) with [the project's shadPS4 build](https://github.com/p3n1cillin/project-tiger-shadps4).
 Earlier work pinned 01.29; its addresses are kept as a reference for locating the same code in 01.33.
 The [PS4 source tree](ps4/README.md) now includes the Rust services, protocol
 libraries, diagnostic tools, canonical harness and generators from aknumbers'
@@ -121,7 +121,7 @@ Destiny 1 on PS4 ran at 30 frames a second in 1080p. In the lab it can run faste
 - `tools/ps4_setup/d1-video-patch.py --fps 60 --res 2560x1440 --out <file>` writes one client patch
   for both (frame rates 10 to 1000, render sizes up to 3840x2160), passed to the lab launchers as
   `-ClientPatch`. Above 2048 wide or high it needs the project's
-  [shadPS4 fork](https://github.com/p3n1cillin/d1reimagined-shadps4) (branch `d1`).
+  [shadPS4 fork](https://github.com/p3n1cillin/project-tiger-shadps4) (branch `d1`).
 - The fork also holds a rate while the game runs (`D1_FPS=N`, or `D1_FPS=0` for uncapped) and keeps
   the game's per-tick rules (rate of fire, the jump) the same at every rate.
 - The game's own Settings → Display menu chooses them too: 30, 60, 100, 144, 240 or uncapped, live,
@@ -148,8 +148,8 @@ The project is licensed under the GNU General Public License, not the AGPL; [LIC
 
 See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md), and [CREDITS.md](CREDITS.md) for whose work is used. Preserve upstream copyright and licence notices when applying patches. Source licensing does not cover Destiny assets, executables, firmware, trademarks or third-party binaries. Imported `data/` payloads retain their original ownership and are not relicensed by the project source licence.
 
-D1 Reimagined is not affiliated with or endorsed by Bungie, Sony Interactive Entertainment, or RPCS3. Destiny and associated names and assets belong to their respective rights holders. There is no warranty, compatibility promise, legal immunity or announced playable release.
+Project Tiger is not affiliated with or endorsed by Bungie, Sony Interactive Entertainment, or RPCS3. Destiny and associated names and assets belong to their respective rights holders. There is no warranty, compatibility promise, legal immunity or announced playable release.
 
 ## Repository consolidation — 20 October 2026
 
-`d1reimagined-source` is the canonical public repository. It incorporates the former `d1reimagined` source/research history and `d1reimagined-data` snapshot/history. No separate companion repository is required. See [the migration record](docs/REPOSITORY-CONSOLIDATION.md) for preserved refs, layout and verification. Statements about separate private repositories in dated research records describe the original layout.
+`project-tiger-source` is the canonical public repository. It incorporates the former `d1reimagined` source/research history and `d1reimagined-data` snapshot/history. No separate companion repository is required. See [the migration record](docs/REPOSITORY-CONSOLIDATION.md) for preserved refs, layout and verification. Statements about separate private repositories in dated research records describe the original layout.

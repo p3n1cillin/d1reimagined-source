@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// D1 Reimagined launcher - the "What works now" panel of the home screen (tools/launcher/what-works.txt). Portable (no OS
+// Project Tiger launcher - the "What works now" panel of the home screen (tools/launcher/what-works.txt). Portable (no OS
 // calls), unit tested. The file is plain text: "## Heading" starts a section, "- text" is a bullet of the section before it,
 // a line starting with a single "#" is a comment, anything else is ignored.
 #pragma once

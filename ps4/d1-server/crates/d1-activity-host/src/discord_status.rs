@@ -38,9 +38,9 @@ pub fn render(p: &Presence, start: u64, updated_ms: u64) -> String {
         "details": p.details,
         "state": p.state,
         "large_image": p.large_image,
-        "large_text": "D1 Reimagined",
+        "large_text": "Project Tiger",
         "small_image": "logo",
-        "small_text": "D1 Reimagined tester build",
+        "small_text": "Project Tiger tester build",
         "start": start,
         "updated": updated_ms,
     })
@@ -311,9 +311,9 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
         assert_eq!(v["details"], "The Tower");
         assert_eq!(v["large_image"], "tower");
-        assert_eq!(v["large_text"], "D1 Reimagined");
+        assert_eq!(v["large_text"], "Project Tiger");
         assert_eq!(v["small_image"], "logo");
-        assert_eq!(v["small_text"], "D1 Reimagined tester build");
+        assert_eq!(v["small_text"], "Project Tiger tester build");
         assert!(v["start"].as_u64().unwrap() > 0 && v["updated"].as_u64().unwrap() > 0);
         assert!(!dir.join("status.json.tmp").exists(), "the temp file is renamed away");
         std::fs::remove_dir_all(&dir).ok();

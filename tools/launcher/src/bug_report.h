@@ -13,7 +13,7 @@
 
 namespace d1_report {
 
-// Writes %DESKTOP%\D1Reimagined-report-<time>.zip holding report.txt (a summary, launcher version, RELEASE.txt, `checks`), system.txt
+// Writes %DESKTOP%\ProjectTiger-report-<time>.zip holding report.txt (a summary, launcher version, RELEASE.txt, `checks`), system.txt
 // (the PC's facts), windows-events.txt (Windows' records of our programs), the logs and small files of the last run and its sibling,
 // the previous two runs' logs, and the launcher's own logs and timeline, .err files first, with user paths redacted and the tester
 // key and server address hidden. Never game files, frames, the manifest, the ELF,
