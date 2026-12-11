@@ -450,8 +450,18 @@ pub fn completion_subs(obj: &[u8]) -> BTreeMap<u16, u8> {
 
 /// The character enters `activity`: field [6] names it, not completed, and the progressions the
 /// completion path reads are present (what the lab's mid-mission push `profile-active164-xp0` holds).
+///
+/// After [`clear_activity`] the record's second u16 (+2) is still the reset's ffff, and a start
+/// that wrote only the index left it there. A saved Guardian on Our servers whose activity was
+/// cleared and then started again this way (`a4 00 ff ff`) saw the Director's destinations but no
+/// activity nodes in any of them, while a Guardian whose record was never cleared (`a4 00 00 00`)
+/// saw them all. So a start over a cleared record also zeroes +2; any other value there stays.
 pub fn start_activity(obj: &mut [u8], activity: u16) -> anyhow::Result<String> {
     check(obj)?;
+    let a = layout::ACTIVITY;
+    if obj[a + 2..a + 4] == [0xFF, 0xFF] {
+        obj[a + 2..a + 4].fill(0);
+    }
     obj[layout::ACTIVITY..layout::ACTIVITY + 2].copy_from_slice(&activity.to_le_bytes());
     obj[layout::ACTIVITY_COMPLETED] = 0;
     ensure_progressions(obj, &COMPLETION_PROGRESSIONS)?;
@@ -526,6 +536,19 @@ mod tests {
 
     fn obj() -> Vec<u8> {
         vec![0u8; layout::OBJECT_BYTES]
+    }
+
+    #[test]
+    fn a_start_after_a_clear_leaves_no_reset_marker() {
+        let mut o = obj();
+        clear_activity(&mut o).unwrap();
+        start_activity(&mut o, 164).unwrap();
+        assert_eq!(&o[layout::ACTIVITY..layout::ACTIVITY + 4], &[0xA4, 0x00, 0x00, 0x00]);
+        assert_eq!(activity_record(&o), Some((164, false)));
+        // A value at +2 that isn't the reset's ffff is kept.
+        o[layout::ACTIVITY + 2..layout::ACTIVITY + 4].copy_from_slice(&[0x12, 0x34]);
+        start_activity(&mut o, 165).unwrap();
+        assert_eq!(&o[layout::ACTIVITY..layout::ACTIVITY + 4], &[0xA5, 0x00, 0x12, 0x34]);
     }
 
     #[test]
