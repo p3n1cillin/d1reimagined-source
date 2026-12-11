@@ -96,7 +96,7 @@ class Proc:
 
 def open_client():
     out = subprocess.run(['tasklist', '/FI', 'IMAGENAME eq shadPS4.exe', '/FO', 'CSV', '/NH'], capture_output=True, text=True).stdout
-    pids = [int(l.split('","')[1]) for l in out.splitlines() if l.startswith('"shadPS4')]
+    pids = [int(l.split('","')[1]) for l in out.splitlines() if l.lower().startswith('"shadps4')]
     if len(pids) != 1:
         sys.exit(f'expected one shadPS4 process, found {pids}')
     log = open(shad_log(), 'rb').read(2_000_000).decode('utf-8', 'replace')
