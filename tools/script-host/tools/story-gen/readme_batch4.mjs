@@ -47,7 +47,7 @@ its values are test targets, not constants, and no timing is taken from it (phas
 
 ${m.provenance}
 
-**No community source was consulted.** Every flow below is read from row names and is labelled ours or inferred.
+${m.sources ?? "**No community source was consulted.** Every flow below is read from row names and is labelled ours or inferred."}
 
 ## Bundle names
 
@@ -189,6 +189,7 @@ const NIGHT = {
 
 const STRANGER = {
   world: "act_venus_m01_engineering",
+  sources: "**One community source:** the sensor waits and the conflux interaction (54 s and 40 s, and the conflux completing its objective when used) follow Blam Network's restored 56578 mission scripts (Fukugen Daihon, read from a local checkout; see THIRD_PARTY.md), as values and order in our own words. Every other flow below is read from row names and is labelled ours or inferred.",
   title: "A Stranger's Call",
   activity: 184,
   spec: "venus_m01.mjs",

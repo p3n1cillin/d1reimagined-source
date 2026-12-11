@@ -94,17 +94,17 @@ script sc_basement():
     sleep_until(obj_placement_m1_o1b.used())
     keypad = obj_placement_m1_o1b._object
     keypad.set_device_position(0.4)  # the 56578 reference script's value
-    sleep(5.2)  # the 56578 reference script's timing
+    sleep(5.2)  # the 56578 reference script's timing, from one retail capture
     keypad.set_device_position(1)
-    sleep(1.1)  # the 56578 reference script's timing
+    sleep(1.1)  # the 56578 reference script's timing, from one retail capture
     place_squads([sq_hive_basement_thrall01, sq_hive_basement_troopers01], [])
-    sleep(2.7)  # the 56578 reference script's timing
+    sleep(2.7)  # the 56578 reference script's timing, from one retail capture
     o_door01.set_device_position(1)
-    sleep(2.5)  # the 56578 reference script's timing
+    sleep(2.5)  # the 56578 reference script's timing, from one retail capture
     place_squads([sq_hive_scare02b], [])
-    sleep(0.5)  # the 56578 reference script's timing
+    sleep(0.5)  # the 56578 reference script's timing, from one retail capture
     place_squads([sq_hive_scare02a, sq_hive_scare02c], [])
-    sleep(0.5)  # the 56578 reference script's timing
+    sleep(0.5)  # the 56578 reference script's timing, from one retail capture
     place_squads([sq_hive_scare02d], [])
     sleep_until(squads_dead([sq_hive_basement_thrall01, sq_hive_basement_troopers01, sq_hive_scare02a, sq_hive_scare02b, sq_hive_scare02c, sq_hive_scare02d], []))
     fight([sq_hive_basement_troopers02], [])
