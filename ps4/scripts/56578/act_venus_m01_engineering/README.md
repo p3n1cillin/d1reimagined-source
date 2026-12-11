@@ -18,7 +18,7 @@ client and no player. Nothing here says the mission works in game.
 | `es/act_venus_m01_engineering/act_venus_m01_engineering.es` | the root: the phases in order, their slice regions, the lifetime start |
 | `es/act_venus_m01_engineering/act_venus_m01_engineering/act_venus_m01_engineering_missionN.esp` | one file per phase (objectives, triggers, the flow of the phase) |
 | `es/act_venus_m01_engineering/act_venus_m01_engineering/enc_entrance_m01.es` | the entrance encounter, named for its bundle |
-| `es/act_venus_m01_engineering/*.esu` | small classes for rows that come in groups (the phase objective and its variants, the cutscene, the Vex block) |
+| `es/act_venus_m01_engineering/*.esu` | small classes for rows that come in groups (the phase objective and its variants, the cutscene, the Vex block interaction) |
 
 ## The binder is written from the rows
 
@@ -61,9 +61,9 @@ Order is `capture` except the first and last phases, which are inferred (above).
 | # | Phase row | Region (slice set) | Objectives (row group) | Encounter | The phase |
 |---|---|---|---|---|---|
 | 1 | `phase_shattered_coast_intro` | `shattered_coast` (161, the start) | none | none | ready, then the intro cinematic until it is done (inferred first) |
-| 2 | `phase_shattered_coast_sensors` | `0x8E80D8BE` (24) | sensor 1, sensor 2 | none | a wait each (open values, ours) |
+| 2 | `phase_shattered_coast_sensors` | `0x8E80D8BE` (24) | sensor 1, sensor 2 | none | a wait each, 54 s and 40 s (the 56578 reference timing), each followed by the objective's completion line |
 | 3 | `phase_entrance_goto` | `shattered_coast` (160) | enter the academy | none | the phase's trigger (`pt_entrance`) |
-| 4 | `phase_entrance_vex_conflux` | `entrance` (64) | Vex block, kill the Vex | `enc_entrance_m01` | the block, the dummies and the marchers; the middle and centre waves (ours) |
+| 4 | `phase_entrance_vex_conflux` | `entrance` (64) | Vex block, kill the Vex | `enc_entrance_m01` | the block is done when a player uses the conflux (interaction, as in the reference; the activity-flag filter form is ours); the dummies and the marchers are placed with it; the middle and centre waves (ours) |
 | 5 | `phase_entrance_resist_vex` | `entrance` (64) | resist the Vex | `enc_entrance_m01` | the defensive waves, done once they are dead (ours) |
 | 6 | `phase_engineering_outro` | `entrance` (65) | none (inferred) | none | the outro cinematic, a 3 s wait (open value, ours), then `set_activity_complete()` and the lifetime's `end_game(30)` |
 
@@ -71,21 +71,22 @@ Regions: a phase's region is the slice its first objective is served in in that 
 
 ## Offline replay against the content export (synthetic, the lab assist's 20 s release; script seconds)
 
-`phase_shattered_coast_intro` begins at 0 s, `phase_shattered_coast_sensors` 21, `phase_entrance_goto` 46, `phase_entrance_vex_conflux` 68, `phase_entrance_resist_vex` 117, `phase_engineering_outro` 141, `activity_complete` at about 165 s with 6 assists. Most of it is assist waits where a player would be the real wait. This is a unit test on the content export, not a play.
+`phase_shattered_coast_intro` begins at 0 s, `phase_shattered_coast_sensors` 21, `phase_entrance_goto` 120, `phase_entrance_vex_conflux` 143, `phase_entrance_resist_vex` 191, `phase_engineering_outro` 215, `activity_complete` at about 239 s with 7 assists (one of them the player's use of the conflux; without that assist the replay stops at the Vex block). Most of it is assist waits where a player would be the real wait. This is a unit test on the content export, not a play.
 The test also checks that every declared member (48 of them) is a row of its bundle with the row type of its native type, that the phases begin once each in the order above, that the start region holds the start slice, and that the objectives are announced in the order one run of the live capture shows.
 
 ## Values that are not content rows
 
 - 15 s: how long an objective's incoming and completion lines may hold it (`*_objective*.esu`, `*_goto*.esu`). Open value, placeholder of ours.
 - 30 s: how long a boss's `is_alive()` is waited on before its death is (so a boss killed before it is seen standing does not hang a phase). Ours.
-- 10 s (twice): how long each sensor objective waits: nothing in the rows or the capture says what a sensor needs. Open value, placeholder of ours.
+- 54 s and 40 s: how long the first and the second sensor objective wait: the 56578 reference script's timing (one reference; whether a player can shorten a scan is not observed); each wait starts after the objective's incoming line has finished (up to 15 s), so completion is a little later than in the reference. An optional reminder line before the second sensor and a closing line are not rows of this bundle and are not written.
+- The Vex block is done by a player using the conflux (the reference completes it on the block's interactable); the marching squads no longer end it. Ours: the interaction is the activity-flag filter form (an object, a filter and an interactable).
 - 3 s: the wait before the activity completes. Open value, ours.
 - That the Vex block and the waves belong to the objectives above, and that kill and resist end separately, are ours (that run shows kill and resist overlapping and ending together).
 
 ## Not observable (open)
 
 Sequences, music and cinematic playback, trigger conditions, what causes a transition, counters, the objectives one run of the live capture never shows, failure and retry, checkpoints and rewards are in neither the rows nor the capture.
-Here kill the Vex (phase 4) and resist the Vex (phase 5) run one after the other, not overlapping as in that run. Open: what a sensor needs; what the Vex block asks of the party; the objectives' own overlap; the squads that run does not show change.
+Here kill the Vex (phase 4) and resist the Vex (phase 5) run one after the other, not overlapping as in that run. Open: what a sensor needs beyond the wait; what using the conflux does in the world; the objectives' own overlap; the squads that run does not show change.
 Everything the scripts do about them is ours and labelled so above.
 
 ## Not written
