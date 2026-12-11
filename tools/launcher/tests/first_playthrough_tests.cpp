@@ -52,7 +52,8 @@ int main() {
         const std::string inWorld = prefix + "state_manager: Entering state 'activity:in_world' for reason 'normal_flow'.\n";
         const std::string noise = "[Tty] <Info> something else entirely\n";
 
-        // the whole journey: AGR, in_world, the reveal, in_world, the Tower, in_world: it fires only after the third
+        // the whole journey in the lab: AGR, in_world, the reveal, in_world, the Tower, in_world. The reveal (165) is accepted as the Tower's start (our servers
+        // serve the Tower under it), so it fires at the reveal's in_world, one step before the Tower's own.
         const std::string journey = noise + agr + inWorld + reveal + inWorld + tower + noise + inWorld + noise;
         TowerMatcher whole;
         whole.feed(journey);
@@ -62,18 +63,38 @@ int main() {
             for (size_t at = 0; at < journey.size(); at += piece) c.feed(std::string_view(journey).substr(at, piece));
             EXPECT(c.reached());
         }
-        // not before the third in_world: up to and including the Tower's own request it has not fired, nor with the in_world of the reveal
+        // our servers (a tester's 0.1.12 session): 164, in_world, 165 (no activity 1 ever), in_world: it fires at that in_world, not before
         {
             TowerMatcher c;
-            c.feed(noise + agr + inWorld + reveal + inWorld + tower);
+            c.feed(noise + agr + inWorld + reveal);
+            EXPECT(!c.reached() && c.stage() == 2);
+            c.feed(noise + inWorld);
+            EXPECT(c.reached());
+            for (size_t piece : {1u, 5u, 64u, 201u}) {
+                TowerMatcher d;
+                const std::string ours = agr + inWorld + reveal + inWorld;
+                for (size_t at = 0; at < ours.size(); at += piece) d.feed(std::string_view(ours).substr(at, piece));
+                EXPECT(d.reached());
+            }
+        }
+        // the lab's Tower path without the reveal line (164, then activity 1, then in_world) still fires at the Tower's in_world
+        {
+            TowerMatcher c;
+            c.feed(noise + agr + inWorld + tower);
             EXPECT(!c.reached() && c.stage() == 2);
             c.feed(inWorld);
             EXPECT(c.reached());
         }
-        // only 164 and 165, two in_world lines: no fire
+        // 164 and the reveal's request but no in_world after it: no fire
         {
             TowerMatcher c;
-            c.feed(agr + inWorld + reveal + inWorld + noise);
+            c.feed(agr + inWorld + reveal + noise);
+            EXPECT(!c.reached());
+        }
+        // a reveal request without a 164 earlier: no fire
+        {
+            TowerMatcher c;
+            c.feed(noise + inWorld + reveal + inWorld + noise);
             EXPECT(!c.reached());
         }
         // a Tower start without a 164 earlier (a Tower session, or a log that starts later): no fire

@@ -36,11 +36,16 @@ const char* playCardText(bool firstPlaythroughDone);
 //   (c) the first "Entering state 'activity:in_world'" after (b): the client is in the Tower.
 // (The log has three in_world lines on the way, AGR, the reveal cinematic and the Tower; counting them is not the rule.) The substrings are copied from
 // lab run 20261108-011722-rev11 (shad_log-at-tower) and checked against ec1.
+// On our servers the client never asks for activity 1: after A Guardian Rises it asks for the reveal (activity_index=165) and our servers serve the Tower
+// under it, so (b) is accepted as EITHER line, and (c) is then the in_world of the player in the Tower. In the lab flow (reveal 165, then Tower 1) the
+// marker therefore fires at the reveal's in_world, one step earlier than at the Tower's: acceptable, A Guardian Rises is finished by then.
 constexpr const char* kAgrStartMark = "activity_index=164";
 constexpr const char* kTowerStartMark = "requesting activity host startup [activity HASH(0xdf283afb) (activity_index=1,";
+// Seen in a tester's 0.1.12 session on our servers, 11 Dec (line order: 164 at 8383, this at 55671, in_world at 56280).
+constexpr const char* kRevealStartMark = "requesting activity host startup [activity HASH(0x6eaf0959) (activity_index=165,";
 constexpr const char* kInWorldMark = "Entering state 'activity:in_world'";
 
-// Streaming matcher for (a) then (b) then (c) over a log read in pieces of any size (a line cut between two pieces is still seen).
+// Streaming matcher for (a) then (b, the Tower or the reveal line) then (c) over a log read in pieces of any size (a line cut between two pieces is still seen).
 // One matcher per log; reset() when the log starts again (it was truncated). A tower start without a 164 line earlier does not fire.
 class TowerMatcher {
 public:
