@@ -13,7 +13,6 @@
 # for this folder).
 
 act_mars_m01_valley_objective_nav sp_objective_monitor
-encounter_handle enc_valley_amb1
 trigger_volume tv_overlook_near
 player_trigger pt_overlook_near bind(tv_overlook_near)
 
@@ -24,9 +23,7 @@ script complete():
 
 script main():
     sp_objective_monitor.announce()
-    enc_valley_amb1.place_warpgate()
     sleep_until(pt_overlook_near.is_triggered())
-    enc_valley_amb1.open_warpgate()
     sleep(10)  # open value: ours, nothing observed says what the monitor needs
     sp_objective_monitor.finish()
     sleep(3)  # open value: ours

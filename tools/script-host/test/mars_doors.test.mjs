@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // Exclusion Zone (act_mars_m01_valley), The Garden's Spire (act_mars_m05_warbase) and The Black Garden (act_mars_m07_lowergarden): the doors and
-// cages open by themselves. The garage door and lights, the Ghost's cages, the valley's warp gate, the gatehouse's doors, the upper garden's door and
+// cages open by themselves. The garage door and lights, the Ghost's cages, the gatehouse's doors, the upper garden's door and
 // the heart's door are created and set to a device position as the 56578 reference script does, in our own scripts; the values, the order and the
 // times are the reference's, the trigger is ours where a reference object is not written. The replays need the private content export
 // (D1_BUNDLES_DIR) and skip without it. Offline: the host's own object rows in a script replay with synthetic assisted squads, triggers and uses.
@@ -38,9 +38,6 @@ describe("script text", () => {
     assert.deepEqual(order, [...order].sort((a, b) => a - b));
     const c = text(M01, "enc_checkpoint_m01.es");
     assert.match(c, /script sc_ghost_cage\(\):\n {4}sleep\(11\)\n {4}o_checkpoint_ghost_cage\.create\(\)\n {4}sleep\(4\)\n {4}o_checkpoint_ghost_cage\.set_device_position\(1\)/);
-    const v = text(M01, "enc_valley_amb1.es");
-    assert.match(v, /@activity_bundle\("enc_valley_amb1"\)/);
-    assert.match(text(M01, "../act_mars_m01_valley_gate.esu"), /def place\(\):\n {4}o_sunken_warpgate\.create\(\)\n {4}o_sunken_warpgate\.set_device_position\(0\)/);
   });
   it("The Garden's Spire creates its doors at 0 and sets them as the waves and the button go", () => {
     const g = text(M05, "enc_gatehouse_m05.es");
@@ -135,14 +132,13 @@ const threadStart = (logs, name) => {
 const near = (a, b, what) => assert.ok(Math.abs(a - b) < 0.5, `${what}: ${a} vs ${b}`);
 
 describe("Exclusion Zone's doors and cages on the content export", { skip }, () => {
-  it("the garage opens before the kill, the Ghost's cage and the warp gate before the objectives beyond them", async () => {
+  it("the garage opens before the kill, and the Ghost's cage before the objectives beyond them", async () => {
     const logs = await replay(M01, 900);
     const e = deviceEvents(logs);
-    // the door and lights stand shut before the vent objective starts
-    assert.ok(one(e, "o_door", "make") <= incoming(logs, "phase_plains_intro.sp_objective_vent") + 0.5);
-    assert.ok(one(e, "o_lights", "make") <= incoming(logs, "phase_plains_intro.sp_objective_vent") + 0.5);
-    // the control 6 s after the thread starts, the cage 14 s after that with the control at 1, the cage at 1 3 s later
+    // the door and lights stand shut once the dunes are reached, before the control appears
     const t0 = threadStart(logs, "sc_garage_control");
+    assert.ok(one(e, "o_door", "make") <= t0 && one(e, "o_lights", "make") <= t0, "shut before the control thread starts");
+    // the control 6 s after the thread starts, the cage 14 s after that with the control at 1, the cage at 1 3 s later
     near(one(e, "o_garage_holo_control", "make"), t0 + 6, "the control appears 6 s in");
     near(one(e, "o_sparrow_terminal_cage", "make"), t0 + 20, "the cage appears 14 s later");
     near(one(e, "o_garage_holo_control", "pos", 1), t0 + 20, "the control goes to 1 with the cage");
@@ -158,12 +154,6 @@ describe("Exclusion Zone's doors and cages on the content export", { skip }, () 
     near(one(e, "o_checkpoint_ghost_cage", "make"), used + 11, "the Ghost's cage appears 11 s after the console");
     near(one(e, "o_checkpoint_ghost_cage", "pos", 1), used + 15, "the Ghost's cage goes to 1 4 s later");
     assert.ok(used >= complete(logs, "phase_checkpoint.sp_objective_console"), "the cage follows the console");
-    // the warp gate: created at 0 as the valley phase starts, at 1 before the monitor objective ends
-    const gate0 = one(e, "scp_specops_gate.o_sunken_warpgate", "pos", 0);
-    const gate1 = one(e, "scp_specops_gate.o_sunken_warpgate", "pos", 1);
-    assert.ok(gate0 < gate1);
-    assert.ok(gate1 < complete(logs, "phase_valley.sp_objective_monitor"), "the warp gate is open before the monitor is done");
-    assert.ok(gate0 >= complete(logs, "phase_checkpoint_boss.sp_objective_loot"), "the valley phase places it");
   });
 });
 

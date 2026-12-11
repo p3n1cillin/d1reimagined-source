@@ -41,18 +41,17 @@ its values are test targets, not constants, and no timing is taken from it (phas
 
 **The squads are the ones one run of the live capture shows activate; which objective each belongs to is ours.** The plains bundle's squads in slice 144, in order (the base dropship, the base legionaries and phalanx, the backup legionaries, the sand dropship, the anchor centurion and the sand legionaries; `sq_anchor_phalanx` never changed), and the checkpoint bundle's in slice 24 (the road, the overlook and the bunker squads, then the boss part: the dropship, the phalanxes, the psions, the boss and its legionaries). Which trigger starts which group is read from the names (ours).
 
-**One community source:** the garage's doors and cages (the garage control and the Sparrow terminal's cage created and set to 1, then the door and the lights set to 1; ours: once the control placement has been used, where the reference waits for the cage to be destroyed), the checkpoint's Ghost cage (created and set to 1 after the console is used) and the valley's warp gate (created at 0, then 1; ours: when the party is near the overlook, where the reference waits for the Vex squad at the gate to die) follow Blam Network's restored 56578 mission scripts (Fukugen Daihon, read from a local checkout; see THIRD_PARTY.md), as values, order and timing in our own words. Every other flow below is read from row names and is labelled ours or inferred.
+**One community source:** the garage's doors and cages (the garage control, created 6 s after begin_garage_control, which runs after pt_control_near, and the Sparrow terminal's cage, created and set to 1, then the door and the lights set to 1; ours: once the control placement has been used, where the reference waits for the cage to be destroyed) and the checkpoint's Ghost cage (created and set to 1; ours: after the console is used, the reference times it from startup) follow Blam Network's restored 56578 mission scripts (Fukugen Daihon, read from a local checkout; see THIRD_PARTY.md), as values, order and timing in our own words. Every other flow below is read from row names and is labelled ours or inferred.
 
 ## Bundle names
 
-Every group id of the export is the FNV-1 of a file name. The phase bundle is the world's own name; three encounters matched a name (`enc_plains_m01`, `enc_checkpoint_m01` and `enc_valley_amb1`); the other bundles of the world hold no name found. `0x11b7a83e` holds the mission's music sequences (37 rows) and is not written.
+Every group id of the export is the FNV-1 of a file name. The phase bundle is the world's own name; both encounters matched a name (`enc_plains_m01` and `enc_checkpoint_m01`); the other bundles of the world hold no name found. `0x11b7a83e` holds the mission's music sequences (37 rows) and is not written.
 
 | Bundle | Group id | What it holds |
 |---|---|---|
 | `act_mars_m01_valley` | `0xc1799e02` | the six phase rows (type 60), their objectives, triggers and volumes (68 rows) |
 | `enc_plains_m01` | `0x420903e4` | the plains: the base and sand squads, the vent and control placements, the triggers, the garage door, lights, control and cage (92 rows) |
 | `enc_checkpoint_m01` | `0x20e6676d` | the Cabal checkpoint: the road, overlook and bunker squads, the boss part, the console placement, the Ghost's cage (105 rows) |
-| `enc_valley_amb1` | `0x866b68df` | the valley's ambient bundle: only its warp gate is written (161 rows) |
 
 The regions `plains` 144 and 145 (one hash for both), `cabal_checkpoint` 24 and `valley` 208 each equal the region hash of that slice set, which is the check that a match is not a hash coincidence.
 

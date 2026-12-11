@@ -104,7 +104,7 @@ def begin_boss():
     sc_ghost_cage.wake()
     sc_boss.wake()
 
-# the Ghost's cage: created 11 s after the console is used, device position 1 4 s after that (the 56578 reference script's timing; the reference
+# the Ghost's cage (ours: after the console is used; the reference times it from startup): created 11 s after the console is used, device position 1 4 s after that (the 56578 reference script's timing; the reference
 # then waits for the cage to be destroyed, which nothing here does)
 script sc_ghost_cage():
     sleep(11)

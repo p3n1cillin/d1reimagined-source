@@ -2,13 +2,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 import { READY, build } from "../strike-gen/build.mjs";
 import { CUTSCENE_CLASS } from "./batch4_common.mjs";
-import { HDR, comment } from "../strike-gen/lib.mjs";
 import { INTERACT_CLASS } from "./common.mjs";
 
 export const W = "act_mars_m01_valley";
 const PL = "enc_plains_m01";
 const CP = "enc_checkpoint_m01";
-const VAL = "enc_valley_amb1";
 
 // The squads of the plains bundle, in the order one run of the live capture shows them activate (sq_anchor_phalanx never changed in that run).
 const BASE = ["sq_base_legionary_a", "sq_base_legionary_b", "sq_base_legionary_c", "sq_base_phalanx"];
@@ -22,22 +20,6 @@ const BOSS_ADDS = [
   ["sq_boss_psion_a", "sq_boss_psion_b", "sq_boss_psion_c"],
 ];
 
-const GATE = `${HDR.trim()}
-#
-# es\\${W}\\${W}_gate.esu
-#
-${comment(`The valley's gate prefab as the bundle keeps it (row scp_specops_gate.o_sunken_warpgate): the warp gate that stands shut in the valley and opens by device position. The script places it shut and opens it later; the prefab's other objects (the cable, the overload sequence) are not written. Our name for the class.`)}
-
-object o_sunken_warpgate
-
-def place():
-    o_sunken_warpgate.create()
-    o_sunken_warpgate.set_device_position(0)
-
-def open():
-    o_sunken_warpgate.set_device_position(1)
-`;
-
 export const spec = {
   world: W,
   phaseBundle: W,
@@ -45,7 +27,6 @@ export const spec = {
   pad: 28,
   extraClasses: [
     [`${W}_interact`, INTERACT_CLASS(W, "Used by the vent, control and console placements.")],
-    [`${W}_gate`, GATE],
     [`${W}_cutscene`, CUTSCENE_CLASS(W).replace("es${world}${world}_cutscene.esu", "es\\" + W + "\\" + W + "_cutscene.esu")], // the shared class text names its own file with an unexpanded template; written out here
   ],
   encountersComment: `The encounters are the mission's own bundles, each in the file named for its bundle (the FNV-1 of the file name is the bundle's group id; the names were recovered by hashing candidates against the export's group ids, see the README). Which phase and objective a squad belongs to is ours; that one run of the live capture serves it, and in which order, is capture (see the README).`,
@@ -72,10 +53,10 @@ sleep_until(sp_cinematic_bookend.done())`,
       objectives: ["sp_objective_vent", "sp_objective_control"],
       trigs: ["pt_dunes", "pt_control", "pt_control_near"],
       encs: [PL],
-      body: `${PL}.place_garage()
-sp_objective_vent.announce()
+      body: `sp_objective_vent.announce()
 sleep_until(pt_dunes.is_triggered())
 ${PL}.begin_plains()
+${PL}.place_garage()
 ${PL}.arm_vent()
 sleep_until(${PL}.vent_used())
 sp_objective_vent.finish()
@@ -133,11 +114,8 @@ sp_objective_loot.finish()`,
       comment: `the valley and the end of the mission. One objective, the monitor (no trigger of its own): one run of the live capture shows it served in slices 24 and then 208, after which the activity completes. The phase's own trigger (pt_overlook_near, volume tv_overlook_near) is the party near the overlook (ours, read from the names); what completes the objective is not observed: the 10 s wait after it is an open value, a placeholder of ours. The phase then waits a short time and completes the activity. The lifetime then ends the game after the results (30 follows the #506 scripts' usage, unverified; the restored scripts were not read for this folder).`,
       objectives: ["sp_objective_monitor"],
       trigs: ["pt_overlook_near"],
-      encs: [VAL],
       body: `sp_objective_monitor.announce()
-${VAL}.place_warpgate()
 sleep_until(pt_overlook_near.is_triggered())
-${VAL}.open_warpgate()
 sleep(10)  # open value: ours, nothing observed says what the monitor needs
 sp_objective_monitor.finish()
 sleep(3)  # open value: ours
@@ -147,7 +125,7 @@ set_activity_complete()`,
   encounters: [
     {
       bundle: PL,
-      header: `The plains: the bundle ${PL} (slice set 144). Written: the squads one run of the live capture shows activate, in that order (the base dropship; the base's legionaries and phalanx; the backup legionaries; the sand dropship, the anchor centurion and the sand legionaries), the three triggers (pt_plains, pt_base_mid, pt_door, each behind a volume; pt_plains is read as watching tv_base, ours: it has no volume of its own name) and the vent and control placements. sq_anchor_phalanx never changed in that run and is not placed. The pilots, firing areas, squad groups, objects, sequences and nav points are not written. Which trigger starts which group is read from the names (ours). Written besides (the 56578 reference script's values, order and timing): the garage door and lights (created shut as the intro phase starts, device position 1 once the control has been used and its cage has been raised), the garage control (created 6 s after the control objective starts, position 1 14 s later) and the cage (created with it, position 1 3 s after).`,
+      header: `The plains: the bundle ${PL} (slice set 144). Written: the squads one run of the live capture shows activate, in that order (the base dropship; the base's legionaries and phalanx; the backup legionaries; the sand dropship, the anchor centurion and the sand legionaries), the three triggers (pt_plains, pt_base_mid, pt_door, each behind a volume; pt_plains is read as watching tv_base, ours: it has no volume of its own name) and the vent and control placements. sq_anchor_phalanx never changed in that run and is not placed. The pilots, firing areas, squad groups, objects, sequences and nav points are not written. Which trigger starts which group is read from the names (ours). Written besides (the 56578 reference script's values, order and timing): the garage door and lights (created shut once the party has reached the dunes, so before the control appears; device position 1 once the control has been used and its cage has been raised), the garage control (created 6 s after begin_garage_control, which runs after pt_control_near; position 1 14 s later) and the cage (created with it, position 1 3 s after).`,
       extraDecls: [`${W}_interact sp_placement_vent`, `${W}_interact sp_placement_control`],
       body(e) {
         e.bools.push("plains_done = false", "garage_done = false");
@@ -172,7 +150,8 @@ script sc_plains():
 def plains_cleared():
     return plains_done
 
-# the garage's door and lights stand shut from the start (the 56578 reference script creates them at startup)
+# the garage's door and lights stand shut before the control appears (the 56578 reference script creates them at startup; ours: once the party has reached
+# the dunes, because the plains bundle is served in slice 144 only)
 def place_garage():
     o_door.create()
     o_lights.create()
@@ -244,7 +223,7 @@ def begin_boss():
     sc_ghost_cage.wake()
     sc_boss.wake()
 
-# the Ghost's cage: created 11 s after the console is used, device position 1 4 s after that (the 56578 reference script's timing; the reference
+# the Ghost's cage (ours: after the console is used; the reference times it from startup): created 11 s after the console is used, device position 1 4 s after that (the 56578 reference script's timing; the reference
 # then waits for the cage to be destroyed, which nothing here does)
 script sc_ghost_cage():
     sleep(11)
@@ -263,18 +242,6 @@ script sc_boss():
 
 def boss_cleared():
     return boss_done`;
-      },
-    },
-    {
-      bundle: VAL,
-      header: `The valley: the bundle ${VAL} (slice set 208; an ambient bundle of the world, shared with the free-roam valley). Written: the sunken warp gate of the gate prefab (scp_specops_gate.o_sunken_warpgate), created shut as the last phase starts and opened once the party is near the overlook (ours: the 56578 reference script opens it 2.5 s after the Vex squad at the gate is dead, and the squads of this bundle are not written). Not written: the strike squads, the beacons, the cable, the taken base, the monitor placement and the rest of the ambient rows.`,
-      extraDecls: [`${W}_gate scp_specops_gate`],
-      body() {
-        return `def place_warpgate():
-    scp_specops_gate.place()
-
-def open_warpgate():
-    scp_specops_gate.open()`;
       },
     },
   ],
