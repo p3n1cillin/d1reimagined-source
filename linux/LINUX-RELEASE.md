@@ -70,3 +70,15 @@ The AppImage in the zip must come from the emulator's CI (`d1-latest`, built on 
 distribution: an emulator built on Fedora 45 needs glibc 2.44 and refuses to start on most other systems. The servers are built
 on Ubuntu 22.04 by the workflow for the same reason. `d1-linux.sh` unpacks the AppImage once into `$D1_DATA/appimage/` and starts
 its `AppRun`, so stopping the game really stops it.
+
+## What the workflow guarantees
+
+- **The AppImage matches the release.** The base zip's `RELEASE.txt` names the emulator commit it was built with. The workflow
+  reads the emulator release it is given (`d1-latest` or a commit-named one), compares that release's target commit (or the short sha in
+  its name) with it, and stops with an error on a mismatch. `d1-latest` moves, so for an older release give the emulator release that was
+  built from that commit. The matched commit is written into the "Linux build" line of the zip's `RELEASE.txt`.
+- **Named and checked by version.** The output is `D1Reimagined-linux-<version>.zip` plus `SHA256SUMS-linux.txt`, attached side by side
+  to the release, so a tester can verify the download and two releases never share an asset name. Inside the zip, `SHA256SUMS.txt`
+  covers every file as for the Windows zip.
+- **Least privilege.** The build job has read-only access. Only the `publish` job, which runs when "upload" is ticked, can write to the
+  release. The inputs reach the shell through `env:`, never pasted into a script.

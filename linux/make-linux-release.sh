@@ -78,7 +78,7 @@ chmod 755 "$dst/Play-Linux.sh"
 if grep -rIlE 'd1t_[0-9A-HJKMNP-TV-Z]{32}' "$dst/linux" "$dst/Play-Linux.sh" "$lsrc/LINUX-RELEASE.md" 2>/dev/null; then die "a tester key is in the Linux files"; fi
 [[ -f "$lsrc/LINUX-RELEASE.md" ]] && install -m 644 "$lsrc/LINUX-RELEASE.md" "$dst/LINUX-RELEASE.md"
 # RELEASE.txt: keep line 1, note the Linux build after it
-{ head -n1 "$src/RELEASE.txt"; echo "Linux build: $(date -u +%Y-%m-%dT%H:%M:%SZ) (make-linux-release.sh)"; [[ -n "$enote" ]] && echo "Linux emulator: $enote"; tail -n +2 "$src/RELEASE.txt"; } > "$dst/RELEASE.txt"
+{ head -n1 "$src/RELEASE.txt"; echo "Linux build: $(date -u +%Y-%m-%dT%H:%M:%SZ) (make-linux-release.sh)${enote:+; emulator: $enote}"; tail -n +2 "$src/RELEASE.txt"; } > "$dst/RELEASE.txt"
 ( cd "$dst" && find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt )
 [[ -n "$out" ]] || out="$PWD/$name.zip"
 case "$out" in /*) ;; *) out="$PWD/$out" ;; esac
