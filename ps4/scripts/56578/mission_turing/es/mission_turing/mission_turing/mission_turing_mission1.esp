@@ -7,12 +7,11 @@
 # One objective, goto the vendor (a volume with its own trigger): active from the start slice 88
 # and done around the entry to slice 136, rasputin (capture). The vendor's squad
 # (sq_rasputin_vendor, member __vendor) and the repairing Fallen (sq_fotc_repairing), the two
-# squads one run of the live capture serves briefly at the load of slice 144, are placed by the
-# vendor bundle's own startup thread, which runs once the bundle is active, that is when slice 144
-# is loaded (capture: both are first served 0.4 s after that load, never in slice 88). The capture
-# shows both staying in their initial state and never spawning; the runtime only places a squad
-# (it cannot place without spawning), so placing them spawns them: ours. The vendor's machine,
-# doors and performance sensors are not written.
+# squads one run of the live capture serves briefly at the load of slice 144, are served by the
+# host with the bundle at slice 144's load (capture: first served 0.4 s after that load, never in
+# slice 88); never placed: the capture never spawns them and the runtime has no place without
+# spawn, so the script does not place them. The vendor's machine, doors and performance sensors
+# are not written.
 
 mission_turing_goto goto_rasputin_vendor
 
