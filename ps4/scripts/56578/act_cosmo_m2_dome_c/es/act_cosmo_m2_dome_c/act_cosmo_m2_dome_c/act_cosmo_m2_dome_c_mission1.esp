@@ -5,13 +5,14 @@
 #
 # Phase 1, cosmo_m2_phase00_delta_n: the start, so once the party is ready the activity goes live
 # here. One objective, obj_m2_o1 (no trigger of its own), active from the start slice 56 and done
-# once a player has used the vehicle grid's placement (obj_placement_m2_o1, in the Cosmodrome
-# ambient bundle 0xa2f66e1a). Arming that placement is inferred: the original mission script
-# declares the objective and the placement against one flag but does not itself begin the
-# objective or arm the placement, and the capture never moves this objective. The monitor
-# pm_delta_n stays declared but no longer ends the phase. The tank and road bundles are served by
-# the capture from the start until slice 72 is entered; the script places their squads as the
-# objective starts (ours; whether they must die is not observed).
+# once a player has used the vehicle grid's placement (obj_placement_m2_o1, in the shared public
+# bundle 0xa2f66e1a) or is in the phase's monitor volume pm_delta_n, whichever comes first. The
+# area fallback is ours, kept so the mission cannot stall while the grid prompt is unverified in
+# game. Arming that placement is inferred: the original mission script declares the objective and
+# the placement against one flag but does not itself begin the objective or arm the placement, and
+# the capture never moves this objective. The tank and road bundles are served by the capture from
+# the start until slice 72 is entered; the script places their squads as the objective starts
+# (ours; whether they must die is not observed).
 
 act_cosmo_m2_dome_c_objective_nav obj_m2_o1
 location delta_n
@@ -31,5 +32,5 @@ script main():
     bundle_a2f66e1a.arm_grid()
     bundle_51f665ba.place_tank()
     bundle_6071a5f0.place_road()
-    sleep_until(bundle_a2f66e1a.grid_used())
+    sleep_until(bundle_a2f66e1a.grid_used() or pm_delta_n.test_any_inside())
     obj_m2_o1.finish()

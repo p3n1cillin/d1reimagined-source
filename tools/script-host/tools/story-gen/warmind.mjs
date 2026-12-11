@@ -53,7 +53,7 @@ export const spec = {
       name: `${P}00_delta_n`,
       region: "delta_s",
       short: "delta north (the start)",
-      comment: `the start, so once the party is ready the activity goes live here. One objective, obj_m2_o1 (no trigger of its own), active from the start slice 56 and done once a player has used the vehicle grid's placement (obj_placement_m2_o1, in the Cosmodrome ambient bundle 0xa2f66e1a). Arming that placement is inferred: the original mission script declares the objective and the placement against one flag but does not itself begin the objective or arm the placement, and the capture never moves this objective. The monitor pm_delta_n stays declared but no longer ends the phase. The tank and road bundles are served by the capture from the start until slice 72 is entered; the script places their squads as the objective starts (ours; whether they must die is not observed).`,
+      comment: `the start, so once the party is ready the activity goes live here. One objective, obj_m2_o1 (no trigger of its own), active from the start slice 56 and done once a player has used the vehicle grid's placement (obj_placement_m2_o1, in the shared public bundle 0xa2f66e1a) or is in the phase's monitor volume pm_delta_n, whichever comes first. The area fallback is ours, kept so the mission cannot stall while the grid prompt is unverified in game. Arming that placement is inferred: the original mission script declares the objective and the placement against one flag but does not itself begin the objective or arm the placement, and the capture never moves this objective.  The tank and road bundles are served by the capture from the start until slice 72 is entered; the script places their squads as the objective starts (ours; whether they must die is not observed).`,
       objectives: ["obj_m2_o1"],
       monitors: ["pm_delta_n"],
       decls: [["location", "delta_n"]],
@@ -63,7 +63,7 @@ obj_m2_o1.announce()
 ${AMBIENT}.arm_grid()
 ${TANK}.place_tank()
 ${ROAD}.place_road()
-sleep_until(${AMBIENT}.grid_used())
+sleep_until(${AMBIENT}.grid_used() or pm_delta_n.test_any_inside())
 obj_m2_o1.finish()`,
     },
     {
@@ -128,7 +128,7 @@ set_activity_complete()`,
     {
       bundle: AMBIENT,
       id: 0xa2f66e1a,
-      header: `The Cosmodrome ambient bundle 0xa2f66e1a (no name found for it; every Cosmodrome activity loads it, and it is not in this mission's phase bundle). Written: the vehicle grid's placement (obj_placement_m2_o1, an object with an interactable and a filter), armed as obj_m2_o1 starts and used to end that objective. That arming is inferred: the original mission script declares the placement but does not arm it. Not written: the Sparrow pod cage (o_sparrow_pod_cage, which the original script never uses), what using the grid does in the world, and the rest of the bundle. Authored from the row names.`,
+      header: `The shared public bundle 0xa2f66e1a (no name found for it; the public Earth activities listed in the public bubbles fixture, bubbles.tsv, name it as a shared group, and it is not in this mission's phase bundle). Written: the vehicle grid's placement (obj_placement_m2_o1, an object with an interactable and a filter), armed as obj_m2_o1 starts and used to end that objective (or the area fallback, ours, ends it first). That arming is inferred: the original mission script declares the placement but does not arm it. Not written: the Sparrow pod cage (o_sparrow_pod_cage, which the original script never uses), what using the grid does in the world, and the rest of the bundle. Authored from the row names.`,
       extraDecls: [`${W}_interact obj_placement_m2_o1`],
       body() {
         return `def arm_grid():

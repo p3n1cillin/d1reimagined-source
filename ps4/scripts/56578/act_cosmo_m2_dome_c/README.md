@@ -50,7 +50,7 @@ Every group id of the export is the FNV-1 of a file name. The phase bundle is th
 | `enc_dome_c_m2` | `0x85639451` | the dome's Fallen: pipe room, guards, waves, two placements (166 rows) |
 | `bundle_51f665ba` | `0x51f665ba` | the road's tank and dropship tank, ambient squad prefabs (85 rows; no name found) |
 | `bundle_6071a5f0` | `0x6071a5f0` | the road's Fallen and Hive squads, the Hive sea squads (62 rows; no name found) |
-| `bundle_a2f66e1a` | `0xa2f66e1a` | the Cosmodrome ambient bundle, loaded by every Cosmodrome activity: the vehicle grid placement `obj_placement_m2_o1` (no name found) |
+| `bundle_a2f66e1a` | `0xa2f66e1a` | a shared public bundle (the public Earth activities listed in `bubbles.tsv`): the vehicle grid placement `obj_placement_m2_o1` (no name found) |
 | `bundle_96268dc5` | `0x96268dc5` | the dry sea: antenna cages, the o2b placement (169 rows; no name found) |
 
 The regions `delta_n` 48, `delta_s` 56, `dome_c` 72 and `dry_sea` 88 each equal the region hash of that slice set, which is the check that a match is not a hash coincidence.
@@ -61,7 +61,7 @@ Order is `capture`. The objectives of a phase are listed in the order one run of
 
 | # | Phase row | Region (slice set) | Objectives (row group) | Encounter | The phase |
 |---|---|---|---|---|---|
-| 1 | `cosmo_m2_phase00_delta_n` | `delta_s` (56, the start) | o1 | `bundle_a2f66e1a`, road bundles | ready, the vehicle grid armed (inferred: the original mission script declares the placement but does not arm it), the road squads, done once a player has used the grid; `pm_delta_n` stays declared |
+| 1 | `cosmo_m2_phase00_delta_n` | `delta_s` (56, the start) | o1 | `bundle_a2f66e1a`, road bundles | ready, the vehicle grid armed (inferred: the original mission script declares the placement but does not arm it), the road squads, done once a player has used the grid or is in `pm_delta_n`, whichever comes first (the area fallback is ours, kept so the mission cannot stall while the grid prompt is unverified in game) |
 | 2 | `cosmo_m2_phase01_dry_sea` | `dry_sea` (88) | o2a (goto), o2b | `bundle_96268dc5` | o2a at its trigger; the antenna cages created, then a wait (open value: ours) for o2b |
 | 3 | `cosmo_m2_phase02_dome_c` | `dome_c` (72) | o3 | `enc_dome_c_m2` | the placement armed and the pipe room and guards placed; done once the placement is used (ours) |
 | 4 | `cosmo_m2_phase03_dome_c` | `dome_c` (72) | o4a | `enc_dome_c_m2` | the three waves, done once they are dead (ours) |
