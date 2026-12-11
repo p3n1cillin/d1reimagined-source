@@ -2110,11 +2110,12 @@ pub fn grant_equipment(grant_peer: &[u8]) -> anyhow::Result<(Vec<u8>, Vec<u8>)> 
         Some(i) => s.chr().roster[i].payload.clone(),
         None => grant_peer.to_vec(),
     };
-    let character = s.chr().character.clone().ok_or_else(|| anyhow::anyhow!("no stored character object"))?;
+    let character = character_or_derived(&s, &oracle)?;
     let mut peer_obj = decoded(&oracle, PEER_TAG, &peer)?;
     write_peer_level(&mut peer_obj, store_level(&s), store_gear_light(&s));
     peer_obj[PEER_EQUIPMENT_AT..PEER_EQUIPMENT_AT + EQUIPMENT_BYTES].copy_from_slice(&list);
     let mut char_obj = decoded(&oracle, CARD_TAG, &character)?;
+    write_card_level(&mut char_obj, store_level(&s));
     char_obj
         .get_mut(CHARACTER_EQUIPMENT_AT..CHARACTER_EQUIPMENT_AT + EQUIPMENT_BYTES)
         .ok_or_else(|| anyhow::anyhow!("the character object is short"))?
@@ -2149,7 +2150,8 @@ pub fn write_equipment_entry(entry: &mut [u8], soid: u64, content: u16, weapon_o
 /// grant's art row were made). Needs `D1_PKGDIR` (the packages) and `D1_ORACLE_WORKDIR` (a folder at
 /// or below the one holding `capture-rig/builds/later-56578/item-content-index.tsv`).
 fn art_numbers(oracle: &str, element: &[u8], content: u16, class: u8) -> anyhow::Result<(u16, u16)> {
-    let found = match art_cache().lock().ok().and_then(|c| c.get(&(content, class)).copied()) {
+    let cached = || art_cache().lock().ok().and_then(|c| c.get(&(content, class)).copied());
+    let found = match cached().or_else(|| art_table_loaded().then(cached).flatten()) {
         Some(a) => a,
         None => art_lookup(oracle, &[element.to_vec()], class)?
             .get(&content)
@@ -2199,7 +2201,13 @@ fn art_lookup(oracle: &str, elements: &[Vec<u8>], class: u8) -> anyhow::Result<s
         anyhow::anyhow!("art lookup wrote nothing: {}", String::from_utf8_lossy(&o.stderr).lines().last().unwrap_or(""))
     });
     let _ = std::fs::remove_dir_all(&dir);
-    let text = text?;
+    absorb_art_rows(&text?, Some(class), false)
+}
+
+/// Rows of an art table (`d1-oracle art-arrangement` columns: content, item hash, world tag, class,
+/// arrangement, equip slot, curve offset, stats, weapon object) into the art caches. `keep` leaves
+/// rows already cached as they are. Returns content -> numbers for `class`.
+fn absorb_art_rows(text: &str, class: Option<u8>, keep: bool) -> anyhow::Result<std::collections::HashMap<u16, (u16, u16)>> {
     let mut found = std::collections::HashMap::new();
     let mut cache = art_cache().lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
     for f in text.lines().filter(|l| !l.starts_with('#') && !l.starts_with("content_index")).map(|l| l.split('\t').collect::<Vec<_>>()) {
@@ -2209,22 +2217,144 @@ fn art_lookup(oracle: &str, elements: &[Vec<u8>], class: u8) -> anyhow::Result<s
             f.get(4).and_then(|v| v.parse::<u16>().ok()),
             f.get(8).and_then(|v| v.parse::<u16>().ok()),
         ) else { continue };
+        if keep && cache.contains_key(&(content, row_class)) {
+            continue;
+        }
         cache.insert((content, row_class), (arrangement, object));
         if let Some(slot) = f.get(5).and_then(|v| v.parse::<u8>().ok()) {
             if let Ok(mut s) = art_slot_cache().lock() {
-                s.insert(content, slot);
+                if !keep || !s.contains_key(&content) {
+                    s.insert(content, slot);
+                }
             }
         }
         if let Some(tag) = f.get(2).and_then(|v| u32::from_str_radix(v.trim_start_matches("0x"), 16).ok()) {
             if let Ok(mut w) = world_tag_cache().lock() {
-                w.insert(content, tag);
+                if !keep || !w.contains_key(&content) {
+                    w.insert(content, tag);
+                }
             }
         }
-        if row_class == class {
+        if Some(row_class) == class {
             found.insert(content, (arrangement, object));
         }
     }
     Ok(found)
+}
+
+/// A table derived once from the game's own item definitions and committed
+/// (`d1-oracle art-arrangement fixtures`, `ps4/fixtures/56578/items/`): `$D1_FIXTURES/56578/items/<name>`
+/// (D1_FIXTURES = the fixtures root), else found above `D1_ROSTER_DIR`, the working folder or the
+/// program's folder. Equips read it first: it holds what the codec lookup reads from the packages,
+/// for servers without them (the VPS) and dumps a lookup fails on (a package it cannot find).
+fn item_table_file(name: &str) -> Option<PathBuf> {
+    let rel = Path::new("56578").join("items").join(name);
+    if let Some(root) = std::env::var_os("D1_FIXTURES").filter(|v| !v.is_empty()) {
+        let p = PathBuf::from(root).join(&rel);
+        if p.is_file() {
+            return Some(p);
+        }
+    }
+    let mut starts: Vec<PathBuf> = Vec::new();
+    if let Some(r) = std::env::var_os("D1_ROSTER_DIR").filter(|v| !v.is_empty()) {
+        starts.push(PathBuf::from(r));
+    }
+    starts.extend(std::env::current_dir().ok());
+    starts.extend(std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)));
+    for start in starts {
+        for dir in start.ancestors() {
+            for p in [dir.join(&rel), dir.join("ps4").join("fixtures").join(&rel)] {
+                if p.is_file() {
+                    return Some(p);
+                }
+            }
+        }
+    }
+    None
+}
+
+/// `content<TAB>a:b,c:d` rows of a committed item table (`-`: an empty list); header lines skip.
+fn parse_item_pairs(text: &str) -> std::collections::HashMap<u16, Vec<(u32, u32)>> {
+    text.lines()
+        .filter(|l| !l.starts_with('#'))
+        .filter_map(|l| {
+            let (c, rest) = l.split_once('\t')?;
+            let c = c.trim().parse::<u16>().ok()?;
+            let rest = rest.trim();
+            let pairs = if rest == "-" {
+                Vec::new()
+            } else {
+                rest.split(',')
+                    .filter_map(|p| {
+                        let (a, b) = p.split_once(':')?;
+                        Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
+                    })
+                    .collect()
+            };
+            Some((c, pairs))
+        })
+        .collect()
+}
+
+fn item_pairs(name: &str) -> std::collections::HashMap<u16, Vec<(u32, u32)>> {
+    match item_table_file(name).and_then(|p| std::fs::read_to_string(p).ok()) {
+        Some(text) => parse_item_pairs(&text),
+        None => Default::default(),
+    }
+}
+
+/// A weapon's base stats (its definition's +0x50 list, what `d1-oracle character weapon-stats`
+/// prints) from the committed table. None: the item is not in it (or the table is not there).
+fn fixture_weapon_stats(content: u16) -> Option<Vec<(u8, u32)>> {
+    static T: OnceLock<std::collections::HashMap<u16, Vec<(u32, u32)>>> = OnceLock::new();
+    let t = T.get_or_init(|| item_pairs("weapon-base-stats.tsv"));
+    t.get(&content).map(|v| v.iter().filter_map(|(k, v)| Some((u8::try_from(*k).ok()?, *v))).collect())
+}
+
+/// An item's default dyes (its definition's 0x8080101C list) from the committed table; `Some([])`
+/// = the item has none. None: not in the table.
+fn fixture_default_dyes(content: u16) -> Option<Vec<(u8, u16)>> {
+    static T: OnceLock<std::collections::HashMap<u16, Vec<(u32, u32)>>> = OnceLock::new();
+    let t = T.get_or_init(|| item_pairs("item-default-dyes.tsv"));
+    t.get(&content).map(|v| v.iter().filter_map(|(c, d)| Some((u8::try_from(*c).ok()?, u16::try_from(*d).ok()?))).collect())
+}
+
+/// The committed art table in the art caches, read once (rows a codec lookup found stay). Whether it
+/// is loaded.
+fn art_table_loaded() -> bool {
+    static L: OnceLock<bool> = OnceLock::new();
+    *L.get_or_init(|| {
+        let Some(path) = item_table_file("item-art-arrangement.tsv") else { return false };
+        let Ok(text) = std::fs::read_to_string(&path) else { return false };
+        let rows = absorb_art_rows(&text, None, true).is_ok() && art_cache().lock().is_ok_and(|c| !c.is_empty());
+        if rows {
+            tracing::info!("      equip art: the committed item tables are in use ({})", path.display());
+        }
+        rows
+    })
+}
+
+/// Fill each of the peer view's weapon stat tables that was never written (all zero; a written table
+/// marks its unused entries 0xFF) with the base stats of the weapon its slot holds, from the committed
+/// table. The geared roster's tables were all zero, so the held weapons had no Optics (stat 28) and
+/// aiming did not zoom (Our servers and This PC, 11 Dec). Returns how many it filled.
+fn fill_empty_weapon_tables(peer_obj: &mut [u8]) -> usize {
+    let mut n = 0;
+    for (slot, &t) in PEER_WEAPON_TABLES.iter().enumerate() {
+        let e = PEER_EQUIPMENT_AT + 64 * (6 + slot);
+        let (Some(table), Some(c)) = (peer_obj.get(t..t + WEAPON_TABLE_BYTES), peer_obj.get(e + 8..e + 10)) else { continue };
+        if table.iter().any(|b| *b != 0) {
+            continue;
+        }
+        let content = u16::from_le_bytes([c[0], c[1]]);
+        if content == 0 || content == 0xFFFF {
+            continue;
+        }
+        let Some(stats) = fixture_weapon_stats(content).filter(|s| !s.is_empty()) else { continue };
+        write_weapon_table(&mut peer_obj[t..t + WEAPON_TABLE_BYTES], &stats);
+        n += 1;
+    }
+    n
 }
 
 /// Content -> its definition's content tag (the art table's `world_tag`), from the lookups made.
@@ -2297,6 +2427,10 @@ fn default_dyes(oracle: &str, content: u16) -> Option<Vec<(u8, u16)>> {
     if let Some(d) = cache.lock().ok()?.get(&content) {
         return Some(d.clone());
     }
+    if let Some(d) = fixture_default_dyes(content) {
+        cache.lock().ok()?.insert(content, d.clone());
+        return Some(d);
+    }
     let tag = *world_tag_cache().lock().ok()?.get(&content)?;
     let dir = std::env::temp_dir().join(crate::vendor::unique_name("d1-def"));
     std::fs::create_dir_all(&dir).ok()?;
@@ -2328,7 +2462,7 @@ pub fn warm_art_cache() {
         Ok(s) => s.chr().items.iter().map(|i| i.element.clone()).collect(),
         Err(_) => return,
     };
-    if elements.is_empty() {
+    if elements.is_empty() || art_table_loaded() {
         return;
     }
     let class = std::env::var("D1_CHARACTER_CLASS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0u8);
@@ -2412,6 +2546,10 @@ fn weapon_stats(oracle: &str, peer_obj: &[u8], slot: usize, content: u16) -> any
     if let Some(s) = weapon_stats_cache().lock().ok().and_then(|c| c.get(&content).cloned()) {
         return Ok(s);
     }
+    if let Some(s) = fixture_weapon_stats(content).filter(|s| !s.is_empty()) {
+        weapon_stats_cache().lock().map_err(|_| anyhow::anyhow!("poisoned"))?.insert(content, s.clone());
+        return Ok(s);
+    }
     let (encoded, _) = crate::vendor::encode(oracle, PEER_TAG, peer_obj, &crate::vendor::unique_name("wstats"))?;
     let dir = std::env::temp_dir().join(crate::vendor::unique_name("d1-wstats"));
     std::fs::create_dir_all(&dir)?;
@@ -2436,6 +2574,27 @@ fn weapon_stats(oracle: &str, peer_obj: &[u8], slot: usize, content: u16) -> any
     anyhow::ensure!(!stats.is_empty(), "weapon-stats gave no stats for content {content}");
     weapon_stats_cache().lock().map_err(|_| anyhow::anyhow!("poisoned"))?.insert(content, stats.clone());
     Ok(stats)
+}
+
+/// The store character's character object (3/1): the stored one, else the one its own f0t1 roster
+/// card describes ([`select_card_from_cards`], at the store's level). A created Guardian has none
+/// stored, so every equip, grant and talent change stopped at "no stored character object"; the
+/// first one now stores the edited copy.
+fn character_or_derived(s: &Store, oracle: &str) -> anyhow::Result<Vec<u8>> {
+    if let Some(c) = s.chr().character.clone() {
+        return Ok(c);
+    }
+    let cards: Vec<(String, Vec<u8>)> = s.chr().roster.iter().map(|c| (c.name.clone(), c.payload.clone())).collect();
+    select_card_from_cards(oracle, s.character_soid(), &cards, store_level(s))
+        .ok_or_else(|| anyhow::anyhow!("no stored character object, and none derived from the f0t1 card"))
+}
+
+/// The character object's level (u32 at +0x68, f32 at +0x70, as [`set_card_level`] writes it).
+fn write_card_level(char_obj: &mut [u8], level: Option<u32>) {
+    if let (Some(l), Some(w)) = (level, char_obj.get_mut(0x68..0x74)) {
+        w[..4].copy_from_slice(&l.to_le_bytes());
+        w[8..12].copy_from_slice(&(l as f32).to_le_bytes());
+    }
 }
 
 /// The peer card and character object an equip changed, waiting for the next echo to push them as
@@ -2477,7 +2636,7 @@ pub fn follow_equip(instance: u64, content: u16, index: usize) -> anyhow::Result
         let key = card.name.trim_end_matches(".bin").rsplit('-').next()
             .and_then(|k| u64::from_str_radix(k, 16).ok())
             .ok_or_else(|| anyhow::anyhow!("peer card name {:?} has no key", card.name))?;
-        let character = s.chr().character.clone().ok_or_else(|| anyhow::anyhow!("no stored character object"))?;
+        let character = character_or_derived(&s, &oracle)?;
         (element, peer_at, card.payload.clone(), key, character)
     };
     let (arrangement, weapon_object) = art_numbers(&oracle, &element, content, class)?;
@@ -2485,6 +2644,7 @@ pub fn follow_equip(instance: u64, content: u16, index: usize) -> anyhow::Result
     let (level, light) = m.lock().ok().map(|s| (store_level(&s), store_gear_light(&s))).unwrap_or((None, None));
     write_peer_level(&mut peer_obj, level, light);
     let mut char_obj = decoded(&oracle, CARD_TAG, &character)?;
+    write_card_level(&mut char_obj, level);
     let p = PEER_EQUIPMENT_AT + 64 * index;
     let c = CHARACTER_EQUIPMENT_AT + 64 * index;
     anyhow::ensure!(peer_obj.len() >= p + 64 && char_obj.len() >= c + 64, "the stored objects are short");
@@ -2592,7 +2752,7 @@ pub fn apply_talent_node(instance: u64, node: u8) -> anyhow::Result<String> {
         let key = card.name.trim_end_matches(".bin").rsplit('-').next()
             .and_then(|k| u64::from_str_radix(k, 16).ok())
             .ok_or_else(|| anyhow::anyhow!("peer card name {:?} has no key", card.name))?;
-        let character = s.chr().character.clone().ok_or_else(|| anyhow::anyhow!("no stored character object"))?;
+        let character = character_or_derived(&s, &crate::vendor::oracle_path())?;
         let profile = s.chr().profile.clone().ok_or_else(|| anyhow::anyhow!("no stored profile payload"))?;
         (element, peer_at, card.payload.clone(), key, character, profile)
     };
@@ -3543,6 +3703,12 @@ fn card_with_level(oracle: &str, name: &str, payload: &[u8], level: u32, light: 
     if let Some(l) = light {
         obj[light_at..light_at + 4].copy_from_slice(&l.to_le_bytes());
     }
+    if tag == PEER_VIEW_TAG {
+        let filled = fill_empty_weapon_tables(&mut obj);
+        if filled > 0 {
+            tracing::info!("      ⭐ weapon stats: {filled} empty weapon stat table(s) of {name} filled from the committed table");
+        }
+    }
     if obj == before {
         return Ok(None);
     }
@@ -4326,7 +4492,7 @@ fn set_card_level(level: u32) -> anyhow::Result<String> {
         let card = &s.chr().roster[peer_at];
         let key = card.name.trim_end_matches(".bin").rsplit('-').next()
             .and_then(|k| u64::from_str_radix(k, 16).ok()).ok_or_else(|| anyhow::anyhow!("peer card has no key"))?;
-        (peer_at, card.payload.clone(), key, s.chr().character.clone().ok_or_else(|| anyhow::anyhow!("no character record"))?)
+        (peer_at, card.payload.clone(), key, character_or_derived(&s, &oracle)?)
     };
     let mut peer_obj = decoded(&oracle, PEER_TAG, &peer)?;
     let mut char_obj = decoded(&oracle, CARD_TAG, &character)?;
@@ -6765,5 +6931,53 @@ mod tests {
         let rev = s.record.revision;
         s.mark_created().unwrap();
         assert_eq!(s.record.revision, rev, "already created: no save");
+    }
+    #[test]
+    fn item_pairs_parse_the_committed_table_format() {
+        let t = parse_item_pairs("# provenance
+content_index	stats
+4	1:0,0:0
+9	-
+12	28:40, 21:50
+");
+        assert_eq!(t.get(&4), Some(&vec![(1, 0), (0, 0)]));
+        assert_eq!(t.get(&9), Some(&vec![]), "- is an empty list");
+        assert_eq!(t.get(&12), Some(&vec![(28, 40), (21, 50)]));
+        assert_eq!(t.len(), 3, "the header line is skipped");
+    }
+
+    #[test]
+    fn the_committed_tables_give_the_definitions_values() {
+        // Thousand Yard Stare (content 5263): its +0x50 list carries Optics (28) = 40.
+        let stats = fixture_weapon_stats(5263).expect("Thousand Yard Stare is in weapon-base-stats.tsv");
+        assert!(stats.contains(&(28, 40)), "{stats:?}");
+        assert!(stats.len() <= 16);
+        // Khvostov (content 3598): dyes 5:6036, 6:6037; art 2364, weapon object 19 for every class.
+        assert_eq!(fixture_default_dyes(3598), Some(vec![(5, 6036), (6, 6037)]));
+        assert!(art_table_loaded(), "item-art-arrangement.tsv found from the crate folder");
+        for class in 0..3u8 {
+            assert_eq!(art_cache().lock().unwrap().get(&(3598, class)).copied(), Some((2364, 19)), "class {class}");
+        }
+        assert_eq!(art_slot_cache().lock().unwrap().get(&3598).copied(), Some(6), "a primary");
+    }
+
+    #[test]
+    fn only_never_written_weapon_tables_are_filled() {
+        let mut peer = vec![0u8; PEER_STRUCT];
+        let entry = |slot: usize| PEER_EQUIPMENT_AT + 64 * (6 + slot) + 8;
+        peer[entry(0)..entry(0) + 2].copy_from_slice(&3598u16.to_le_bytes()); // Khvostov, primary
+        peer[entry(1)..entry(1) + 2].copy_from_slice(&5263u16.to_le_bytes()); // Thousand Yard Stare, special
+        peer[entry(2)..entry(2) + 2].copy_from_slice(&5263u16.to_le_bytes());
+        // The heavy table was written before (one entry, the rest 0xFF): it stays.
+        let heavy = PEER_WEAPON_TABLES[2];
+        write_weapon_table(&mut peer[heavy..heavy + WEAPON_TABLE_BYTES], &[(1, 7)]);
+        let heavy_before = peer[heavy..heavy + WEAPON_TABLE_BYTES].to_vec();
+        assert_eq!(fill_empty_weapon_tables(&mut peer), 2);
+        let special = PEER_WEAPON_TABLES[1];
+        let t = &peer[special..special + WEAPON_TABLE_BYTES];
+        let pairs: Vec<(u8, u32)> = t.chunks(8).filter(|e| e[0] != 0xFF).map(|e| (e[0], u32::from_le_bytes(e[4..8].try_into().unwrap()))).collect();
+        assert_eq!(pairs, fixture_weapon_stats(5263).unwrap(), "the special table is the definition's list, in order");
+        assert_eq!(&peer[heavy..heavy + WEAPON_TABLE_BYTES], &heavy_before[..]);
+        assert_eq!(fill_empty_weapon_tables(&mut peer), 0, "filled once");
     }
 }
