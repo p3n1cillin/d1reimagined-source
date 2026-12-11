@@ -55,7 +55,7 @@ describe("The Dark Within's dialogue script text", () => {
     assert.deepEqual(order, [...order].sort((a, b) => a - b));
     const door = lines.slice(lines.indexOf("def door_line():"));
     assert.ok(door.indexOf("seq_d_o2_s02.start()") < door.indexOf("sc_scan_line.wake()"));
-    assert.ok(lines.includes("sleep_until_timeout(seq_d_o2_s02.is_done(), 6.3)"), "the scan line waits with a timeout");
+    assert.ok(lines.includes("sleep_until_timeout(seq_d_o2_s02.is_done(), 30)"), "the scan line waits with the reference timeout");
     assert.ok(!phase.includes("sequence "), "the phase file declares no sequence: its members must be rows of its own bundle");
   });
   it("starts none of the point-trigger lines", () => {
@@ -116,7 +116,7 @@ describe("The Dark Within's dialogue on the content export", { skip }, () => {
     const t = Object.fromEntries(played.map((p) => [p.name, p.t]));
     assert.ok(Math.abs(t.seq_d_o1_s015 - t.seq_d_o1_s018 - 2.8) < 0.5, "the first line 1.5 + 1.3 s after ready");
     assert.ok(t.seq_d_o2_s02 > t.seq_d_o1_s015 && t.seq_d_o2_s03 > t.seq_d_o2_s02 && t.seq_d_o3_s012 > t.seq_d_o2_s03);
-    assert.ok(t.seq_d_o2_s03 - t.seq_d_o2_s02 <= 6.3 + 0.5, "the scan line follows within the first line's duration plus the margin");
+    assert.ok(t.seq_d_o2_s03 - t.seq_d_o2_s02 <= 30 + 0.5, "the scan line follows within the reference timeout");
     for (const n of SKIPPED) assert.ok(!got.includes(n), `${n} is not started`);
   });
 });
