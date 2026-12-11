@@ -121,6 +121,8 @@ pub fn write_element(template: &[u8], inst: &ItemInstance, index: &dyn ClientInd
         None if inst.primary > 0 => open.push("level (+0x18)"),
         None => {}
     }
+    // D1: a dropped item is never above 400 (level 60), whatever its template or roll says.
+    crate::investment::snapshot::element::cap_item_level(&mut e);
     let (xp, ordinal, grid) = match &inst.grid {
         None => (0, Some(NONE16), Some(NONE16)),
         Some(g) => {
