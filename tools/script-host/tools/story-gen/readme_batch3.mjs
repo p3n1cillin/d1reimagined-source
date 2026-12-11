@@ -144,7 +144,7 @@ const WARMIND = {
   title: "The Warmind",
   activity: 170,
   spec: "warmind.mjs",
-  extraClass: "the o3a and o4b interactions",
+  extraClass: "the o1, o3a and o4b interactions",
   encLayout: "| `es/act_cosmo_m2_dome_c/act_cosmo_m2_dome_c/*.es` | one file per encounter bundle (the named one by its name, the others `bundle_<group id>.es`) |\n",
   provenance: `**The start slice is \`capture\`: slice set 56** (\`delta_s\`), which matches the activity table's start.
 
@@ -156,12 +156,13 @@ const WARMIND = {
     ["`act_cosmo_m2_dome_c`", "`0x79d97fdd`", "the five phase rows (type 60), their objectives, triggers and volumes (59 rows)"],
     ["`enc_dome_c_m2`", "`0x85639451`", "the dome's Fallen: pipe room, guards, waves, two placements (166 rows)"],
     ...ROADS,
+    ["`bundle_a2f66e1a`", "`0xa2f66e1a`", "a shared public bundle (the public Earth activities listed in `bubbles.tsv`): the vehicle grid placement `obj_placement_m2_o1` (no name found)"],
     ["`bundle_96268dc5`", "`0x96268dc5`", "the dry sea: antenna cages, the o2b placement (169 rows; no name found)"],
   ],
   regionCheck: "The regions `delta_n` 48, `delta_s` 56, `dome_c` 72 and `dry_sea` 88 each equal the region hash of that slice set, which is the check that a match is not a hash coincidence.",
   orderLabel: "`capture`",
   phases: [
-    ["1", "`cosmo_m2_phase00_delta_n`", "`delta_s` (56, the start)", "o1", "road bundles", "ready, the road squads, done once a player is in `pm_delta_n` (inferred)"],
+    ["1", "`cosmo_m2_phase00_delta_n`", "`delta_s` (56, the start)", "o1", "`bundle_a2f66e1a`, road bundles", "ready, the vehicle grid armed (inferred: the original mission script declares the placement but does not arm it), the road squads, done once a player has used the grid or is in `pm_delta_n`, whichever comes first (the area fallback is ours, kept so the mission cannot stall while the grid prompt is unverified in game)"],
     ["2", "`cosmo_m2_phase01_dry_sea`", "`dry_sea` (88)", "o2a (goto), o2b", "`bundle_96268dc5`", "o2a at its trigger; the antenna cages created, then a wait (open value: ours) for o2b"],
     ["3", "`cosmo_m2_phase02_dome_c`", "`dome_c` (72)", "o3", "`enc_dome_c_m2`", "the placement armed and the pipe room and guards placed; done once the placement is used (ours)"],
     ["4", "`cosmo_m2_phase03_dome_c`", "`dome_c` (72)", "o4a", "`enc_dome_c_m2`", "the three waves, done once they are dead (ours)"],
