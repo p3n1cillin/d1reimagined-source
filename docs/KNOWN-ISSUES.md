@@ -11,7 +11,7 @@
 **Our servers**
 - No network setup or game data needed. Orbit ~2 min, Mission 1 ~5 min.
 - Key required (`/tester-key` in Discord); 30 players max. Error **weasel**: connection lost.
-- Progress resets between sessions.
+- Mission 1 and Missions & strikes keep your Guardian (new); orbit and Tower reset.
 - **Linux**: `d1-linux.sh` (untested by us).
 - **This PC** servers need network setup once per folder.
 - Updates install when `Destiny.exe` starts.
@@ -23,9 +23,9 @@
 
 **Fixed in 0.1.13**
 - Missions & strikes button back; first story not offered again after the Tower (#736).
-- Items during Mission 1 crashed the game; Items now work from orbit sessions (#737).
+- Items in Mission 1 crashed the game; Items now work from orbit (#737).
 - Keyboard: press any key, then **Backspace** or **Left Ctrl** skips a cutscene (emulator #60).
-- Discord presence now works.
+- Discord presence is on.
 - Returning to a private area no longer hangs (#731).
 
 **Reporting**
