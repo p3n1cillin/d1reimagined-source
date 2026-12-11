@@ -178,7 +178,44 @@ pub(crate) fn deliver<S: PlayerStore + ?Sized>(
     };
     let slot = store::give(work, owner, bucket, item.clone(), max_stack)
         .map_err(|e| Refusal { status: Status::NoInventorySpace, why: e })?;
+    if instanced && slot_unlock_enabled() {
+        open_weapon_slot(work, chr, bucket, content);
+    }
     Ok((item, slot))
+}
+
+/// `D1_SLOT_UNLOCK_ON_PICKUP` (default on, the game's own rule; `0` turns it off).
+fn slot_unlock_enabled() -> bool {
+    std::env::var("D1_SLOT_UNLOCK_ON_PICKUP").map(|v| v.trim() != "0").unwrap_or(true)
+}
+
+/// The completion sub the character screen reads for a weapon slot's padlock: primary 615 (flag
+/// 2503), special 616 (2504), heavy 614 (2502), by the weapon buckets 0x02, 0x03, 0x04.
+fn weapon_slot_sub(bucket: u8) -> Option<(u16, &'static str)> {
+    match bucket {
+        0x02 => Some((615, "primary")),
+        0x03 => Some((616, "special")),
+        0x04 => Some((614, "heavy")),
+        _ => None,
+    }
+}
+
+/// The first weapon a character gets for a slot opens that slot, as in the game: set the slot's
+/// completion sub to 2 (completed) when it is not already. Never clears or touches another sub.
+/// In the served store the sub lives in the profile (`+0x53C0`), so the push and the save carry it.
+/// Returns whether it opened the slot (one log line then, none when it was already open).
+pub(crate) fn open_weapon_slot<S: PlayerStore + ?Sized>(s: &mut S, chr: CharacterId, bucket: u8, by: u16) -> bool {
+    let Some((sub, name)) = weapon_slot_sub(bucket) else { return false };
+    if usize::from(sub) >= store::PROFILE_COMPLETION_COUNT {
+        tracing::warn!("      ⚠ weapon slot: {name} sub {sub} is outside the completion record; skipped");
+        return false;
+    }
+    if s.completion(chr, sub) == 2 {
+        return false;
+    }
+    s.set_completion(chr, sub, 2);
+    tracing::warn!("      ⭐ weapon slot: {name} opened (sub {sub}) by content {by}");
+    true
 }
 
 /// The most one `give` adds: the profile slot's quantity field (`+0x10`) is a u32 in the served layout,
@@ -244,6 +281,40 @@ mod tests {
     use crate::store::tests::CHR;
     use crate::store::{count, Owner};
     use crate::vendors::testing::{market, rich, SATURDAY, WEDNESDAY};
+
+    #[test]
+    fn the_first_special_or_heavy_weapon_opens_its_slot_and_a_second_changes_nothing() {
+        let mut s = crate::store::tests::wire();
+        assert_eq!((s.completion(CHR, 616), s.completion(CHR, 614), s.completion(CHR, 615)), (0, 0, 0));
+        assert!(open_weapon_slot(&mut s, CHR, 0x03, 1));
+        assert_eq!((s.completion(CHR, 616), s.completion(CHR, 614), s.completion(CHR, 615)), (2, 0, 0));
+        assert_eq!(s.profile[crate::store::PROFILE_COMPLETIONS + 616], 2, "in the profile that is pushed and saved");
+        assert!(!open_weapon_slot(&mut s, CHR, 0x03, 2), "already open: no second log");
+        assert!(open_weapon_slot(&mut s, CHR, 0x04, 3));
+        assert_eq!((s.completion(CHR, 616), s.completion(CHR, 614), s.completion(CHR, 615)), (2, 2, 0));
+        assert!(open_weapon_slot(&mut s, CHR, 0x02, 4));
+        assert_eq!(s.completion(CHR, 615), 2);
+        assert!(!open_weapon_slot(&mut s, CHR, 0x05, 5), "not a weapon bucket");
+    }
+
+    #[test]
+    fn delivering_a_weapon_opens_the_slot_and_the_knob_off_leaves_it() {
+        // The knob is read from the environment: only this test sets it, and only this test
+        // asserts on the completions a delivery writes.
+        let mut s = crate::store::tests::wire();
+        deliver(&mut s, CHR, 3598, true, 0x03, 1, 1).unwrap();
+        assert_eq!(s.completion(CHR, 616), 2);
+        deliver(&mut s, CHR, 3598, true, 0x04, 1, 1).unwrap();
+        assert_eq!(s.completion(CHR, 614), 2);
+        deliver(&mut s, CHR, 872, false, 0x05, 3, 200).unwrap();
+        assert_eq!(s.completion(CHR, 615), 0, "a stack opens nothing");
+        std::env::set_var("D1_SLOT_UNLOCK_ON_PICKUP", "0");
+        let mut off = crate::store::tests::wire();
+        deliver(&mut off, CHR, 3598, true, 0x03, 1, 1).unwrap();
+        deliver(&mut off, CHR, 3598, true, 0x04, 1, 1).unwrap();
+        std::env::remove_var("D1_SLOT_UNLOCK_ON_PICKUP");
+        assert_eq!((off.completion(CHR, 616), off.completion(CHR, 614)), (0, 0));
+    }
 
     fn at(unix: i64) -> Clock {
         Clock { unix, stamp: 0xB11 }
