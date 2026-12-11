@@ -65,10 +65,13 @@ int main() {
         g = pageFileGrowth(true, parsePagingFiles({"C:\\pagefile.sys 1024 4096"}), 'C', freeOf);
         EXPECT(g.known && g.bytes == 3072 * MB);
         g = pageFileGrowth(true, parsePagingFiles({"D:\\pagefile.sys 1024 40960"}), 'C', freeOf);
-        EXPECT(g.known && g.bytes == 3 * GB && g.drive == 'D');
-        // a fixed size cannot grow
+        EXPECT(g.known && g.bytes == 3 * GB && g.drive == 0);  // capped by its maximum: no drive to free
+        // a fixed size cannot grow, and names no drive (freeing disk space would not help)
         g = pageFileGrowth(true, parsePagingFiles({"C:\\pagefile.sys 4096 4096"}), 'C', freeOf);
-        EXPECT(g.known && g.bytes == 0 && g.drive == 'C');
+        EXPECT(g.known && g.bytes == 0 && g.drive == 0);
+        // a system-managed file next to a sized one names its own drive
+        g = pageFileGrowth(true, parsePagingFiles({"C:\\pagefile.sys 4096 4096", "D:\\pagefile.sys"}), 'C', freeOf);
+        EXPECT(g.known && g.drive == 'D');
         // two files on one drive: the drive's space is counted once
         g = pageFileGrowth(true, parsePagingFiles({"?:\\pagefile.sys", "C:\\pagefile.sys 0 0"}), 'C', freeOf);
         EXPECT(g.known && g.bytes == 50 * GB);
@@ -102,6 +105,9 @@ int main() {
         // known, no page file and no drive: the message points at the Windows setting
         p = commitPreflight(need, 2 * GB, 0, true);
         EXPECT(p.verdict == Verdict::Refuse && has(p.message, "page file") && has(p.message, "press Play again"));
+        // a sized page file that can grow a little but not enough: no "free disk space" advice
+        p = commitPreflight(need, 5 * GB, 1 * GB, true);
+        EXPECT(p.verdict == Verdict::Refuse && has(p.message, "maximum") && !has(p.message, "Free about"));
         // growth not known and too little free commit: a warning, never a refusal
         p = commitPreflight(need, 2 * GB, 0, false);
         EXPECT(p.verdict == Verdict::Warn && !p.message.empty() && has(p.log, "not known"));
