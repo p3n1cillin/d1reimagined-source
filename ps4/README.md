@@ -1,4 +1,4 @@
-# D1 Reimagined — PS4 preservation source
+# Project Tiger — PS4 preservation source
 
 The active target is **Destiny 1, CUSA00219, executable build `56578.17.04.12`**
 (package metadata 01.33), using shadPS4 and the local Rust services in this tree.

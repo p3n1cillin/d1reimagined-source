@@ -1,6 +1,6 @@
 # Other regions
 
-D1 Reimagined supports one build today: **update 01.33, build `56578.17.04.12.1251.evil`**, confirmed with the US
+Project Tiger supports one build today: **update 01.33, build `56578.17.04.12.1251.evil`**, confirmed with the US
 release (CUSA00219). We want every region. A region works when its executable is that build, and tester setup checks
 exactly that (the executable's size and SHA-256), not the title id. The title ids it knows are listed below; an id it
 does not know is refused. One script tells you whether your region's executable is the same build, and its output is
@@ -62,7 +62,7 @@ compared; the report says so, and you can still send it.
 
 ## How to send it
 
-Open a [region report](https://github.com/p3n1cillin/d1reimagined-source/issues/new?template=region-report.yml)
+Open a [region report](https://github.com/p3n1cillin/project-tiger-source/issues/new?template=region-report.yml)
 and paste the output, or paste it in the Discord help forum. Your PS4's firmware version is not needed.
 If the verdict is "same build as the supported US build", setup accepts your dump (its executable is the
 supported build), and the emulator in tester build 0.1.1 or later accepts the US, Europe and Japan title ids (see above). Otherwise the report tells us what

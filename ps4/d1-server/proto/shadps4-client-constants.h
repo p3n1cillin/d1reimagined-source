@@ -14,7 +14,7 @@
 //     sha256 eb600e689777ed6058d6f586d37dc3b4a0f78ec2514b80a30d33fdd542f4d73c
 //
 // Upstream: https://github.com/shadps4-emu/shadPS4
-// Taken from d1reimagined-shadps4 (branch d1) at commit
+// Taken from project-tiger-shadps4 (branch d1) at commit
 //   79b8a71e96e16d108942283699eb7866110d638b
 // (first from the local working tree $HOME/dev/shadPS4-d1trace at 1a51a41696a17a9a3b67ad6658dda547ddca4a98)
 // (`src/shadnet/shadnet.proto` in that same tree hashes to the sha256 recorded in

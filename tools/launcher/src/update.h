@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// D1 Reimagined launcher - updating Destiny.exe to the latest release at start, the pure parts (no Windows calls, unit tested): the
+// Project Tiger launcher - updating Destiny.exe to the latest release at start, the pure parts (no Windows calls, unit tested): the
 // version of a release tag and of RELEASE.txt, the choice of assets in the GitHub "latest release" JSON, the SHA256SUMS.txt lines, the
 // rule for which URLs may be fetched, the rule for which archive paths may be written, the swap plan (what is moved where, and in what
 // order it is put back) and the leftovers of an earlier update. The network, the files and the screen are update_win.cpp.
@@ -32,7 +32,10 @@ std::string releaseVersionText(std::string_view releaseTxt);
 bool installedVersion(std::string_view releaseTxt, Version& out);
 
 // --- where to fetch from ----------------------------------------------------------------------------------------------------
-constexpr const char* kLatestReleaseUrl = "https://api.github.com/repos/p3n1cillin/d1reimagined-source/releases/latest";
+// Our own domain, not a code host: the Worker answers in the GitHub "latest release" JSON shape (tag_name,
+// assets[name, browser_download_url, size, digest]) for wherever the releases are hosted, so moving hosts never
+// strands an installed launcher again (launchers up to 0.1.14 point at api.github.com).
+constexpr const char* kLatestReleaseUrl = "https://d1reimagined.com/api/releases/latest";
 constexpr const char* kApiOverrideEnv = "D1_UPDATE_API";
 // https always; plain http only to 127.0.0.1 or localhost (a fake release server for the tests). No user name in the URL.
 bool urlAllowed(std::string_view url);
@@ -42,7 +45,7 @@ constexpr std::uint64_t kZipSizeMax = 8ull * 1024 * 1024 * 1024;  // a larger zi
 struct ReleaseInfo {
     Version version;
     std::string tag;       // "v0.1.8"
-    std::string zipName;   // D1Reimagined-tester-0.1.8.zip
+    std::string zipName;   // ProjectTiger-tester-0.1.8.zip
     std::string zipUrl;
     std::uint64_t zipSize = 0;  // the asset's size in the JSON (0: not stated)
     std::string zipDigest;      // optional lowercase 64-hex SHA-256 from asset digest

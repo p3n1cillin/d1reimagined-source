@@ -2,7 +2,7 @@
 
 Who made what this project uses, with links, is in [CREDITS.md](CREDITS.md).
 
-Original D1 Reimagined source and project-authored changes are separate from the external software and game inputs they may interact with. Existing file-level licence notices remain authoritative.
+Original Project Tiger source and project-authored changes are separate from the external software and game inputs they may interact with. Existing file-level licence notices remain authoritative.
 
 The `patches/rpcs3-*.patch` files contain scoped modifications and upstream source context from RPCS3. RPCS3 retains its contributors' copyright and GPL version 2 licence: https://github.com/RPCS3/rpcs3/blob/master/LICENSE. Preserve that licence and upstream notices in the resulting modified source. These increments require the appropriate external source baseline; they are not a bundled emulator or complete stock installation recipe.
 

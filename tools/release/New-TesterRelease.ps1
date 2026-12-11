@@ -4,7 +4,7 @@
 .SYNOPSIS
   Assembles a tester release zip from a clean committed tree and already-built binaries.
 .DESCRIPTION
-  Layout of D1Reimagined-tester-<Version>.zip (the zip root is the repository snapshot):
+  Layout of ProjectTiger-tester-<Version>.zip (the zip root is the repository snapshot):
     <repo files from `git archive <Commit>`>
     Destiny.exe
     bin/shadPS4/shadPS4.exe (+ the fork build's runtime files, never user/ or config.json)
@@ -13,7 +13,8 @@
     bin/python/ (the official python.org Windows embeddable zip, pinned below; its LICENSE.txt stays): runs the item
       manager (tools/item_manager) for the launcher's "Items (This PC)" button, so a tester installs no Python
     RELEASE.txt, SHA256SUMS.txt (hashes of the bundled files)
-  Publish the ZIP and the separate SHA256SUMS.txt beside it. This second file contains the ZIP's hash for the
+  Publish the ZIP, its byte-identical legacy copy D1Reimagined-tester-<version>.zip (launchers 0.1.14 and older
+  update only from that name) and the separate SHA256SUMS.txt beside it: all three assets, every release. This second file contains the ZIP's hash for the
   launcher's updater. Use a separate -Out directory for each release. A test pin uses SHA256SUMS-TESTPIN.txt.
   -PwshZip must be the official PowerShell-<version>-win-x64.zip: its SHA-256 is pinned in this script and any other
   file is refused. The pinned zip is exempt from the name, folder and size rules; everything else is not.
@@ -82,7 +83,7 @@ if ($TestPythonSha256) {
 $PythonRequired ='python.exe', 'pythonw.exe', 'LICENSE.txt'
 $PwshRequired = 'pwsh.exe', 'LICENSE.txt', 'ThirdPartyNotices.txt'
 $ServerExes = 'd1-responder.exe', 'd1-activity-host.exe', 'shadnet-server.exe', 'd1-oracle.exe', 'd1-pkg.exe', 'd1-relay.exe'
-$Licence = 'Licence: GPL-2.0-or-later. The source for everything in this zip is in this zip (the repository snapshot) and at https://github.com/p3n1cillin/d1reimagined-source ; the emulator is https://github.com/p3n1cillin/d1reimagined-shadps4 (branch d1).'
+$Licence = 'Licence: GPL-2.0-or-later. The source for everything in this zip is in this zip (the repository snapshot) and at https://github.com/p3n1cillin/project-tiger-source ; the emulator is https://github.com/p3n1cillin/project-tiger-shadps4 (branch d1).'
 # Names that must never ship, matched on the file name or a folder name of the relative path.
 $ForbiddenName = '(?i)\.(pkg|pcap|pcapng|rif|pfs|key|pem|pfx|p12)$|^eboot(\.[^/]*)?$|^config\.json$|^param\.sfo$|\.(elf|self|sprx|sdat|edat|rap|dmp|cap|har)$'
 $ForbiddenDir = '(?i)^(sce_sys|\.git)$'
@@ -162,7 +163,7 @@ $repoEntries = foreach ($rec in ($tree -split "`0" | Where-Object { $_ })) {
 $bad = @(Get-Forbidden (@($repoEntries) + @($emuExtra)))
 if ($bad) { Fail "refusing: forbidden content would be published:`n  $($bad -join "`n  ")" }
 
-$zipName = "D1Reimagined-tester-$Version$(if ($IsTestPin) { '-TESTPIN' }).zip"
+$zipName = "ProjectTiger-tester-$Version$(if ($IsTestPin) { '-TESTPIN' }).zip"
 $zipSumsName = if ($IsTestPin) { 'SHA256SUMS-TESTPIN.txt' } else { 'SHA256SUMS.txt' }
 if ($DryRun) {
     Remove-PwshWork
@@ -173,7 +174,7 @@ if ($DryRun) {
     Write-Host "  bin/pwsh/  <-  PowerShell $($Pwsh.Version) ($($pwshEntries.Count) entries, hash verified)"
     if ($PythonZip) { Write-Host "  bin/python/  <-  Python $($Python.Version) embeddable ($($pythonEntries.Count) entries, hash verified)" }
     Write-Host '  RELEASE.txt'; Write-Host '  SHA256SUMS.txt'
-    Write-Host "  beside the ZIP: $zipSumsName"
+    Write-Host "  beside the ZIP: $zipSumsName$(if (-not $IsTestPin) { ' and the legacy copy D1Reimagined-tester-' + $Version + '.zip (launchers 0.1.14 and older)' })"
     return
 }
 
@@ -223,11 +224,11 @@ try {
 
     $exeLines = foreach ($k in $binaries.Keys) { '{0}  {1}' -f (Get-FileHash -LiteralPath (Join-Path $stage $k) -Algorithm SHA256).Hash.ToLowerInvariant(), $k }
     $release = @(
-        "D1 Reimagined tester release $Version"
+        "Project Tiger tester release $Version"
         if ($IsTestPin) { 'TEST PIN, NOT A RELEASE: the bundled PowerShell was not checked against the official hash.' }
         ''
-        "Source commit (d1reimagined-source): $sha"
-        "Emulator commit (d1reimagined-shadps4, branch d1): $ForkCommit"
+        "Source commit (project-tiger-source): $sha"
+        "Emulator commit (project-tiger-shadps4, branch d1): $ForkCommit"
         "Build date (UTC): $([DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))"
         ''
         'SHA-256 of every executable:'
@@ -253,8 +254,18 @@ try {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::CreateFromDirectory($stage, $archiveTemp, [IO.Compression.CompressionLevel]::Optimal, $false)
     $zipSha = (Get-FileHash -LiteralPath $archiveTemp -Algorithm SHA256).Hash.ToLowerInvariant()
-    [IO.File]::WriteAllText($zipSumsTemp, "$zipSha  $zipName`n", $utf8)
+    $sumsText = "$zipSha  $zipName`n"
+    # Launchers 0.1.14 and older update from the asset named D1Reimagined-tester-<version>.zip, so a release publishes the
+    # identical zip under that legacy name too, with its own line in the sums file. It stays until the owner retires it.
+    $legacyZip = $null
+    if (-not $IsTestPin) {
+        $legacyName = "D1Reimagined-tester-$Version.zip"
+        $legacyZip = Join-Path $Out $legacyName
+        $sumsText += "$zipSha  $legacyName`n"
+    }
+    [IO.File]::WriteAllText($zipSumsTemp, $sumsText, $utf8)
     [IO.File]::Move($archiveTemp, $zip, $true)
+    if ($legacyZip) { [IO.File]::Copy($zip, $legacyZip, $true); Write-Host $legacyZip }
     [IO.File]::Move($zipSumsTemp, $zipSums, $true)
     Write-Host $zip
     Write-Host $zipSums

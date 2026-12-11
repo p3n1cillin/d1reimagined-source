@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// D1 Reimagined launcher - the detail of a bug report: the launcher's own timeline, the PC's facts (system.txt), Windows' crash records
+// Project Tiger launcher - the detail of a bug report: the launcher's own timeline, the PC's facts (system.txt), Windows' crash records
 // of our programs (windows-events.txt), the summary at the top of report.txt and the order in which a too-large report is shortened.
 // Portable (std only, no Windows calls), unit tested by tests/diag_tests.cpp. The Windows side that reads the facts is src/diag_win.cpp.
 #pragma once

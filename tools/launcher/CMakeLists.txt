@@ -4,7 +4,7 @@
 # Destiny.exe, the one-click launcher (tools/launcher/README.md). Adapted from the Platinum Banner
 # launcher's CMake files (xpbeats00-sudo). Build: tools/launcher/build.ps1
 cmake_minimum_required(VERSION 3.24)
-project(D1ReimaginedLauncher VERSION 0.1.0 DESCRIPTION "One-click launcher for D1 Reimagined" LANGUAGES CXX RC)
+project(D1ReimaginedLauncher VERSION 0.1.0 DESCRIPTION "One-click launcher for Project Tiger" LANGUAGES CXX RC)
 
 if(NOT WIN32)
     message(FATAL_ERROR "Destiny.exe is a Windows program.")

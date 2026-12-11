@@ -28,7 +28,7 @@ flowchart LR
 
 | Piece | What it does | Where |
 | --- | --- | --- |
-| **The emulator** | Runs the game. The project's fork of shadPS4 adds fixes Destiny needs (texture cache, colour LUT, 60 Hz, PC mouse and keyboard). | [d1reimagined-shadps4](https://github.com/p3n1cillin/d1reimagined-shadps4), branch `d1` |
+| **The emulator** | Runs the game. The project's fork of shadPS4 adds fixes Destiny needs (texture cache, colour LUT, 60 Hz, PC mouse and keyboard). | [project-tiger-shadps4](https://github.com/p3n1cillin/project-tiger-shadps4), branch `d1` |
 | **shadnet-server** | The *shadNet* server: the PSN replacement that gives the console an online identity. | [`crates/shadnet-server`](../ps4/d1-server/crates/shadnet-server), protocol in [`proto/`](../ps4/d1-server/proto) |
 | **d1-responder** | Answers every endpoint the client calls: the PSN OAuth exchange and Bungie sign-on over TLS, and *BAP*, Bungie's service protocol (accounts, characters, *investment*: inventory, vendors, equipping). It logs every request, so a missing answer shows up in the log. | [`crates/d1-responder`](../ps4/d1-server/crates/d1-responder), wire format in [`crates/d1-bap`](../ps4/d1-server/crates/d1-bap) |
 | **d1-activity-host** | Plays the part of Bungie's *activity host*, which runs a mission. It tells the client which world to load, then serves *sensor lists* (what exists and in what state) and steps the mission forward as the client reports back. | [`crates/d1-activity-host`](../ps4/d1-server/crates/d1-activity-host) |

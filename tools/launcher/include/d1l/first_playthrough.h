@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// D1 Reimagined launcher - what the one Play button starts. Portable (no OS calls), unit tested.
+// Project Tiger launcher - what the one Play button starts. Portable (no OS calls), unit tested.
 //
 // Interim rule, until the servers serve one unified session: a player who has not yet been through the first story (A Guardian Rises,
 // which goes on to the Tower) gets that session; after that every Play signs in to Orbit and the player uses the Director, as in the

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
-# d1-linux.sh - D1 Reimagined on Linux: the Linux stand-in for the Windows tester flow
+# d1-linux.sh - Project Tiger on Linux: the Linux stand-in for the Windows tester flow
 # (d1-tester-setup.ps1 -MakeManifest, d1-lab-net.cmd, Start-D1ContainedBoot.ps1), with the native Linux build of the
 # project's shadPS4 fork. Two ways to play:
 #   This PC   the servers run on this machine (run)
@@ -26,7 +26,7 @@
 # Settings come from the environment or ${XDG_CONFIG_HOME:-~/.config}/d1reimagined/linux.env (KEY=VALUE lines):
 #   D1_GAME        the base dump folder (holds eboot.bin, sce_sys, packages)
 #   D1_UPDATE      the update folder (default: $D1_GAME-UPDATE)
-#   D1_SRC         the d1reimagined-source checkout (or the release folder that holds tools/ and ps4/)
+#   D1_SRC         the project-tiger-source checkout (or the release folder that holds tools/ and ps4/)
 #   D1_EMU         the folder holding the built shadps4 (the build folder)
 #   D1_DATA        where generated files and run folders go (default ${XDG_DATA_HOME:-~/.local/share}/D1Reimagined)
 #   D1_SERVER_BIN  the folder of the server programs (default $D1_SRC/ps4/d1-server/target/release)

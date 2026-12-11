@@ -262,7 +262,7 @@ class PythonPaths(unittest.TestCase):
         rel = Path(self.tmp.name) / 'rel-0.1.8'
         (rel / 'tools' / 'ps4_setup').mkdir(parents=True)
         shutil.copy(SETUP / 'd1paths.py', rel / 'tools' / 'ps4_setup' / 'd1paths.py')
-        (rel / 'RELEASE.txt').write_text('D1 Reimagined tester release 0.1.8\n', encoding='utf-8')
+        (rel / 'RELEASE.txt').write_text('Project Tiger tester release 0.1.8\n', encoding='utf-8')
         bundled_emu = rel / 'bin' / 'shadPS4'
         bundled_srv = rel / 'bin' / 'servers'
         bundled_emu.mkdir(parents=True)
@@ -343,7 +343,7 @@ class PowerShellPaths(unittest.TestCase):
             rel = t / 'rel-0.1.8'
             (rel / 'tools' / 'ps4_setup').mkdir(parents=True)
             shutil.copy(SETUP / 'D1Paths.ps1', rel / 'tools' / 'ps4_setup' / 'D1Paths.ps1')
-            (rel / 'RELEASE.txt').write_text('D1 Reimagined tester release 0.1.8\n', encoding='utf-8')
+            (rel / 'RELEASE.txt').write_text('Project Tiger tester release 0.1.8\n', encoding='utf-8')
             bundled_emu = rel / 'bin' / 'shadPS4'
             bundled_srv = rel / 'bin' / 'servers'
             bundled_emu.mkdir(parents=True)

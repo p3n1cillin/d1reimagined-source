@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// D1 Reimagined launcher - a small deflate compressor for the report zip (see d1l/deflate.h).
+// Project Tiger launcher - a small deflate compressor for the report zip (see d1l/deflate.h).
 #include "d1l/deflate.h"
 
 #include <algorithm>
