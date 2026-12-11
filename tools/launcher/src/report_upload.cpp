@@ -326,6 +326,7 @@ d1l::ReportMeta buildMetaBase(const Inputs& in, const std::string& kind, const d
 }
 
 std::atomic<bool> termsInForce{false};
+std::atomic<bool> autoReportsSwitch{true};  // Settings > Automatic reports
 
 // Each saved report once; a report that was sent, rejected or given up on is removed.
 void retryPending(HWND notify) {
@@ -347,7 +348,7 @@ void retryPending(HWND notify) {
             ++rejected;
             continue;
         }
-        if (!d1l::pendingMaySend(meta, zip, termsInForce)) continue;  // automatic, or holding a play trace, while the tester terms are not accepted: stays unsent
+        if (!d1l::pendingMaySend(meta, zip, termsInForce, autoReportsSwitch)) continue;  // automatic, or holding a play trace, while the tester terms are not accepted: stays unsent
         // The count goes to disk before the send: a crash or a full disk cannot make a report retry for ever.
         if (before >= d1l::kPendingMaxAttempts || !d1lw::writeFile(base.wstring() + L".state", d1l::writePendingState(before + 1))) {
             removePending(base);
@@ -358,7 +359,16 @@ void retryPending(HWND notify) {
         const Result r = sendOnce(meta, "ProjectTiger-report-" + stem.substr(0, 8) + ".zip", zip);
         const d1l::PendingStep step = d1l::pendingAfterAttempt(before, r.outcome);
         switch (step.action) {
-        case d1l::PendingAction::Sent: removePending(base); break;
+        case d1l::PendingAction::Sent:
+            removePending(base);
+            if (d1l::isAutoReportMeta(meta)) {
+                {
+                    std::lock_guard<std::mutex> g(noticeLock);
+                    autoSentText = r.id.empty() ? std::string("Report sent") : "Report sent (" + r.id + ")";
+                }
+                if (notify) PostMessageW(notify, kMsgAutoSent, 0, 0);
+            }
+            break;
         case d1l::PendingAction::Keep: break;  // its count (before + 1) is already written
         case d1l::PendingAction::DropRejected: removePending(base); ++rejected; break;
         case d1l::PendingAction::DropGaveUp: removePending(base); ++gaveUp; break;
@@ -532,6 +542,7 @@ void setRelaySession(const std::string& id) { relaySession = id; }
 void setTesterId(const std::string& id) { testerId = id; }
 
 void setTermsInForce(bool inForce) { termsInForce = inForce; }
+void setAutoReportsSwitch(bool on) { autoReportsSwitch = on; }
 
 int purgePendingForDecline() {
     const fs::path dir = pendingDir();

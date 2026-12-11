@@ -76,7 +76,8 @@ bool isAutoReportMeta(std::string_view metaJson) {
 
 bool zipHoldsPlaytrace(std::string_view zipBytes) { return zipBytes.find("playtrace.txt") != std::string_view::npos; }  // names are stored plain in a zip's headers
 
-bool pendingMaySend(std::string_view metaJson, std::string_view zipBytes, bool termsInForce) {
+bool pendingMaySend(std::string_view metaJson, std::string_view zipBytes, bool termsInForce, bool autoReportsOn) {
+    if (!autoReportsOn && isAutoReportMeta(metaJson)) return false;
     return termsInForce || !(isAutoReportMeta(metaJson) || zipHoldsPlaytrace(zipBytes));
 }
 

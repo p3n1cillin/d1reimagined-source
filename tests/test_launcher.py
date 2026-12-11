@@ -233,6 +233,12 @@ class SessionScript(unittest.TestCase):
             self.assertNotRegex(text, r"D1_DISCORD\s+(?:=\s+)?1[ \t]*\r?\n", session)
 
     @unittest.skipUnless(os.name == "nt", "the lab scripts' dry runs are Windows paths")
+    def test_empty_discord_lines_from_the_settings_window_mean_on(self):
+        for session in ("orbit", "mission1"):
+            text = self._dry(session, "D1_LAUNCHER_DISCORD=\nD1_DISCORD=\n")
+            self.assertRegex(text, r"D1_DISCORD\s+(?:=\s+)?1[ \t]*\r?\n", session)
+
+    @unittest.skipUnless(os.name == "nt", "the lab scripts' dry runs are Windows paths")
     def test_the_settings_file_wins_over_the_discord_defaults(self):
         for session in ("orbit", "mission1"):
             text = self._dry(session, "D1_DISCORD=0\nD1_DISCORD_STATE=Custom\n")

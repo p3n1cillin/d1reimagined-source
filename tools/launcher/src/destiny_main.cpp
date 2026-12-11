@@ -292,6 +292,11 @@ bool termsUndecided() { return d1l_wizard::testerMode() && app.terms.valid() && 
 bool termsInForce() { return d1l::playTraceOn(d1l_wizard::testerMode(), app.termsAccepted); }
 
 // Reads the acceptance again (the state file against the terms' version) and tells whoever shows or uses it.
+// The Settings switch (and the lab's environment override) as the quiet retry sees it.
+void syncAutoReportsSwitch() {
+    d1_upload::setAutoReportsSwitch(d1l::autoReportsEnabled(d1l::parseKnobs(readFile(settingsFile())), narrow(d1lw::envVar(L"D1_LAUNCHER_AUTO_REPORTS"))));
+}
+
 void refreshTerms() {
     const d1l::TermsDecision decision = d1l::termsDecision(readFile(stateFile()), app.terms);
     app.termsAccepted = decision == d1l::TermsDecision::Accepted;
@@ -299,6 +304,7 @@ void refreshTerms() {
     d1l_settings::setTermsStatus(app.termsAccepted, app.terms.version);
     d1_report::setIncludePlayTrace(termsInForce());
     d1_upload::setTermsInForce(termsInForce());
+    syncAutoReportsSwitch();
 }
 
 void loadTerms() {
@@ -2561,6 +2567,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
         if (quit || !app.window) break;
         const bool settingsOpen = d1l_settings::isOpen();
         if (app.wasSettingsOpen && !settingsOpen) {
+            syncAutoReportsSwitch();
             loadDiscordState();  // the Settings window may have changed D1_DISCORD
             // ... or D1_SERVERS or the tester key: the list of checks differs between the two, so check again when it changed.
             const bool wasHosted = d1l_wizard::hostedServers();

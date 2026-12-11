@@ -40,7 +40,8 @@ bool isAutoReportMeta(std::string_view metaJson);
 bool zipHoldsPlaytrace(std::string_view zipBytes);
 // May a queued report be sent now? Always while the terms are in force; otherwise only one that is neither automatic nor holds a play trace.
 // The same test says what Decline / Withdraw deletes from the queue: every entry for which this is false.
-bool pendingMaySend(std::string_view metaJson, std::string_view zipBytes, bool termsInForce);
+// `autoReportsOn` is the Settings "Automatic reports" switch: off, a queued automatic report stays queued (sent when it is turned on again).
+bool pendingMaySend(std::string_view metaJson, std::string_view zipBytes, bool termsInForce, bool autoReportsOn = true);
 
 // --- the meta part -----------------------------------------------------------------------------------------------------------
 struct ReportMeta {

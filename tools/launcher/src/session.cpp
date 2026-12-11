@@ -416,7 +416,6 @@ std::map<std::string, std::string> settingsToKnobs(const LauncherSettings& s) {
     // On is the default and is written as an empty value (read as on); "0" is the player's choice to turn it off.
     k[kKnobAutoReports] = s.autoReports ? "" : "0";
     k[kKnobDiscord] = s.discord ? "" : "0";
-    k["D1_DISCORD"] = "";  // an older "D1_DISCORD=0" gives way to the launcher-only key above
     return k;
 }
 
