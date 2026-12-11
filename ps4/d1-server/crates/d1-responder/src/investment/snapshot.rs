@@ -327,6 +327,37 @@ pub mod element {
     pub fn set_i32(e: &mut [u8], at: usize, v: i32) {
         e[at..at + 4].copy_from_slice(&v.to_le_bytes());
     }
+
+    /// D1: the highest item value (level `+0x18` plus the quality curve at `+0x20`) an item may
+    /// carry. Attack, Defense and Light all sample the same curve at that value, and 60 is 400,
+    /// the game's own cap (stat-curves.json: 60 -> 400, 70 -> 500). `D1_ITEM_LEVEL_CAP` sets
+    /// another value; `0` turns the cap off.
+    pub fn item_level_cap() -> Option<i32> {
+        match std::env::var("D1_ITEM_LEVEL_CAP").ok().and_then(|v| v.trim().parse::<i32>().ok()) {
+            Some(0) => None,
+            Some(n) if n > 0 => Some(n),
+            _ => Some(60),
+        }
+    }
+
+    /// D1: an item above [`item_level_cap`] becomes exactly the cap (level = cap, curve offset 0,
+    /// where the quality curve adds nothing). True when `e` was changed.
+    pub fn cap_item_level(e: &mut [u8]) -> bool {
+        let Some(cap) = item_level_cap() else { return false };
+        if e.len() < CURVE_OFFSET + 2 {
+            return false;
+        }
+        let quality = crate::content::stat_curves()
+            .first()
+            .and_then(|c| c.quality(f32::from(i16_at(e, CURVE_OFFSET))))
+            .unwrap_or(0.0);
+        if i32_at(e, LEVEL) as f32 + quality <= cap as f32 {
+            return false;
+        }
+        set_i32(e, LEVEL, cap);
+        e[CURVE_OFFSET..CURVE_OFFSET + 2].copy_from_slice(&0i16.to_le_bytes());
+        true
+    }
 }
 
 #[cfg(test)]
