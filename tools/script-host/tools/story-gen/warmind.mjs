@@ -11,6 +11,7 @@ const DOME = "enc_dome_c_m2";
 const TANK = "bundle_51f665ba";
 const ROAD = "bundle_6071a5f0";
 const SEA = "bundle_96268dc5";
+const AMBIENT = "bundle_a2f66e1a";
 
 // The o4b placement has an object and no filter row of its own (bundle row obj_placement_m2_o4b._object): the interaction class
 // without the filter.
@@ -40,7 +41,7 @@ export const spec = {
   start: ["delta_s", `${P}00_delta_n`],
   pad: 28,
   extraClasses: [
-    [`${W}_interact`, INTERACT_CLASS(W, "Used by the o3a placement.")],
+    [`${W}_interact`, INTERACT_CLASS(W, "Used by the o1 and o3a placements.")],
     [`${W}_interact_plain`, INTERACT_PLAIN],
   ],
   encountersComment: `The encounters are the mission's own bundles. One has a name (the FNV-1 of the file name is the bundle's group id; the name was recovered by hashing candidates against the export's group ids, see the README); the road and dry sea bundles have none and are files named for their group id. The sequence bundle (0x82945a01) is not written.`,
@@ -52,16 +53,17 @@ export const spec = {
       name: `${P}00_delta_n`,
       region: "delta_s",
       short: "delta north (the start)",
-      comment: `the start, so once the party is ready the activity goes live here. One objective, obj_m2_o1 (no trigger of its own), active from the start slice 56 and done once the party is in the phase's monitor volume pm_delta_n (inferred from the row name: one run of the live capture shows the monitor served on entering 48; the monitor's reading is never on the wire). The tank and road bundles are served by the capture from the start until slice 72 is entered; the script places their squads as the objective starts (ours; whether they must die is not observed).`,
+      comment: `the start, so once the party is ready the activity goes live here. One objective, obj_m2_o1 (no trigger of its own), active from the start slice 56 and done once a player has used the vehicle grid's placement (obj_placement_m2_o1, in the Cosmodrome ambient bundle 0xa2f66e1a). Arming that placement is inferred: the original mission script declares the objective and the placement against one flag but does not itself begin the objective or arm the placement, and the capture never moves this objective. The monitor pm_delta_n stays declared but no longer ends the phase. The tank and road bundles are served by the capture from the start until slice 72 is entered; the script places their squads as the objective starts (ours; whether they must die is not observed).`,
       objectives: ["obj_m2_o1"],
       monitors: ["pm_delta_n"],
       decls: [["location", "delta_n"]],
-      encs: [TANK, ROAD],
+      encs: [AMBIENT, TANK, ROAD],
       body: `${READY}
 obj_m2_o1.announce()
+${AMBIENT}.arm_grid()
 ${TANK}.place_tank()
 ${ROAD}.place_road()
-sleep_until(pm_delta_n.test_any_inside())
+sleep_until(${AMBIENT}.grid_used())
 obj_m2_o1.finish()`,
     },
     {
@@ -123,6 +125,19 @@ set_activity_complete()`,
     },
   ],
   encounters: [
+    {
+      bundle: AMBIENT,
+      id: 0xa2f66e1a,
+      header: `The Cosmodrome ambient bundle 0xa2f66e1a (no name found for it; every Cosmodrome activity loads it, and it is not in this mission's phase bundle). Written: the vehicle grid's placement (obj_placement_m2_o1, an object with an interactable and a filter), armed as obj_m2_o1 starts and used to end that objective. That arming is inferred: the original mission script declares the placement but does not arm it. Not written: the Sparrow pod cage (o_sparrow_pod_cage, which the original script never uses), what using the grid does in the world, and the rest of the bundle. Authored from the row names.`,
+      extraDecls: [`${W}_interact obj_placement_m2_o1`],
+      body() {
+        return `def arm_grid():
+    obj_placement_m2_o1.arm()
+
+def grid_used():
+    return obj_placement_m2_o1.used()`;
+      },
+    },
     {
       bundle: DOME,
       header: `The dome's Fallen: the bundle ${DOME} (slice set 72), served by one run of the live capture once slice 72 is entered. Written, in the order that run serves them: the first placement (obj_placement_m2_o3a), the pipe room squads (sq_fallen_piperoom01a and b, then the basement door o_basement_door01, created 1.3 s after both 01a and 01b are dead (the reference waits for 01b alone; ours is the pair) with device position 1, 3 s before the next pair (the 56578 reference script's value and timings); sq_fallen_piperoom02a and b, then the reinforcement sq_fallen_piperoom_reinf01), the guards (sq_fallen_guards01 with the early wave 2 squads sq_t2_fallen_wave02a, sq_t2_fallen_wave02b and sq_fallen_wave02c to e and wave 3 squad sq_fallen_wave03c, then sq_fallen_guards02a to d), the waves (sq_fallen_wave01a to c; sq_fallen_wave02a and b; sq_fallen_wave03a and b) and the second placement (obj_placement_m2_o4b). Which objective each belongs to is ours; the group order is capture. How the early wave 2 squads of the capture map to the rows is read from the row names (the tier-2 rows are only a and b). The first placement's console (obj_placement_m2_o3a) goes to device position 1 13.3 s after the last wave's squads (sq_fallen_wave03a and b) are dead (the 56578 reference script's value and timing; the squads it tracks are ours to match). Not written: the other tier-2 squads, the stairs ambush squad, the spawn monitors and triggers (pm_*, pt_*), the wave announce sequence and action points, the squad groups, the firing areas and what places any of them (trigger firing is never on the wire).`,
