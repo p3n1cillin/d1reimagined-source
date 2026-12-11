@@ -16,6 +16,7 @@ interactable _use
 
 def user_import():
     _use.import_only_bind(_object)
+    _activity_flag.import_only_bind("act_mars_m06_subway_interact")
     _activity_flag.import_only_bind(_object.import_identifier())
 
 def arm():

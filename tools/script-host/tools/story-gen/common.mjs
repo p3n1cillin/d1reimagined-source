@@ -18,6 +18,7 @@ interactable _use
 
 def user_import():
     _use.import_only_bind(_object)
+    _activity_flag.import_only_bind("${world}_interact")
     _activity_flag.import_only_bind(_object.import_identifier())
 
 def arm():
