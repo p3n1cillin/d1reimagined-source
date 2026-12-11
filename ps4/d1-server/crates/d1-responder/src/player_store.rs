@@ -1153,19 +1153,22 @@ impl Store {
         true
     }
 
-    /// D1 `D1_UNLOCK_SLOTS` (default on; `0` off): the character screen's padlocks are completion
-    /// subs (one byte each from profile `+0x53C0`, 2 = completed): 614 heavy, 615 primary, 616
-    /// special, 1182 the bottom-right slot (flags 2502/2503/2504/4998), and 609/610/613 the screen
-    /// also reads (tools/item_manager/dress_guardian.py UNLOCK_SUBS). A store saved before the
-    /// geared profile set them (#706, #764) kept special and heavy padlocked, and a fixture exotic
-    /// equipped behind a padlock refused every other exotic while showing none. They are set here at
-    /// sign-on, as the dress step does; flags a re-encode when one changed.
+    /// D1 `D1_UNLOCK_SLOTS=1` (off otherwise): the game's own rule, a weapon slot opens the first time
+    /// the character holds a weapon for it ([`crate::vendors::purchase::open_weapon_slot`], #776). A
+    /// store saved before the pickup rule existed can hold a special or heavy weapon behind a padlock.
+    /// At sign-on the stored inventory is read: a slot whose weapon bucket (0x02 primary, 0x03 special,
+    /// 0x04 heavy) holds an item gets its completion sub set to 2 ([`unlock_slots`]); an empty bucket
+    /// stays padlocked. Flags a re-encode when one changed.
     pub fn unlock_slots_at_signon(&mut self, decode: impl FnOnce(&[u8]) -> anyhow::Result<Vec<u8>>) -> bool {
-        if std::env::var("D1_UNLOCK_SLOTS").is_ok_and(|v| v.trim() == "0") {
+        if !unlock_slots_enabled() {
             return false;
         }
         if let Some(m) = self.chr().summary.as_ref() {
-            if UNLOCK_SLOT_SUBS.iter().all(|s| m.completion_subs.get(s) == Some(&2)) {
+            let held = |bucket: u8| weapon_bucket_slots(bucket).is_some_and(|r| m.inventory.iter().any(|(slot, ..)| r.contains(slot)));
+            let open = |bucket: u8| {
+                crate::vendors::purchase::weapon_slot_sub(bucket).is_some_and(|(sub, _)| m.completion_subs.get(&sub) == Some(&2))
+            };
+            if WEAPON_BUCKETS.iter().all(|&b| open(b) || !held(b)) {
                 return false;
             }
         }
@@ -1176,7 +1179,7 @@ impl Store {
                 match decode(&payload) {
                     Ok(o) => o,
                     Err(e) => {
-                        tracing::warn!("      ⛔ player store: the stored profile did not decode for the slot padlocks ({e:#})");
+                        tracing::warn!("      ⛔ player store: the stored profile did not decode for the weapon slots ({e:#})");
                         return false;
                     }
                 }
@@ -1188,7 +1191,7 @@ impl Store {
         let c = self.chr_mut();
         c.profile_object = Some(object);
         c.profile_stale = true;
-        tracing::warn!("      🔓 D1_UNLOCK_SLOTS: the weapon and gear slot padlocks are completed");
+        tracing::warn!("      🔓 D1_UNLOCK_SLOTS: the weapon slots the inventory holds an item for are open");
         true
     }
 
@@ -4059,18 +4062,36 @@ fn roster_cards_as_stored() -> Option<Vec<(String, Vec<u8>)>> {
     read_roster_dir(&std::env::var("D1_ROSTER_DIR").ok().filter(|d| !d.is_empty())?)
 }
 
-/// The padlock completion subs [`Store::unlock_slots_at_signon`] sets.
-pub const UNLOCK_SLOT_SUBS: [u16; 7] = [614, 615, 616, 1182, 609, 610, 613];
+/// The weapon buckets whose first item opens a slot: primary, special, heavy.
+const WEAPON_BUCKETS: [u8; 3] = [0x02, 0x03, 0x04];
 
-/// Set the padlock completions in a decoded profile object. True when one changed.
+/// `D1_UNLOCK_SLOTS`: on only when the value is `1`.
+fn unlock_slots_enabled() -> bool {
+    std::env::var("D1_UNLOCK_SLOTS").is_ok_and(|v| v.trim() == "1")
+}
+
+/// The profile slots of a character weapon bucket.
+fn weapon_bucket_slots(bucket: u8) -> Option<std::ops::Range<u16>> {
+    let info = crate::store::bucket(bucket).filter(|i| i.scope == 0)?;
+    Some(info.first..info.first + info.count)
+}
+
+/// Open the weapon slots a decoded profile object holds an item for: the completion sub of a weapon
+/// bucket ([`crate::vendors::purchase::weapon_slot_sub`]) becomes 2 when the bucket holds an item
+/// (content not `0xFFFF`). An empty bucket and a sub already 2 are left alone. True when one changed.
 pub fn unlock_slots(object: &mut [u8]) -> bool {
     if object.len() != layout::OBJECT_BYTES {
         return false;
     }
     let mut changed = false;
-    for sub in UNLOCK_SLOT_SUBS {
+    for bucket in WEAPON_BUCKETS {
+        let (Some(slots), Some((sub, _))) = (weapon_bucket_slots(bucket), crate::vendors::purchase::weapon_slot_sub(bucket)) else { continue };
+        let held = slots.into_iter().any(|s| {
+            let e = layout::ITEM_SLOTS + layout::ITEM_SLOT_STRIDE * usize::from(s);
+            u16::from_le_bytes([object[e], object[e + 1]]) != 0xFFFF
+        });
         let at = crate::store::PROFILE_COMPLETIONS + usize::from(sub);
-        if object[at] != 2 {
+        if held && object[at] != 2 {
             object[at] = 2;
             changed = true;
         }
@@ -5408,18 +5429,6 @@ mod tests {
     /// helmet with curve offset 70 is 40 + 7 = 47 -> 270; level-40 items with offset 0 are 200;
     /// special, heavy and artifact are empty: (2700 + 6000 + 1600 + 1600 + 2400) / 100 = 143.
     #[test]
-    fn the_slot_padlocks_are_completed_once() {
-        use super::*;
-        let mut object = vec![0u8; layout::OBJECT_BYTES];
-        assert!(unlock_slots(&mut object));
-        for sub in [614usize, 615, 616, 1182] {
-            assert_eq!(object[crate::store::PROFILE_COMPLETIONS + sub], 2);
-        }
-        assert!(!unlock_slots(&mut object), "a second pass changes nothing");
-        assert!(!unlock_slots(&mut vec![0u8; 100]), "a short object is left alone");
-    }
-
-    #[test]
     fn gear_light_weights_the_equipped_items_by_curve_0() {
         use super::*;
         use crate::investment::snapshot::element as el;
@@ -5858,6 +5867,63 @@ mod tests {
         let none = profile_object();
         s.chr_mut().summary = Some(summarize(&none, &s.curves));
         assert!(!s.equip_held_emblem_at_signon(|_| panic!("an empty emblem bucket needs no decode")));
+    }
+
+    /// D1_UNLOCK_SLOTS=1: a weapon slot opens only for a bucket that holds an item; knob off or unset
+    /// changes nothing.
+    #[test]
+    fn the_weapon_slots_open_at_signon_only_for_held_buckets() {
+        use super::*;
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let sub_at = |sub: usize| crate::store::PROFILE_COMPLETIONS + sub;
+        let mut object = vec![0u8; layout::OBJECT_BYTES];
+        // Every slot empty, then one item in the special bucket (0x03) only.
+        for s in 0..layout::ITEM_SLOT_COUNT {
+            let e = layout::ITEM_SLOTS + layout::ITEM_SLOT_STRIDE * s;
+            object[e..e + 2].copy_from_slice(&0xFFFFu16.to_le_bytes());
+        }
+        let special = weapon_bucket_slots(0x03).expect("special bucket").start;
+        let e = layout::ITEM_SLOTS + layout::ITEM_SLOT_STRIDE * usize::from(special);
+        object[e..e + 2].copy_from_slice(&100u16.to_le_bytes());
+        assert!(unlock_slots(&mut object));
+        assert_eq!(object[sub_at(616)], 2, "special holds an item: open");
+        assert_eq!(object[sub_at(615)], 0, "primary is empty: stays padlocked");
+        assert_eq!(object[sub_at(614)], 0, "heavy is empty: stays padlocked");
+        for sub in [1182usize, 609, 610, 613] {
+            assert_eq!(object[sub_at(sub)], 0, "sub {sub} has no game-data citation: untouched");
+        }
+        assert!(!unlock_slots(&mut object), "a second pass changes nothing");
+        assert!(!unlock_slots(&mut vec![0u8; 100]), "a short object is left alone");
+
+        // The sign-on method: off (unset, 0, anything but 1) changes nothing; 1 opens the held bucket.
+        let d = tempdir("unlock-signon");
+        let mut s = open(&d.0, &lab_sources());
+        let mut fresh = object.clone();
+        fresh[sub_at(616)] = 0;
+        for knob in [None, Some("0"), Some("true")] {
+            match knob {
+                Some(v) => std::env::set_var("D1_UNLOCK_SLOTS", v),
+                None => std::env::remove_var("D1_UNLOCK_SLOTS"),
+            }
+            s.chr_mut().profile_object = Some(fresh.clone());
+            s.chr_mut().summary = None;
+            s.chr_mut().profile_stale = false;
+            assert!(!s.unlock_slots_at_signon(|_| panic!("knob off: no decode")), "knob {knob:?}");
+            assert_eq!(s.chr().profile_object.as_deref(), Some(&fresh[..]));
+            assert!(!s.chr().profile_stale);
+        }
+        std::env::set_var("D1_UNLOCK_SLOTS", "1");
+        assert!(s.unlock_slots_at_signon(|_| panic!("an object needs no decode")));
+        assert_eq!(s.chr().profile_object.as_ref().unwrap()[sub_at(616)], 2);
+        assert!(s.chr().profile_stale);
+        // A summary showing no weapon in any bucket: nothing to open, no decode.
+        let mut empty = fresh.clone();
+        empty[e..e + 2].copy_from_slice(&0xFFFFu16.to_le_bytes());
+        s.chr_mut().profile_object = None;
+        s.chr_mut().profile = Some(vec![1]);
+        s.chr_mut().summary = Some(summarize(&empty, &s.curves));
+        assert!(!s.unlock_slots_at_signon(|_| panic!("no held weapon: no decode")));
+        std::env::remove_var("D1_UNLOCK_SLOTS");
     }
 
     /// D1_LIGHT_FROM_GEAR at sign-on: a stored profile with the override is cleared and left stale
