@@ -2691,9 +2691,32 @@ pub fn push_waiting() -> bool {
         || loadout_pushes().lock().is_ok_and(|p| p.is_some())
 }
 
-/// The loadout an equip changed, for the connection to push (taken once).
+/// The loadout an equip changed, for the connection to push (taken once). D1: the peer card goes under the
+/// key the sign-in served it with ([`cards_keyed_to_profile`]: the profile SOID). Pushed under the stored
+/// link key it named an object the client did not hold, and the client dropped the connection (error code
+/// PONY on an emblem swap, 10 Dec). A card that does not rekey is pushed as before.
 pub fn take_loadout_push() -> Option<(Vec<u8>, u64, Vec<u8>)> {
-    loadout_pushes().lock().ok()?.take()
+    let (peer, key, character) = loadout_pushes().lock().ok()?.take()?;
+    let profile = view(|s| s.chr().profile_soid).unwrap_or(0);
+    if profile == 0 || key == profile || SERVED_PEER_KEY.load(std::sync::atomic::Ordering::Relaxed) != profile {
+        return Some((peer, key, character));
+    }
+    let oracle = crate::vendor::oracle_path();
+    let rekeyed = (|| -> anyhow::Result<Vec<u8>> {
+        let mut obj = crate::vendor::decode_object(&oracle, PEER_VIEW_TAG, &peer, "rekey-push")?;
+        anyhow::ensure!(obj.len() >= 8 && obj[..8] == key.to_le_bytes(), "the peer card is not keyed {key:#x}");
+        obj[..8].copy_from_slice(&profile.to_le_bytes());
+        let encoded = crate::vendor::encode(&oracle, PEER_VIEW_TAG, &obj, &crate::vendor::unique_name("rekey-push"))?.0;
+        anyhow::ensure!(crate::vendor::decode_object(&oracle, PEER_VIEW_TAG, &encoded, "rekey-push-check")? == obj, "does not read back");
+        Ok(encoded)
+    })();
+    match rekeyed {
+        Ok(p) => Some((p, profile, character)),
+        Err(e) => {
+            tracing::warn!("      ⛔ loadout push: the peer card was not rekeyed to {profile:#x} ({e:#}); pushed under {key:#x}");
+            Some((peer, key, character))
+        }
+    }
 }
 
 /// An equip in the game: the in-world loadout follows. The character screen reads the profile (the
@@ -3914,6 +3937,18 @@ fn cards_following_level(s: &mut Store, mut cards: Vec<(String, Vec<u8>)>) -> Ve
 /// The roster cards: the store's (carrying the equipped emblem), or `D1_ROSTER_DIR`'s. Without
 /// `D1_STORE=1` there is no store and the directory is read untouched.
 pub fn roster_cards() -> Option<Vec<(String, Vec<u8>)>> {
+    if let Some((cards, profile)) = current_store().and_then(|m| m.lock().ok().map(|mut s| {
+        let cards = cards_following_emblem(&mut s);
+        (cards_following_level(&mut s, cards), s.chr().profile_soid)
+    })) {
+        return Some(cards_keyed_to_profile(profile, cards));
+    }
+    read_roster_dir(&std::env::var("D1_ROSTER_DIR").ok().filter(|d| !d.is_empty())?)
+}
+
+/// [`roster_cards`] under their stored names and keys (not rekeyed to the profile SOID), for readers that
+/// find a card by the character it is stored for.
+fn roster_cards_as_stored() -> Option<Vec<(String, Vec<u8>)>> {
     if let Some(cards) = current_store().and_then(|m| m.lock().ok().map(|mut s| {
         let cards = cards_following_emblem(&mut s);
         cards_following_level(&mut s, cards)
@@ -3921,6 +3956,76 @@ pub fn roster_cards() -> Option<Vec<(String, Vec<u8>)>> {
         return Some(cards);
     }
     read_roster_dir(&std::env::var("D1_ROSTER_DIR").ok().filter(|d| !d.is_empty())?)
+}
+
+/// The contact cards' (family 2/0 and 0/0, `0x808018B7`) link key at `+0x08`.
+const CONTACT_TAG: &str = "0x808018B7";
+const CONTACT_LINK_AT: usize = 0x08;
+
+/// D1: the cards served under the character's profile SOID. The character screen's top nameplate (build
+/// 56578, `0x9A61E3`..`0x9A6202`) looks the peer view (family 0/1) up by the profile SOID (`…0201`, seen live
+/// 10 Dec); the stored cards use the fixtures' link key `…0501`, so it found nothing and took its no-data
+/// branch (`0x9A6451`): no emblem on the plate, while the roster rows (contact -> link key) drew it. Here the
+/// peer view and roster card (0/1, 2/1) take the profile SOID as their key and the contacts link to it, at
+/// serve time only (the store keeps its cards). All or nothing: a card that does not decode or encode leaves
+/// every card as stored. Each result is kept per (cards, profile SOID), so the codec runs once per change.
+/// The profile SOID the roster cards were last served under by [`cards_keyed_to_profile`] (0: as stored).
+static SERVED_PEER_KEY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn cards_keyed_to_profile(profile: u64, cards: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
+    let served = cards_keyed_to_profile_inner(profile, cards);
+    let rekeyed = served.iter().any(|(n, _)| n == &format!("f0t1-{profile:016x}.bin"));
+    SERVED_PEER_KEY.store(if rekeyed { profile } else { 0 }, std::sync::atomic::Ordering::Relaxed);
+    served
+}
+
+fn cards_keyed_to_profile_inner(profile: u64, cards: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
+    let old = cards.iter().find_map(|(n, _)| {
+        n.strip_prefix("f0t1-").or_else(|| n.strip_prefix("f2t1-"))
+            .and_then(|k| u64::from_str_radix(k.trim_end_matches(".bin"), 16).ok())
+    });
+    let Some(old) = old.filter(|o| profile != 0 && *o != profile) else { return cards };
+    let sig = (cards.iter().map(|(n, p)| (n.clone(), payload_hash(p))).collect::<Vec<_>>(), profile);
+    static DONE: OnceLock<Mutex<std::collections::HashMap<(Vec<(String, u64)>, u64), Vec<(String, Vec<u8>)>>>> = OnceLock::new();
+    let done = DONE.get_or_init(Default::default);
+    if let Some(hit) = done.lock().ok().and_then(|d| d.get(&sig).cloned()) {
+        return hit;
+    }
+    let oracle = crate::vendor::oracle_path();
+    let rekey = |name: &str, payload: &[u8]| -> anyhow::Result<(String, Vec<u8>)> {
+        let (tag, at, new_name) = if name.starts_with("f0t0-") || name.starts_with("f2t0-") {
+            (CONTACT_TAG, CONTACT_LINK_AT, name.to_string())
+        } else if name.starts_with("f0t1-") || name.starts_with("f2t1-") {
+            let tag = if name.starts_with("f0t1-") { PEER_VIEW_TAG } else { ROSTER_CARD_TAG };
+            (tag, 0, format!("{}{profile:016x}.bin", &name[..5]))
+        } else {
+            return Ok((name.to_string(), payload.to_vec()));
+        };
+        let mut obj = crate::vendor::decode_object(&oracle, tag, payload, "rekey-card")?;
+        let key = obj.get(at..at + 8).map(|b| u64::from_le_bytes(b.try_into().unwrap())).ok_or_else(|| anyhow::anyhow!("{name}: too short"))?;
+        if key != old {
+            return Ok((name.to_string(), payload.to_vec()));
+        }
+        obj[at..at + 8].copy_from_slice(&profile.to_le_bytes());
+        let encoded = crate::vendor::encode(&oracle, tag, &obj, &crate::vendor::unique_name("rekey-card"))?.0;
+        let back = crate::vendor::decode_object(&oracle, tag, &encoded, "rekey-card-check")?;
+        anyhow::ensure!(back == obj, "{name}: the re-encoded card does not read back");
+        Ok((new_name, encoded))
+    };
+    let out: anyhow::Result<Vec<_>> = cards.iter().map(|(n, p)| rekey(n, p)).collect();
+    match out {
+        Ok(out) => {
+            tracing::warn!("      ⭐ roster cards: served under the profile SOID {profile:#x} (stored link key {old:#x})");
+            if let Ok(mut d) = done.lock() {
+                d.insert(sig, out.clone());
+            }
+            out
+        }
+        Err(e) => {
+            tracing::warn!("      ⛔ roster cards: not rekeyed to the profile SOID ({e:#}); served as stored");
+            cards
+        }
+    }
 }
 
 /// The select tile's object: family 3 / type 1, `0x80801954`, 2,688 B.
@@ -4021,7 +4126,7 @@ pub fn select_card_from_roster(serving: u64) -> Option<Vec<u8>> {
     }
     let level = view(|s| s.chr().summary.as_ref().map(|m| m.level)
         .or_else(|| s.curves.by_name(progression::CHARACTER_LEVEL).map(|c| c.level(0)))).flatten();
-    let cards = roster_cards()?;
+    let cards = roster_cards_as_stored()?;
     select_card_from_cards(&crate::vendor::oracle_path(), soid, &cards, level)
 }
 
