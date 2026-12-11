@@ -171,7 +171,7 @@ class WindowsSide(unittest.TestCase):
         main = (LAUNCHER / 'src' / 'destiny_main.cpp').read_text(encoding='utf-8')
         retry = up[up.index('void retryPending(HWND notify) {'):]
         # the quiet retry skips an automatic report, or one holding a play trace, unless the terms are accepted; before the count is written or anything is sent
-        self.assertLess(retry.index('d1l::pendingMaySend(meta, zip, termsInForce)'), retry.index('writePendingState(before + 1)'))
+        self.assertLess(retry.index('d1l::pendingMaySend(meta, zip, termsInForce, autoReportsSwitch)'), retry.index('writePendingState(before + 1)'))
         self.assertIn('int purgePendingForDecline()', up)
         self.assertIn('d1l::pendingMaySend(meta, zip, false)', up)                # the purge deletes exactly what may not be sent
         # a decline or a withdraw purges the queue, and the retry is told whether the terms are in force
