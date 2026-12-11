@@ -78,14 +78,14 @@ script sc_first_line():
     sleep(1.3)  # the 56578 reference script's timing
     seq_d_o1_s015.start()
 
-# the line that sends the player to the door, then the scan line once it is done; the wait is the row's own
-# duration (5.274 s in the export) plus a margin of 1 s (ours), so a line that never ends cannot hold the next one
+# the line that sends the player to the door, then the scan line once it is done, waiting at most 30 s
+# (the 56578 reference script's timeout)
 def door_line():
     seq_d_o2_s02.start()
     sc_scan_line.wake()
 
 script sc_scan_line():
-    sleep_until_timeout(seq_d_o2_s02.is_done(), 6.3)
+    sleep_until_timeout(seq_d_o2_s02.is_done(), 30)
     seq_d_o2_s03.start()
 
 def stop_early_lines():
