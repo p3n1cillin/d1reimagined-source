@@ -488,6 +488,41 @@ int gameOnlineOnlyCount(const std::wstring& game) {
 
 std::string systemText(const Inputs& in) { return d1l::formatSystemText(gatherSystemFacts(in)); }
 
+CommitReading readCommit() {
+    CommitReading r;
+    MEMORYSTATUSEX m{};
+    m.dwLength = sizeof m;
+    if (!GlobalMemoryStatusEx(&m)) {
+        r.error = "the memory status could not be read (Windows error " + std::to_string(GetLastError()) + ")";
+        return r;
+    }
+    r.ok = true;
+    r.availBytes = m.ullAvailPageFile;
+    // The page files from the registry (REG_MULTI_SZ). Unreadable = growth not known (the caller warns and does not refuse).
+    const wchar_t* key = L"SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Memory Management";
+    std::vector<std::string> lines;
+    bool listRead = false;
+    DWORD size = 0;
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, key, L"PagingFiles", RRF_RT_REG_MULTI_SZ, nullptr, nullptr, &size) == ERROR_SUCCESS && size >= sizeof(wchar_t)) {
+        std::vector<wchar_t> buf(size / sizeof(wchar_t) + 2, L'\0');
+        DWORD got = size;
+        if (RegGetValueW(HKEY_LOCAL_MACHINE, key, L"PagingFiles", RRF_RT_REG_MULTI_SZ, nullptr, buf.data(), &got) == ERROR_SUCCESS) {
+            listRead = true;
+            for (const wchar_t* p = buf.data(); *p; p += wcslen(p) + 1) lines.push_back(narrow(p));
+        }
+    }
+    wchar_t sys[MAX_PATH + 2] = L"";
+    const char systemDrive = (GetWindowsDirectoryW(sys, static_cast<UINT>(std::size(sys))) && sys[0] && sys[1] == L':') ? static_cast<char>(sys[0]) : 'C';
+    r.growth = d1l::pageFileGrowth(listRead, d1l::parsePagingFiles(lines), systemDrive, [](char drive, unsigned long long& out) {
+        const wchar_t root[4] = {static_cast<wchar_t>(drive), L':', L'\\', L'\0'};
+        ULARGE_INTEGER freeToCaller{}, total{}, totalFree{};
+        if (!GetDiskFreeSpaceExW(root, &freeToCaller, &total, &totalFree)) return false;
+        out = freeToCaller.QuadPart;
+        return true;
+    });
+    return r;
+}
+
 // --- Windows' event log -------------------------------------------------------------------------------------------------------------
 
 namespace {
