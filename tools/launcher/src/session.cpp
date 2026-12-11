@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 #include "d1l/session.h"
 
+#include "d1l/upload.h"
+
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
@@ -375,6 +377,12 @@ LauncherSettings settingsFromKnobs(const std::map<std::string, std::string>& kno
     s.towerNpcs = isOn(knobs, kKnobTowerNpcs);
     s.fps60 = isOn(knobs, kKnobFps60);
     s.startItems = isOn(knobs, kKnobStartItems);
+    s.autoReports = autoReportsEnabled(knobs);
+    {
+        const char* a = get(knobs, kKnobDiscord);
+        const char* b = get(knobs, "D1_DISCORD");
+        s.discord = !(a && std::string_view(a) == "0") && !(b && std::string_view(b) == "0");
+    }
     return s;
 }
 
@@ -405,6 +413,10 @@ std::map<std::string, std::string> settingsToKnobs(const LauncherSettings& s) {
     k[kKnobTowerNpcs] = flag(s.towerNpcs);
     k[kKnobFps60] = flag(s.fps60);
     k[kKnobStartItems] = flag(s.startItems);
+    // On is the default and is written as an empty value (read as on); "0" is the player's choice to turn it off.
+    k[kKnobAutoReports] = s.autoReports ? "" : "0";
+    k[kKnobDiscord] = s.discord ? "" : "0";
+    k["D1_DISCORD"] = "";  // an older "D1_DISCORD=0" gives way to the launcher-only key above
     return k;
 }
 

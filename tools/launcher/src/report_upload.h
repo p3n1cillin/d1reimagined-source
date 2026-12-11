@@ -15,6 +15,7 @@
 
 namespace d1_upload {
 
+constexpr UINT kMsgAutoSent = WM_APP + 24;  // posted to the main window: an automatic report was stored (takeAutoSentNote())
 constexpr UINT kMsgNotice = WM_APP + 22;  // posted to the main window: the quiet retry has something to say (takeNotice())
 
 // What the report's files are built from (the same inputs as the "Save bug report" zip).
@@ -49,6 +50,10 @@ int purgePendingForDecline();
 // At start: tries the reports saved by "Send later" once each, in the background, at most 3 attempts per report over the starts.
 // Posts kMsgNotice to `notify` when a report was dropped.
 void startQuietRetry(HWND notify);
+// The window that gets kMsgAutoSent (the main window); set before the first automatic report.
+void setNoticeWindow(HWND notify);
+// The note for the report just stored ("Report sent (R-XXXXXXXX)"; "" when none).
+std::string takeAutoSentNote();
 // The one-time message about dropped reports ("" when none).
 std::string takeNotice();
 

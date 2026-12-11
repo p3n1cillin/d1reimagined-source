@@ -195,6 +195,16 @@ int main() {
     si.startItems = true;
     EXPECT(settingsToKnobs(si).at("D1_LAUNCHER_START_ITEMS") == "1" && settingsFromKnobs(settingsToKnobs(si)).startItems);
     EXPECT(!settingsFromKnobs({{"D1_LAUNCHER_START_ITEMS", "0"}}).startItems);
+    // "Automatic reports" and "Show what I'm playing in Discord": on by default (empty value), "0" when off, read back; an older D1_DISCORD=0 reads as off.
+    EXPECT(settingsFromKnobs({}).autoReports && settingsFromKnobs({}).discord);
+    EXPECT(settingsToKnobs(LauncherSettings{}).at("D1_LAUNCHER_AUTO_REPORTS").empty() && settingsToKnobs(LauncherSettings{}).at("D1_LAUNCHER_DISCORD").empty());
+    LauncherSettings quiet;
+    quiet.autoReports = false;
+    quiet.discord = false;
+    EXPECT(settingsToKnobs(quiet).at("D1_LAUNCHER_AUTO_REPORTS") == "0" && settingsToKnobs(quiet).at("D1_LAUNCHER_DISCORD") == "0");
+    EXPECT(!settingsFromKnobs(settingsToKnobs(quiet)).autoReports && !settingsFromKnobs(settingsToKnobs(quiet)).discord);
+    EXPECT(settingsFromKnobs(settingsToKnobs(LauncherSettings{})).autoReports && settingsFromKnobs(settingsToKnobs(LauncherSettings{})).discord);
+    EXPECT(!settingsFromKnobs({{"D1_DISCORD", "0"}}).discord && settingsFromKnobs({{"D1_DISCORD", "1"}}).discord);
     // Defaults: the video controls on at 1920x1080 too, the title's rate, no guard, and the layout on.
     const auto d = settingsToKnobs(LauncherSettings{});
     EXPECT(d.at("D1_VIDEO") == "1" && d.at("D1_FPS").empty() && d.at("D1_FPS_FAST_GUARD").empty());

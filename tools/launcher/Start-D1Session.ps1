@@ -38,7 +38,7 @@
   A Guardian Rises: it is valid only with -Session mission1 on hosted servers (our servers), else this script stops with a message.
   The relay is told with `-RelayActivity <index>` (Start-D1ContainedBoot.ps1; the relay client's `--activity`), and the Discord
   status is the activity's name. 0 (the default) is no activity.
-  Every session also sets D1_DISCORD=1 and D1_DISCORD_STATE (the session's name) unless the settings give them.
+  Every session also sets D1_DISCORD=1 (0 when the settings turn it off: D1_LAUNCHER_DISCORD=0) and D1_DISCORD_STATE (the session's name) unless the settings give them.
   -PlayTrace (the launcher passes it exactly while the tester terms are accepted) makes every session, on our servers and on This PC, set
   D1_PLAYTRACE=<folder>\playtrace.txt for the emulator: orbit and tower record into the run folder beside the emulator log (<run>\boot, named
   with the run's ${RUN} placeholder); mission1 into its session folder (<staging>\<name>), because the contained boot's own folder is named
@@ -161,7 +161,9 @@ if ($Settings -and (Test-Path -LiteralPath $Settings -PathType Leaf)) {
 $knobs['D1_VIDEO'] = '1'
 # Discord rich presence ("Destiny 1 Reimagined", with the session as its state line): on unless the settings say
 # D1_DISCORD=0; a D1_DISCORD_STATE or D1_DISCORD_APP_ID there wins. An emulator build without these knobs ignores them.
-if (-not $knobs.Contains('D1_DISCORD')) { $knobs['D1_DISCORD'] = '1' }
+# The Settings switch "Show what I'm playing in Discord" is D1_LAUNCHER_DISCORD (0 = off; the launcher's own key, so it is in $own).
+if ($own['D1_LAUNCHER_DISCORD'] -eq '0') { $knobs['D1_DISCORD'] = '0' }
+elseif (-not $knobs.Contains('D1_DISCORD')) { $knobs['D1_DISCORD'] = '1' }
 if (-not $knobs.Contains('D1_DISCORD_STATE')) {
     $knobs['D1_DISCORD_STATE'] = switch ($Session) { 'orbit' { 'In orbit' } 'mission1' { if ($activityName) { $activityName } else { 'A Guardian Rises' } } 'tower' { 'The Tower' } }
 }
