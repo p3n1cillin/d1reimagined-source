@@ -313,7 +313,7 @@ std::string g_pickNote;
 std::wstring savePaths() {
     const std::wstring dataRoot = widen(d1l::cleanPathInput(narrow(boxText(w.data))));
     if (dataRoot.empty()) return L"Choose a data folder.";
-    if (!std::filesystem::path(dataRoot).is_absolute()) return L"Give the full path of the data folder (for example D:/D1Reimagined), not a relative one.";
+    if (!std::filesystem::path(dataRoot).is_absolute()) return L"Give the full path of the data folder (for example D:/ProjectTiger), not a relative one.";
     const d1l::DumpPick pick = d1l::pickDumpFolderText(narrow(boxText(w.game)));
     if (!pick.ok) return widen(pick.error);
     g_pickNote = pick.note;
