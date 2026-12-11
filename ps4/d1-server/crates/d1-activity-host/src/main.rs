@@ -1224,6 +1224,9 @@ fn main() -> anyhow::Result<()> {
                     i.set_activity_checksum(activity_checksum);
                     i.set_bubble_count(bubble_count);
                     i.set_bubble_chosen(bubble_chosen.clone());
+                    // ⭐ D1_AH_FOLLOW_PRIVATE_TARGET=1: the region record follows a target into a private
+                    // slice set (its record carries the empty-name hash on a real index).
+                    i.set_follow_private_target(std::env::var("D1_AH_FOLLOW_PRIVATE_TARGET").is_ok_and(|v| v.trim() == "1"));
                     if let Some((r, p, t)) = pah_region {
                         i.set_pah_region(r, p, t);
                     }
