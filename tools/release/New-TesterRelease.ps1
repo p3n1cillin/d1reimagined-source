@@ -4,7 +4,7 @@
 .SYNOPSIS
   Assembles a tester release zip from a clean committed tree and already-built binaries.
 .DESCRIPTION
-  Layout of D1Reimagined-tester-<Version>.zip (the zip root is the repository snapshot):
+  Layout of ProjectTiger-tester-<Version>.zip (the zip root is the repository snapshot):
     <repo files from `git archive <Commit>`>
     Destiny.exe
     bin/shadPS4/shadPS4.exe (+ the fork build's runtime files, never user/ or config.json)
@@ -82,7 +82,7 @@ if ($TestPythonSha256) {
 $PythonRequired ='python.exe', 'pythonw.exe', 'LICENSE.txt'
 $PwshRequired = 'pwsh.exe', 'LICENSE.txt', 'ThirdPartyNotices.txt'
 $ServerExes = 'd1-responder.exe', 'd1-activity-host.exe', 'shadnet-server.exe', 'd1-oracle.exe', 'd1-pkg.exe', 'd1-relay.exe'
-$Licence = 'Licence: GPL-2.0-or-later. The source for everything in this zip is in this zip (the repository snapshot) and at https://github.com/p3n1cillin/d1reimagined-source ; the emulator is https://github.com/p3n1cillin/d1reimagined-shadps4 (branch d1).'
+$Licence = 'Licence: GPL-2.0-or-later. The source for everything in this zip is in this zip (the repository snapshot) and at https://github.com/p3n1cillin/project-tiger-source ; the emulator is https://github.com/p3n1cillin/project-tiger-shadps4 (branch d1).'
 # Names that must never ship, matched on the file name or a folder name of the relative path.
 $ForbiddenName = '(?i)\.(pkg|pcap|pcapng|rif|pfs|key|pem|pfx|p12)$|^eboot(\.[^/]*)?$|^config\.json$|^param\.sfo$|\.(elf|self|sprx|sdat|edat|rap|dmp|cap|har)$'
 $ForbiddenDir = '(?i)^(sce_sys|\.git)$'
@@ -162,7 +162,7 @@ $repoEntries = foreach ($rec in ($tree -split "`0" | Where-Object { $_ })) {
 $bad = @(Get-Forbidden (@($repoEntries) + @($emuExtra)))
 if ($bad) { Fail "refusing: forbidden content would be published:`n  $($bad -join "`n  ")" }
 
-$zipName = "D1Reimagined-tester-$Version$(if ($IsTestPin) { '-TESTPIN' }).zip"
+$zipName = "ProjectTiger-tester-$Version$(if ($IsTestPin) { '-TESTPIN' }).zip"
 $zipSumsName = if ($IsTestPin) { 'SHA256SUMS-TESTPIN.txt' } else { 'SHA256SUMS.txt' }
 if ($DryRun) {
     Remove-PwshWork
@@ -223,11 +223,11 @@ try {
 
     $exeLines = foreach ($k in $binaries.Keys) { '{0}  {1}' -f (Get-FileHash -LiteralPath (Join-Path $stage $k) -Algorithm SHA256).Hash.ToLowerInvariant(), $k }
     $release = @(
-        "D1 Reimagined tester release $Version"
+        "Project Tiger tester release $Version"
         if ($IsTestPin) { 'TEST PIN, NOT A RELEASE: the bundled PowerShell was not checked against the official hash.' }
         ''
-        "Source commit (d1reimagined-source): $sha"
-        "Emulator commit (d1reimagined-shadps4, branch d1): $ForkCommit"
+        "Source commit (project-tiger-source): $sha"
+        "Emulator commit (project-tiger-shadps4, branch d1): $ForkCommit"
         "Build date (UTC): $([DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))"
         ''
         'SHA-256 of every executable:'

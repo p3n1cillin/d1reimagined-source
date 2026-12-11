@@ -1,6 +1,6 @@
 # Contributing
 
-This subtree is maintained in the public D1 Reimagined source repository.
+This subtree is maintained in the public Project Tiger source repository.
 Use the [root contribution guide](../CONTRIBUTING.md) and
 [current contributor checkpoint](../docs/STATUS.md). Submit issues and pull
 requests there. The supplied upstream snapshot guidance below records its

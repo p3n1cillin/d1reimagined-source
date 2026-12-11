@@ -113,7 +113,7 @@ class Functions(unittest.TestCase):
 
     def test_the_release_version_comes_from_release_txt_or_is_empty(self):
         rel = self.tmp / 'RELEASE.txt'
-        rel.write_text('D1 Reimagined tester release 0.1.4\nmore\n')
+        rel.write_text('Project Tiger tester release 0.1.4\nmore\n')
         drv = self.driver('"[" + (Get-D1ReleaseVersion $env:REL_FILE) + "]"')
         env = {'D1_TEST_SRC': str(SESSION), 'D1_TEST_FUNCS': 'Get-D1ReleaseVersion', 'REL_FILE': str(rel)}
         self.assertEqual(run_pwsh(['-File', drv], env).stdout.strip(), '[0.1.4]')

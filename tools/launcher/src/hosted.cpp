@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// D1 Reimagined launcher - playing on the hosted servers (see d1l/hosted.h).
+// Project Tiger launcher - playing on the hosted servers (see d1l/hosted.h).
 #include "d1l/hosted.h"
 
 #include <algorithm>
@@ -541,7 +541,7 @@ const char* sessionEndWord(SessionEnd kind) {
 std::string sessionEndedText(SessionEnd kind) {
     switch (kind) {
         case SessionEnd::StaffEnded:
-            return "Your session was ended by the D1 Reimagined team. You can press Play to start again. If this keeps happening, please ask in the Discord.";
+            return "Your session was ended by the Project Tiger team. You can press Play to start again. If this keeps happening, please ask in the Discord.";
         case SessionEnd::Replaced:
             return "Your tester key was used to start a newer session from this PC, and that session took over from this one. Press Play to start again.";
         case SessionEnd::UnknownKey:

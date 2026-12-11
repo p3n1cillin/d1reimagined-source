@@ -9,7 +9,7 @@ projects published theirs.
 **`proto/shadnet.proto`** is vendored **verbatim** from the shadPS4 emulator
 (`src/shadnet/shadnet.proto`), sha256
 `00caee32f645afbd0b6154dc4767a3632222e8d6886e7d7795ec2da0bcebba01`, taken on 1 November 2026 from
-the project's build of it, [d1reimagined-shadps4](https://github.com/p3n1cillin/d1reimagined-shadps4)
+the project's build of it, [project-tiger-shadps4](https://github.com/p3n1cillin/project-tiger-shadps4)
 branch `d1-upstream-1107` (fork PR #10) at commit `79b8a71e96e16d108942283699eb7866110d638b` (shadPS4 v0.19.0 and its later shadNet
 work). Earlier copies were taken at upstream commit `8bdec718b6512ac8d17a44efa0039c06c6810f6e`. Its own
 header reads:
@@ -37,7 +37,7 @@ must match exactly or the wire breaks, so they are quoted rather than invented.
 `OrbisNpMatching2Event` and `OrbisNpMatching2EventCause` from
 `src/core/libraries/np/np_types2.h`
 (sha256 `eb600e689777ed6058d6f586d37dc3b4a0f78ec2514b80a30d33fdd542f4d73c`) - taken from the same
-d1reimagined-shadps4 commit `79b8a71e96e16d108942283699eb7866110d638b` (first from the local working tree at
+project-tiger-shadps4 commit `79b8a71e96e16d108942283699eb7866110d638b` (first from the local working tree at
 `1a51a41696a17a9a3b67ad6658dda547ddca4a98`). It is vendored so that
 `shadnet-server controls` can check our Rust enums against **the client's own text** rather than
 against constants we typed in ourselves. See `proto/PROVENANCE.md`.

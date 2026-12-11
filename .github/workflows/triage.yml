@@ -46,7 +46,7 @@ jobs:
               const found = await github.rest.search.issuesAndPullRequests({ q: `repo:${owner}/${repo} author:${author}`, per_page: 2 });
               if (found.data.total_count <= 1) {
                 await github.rest.issues.createComment({ owner, repo, issue_number: item.number, body: [
-                  `Thanks for your first ${isPR ? 'pull request' : 'issue'}, @${author}, and welcome to D1 Reimagined.`, '',
+                  `Thanks for your first ${isPR ? 'pull request' : 'issue'}, @${author}, and welcome to Project Tiger.`, '',
                   `A maintainer will take a look. The [contributing guide](${site}/CONTRIBUTING.md) explains how ${isPR ? 'pull requests move from review to merge' : 'issues and pull requests are handled'}, and the [contributor checkpoint](${site}/docs/STATUS.md) is where to start.`,
                   ...(isPR ? ['Unfinished is fine: mark it as a draft and say what is missing, and we will help get it over the line. Leave "Allow edits by maintainers" ticked so a maintainer can push small fixes for you.'] : []),
                   'Questions and early ideas are welcome on the [community Discord](https://d1reimagined.com/discord) (help and ideas forums).', '',

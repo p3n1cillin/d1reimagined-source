@@ -128,8 +128,8 @@ int main() {
         EXPECT(!isUuid4("") && !isUuid4("00000000-0000-1000-8000-000000000000") && !isUuid4("00000000-0000-4000-c000-000000000000") &&
                !isUuid4("0000000000004000800000000000000000000") && !isUuid4("FFFFFFFF-FFFF-4FFF-BFFF-FFFFFFFFFFFF"));
         EXPECT(formatIsoUtc(2026, 1, 2, 3, 4, 5) == "2026-01-02T03:04:05Z");
-        const ReleaseFacts f = parseReleaseText("D1 Reimagined tester release 0.1.4\r\n\r\nSource commit (x): aaa\r\n"
-                                                "Emulator commit (d1reimagined-shadps4, branch d1): bbb222\r\nBuild date\n");
+        const ReleaseFacts f = parseReleaseText("Project Tiger tester release 0.1.4\r\n\r\nSource commit (x): aaa\r\n"
+                                                "Emulator commit (project-tiger-shadps4, branch d1): bbb222\r\nBuild date\n");
         EXPECT(f.version == "0.1.4" && f.emulatorRev == "bbb222");
         const ReleaseFacts none = parseReleaseText("nothing here\n");
         EXPECT(none.version.empty() && none.emulatorRev.empty());
