@@ -125,10 +125,13 @@ pub const FIXTURE_WEAPON_STATS_NAME: &str = "weapon-base-stats.tsv";
 /// then from the executable's. `None` when the file is nowhere.
 pub fn fixture_file(name: &str) -> Option<PathBuf> {
     let rel = Path::new("56578").join("items").join(name);
-    if let Some(root) = std::env::var_os("D1_FIXTURES") {
-        let p = Path::new(&root).join(&rel);
-        if p.is_file() {
-            return Some(p);
+    // D1_FIXTURES is `ps4/fixtures/56578` (D1Paths); its parent is accepted too.
+    if let Some(root) = std::env::var_os("D1_FIXTURES").filter(|v| !v.is_empty()) {
+        let root = Path::new(&root);
+        for p in [root.join("items").join(name), root.join(&rel)] {
+            if p.is_file() {
+                return Some(p);
+            }
         }
     }
     let starts = [
