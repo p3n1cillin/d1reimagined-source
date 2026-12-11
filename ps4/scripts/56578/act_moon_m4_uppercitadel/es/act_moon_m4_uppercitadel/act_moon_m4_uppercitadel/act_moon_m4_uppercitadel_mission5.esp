@@ -7,7 +7,7 @@
 # squad row, type 61, is not written): the chain room's anchor, melee and support squads and its
 # four waves, from the encounter bundle (the order is ours).
 
-act_moon_m4_uppercitadel_objective pf_objective_uppercitadel_kill
+act_moon_m4_uppercitadel_objective_nav pf_objective_uppercitadel_kill
 encounter_handle enc_uppercitadel_m4
 
 script init(): pass

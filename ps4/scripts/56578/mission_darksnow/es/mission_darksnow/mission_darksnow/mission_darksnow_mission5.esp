@@ -11,7 +11,7 @@
 # hall_anchor_phalanx_squad01) are placed as the objective starts (ours). The phase's
 # return-to-orbit override is not written.
 
-mission_darksnow_goto goto_airfield_trigger_volume_objective
+mission_darksnow_goto_nav goto_airfield_trigger_volume_objective
 encounter_handle bundle_0e747941
 
 script init(): pass

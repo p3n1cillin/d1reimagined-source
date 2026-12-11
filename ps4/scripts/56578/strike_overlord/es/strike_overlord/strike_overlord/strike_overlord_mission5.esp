@@ -6,7 +6,7 @@
 # Phase 5 of 7, overlord_crux_goto_phase: to the crux. The objective's trigger has no volume row
 # and is bound to the phase's location row (crux).
 
-strike_overlord_goto_area pf_enter_crux
+strike_overlord_goto_area_nav pf_enter_crux
 location crux
 
 script init(): pass

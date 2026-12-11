@@ -11,8 +11,8 @@
 # (pt_engineering_entrance01) releases the floors' Fallen. The portal's end door (an object of the
 # phase) and the nav points are not written.
 
-strike_lobster_goto_area engineering_bubble_objective
-strike_lobster_objective kill_squad_engineering
+strike_lobster_goto_area_nav engineering_bubble_objective
+strike_lobster_objective_nav kill_squad_engineering
 location engineering
 encounter_handle enc_engineering_lobster
 trigger_volume tv_engineering_entrance01

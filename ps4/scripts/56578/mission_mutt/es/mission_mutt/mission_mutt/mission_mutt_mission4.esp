@@ -11,7 +11,7 @@
 # starts. The phase's monitor ghost link is not written.
 
 mission_mutt_objective mutt_tomb_goto_generic_objective
-mission_mutt_objective mutt_tomb_find_elev_interact_objective
+mission_mutt_objective_nav mutt_tomb_find_elev_interact_objective
 encounter_handle bundle_eff29b22
 
 script init(): pass

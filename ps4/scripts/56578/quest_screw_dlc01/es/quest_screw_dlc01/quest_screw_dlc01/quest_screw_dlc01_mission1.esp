@@ -10,7 +10,7 @@
 # never fires). The entrance bundle (bundle_b3127db4) places its two entrance squads as the
 # objective starts (ours: which objective they belong to is inferred from their names).
 
-quest_screw_dlc01_goto_area pf_goto_temple
+quest_screw_dlc01_goto_area_nav pf_goto_temple
 location strength
 encounter_handle bundle_b3127db4
 

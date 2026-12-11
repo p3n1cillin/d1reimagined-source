@@ -8,8 +8,8 @@
 # 360, build 51539). The first objective ends in its volume; the second (the bubble to the Hive
 # shore) has no volume row and is bound to the phase's location row (hive_shore).
 
-strike_reliquary_goto goto_drysea
-strike_reliquary_goto_area trigger_bubble_objective_hive_shore
+strike_reliquary_goto_nav goto_drysea
+strike_reliquary_goto_area_nav trigger_bubble_objective_hive_shore
 location hive_shore
 
 script init(): pass

@@ -11,7 +11,7 @@
 # folder had them the other way round, from row names); that the bosses' fight starts with the
 # first of them is ours; sv_spawn_override_crux_boss is a volume with no use here.
 
-strike_overlord_objective pf_interact_boss_objective
+strike_overlord_objective_nav pf_interact_boss_objective
 strike_overlord_placement pf_interact_boss_placement
 strike_overlord_objective pf_kill_bosses
 strike_overlord_objective pf_disable_turrets

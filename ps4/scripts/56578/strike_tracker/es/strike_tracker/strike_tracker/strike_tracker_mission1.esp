@@ -7,7 +7,7 @@
 # ready the activity goes live here. One goto objective whose trigger has no volume row and is
 # bound to the phase's location row (southern_tides).
 
-strike_tracker_goto_area pf_obj_goto_southerntides
+strike_tracker_goto_area_nav pf_obj_goto_southerntides
 location southern_tides
 
 script init(): pass

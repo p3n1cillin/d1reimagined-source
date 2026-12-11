@@ -11,7 +11,7 @@
 # countdown runs is not in the rows. The Fallen variant of the waves (_fallen squads) is not
 # written.
 
-strike_turtle_dlc03_objective pf_countdown_survive
+strike_turtle_dlc03_objective_nav pf_countdown_survive
 player_objective po_kill_reinforcements
 encounter_handle enc_turtle_uppercitadel_dlc03
 sequence moon_portal2_wave_announce1

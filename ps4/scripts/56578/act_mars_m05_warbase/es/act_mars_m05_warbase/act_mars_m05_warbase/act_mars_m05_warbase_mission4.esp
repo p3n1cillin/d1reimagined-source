@@ -7,7 +7,7 @@
 # no volume row and is bound to the phase's location row, gatehouse): one run of the live capture
 # shows it served in slices 112 and then 72.
 
-act_mars_m05_warbase_goto_area pf_objective_goto
+act_mars_m05_warbase_goto_area_nav pf_objective_goto
 location gatehouse
 
 script init(): pass

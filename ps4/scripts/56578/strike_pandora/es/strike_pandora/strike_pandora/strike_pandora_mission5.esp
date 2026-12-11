@@ -6,7 +6,7 @@
 # Phase 5 of 8, pandora_cell_goto_phase: to the cell. A goto whose trigger has no volume row: it
 # is bound to the phase's location row (cell).
 
-strike_pandora_goto_area pf_goto_cell
+strike_pandora_goto_area_nav pf_goto_cell
 location cell
 
 script init(): pass

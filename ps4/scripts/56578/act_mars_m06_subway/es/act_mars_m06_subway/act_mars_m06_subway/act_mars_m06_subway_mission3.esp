@@ -9,7 +9,7 @@
 # enc_gatehouse_amb1) never changed a squad in that run and which phase it belongs to is not
 # observed: it is declared here and not waited on (ours).
 
-act_mars_m06_subway_goto_area pf_objective_lobby_goto
+act_mars_m06_subway_goto_area_nav pf_objective_lobby_goto
 location lobby
 encounter_handle enc_gatehouse_amb1
 

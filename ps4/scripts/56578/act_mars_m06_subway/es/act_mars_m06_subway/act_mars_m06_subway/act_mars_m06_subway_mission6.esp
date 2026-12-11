@@ -7,7 +7,7 @@
 # own trigger): one run of the live capture shows it served in slices 96 and then 176. The phase's
 # bubble monitor (pm_subway_bubble) is declared and not waited on.
 
-act_mars_m06_subway_goto pf_objective_subway_goto
+act_mars_m06_subway_goto_nav pf_objective_subway_goto
 player_monitor pm_subway_bubble
 
 script init(): pass

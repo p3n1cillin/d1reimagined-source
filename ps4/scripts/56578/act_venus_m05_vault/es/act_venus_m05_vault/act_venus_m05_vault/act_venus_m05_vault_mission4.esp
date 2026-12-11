@@ -12,10 +12,10 @@
 # (tv_core) and the objectives' phase-side objects (row type 61) are not written.
 
 act_venus_m05_vault_objective pf_defend_terminal
-act_venus_m05_vault_objective pf_po_vault_repair1
-act_venus_m05_vault_objective pf_po_vault_repair2
+act_venus_m05_vault_objective_nav pf_po_vault_repair1
+act_venus_m05_vault_objective_nav pf_po_vault_repair2
 act_venus_m05_vault_objective pf_po_kill
-act_venus_m05_vault_objective pf_po_vault_terminal
+act_venus_m05_vault_objective_nav pf_po_vault_terminal
 act_venus_m05_vault_interact pf_ia_vault_repair1
 act_venus_m05_vault_interact pf_ia_vault_repair2
 act_venus_m05_vault_interact pf_ia_vault_terminal

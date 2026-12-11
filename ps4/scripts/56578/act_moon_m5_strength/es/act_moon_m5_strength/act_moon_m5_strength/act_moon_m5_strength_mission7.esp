@@ -15,7 +15,7 @@
 # annex troopers, the cave floor, the tower and the bridge) are placed after the first wave
 # (ours). The damage action point and the climax trigger group are not written.
 
-act_moon_m5_strength_objective pf_objective_kill
+act_moon_m5_strength_objective_nav pf_objective_kill
 act_moon_m5_strength_objective pf_gen_obj_jammer
 encounter_handle enc_strength_m5
 encounter_handle bundle_d53aaa20

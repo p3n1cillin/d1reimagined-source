@@ -10,7 +10,7 @@
 # the first, second and fourth sentries) as the objective starts (ours). The phase's tower trigger
 # is not written.
 
-mission_topknot_goto goto_volume_tower
+mission_topknot_goto_nav goto_volume_tower
 encounter_handle bundle_9e35e180
 
 script init(): pass

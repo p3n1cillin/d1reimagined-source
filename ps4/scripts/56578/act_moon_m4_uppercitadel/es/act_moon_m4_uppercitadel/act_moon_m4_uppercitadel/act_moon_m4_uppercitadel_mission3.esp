@@ -7,7 +7,7 @@
 # has no volume row and is bound to the phase's location row (uppercitadel): active in slice 16
 # and done when the party enters slice 96.
 
-act_moon_m4_uppercitadel_goto_area pf_objective_uppercitadel_goto
+act_moon_m4_uppercitadel_goto_area_nav pf_objective_uppercitadel_goto
 location uppercitadel
 
 script init(): pass

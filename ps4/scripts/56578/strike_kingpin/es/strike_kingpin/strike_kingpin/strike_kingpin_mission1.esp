@@ -10,7 +10,7 @@
 # That the boss belongs here and not to the scan phase is our reading, and with this phase first
 # the fights of the two wormway phases are in an order of ours that nothing confirms.
 
-strike_kingpin_goto pf_obj_goto_wormway_exit
+strike_kingpin_goto_nav pf_obj_goto_wormway_exit
 encounter_handle strike_kingpin_wormway
 
 script init(): pass

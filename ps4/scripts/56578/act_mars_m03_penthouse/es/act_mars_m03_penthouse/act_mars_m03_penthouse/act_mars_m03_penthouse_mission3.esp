@@ -7,7 +7,7 @@
 # volume row and is bound to the phase's location row (atrium): active in slice 48 and done when
 # the party enters the atrium. The office squads of the encounter are placed meanwhile (ours).
 
-act_mars_m03_penthouse_goto_area pf_objective_atrium_goto
+act_mars_m03_penthouse_goto_area_nav pf_objective_atrium_goto
 location atrium
 encounter_handle enc_atrium_m03
 

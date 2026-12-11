@@ -1,0 +1,30 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_moon_m1_launchtubes\act_moon_m1_launchtubes_objective_nav.esu
+#
+# A phase objective as the bundle keeps it (rows <phase>.<objective>._player_objective,
+# ._incoming_sequence, ._completion_sequence and ._nav_point): player objective, its incoming line
+# (sequence), its completion line (sequence); a navigation point (the waypoint the objective shows
+# while it is active). The phase that owns it decides when it is done. Our name and our order;
+# Bungie's are unknown. Open values: how long a line may hold the objective before it moves on is
+# not known from the rows or any other source; 15 s is our placeholder.
+
+player_objective _player_objective
+sequence _incoming_sequence
+sequence _completion_sequence
+nav_point _nav_point
+
+def announce():
+    _incoming_sequence.start()
+    _player_objective.set_incoming()
+    sleep_until_timeout(_incoming_sequence.is_done(), 15)  # open value (see above)
+    _player_objective.nav_point_activate(_nav_point)
+    _player_objective.set_active()
+
+def finish():
+    _player_objective.set_complete()
+    _player_objective.nav_point_clear()
+    _completion_sequence.start()
+    sleep_until_timeout(_completion_sequence.is_done(), 15)  # open value (see above)
+    _player_objective.clear()

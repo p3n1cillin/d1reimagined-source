@@ -8,7 +8,7 @@
 # with it, ours) and secure (the Fallen of the encounter and their two dropships, ours). The
 # phase's elimination volume (tv_eliminate) and action point are not written.
 
-act_venus_m02_southern_tides_goto southern_tides_objective01
+act_venus_m02_southern_tides_goto_nav southern_tides_objective01
 act_venus_m02_southern_tides_objective pf_po_secure
 encounter_handle enc_southern_tides_m02
 

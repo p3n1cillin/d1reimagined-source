@@ -10,7 +10,7 @@
 # sets of four delivery points. The phase's own player objective po_left_behind (a bare objective
 # with no lines) and the monitors are not written.
 
-strike_tracker_goto pf_find_charge
+strike_tracker_goto_nav pf_find_charge
 strike_tracker_objective pf_get_charge
 strike_tracker_objective pf_bring_charge
 encounter_handle strike_tracker_southerntides

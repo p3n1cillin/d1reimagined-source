@@ -11,7 +11,7 @@
 # visage squad and the first two psion squads) is placed as the objective starts (ours: which
 # objective a squad belongs to is not observed).
 
-mission_darksnow_goto investigate_base_trigger_volume_objective
+mission_darksnow_goto_nav investigate_base_trigger_volume_objective
 encounter_handle bundle_0e747941
 
 script init(): pass

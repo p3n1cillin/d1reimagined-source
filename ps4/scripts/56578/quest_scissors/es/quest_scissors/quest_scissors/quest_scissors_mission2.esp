@@ -9,7 +9,7 @@
 # fired (inferred from the names; trigger firing is never on the wire, so in game this wait would
 # stall if the trigger never fires). The nav point is not written.
 
-quest_scissors_goto_area pf_obj_northerntides_goto
+quest_scissors_goto_area_nav pf_obj_northerntides_goto
 location northern_tides
 
 script init(): pass

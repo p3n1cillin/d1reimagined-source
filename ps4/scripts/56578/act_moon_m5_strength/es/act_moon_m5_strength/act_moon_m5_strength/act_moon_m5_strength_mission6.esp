@@ -8,7 +8,7 @@
 # of the live capture serves on the entry to 88 (sq_cave_ledge and sq_hall) are placed as the
 # objective starts (ours; whether they must die is not observed).
 
-act_moon_m5_strength_goto pf_obj_ritual_trigger
+act_moon_m5_strength_goto_nav pf_obj_ritual_trigger
 encounter_handle enc_strength_m5
 
 script init(): pass

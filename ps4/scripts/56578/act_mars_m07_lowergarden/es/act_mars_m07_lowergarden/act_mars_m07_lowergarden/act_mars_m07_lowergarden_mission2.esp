@@ -10,9 +10,9 @@
 # are placed as the goto starts, and the kill is done once they are dead (ours: the squads the
 # kill counts are not written).
 
-act_mars_m07_lowergarden_goto sp_objective_goto
+act_mars_m07_lowergarden_goto_nav sp_objective_goto
 act_mars_m07_lowergarden_objective sp_objective_kill
-act_mars_m07_lowergarden_goto sp_objective_gate
+act_mars_m07_lowergarden_goto_nav sp_objective_gate
 encounter_handle enc_checkpoint_amb1
 
 script init(): pass

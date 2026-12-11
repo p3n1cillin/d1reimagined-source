@@ -9,8 +9,8 @@
 # ambush, ledge, skirmish, two ogres, Hive and a skiff), which come at the encounter's volumes.
 # The skiff's commands, the flame sequences and the reinforcement timer are not written.
 
-strike_dolphin_dlc03_goto obj_r1_s2_strike2_phase05_m1
-strike_dolphin_dlc03_goto obj_r1_s2_strike2_phase05_m1_1
+strike_dolphin_dlc03_goto_nav obj_r1_s2_strike2_phase05_m1
+strike_dolphin_dlc03_goto_nav obj_r1_s2_strike2_phase05_m1_1
 encounter_handle enc_dolphin_dome_hive_dlc03
 
 script init(): pass

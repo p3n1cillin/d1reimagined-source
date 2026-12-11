@@ -7,7 +7,7 @@
 # first objective points at the dome; the phase ends when the party walks into the objective's
 # volume.
 
-strike_dolphin_dlc03_goto obj_r1_s2_strike2_phase00_m1
+strike_dolphin_dlc03_goto_nav obj_r1_s2_strike2_phase00_m1
 
 script init(): pass
 

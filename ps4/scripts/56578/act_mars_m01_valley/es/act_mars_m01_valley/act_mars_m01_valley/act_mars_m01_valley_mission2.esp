@@ -13,8 +13,8 @@
 # objective is done once a player has used it (ours). What using them does in the world is not
 # written.
 
-act_mars_m01_valley_objective sp_objective_vent
-act_mars_m01_valley_objective sp_objective_control
+act_mars_m01_valley_objective_nav sp_objective_vent
+act_mars_m01_valley_objective_nav sp_objective_control
 encounter_handle enc_plains_m01
 trigger_volume tv_dunes
 player_trigger pt_dunes bind(tv_dunes)

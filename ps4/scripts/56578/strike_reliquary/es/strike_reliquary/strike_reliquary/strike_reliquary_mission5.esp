@@ -9,7 +9,7 @@
 # rule); the party fights the three stages of Fallen fodder (enc_crypt_reliquary) and crosses
 # the catwalk (pt_catwalkentry) first. The ghost scan prefab (ghost_scan_crypt) is not written.
 
-strike_reliquary_goto trigger_volume_objective_crypt
+strike_reliquary_goto_nav trigger_volume_objective_crypt
 encounter_handle enc_crypt_reliquary
 trigger_volume tv_catwalkentry
 player_trigger pt_catwalkentry bind(tv_catwalkentry)

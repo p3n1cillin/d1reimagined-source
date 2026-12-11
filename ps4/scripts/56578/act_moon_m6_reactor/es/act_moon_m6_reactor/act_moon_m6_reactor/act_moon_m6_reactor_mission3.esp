@@ -11,8 +11,8 @@
 # the exit is done. The phase's monitor pm_wisdom is declared; its fallen trigger
 # (pt_wisdom_fallen) is a row outside any phase and is not written.
 
-act_moon_m6_reactor_goto_area sp_objective_goto
-act_moon_m6_reactor_goto sp_objective_exit
+act_moon_m6_reactor_goto_area_nav sp_objective_goto
+act_moon_m6_reactor_goto_nav sp_objective_exit
 location wisdom
 encounter_handle enc_wisdom_m6
 player_monitor pm_wisdom

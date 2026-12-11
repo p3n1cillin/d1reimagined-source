@@ -107,6 +107,11 @@ D1_BUNDLES_DIR=<export> node tools/strike-gen/oath.mjs    # one world (its scrip
 Running it on the committed export reproduces the committed files byte for byte (checked for all four worlds
 and the READMEs). A hand edit to a generated file is lost on the next run: change the spec instead.
 
+Objective nav points, rows paired as `<phase>.<objective>._nav_point` with the objective's `._player_objective`, are now
+written: the generated `*_nav` objective classes bind the row, activate it before `set_active()` and clear it in
+`finish()`. Standalone `np_*` rows and phase-level nav points are not written, and the per-world READMEs' "not written"
+lists that mention nav points predate this. `test/objective_nav.test.mjs` replays every changed world on the export.
+
 `readme.mjs` does not compute its numbers: the bundle counts, hit rates, phase start times, assist counts and
 member counts in it are literals copied from the export and the test output when the specs were written. After
 a change to a spec or the export, rerun `gen.mjs`, run `node --test test/strikes_ttk_b.test.mjs` (it prints

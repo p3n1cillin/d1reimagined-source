@@ -10,7 +10,7 @@
 # (bundle_79d0106b, slice 112) places its three squads as it starts (ours). The phase's dialogue
 # trigger and ghost link are not written.
 
-mission_hound_goto rocketyard_goto_foundry_obj
+mission_hound_goto_nav rocketyard_goto_foundry_obj
 encounter_handle bundle_79d0106b
 
 script init(): pass

@@ -7,7 +7,7 @@
 # and is bound to the phase's location row (deck); the deck's squads (enc_deck_overlord) are
 # fought while it is shown.
 
-strike_overlord_goto_area pf_enter_deck
+strike_overlord_goto_area_nav pf_enter_deck
 location deck
 encounter_handle enc_deck_overlord
 

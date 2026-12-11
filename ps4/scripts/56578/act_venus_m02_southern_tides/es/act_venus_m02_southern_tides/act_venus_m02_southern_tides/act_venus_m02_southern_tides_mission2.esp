@@ -7,7 +7,7 @@
 # row and is bound to the phase's location row (southern_tides): active in slice 80 (and the
 # transit slice 224 after it) and done when the party enters slice 168.
 
-act_venus_m02_southern_tides_goto_area southern_tides_objective
+act_venus_m02_southern_tides_goto_area_nav southern_tides_objective
 location southern_tides
 
 script init(): pass

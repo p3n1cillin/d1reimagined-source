@@ -15,7 +15,7 @@
 # prefab are not written.
 
 mission_topknot_objective assault_gateway
-mission_topknot_goto enter_gateway
+mission_topknot_goto_nav enter_gateway
 encounter_handle bundle_71a2d9c5
 
 script init(): pass

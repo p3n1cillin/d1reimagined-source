@@ -10,7 +10,7 @@
 # placed as the objective starts. The phase of the hellmouth (2) that the numbering suggests is
 # not a row of the export and is not written.
 
-act_mars_m05_warbase_goto_area pf_objective_goto
+act_mars_m05_warbase_goto_area_nav pf_objective_goto
 location mesa
 encounter_handle enc_rubicon_amb1
 

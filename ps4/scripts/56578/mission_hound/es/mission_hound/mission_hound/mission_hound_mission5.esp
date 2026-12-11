@@ -11,7 +11,7 @@
 # dreg, captain, Vandal and Servitor squads) as the second objective starts, one group after the
 # other (ours); its tank, skiff, reinforcement and melee squads are placed by the next phase.
 
-mission_hound_goto trenches_go_to_exterior_obj
+mission_hound_goto_nav trenches_go_to_exterior_obj
 mission_hound_objective trenches_destroy_aaguns_generic_obj
 encounter_handle bundle_56182075
 

@@ -12,7 +12,7 @@
 # objective they belong to is ours). The phase's two a-b triggers (pt_ab and pt_ab_1, with
 # volumes) are declared and not waited on; its wall monitor is not written.
 
-act_cosmo_m0_highway_goto obj_m0_phase00_m1
+act_cosmo_m0_highway_goto_nav obj_m0_phase00_m1
 encounter_handle bundle_ecf574b5
 trigger_volume tv_ab
 player_trigger pt_ab bind(tv_ab)

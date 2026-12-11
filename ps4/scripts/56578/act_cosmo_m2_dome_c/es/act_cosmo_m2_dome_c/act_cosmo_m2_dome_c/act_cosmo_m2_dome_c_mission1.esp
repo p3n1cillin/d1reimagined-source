@@ -11,7 +11,7 @@
 # entered; the script places their squads as the objective starts (ours; whether they must die is
 # not observed).
 
-act_cosmo_m2_dome_c_objective obj_m2_o1
+act_cosmo_m2_dome_c_objective_nav obj_m2_o1
 location delta_n
 encounter_handle bundle_51f665ba
 encounter_handle bundle_6071a5f0

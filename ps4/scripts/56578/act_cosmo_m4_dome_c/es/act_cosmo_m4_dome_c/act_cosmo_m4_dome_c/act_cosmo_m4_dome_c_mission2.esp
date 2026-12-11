@@ -11,7 +11,7 @@
 # interactable) is armed and the objective is done once it has been used (ours: what completes it
 # is not observed).
 
-act_cosmo_m4_dome_c_objective obj_m4_o2
+act_cosmo_m4_dome_c_objective_nav obj_m4_o2
 encounter_handle enc_dome_c_m4
 
 script init(): pass

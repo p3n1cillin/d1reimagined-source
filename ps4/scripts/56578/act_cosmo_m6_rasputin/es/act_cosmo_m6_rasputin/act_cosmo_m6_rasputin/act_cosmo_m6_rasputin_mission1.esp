@@ -10,7 +10,7 @@
 # 136 loads: the script places them as the objective starts (ours; which one comes where, and
 # whether they must die, is not observed).
 
-act_cosmo_m6_rasputin_goto sp_objective_goto
+act_cosmo_m6_rasputin_goto_nav sp_objective_goto
 encounter_handle bundle_51f665ba
 encounter_handle bundle_6071a5f0
 

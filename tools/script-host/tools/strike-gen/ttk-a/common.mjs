@@ -1,9 +1,48 @@
 // SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
 // SPDX-License-Identifier: GPL-2.0-or-later
-import { HDR, OUT, write, wrapComment, HELPERS, WAIT_FALL } from "./lib.mjs";
+import { HDR, OUT, loadWorld, write, wrapComment, HELPERS, WAIT_FALL } from "./lib.mjs";
 const BS = String.fromCharCode(92);
+
+// The three objective classes are written when the script ends: a class is written only if a phase uses it, and an
+// objective whose export holds <phase>.<objective>._nav_point uses the class's _nav variant (the same text plus the nav
+// point member, its activation before set_active() and its clearing in finish()).
+const classes = new Map(); // path -> text
+const used = new Set(); // paths of the classes a phase instantiates
+const worlds = new Map();
+const names = (W) => {
+  if (!worlds.has(W)) worlds.set(W, new Set(loadWorld(W).j.bundles.flatMap((b) => b.rows.map((r) => r.name))));
+  return worlds.get(W);
+};
+const NAV_NOTE = "# The objective also has a navigation point (row <phase>.<objective>._nav_point): the waypoint it shows while it is active,\n# set before the objective goes active and cleared when it is finished.\n";
+function navVariant(text, W, base) {
+  const head = `es${BS}${W}${BS}${W}_${base}.esu`;
+  if (!text.includes(head)) throw new Error(`class text has no ${head}`);
+  let out = text.replace(head, `es${BS}${W}${BS}${W}_${base}_nav.esu`);
+  out = out.replace("\nplayer_objective _player_objective\n", `\n${NAV_NOTE}\nplayer_objective _player_objective\n`);
+  const at = out.indexOf("\n\ndef ");
+  out = `${out.slice(0, at)}\nnav_point _nav_point${out.slice(at)}`;
+  out = out.replace("    _player_objective.set_active()", "    _player_objective.nav_point_activate(_nav_point)\n    _player_objective.set_active()");
+  return out.replace("    _player_objective.set_complete()\n", "    _player_objective.set_complete()\n    _player_objective.nav_point_clear()\n");
+}
+function useClasses(W, row, text) {
+  const dir = `${OUT}/${W}/es/${W}`;
+  const wired = text.replace(new RegExp(`^${W}_(objective|goto_area|goto) ([A-Za-z0-9_]+)$`, "gm"), (line, base, name) => {
+    if (!names(W).has(`${row}.${name}._nav_point`) || !names(W).has(`${row}.${name}._player_objective`)) return line;
+    const path = `${dir}/${W}_${base}_nav.esu`;
+    if (!classes.has(path)) classes.set(path, navVariant(classes.get(`${dir}/${W}_${base}.esu`), W, base));
+    used.add(path);
+    return `${W}_${base}_nav ${name}`;
+  });
+  for (const m of wired.matchAll(new RegExp(`^${W}_(objective|goto_area|goto)(_nav)? [A-Za-z0-9_]+$`, "gm"))) used.add(`${dir}/${W}_${m[1]}${m[2] ?? ""}.esu`);
+  return wired;
+}
+process.on("exit", () => {
+  for (const [path, text] of classes) if (used.has(path)) write(path, text);
+});
+
 export function esus(W) {
   const dir = `${OUT}/${W}/es/${W}`;
+  const write = (path, text) => classes.set(path, text);
   write(`${dir}/${W}_objective.esu`, HDR + `#
 # es${BS}${W}${BS}${W}_objective.esu
 #
@@ -127,6 +166,7 @@ script ss_${W}():
   write(`${dir}/${W}.es`, body);
 }
 export function mission(W, n, total, row, comment, decls, body, extra = "", end = false) {
+  decls = useClasses(W, row, decls);
   write(`${OUT}/${W}/es/${W}/${W}/${W}_mission${n}.esp`, HDR + `#
 # es${BS}${W}${BS}${W}${BS}${W}_mission${n}.esp
 #

@@ -8,7 +8,7 @@
 # fired (inferred; in game this wait would stall if the trigger never fires). The phase's
 # going-to-the-rocketyard trigger is declared and not waited on.
 
-mission_beagle_goto_area obj_goto_rocketyard
+mission_beagle_goto_area_nav obj_goto_rocketyard
 location rocketyard
 trigger_volume tv_going_to_rocketyard
 player_trigger pt_going_to_rocketyard bind(tv_going_to_rocketyard)

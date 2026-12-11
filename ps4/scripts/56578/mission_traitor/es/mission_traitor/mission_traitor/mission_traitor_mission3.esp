@@ -13,8 +13,8 @@
 # starts (ours: that they belong to the chasm is read from the cloud squads' names). The phase's
 # lower-tower location and its monitor are declared; the monitor's use is not observed.
 
-mission_traitor_goto pf_ascend_tower
-mission_traitor_goto pf_cross_chasm
+mission_traitor_goto_nav pf_ascend_tower
+mission_traitor_goto_nav pf_cross_chasm
 location lower_tower
 encounter_handle bundle_253d3c66
 encounter_handle bundle_8a595800

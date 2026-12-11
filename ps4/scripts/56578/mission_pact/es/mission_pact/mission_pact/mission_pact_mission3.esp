@@ -12,7 +12,7 @@
 # observed) and it is done once the rooms are dead and the party is in the volume (inferred from
 # the row names). The phase's monitors (pm_rocketyard, pm_command) are declared.
 
-mission_pact_goto obj_m7_o3b
+mission_pact_goto_nav obj_m7_o3b
 encounter_handle bundle_66c01eb9
 player_monitor pm_rocketyard
 player_monitor pm_command

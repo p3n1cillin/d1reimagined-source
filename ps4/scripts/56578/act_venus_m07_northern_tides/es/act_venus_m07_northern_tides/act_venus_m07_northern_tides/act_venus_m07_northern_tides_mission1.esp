@@ -9,7 +9,7 @@
 # 72 and 32. What completes it is not observed: the 10 s wait is an open value, a placeholder of
 # ours. The phase's monitor (pm_northern_tides) is declared; what it does is not written.
 
-act_venus_m07_northern_tides_objective pf_vex_node01
+act_venus_m07_northern_tides_objective_nav pf_vex_node01
 location northern_tides
 player_monitor pm_northern_tides
 

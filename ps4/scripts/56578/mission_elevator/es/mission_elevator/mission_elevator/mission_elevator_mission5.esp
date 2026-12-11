@@ -11,7 +11,7 @@
 # not part of this script). The lifetime then ends the game after the results (30 follows the #506
 # scripts' usage, unverified; the restored scripts were not read for this folder).
 
-mission_elevator_objective pf_objective_button_loot
+mission_elevator_objective_nav pf_objective_button_loot
 
 script init(): pass
 

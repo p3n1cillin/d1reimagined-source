@@ -10,9 +10,9 @@
 # (o_m02_terminal_cage), the objectives' phase-side objects (row type 61) and the nav points are
 # not written.
 
-act_venus_m02_southern_tides_objective pf_po_analyze
+act_venus_m02_southern_tides_objective_nav pf_po_analyze
 act_venus_m02_southern_tides_objective pf_po_defend
-act_venus_m02_southern_tides_goto pf_po_return
+act_venus_m02_southern_tides_goto_nav pf_po_return
 act_venus_m02_southern_tides_interact pf_ia_analyze
 encounter_handle enc_southern_tides_m02
 trigger_volume tv_dome

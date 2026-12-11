@@ -9,7 +9,7 @@
 # the two clouds with their supports, in the order that run shows) are placed as it starts, behind
 # the north triggers (read from the names, ours).
 
-act_mars_m06_subway_goto pf_objective_lobby_n_trigger
+act_mars_m06_subway_goto_nav pf_objective_lobby_n_trigger
 encounter_handle enc_lobby_m06
 
 script init(): pass
