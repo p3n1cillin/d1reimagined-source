@@ -76,7 +76,7 @@ struct State {
     std::string loadedLook, loadedAim;
     bool loadedInvert = false;
     char floorFps[kField] = "", lookSens[kField] = "", aimSens[kField] = "";
-    bool showFps = false, towerNpcs = false, pcLayout = false, prompts = false, invertY = false, teleport = false;
+    bool showFps = false, towerNpcs = false, pcLayout = false, prompts = false, invertY = false, teleport = false, fps60 = false;
     std::map<std::string, std::string> keys;   // action id -> key name
     std::map<std::string, std::string> knobs;  // the file as read: keys the window does not own are kept
     int capturing = -1;                        // index into bindActions(), or -1
@@ -151,6 +151,7 @@ void applyValues(const d1l::LauncherSettings& v) {
     s.invertY = v.invertY;
     s.towerNpcs = v.towerNpcs;
     s.teleport = v.teleport;
+    s.fps60 = v.fps60;
     s.prompts = v.kbmPrompts;
     copyTo(s.lookSens, v.lookSens);
     copyTo(s.aimSens, v.adsSens);
@@ -213,6 +214,7 @@ std::string save() {
     v.invertY = s.invertY;
     v.towerNpcs = s.towerNpcs;
     v.teleport = s.teleport;
+    v.fps60 = s.fps60;
     v.lookSens = look;
     v.adsSens = aim;
 
@@ -379,6 +381,9 @@ float displayPage(ImDrawList* dl, ImVec2 min, ImVec2 max) {
     };
     const Toggle toggles[] = {{"##showfps", "Show the frame rate", "A counter in the corner of the game", &s.showFps},
                               {"##towernpcs", "Tower characters (experimental)", "Places the characters of all three Tower areas", &s.towerNpcs},
+                              {"##fps60", "Frame rate above 30 (experimental)",
+                               "Uses the 60 Hz game clock so the in-game frame-rate setting can go above 30. Known issue: a crash in the first mission between the Breach and the Divide (#662).",
+                               &s.fps60},
                               {"##teleport", "F10 test teleport (testing only)",
                                "Adds a Teleport forward button to the in-game F10 panel, for getting past stuck doors and checking load zones. Testing only.", &s.teleport}};
     for (const Toggle& t : toggles) {

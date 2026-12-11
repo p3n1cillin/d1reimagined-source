@@ -43,8 +43,9 @@ const char* playCardText(bool done) {
 
 void TowerMatcher::line(std::string_view text) {
     if (stage_ >= 3) return;
-    const char* mark = stage_ == 0 ? kAgrStartMark : stage_ == 1 ? kTowerStartMark : kInWorldMark;
-    if (text.find(mark) != std::string_view::npos) ++stage_;  // one stage per line: the next mark must be on a later line
+    const auto has = [&](const char* mark) { return text.find(mark) != std::string_view::npos; };
+    const bool hit = stage_ == 0 ? has(kAgrStartMark) : stage_ == 1 ? (has(kTowerStartMark) || has(kRevealStartMark)) : has(kInWorldMark);
+    if (hit) ++stage_;  // one stage per line: the next mark must be on a later line
 }
 
 void TowerMatcher::feed(std::string_view piece) {

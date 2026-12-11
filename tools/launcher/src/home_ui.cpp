@@ -278,6 +278,16 @@ HomeAct drawHome(HomeState& st, const HomeModel& m, ImVec2 size, float dt, bool&
             if (button("Items", ImVec2(bx, by), ImVec2(iw, mh), itemsLabel, ButtonKind::Outline, items.enabled).pressed) d1items::open();
             if (ImGui::IsItemHovered()) ImGui::SetTooltip("%s", items.tip);
             bx += iw + bgap;
+            // Missions & strikes (the old tile, back after #703): the picker, on our servers only (a tester release lacks the content export and
+            // scripts table for This PC). It does not depend on the first-playthrough marker.
+            const char* pickLabel = "Missions & strikes";
+            const float pw2 = std::max(S(120), buttonWidth(pickLabel, mh));
+            if (button("Missions & strikes", ImVec2(bx, by), ImVec2(pw2, mh), pickLabel, ButtonKind::Outline, m.hosted).pressed) act.kind = HomeKind::PickActivity;
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("%s", m.hosted ? "Pick a story mission, a strike or a raid and play it on our servers. Experimental."
+                                                 : "Our servers only. Switch to our servers in Settings to pick a story mission, a strike or a raid.");
+            }
+            bx += pw2 + bgap;
         }
         if (next("Known issues", "Known issues", ButtonKind::Ghost, false)) act.kind = HomeKind::KnownIssues;
     }

@@ -321,6 +321,8 @@ if ($Session -in 'orbit', 'tower' -and -not $missionTower) {
     # holds, which the readiness check does not demand to exist); an absolute default in a staging folder that is not made yet made
     # the check refuse the start: "MISSING D1_DISCORD_STATUS_FILE".
     if ($knobs.Contains('D1_DISCORD_STATUS_FILE') -and $statusFilePath -and -not $Hosted) { $set += "server:D1_DISCORD_STATUS_FILE=$statusFilePath" }   # hosted sessions start no local servers
+    # Settings "Frame rate above 30": the 60 Hz engine clock patch ([launch] CLIENT_PATCH; ${REPO} is expanded by d1-full-game.ps1).
+    if ($own['D1_LAUNCHER_FPS60'] -and $own['D1_LAUNCHER_FPS60'] -ne '0') { $set += 'launch:CLIENT_PATCH=${REPO}/ps4/patches/CUSA00219-56578-lab-orbit-60hz.xml' }
     if ($Hosted) {
         $set += @('launch:HOSTED=1', "launch:RELAY_KEY_FILE=$($relay.KeyFile)",
             "launch:RELAY_INSTALL_ID=$($relay.InstallId)", "launch:RELAY_RELEASE=$($relay.Release)", "launch:RELAY_SESSION=$($relay.Session)")
@@ -510,6 +512,9 @@ if ($Hosted) {
     if ($Activity -gt 0) { $agr += @('-RelayActivity', "$Activity") }   # the relay client's --activity (Start-D1ContainedBoot.ps1)
     if ($relay.Release) { $agr += @('-RelayRelease', $relay.Release) }
 }
+# Settings "Frame rate above 30": the 60 Hz engine clock patch instead of d1-lab-served.ps1's default (the stock 30 Hz one).
+$fps60 = $own['D1_LAUNCHER_FPS60'] -and $own['D1_LAUNCHER_FPS60'] -ne '0'
+if ($fps60) { $agr += @('-ClientPatch', (Join-Path $Repo 'ps4\patches\CUSA00219-56578-lab-orbit-60hz.xml')) }
 if (Test-D1TesterMode) { $agr += '-NoAutoSkip' }   # tester sessions: cutscenes play and the player skips (the lab keeps auto-skipping)
 $watch = @($pwsh, '-NoProfile', '-File', (Join-Path $SetupRun 'd1-agr-postgame-watch.ps1'), '-Name', $Name)
 
