@@ -21,8 +21,7 @@ WINDOWS = sys.platform == 'win32'
 
 LAB_NET = SETUP / 'd1-lab-net.ps1'
 EXES = ('d1-responder.exe', 'd1-activity-host.exe', 'shadnet-server.exe')
-GROUP = 'Project Tiger servers'
-LEGACY_GROUP = 'D1 Reimagined servers'
+GROUP = 'D1 Reimagined servers'
 BIN = 'C:\\b\\'
 PROGS = [BIN + e for e in EXES]
 
@@ -188,10 +187,6 @@ class RuleSelection(FakeRules, unittest.TestCase):
         self.assertEqual(self.call('Select-D1ObsoleteOwnRules', rules, "@('new1','new2')"), ['old'])
         self.assertEqual(sorted(self.call('Select-D1ObsoleteOwnRules', rules, '@()')), ['new1', 'new2', 'old'])
 
-    def test_rules_in_the_pre_rename_group_are_still_ours(self):
-        rules = [rule(PROGS[0], name='new1', Group=GROUP), rule(PROGS[0], name='legacy', Group=LEGACY_GROUP)]
-        self.assertEqual(self.call('Select-D1ObsoleteOwnRules', rules, "@('new1')"), ['legacy'])
-
 
 @unittest.skipUnless(PWSH, 'pwsh is not installed')
 @unittest.skipUnless(WINDOWS, 'Windows Firewall and Windows paths')
@@ -270,9 +265,7 @@ class StablePath(unittest.TestCase):
 class Source(unittest.TestCase):
     def test_lab_net_script_keeps_the_scope_and_undo(self):
         text = LAB_NET.read_text(encoding='utf-8')
-        self.assertRegex(text, r"Group\s+= \$D1ServerGroup")
-        self.assertIn("$D1LegacyServerGroups = @('D1 Reimagined servers')", text)   # the pre-rename group is still replaced and removed
-        self.assertIn("Get-NetFirewallRule -Group $_", text)
+        self.assertIn("-Group $D1ServerGroup", text)
         self.assertNotIn('DisplayName "D1 server', text)   # never remove or replace by a DisplayName wildcard
         self.assertNotIn('-DisplayName "$D1ServerRulePrefix', text)
         self.assertRegex(text, r"Removing the firewall group")
