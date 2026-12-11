@@ -47,7 +47,7 @@ its values are test targets, not constants, and no timing is taken from it (phas
 
 ${m.provenance}
 
-**No community source was consulted.** Every flow below is read from row names and is labelled ours or inferred.
+${m.sources ?? "**No community source was consulted.** Every flow below is read from row names and is labelled ours or inferred."}
 
 ## Bundle names
 
@@ -99,6 +99,7 @@ const SEQ_LINE = "The mission's dialogue and music sequences and the objectives'
 
 const EXCLUSION = {
   world: "act_mars_m01_valley",
+  sources: "**One community source:** the garage's doors and cages (the garage control, created 6 s after begin_garage_control, which runs after pt_control_near, and the Sparrow terminal's cage, created and set to 1, then the door and the lights set to 1; ours: once the control placement has been used, where the reference waits for the cage to be destroyed) and the checkpoint's Ghost cage (created and set to 1; ours: after the console is used, the reference times it from startup) follow Blam Network's restored 56578 mission scripts (Fukugen Daihon, read from a local checkout; see THIRD_PARTY.md), as values, order and timing in our own words. Every other flow below is read from row names and is labelled ours or inferred.",
   title: "Exclusion Zone",
   activity: 196,
   spec: "mars_m01.mjs",
@@ -114,8 +115,8 @@ const EXCLUSION = {
   names: "The phase bundle is the world's own name; both encounters matched a name (`enc_plains_m01` and `enc_checkpoint_m01`); the other bundles of the world hold no name found. `0x11b7a83e` holds the mission's music sequences (37 rows) and is not written.",
   bundles: [
     ["`act_mars_m01_valley`", "`0xc1799e02`", "the six phase rows (type 60), their objectives, triggers and volumes (68 rows)"],
-    ["`enc_plains_m01`", "`0x420903e4`", "the plains: the base and sand squads, the vent and control placements, the triggers (92 rows)"],
-    ["`enc_checkpoint_m01`", "`0x20e6676d`", "the Cabal checkpoint: the road, overlook and bunker squads, the boss part, the console placement (105 rows)"],
+    ["`enc_plains_m01`", "`0x420903e4`", "the plains: the base and sand squads, the vent and control placements, the triggers, the garage door, lights, control and cage (92 rows)"],
+    ["`enc_checkpoint_m01`", "`0x20e6676d`", "the Cabal checkpoint: the road, overlook and bunker squads, the boss part, the console placement, the Ghost's cage (105 rows)"],
   ],
   regionCheck: "The regions `plains` 144 and 145 (one hash for both), `cabal_checkpoint` 24 and `valley` 208 each equal the region hash of that slice set, which is the check that a match is not a hash coincidence.",
   orderLabel: "`capture` except the first phase, which is inferred (above)",
@@ -143,6 +144,7 @@ const EXCLUSION = {
 
 const SPIRE = {
   world: "act_mars_m05_warbase",
+  sources: "**One community source:** the gatehouse's doors (the side doors, the ambush door and the invisible ambush device created at 0, the side doors and the device set to 1 as the first wave is placed and the side doors back to 0 with the second, the ambush door set to 1 0.7 s after the door button is used) follow Blam Network's restored 56578 mission scripts (Fukugen Daihon, read from a local checkout; see THIRD_PARTY.md), as values, order and timing in our own words. Every other flow below is read from row names and is labelled ours or inferred.",
   title: "The Garden's Spire",
   activity: 200,
   spec: "mars_m05.mjs",
@@ -239,6 +241,7 @@ const TIDE = {
 
 const GARDEN = {
   world: "act_mars_m07_lowergarden",
+  sources: "**One community source:** the upper garden's door to the lower garden (device position 1, 1 s after the boss is dead) and the lower garden's devices (the two controls and ghost cages, the spire's scaffolding, eye and tower, the block, the kiosk's positions, the key and its lasers and the door to the heart, 27 s after the lasers appear; ours: the glyph and kiosk steps wait for the party reaching the glyph and the kiosk placement's use, where the reference waits for objects we do not write) follow Blam Network's restored 56578 mission scripts (Fukugen Daihon, read from a local checkout; see THIRD_PARTY.md), as values, order and timing in our own words. Every other flow below is read from row names and is labelled ours or inferred.",
   title: "The Black Garden",
   activity: 204,
   spec: "mars_m07.mjs",

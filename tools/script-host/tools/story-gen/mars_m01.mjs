@@ -56,13 +56,15 @@ sleep_until(sp_cinematic_bookend.done())`,
       body: `sp_objective_vent.announce()
 sleep_until(pt_dunes.is_triggered())
 ${PL}.begin_plains()
+${PL}.place_garage()
 ${PL}.arm_vent()
 sleep_until(${PL}.vent_used())
 sp_objective_vent.finish()
 sp_objective_control.announce()
 sleep_until(pt_control_near.is_triggered())
 ${PL}.arm_control()
-sleep_until(${PL}.control_used())
+${PL}.begin_garage_control()
+sleep_until(${PL}.garage_opened())
 sp_objective_control.finish()`,
     },
     {
@@ -123,10 +125,11 @@ set_activity_complete()`,
   encounters: [
     {
       bundle: PL,
-      header: `The plains: the bundle ${PL} (slice set 144). Written: the squads one run of the live capture shows activate, in that order (the base dropship; the base's legionaries and phalanx; the backup legionaries; the sand dropship, the anchor centurion and the sand legionaries), the three triggers (pt_plains, pt_base_mid, pt_door, each behind a volume; pt_plains is read as watching tv_base, ours: it has no volume of its own name) and the vent and control placements. sq_anchor_phalanx never changed in that run and is not placed. The pilots, firing areas, squad groups, objects, sequences and nav points are not written. Which trigger starts which group is read from the names (ours).`,
+      header: `The plains: the bundle ${PL} (slice set 144). Written: the squads one run of the live capture shows activate, in that order (the base dropship; the base's legionaries and phalanx; the backup legionaries; the sand dropship, the anchor centurion and the sand legionaries), the three triggers (pt_plains, pt_base_mid, pt_door, each behind a volume; pt_plains is read as watching tv_base, ours: it has no volume of its own name) and the vent and control placements. sq_anchor_phalanx never changed in that run and is not placed. The pilots, firing areas, squad groups, objects, sequences and nav points are not written. Which trigger starts which group is read from the names (ours). Written besides (the 56578 reference script's values, order and timing): the garage door and lights (created shut once the party has reached the dunes, so before the control appears; device position 1 once the control has been used and its cage has been raised), the garage control (created 6 s after begin_garage_control, which runs after pt_control_near; position 1 14 s later) and the cage (created with it, position 1 3 s after).`,
       extraDecls: [`${W}_interact sp_placement_vent`, `${W}_interact sp_placement_control`],
       body(e) {
-        e.bools.push("plains_done = false");
+        e.bools.push("plains_done = false", "garage_done = false");
+        e.obj("o_door", "o_lights", "o_garage_holo_control", "o_sparrow_terminal_cage");
         e.trig("pt_plains:tv_base", "pt_base_mid", "pt_door");
         const all = [...BASE, ...BACKUP, ...SAND, "sq_dropship_base"];
         return `def begin_plains():
@@ -147,6 +150,34 @@ script sc_plains():
 def plains_cleared():
     return plains_done
 
+# the garage's door and lights stand shut before the control appears (the 56578 reference script creates them at startup; ours: once the party has reached
+# the dunes, because the plains bundle is served in slice 144 only)
+def place_garage():
+    o_door.create()
+    o_lights.create()
+
+def begin_garage_control():
+    sc_garage_control.wake()
+
+# the garage control and its cage, then the door and the lights. The values, the order and the 6, 14 and 3 s are the 56578 reference script's; the
+# reference then waits for the cage to be destroyed before it opens the door, which nothing here does, so the door opens once the control placement has
+# been used (ours: the party cannot go on without it)
+script sc_garage_control():
+    sleep(6)
+    o_garage_holo_control.create()
+    sleep(14)
+    o_sparrow_terminal_cage.create()
+    o_garage_holo_control.set_device_position(1)
+    sleep(3)
+    o_sparrow_terminal_cage.set_device_position(1)
+    sleep_until(sp_placement_control.used())
+    o_door.set_device_position(1)
+    o_lights.set_device_position(1)
+    garage_done = true
+
+def garage_opened():
+    return garage_done
+
 def arm_vent():
     sp_placement_vent.arm()
 
@@ -166,12 +197,13 @@ def control_used():
       extraDecls: [`${W}_interact sp_placement_console`],
       body(e) {
         e.bools.push("boss_done = false");
+        e.obj("o_checkpoint_ghost_cage");
         e.trig("pt_road", "pt_front", "pt_bunker");
         return `def begin_road():
-    sc_road.wake()
+    sc_checkpoint_road.wake()
 
 # The groups in the order one run of the live capture shows them activate; the triggers are read from the names (ours).
-script sc_road():
+script sc_checkpoint_road():
     sleep_until(pt_road.is_triggered())
     ${e.P(...ROAD.slice(0, 2))}
     sleep_until(pt_front.is_triggered())
@@ -188,7 +220,16 @@ def console_used():
     return sp_placement_console.used()
 
 def begin_boss():
+    sc_ghost_cage.wake()
     sc_boss.wake()
+
+# the Ghost's cage (ours: after the console is used; the reference times it from startup): created 11 s after the console is used, device position 1 4 s after that (the 56578 reference script's timing; the reference
+# then waits for the cage to be destroyed, which nothing here does)
+script sc_ghost_cage():
+    sleep(11)
+    o_checkpoint_ghost_cage.create()
+    sleep(4)
+    o_checkpoint_ghost_cage.set_device_position(1)
 
 script sc_boss():
     ${e.P("sq_dropship_boss")}

@@ -1,0 +1,41 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es\act_mars_m07_lowergarden\act_mars_m07_lowergarden_door.esu
+#
+# The spec-ops door prefab as the bundle keeps it (rows sp_specops_door.o_tower, .o_scaffolding,
+# .o_tower_eye, .o_door, .o_key_lasers and .o_key): the spire's scaffolding, tower and eye, the
+# key with its lasers and the door to the heart. The script creates them and sets their device
+# positions as the glyphs and the kiosk are used; the tower's own animation is not written. Our
+# name for the class.
+
+object o_tower
+object o_scaffolding
+object o_tower_eye
+object o_door
+object o_key_lasers
+object o_key
+
+def place_door():
+    o_door.create()
+
+def raise_scaffolding():
+    o_scaffolding.create()
+    o_scaffolding.set_device_position(1)
+    o_tower_eye.create()
+
+def raise_tower():
+    o_tower.create()
+
+def lower_scaffolding():
+    o_scaffolding.set_device_position(0)
+
+def place_key():
+    o_key.create()
+    o_key_lasers.create()
+
+def open_door():
+    o_door.set_device_position(1)
+
+def remove_lasers():
+    o_key_lasers.delete_object()

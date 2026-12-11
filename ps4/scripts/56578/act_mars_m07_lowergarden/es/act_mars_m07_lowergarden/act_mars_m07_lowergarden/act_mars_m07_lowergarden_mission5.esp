@@ -37,4 +37,5 @@ script main():
     sp_objective_kiosk.finish()
     sp_objective_heart_goto.announce()
     sleep_until(sp_objective_heart_goto.reached())
+    sleep_until(enc_lowergarden_m07.heart_door_opened())
     sp_objective_heart_goto.finish()
