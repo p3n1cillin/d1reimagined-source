@@ -13,15 +13,18 @@
 # first thrall squads with a heavy, then thrall[0] with troopers 02a and b and a heavy, then
 # thrall[1] with troopers 03a to c and a heavy) and the finish placement
 # (obj_placement_m4_finish). Which objective each belongs to is ours; the group order is capture.
-# Not written: the other thrall elements (thrall[2] to [4]), the other troopers and heavies, the
+# The auto door (o_auto_door02) is created open (device position 1) as the control level starts,
+# the two satellite objects go to 0 and then 1 (3 s apart) and the o2 console to 0.28 once used,
+# all the 56578 reference script's values and order; the console's flicker is not written. Not
+# written: the other thrall elements (thrall[2] to [4]), the other troopers and heavies, the
 # second thrall and landing squads (sq_hive_assault_thrall_first3, sq_t2_*, sq_ds_*), the sniper
-# squad, the auto door (o_auto_door02), the spawn monitors (pm_*), the wave announce sequence and
-# action points, the squad groups and what places any of them (trigger firing is never on the
-# wire).
+# squad, the spawn monitors (pm_*), the wave announce sequence and action points, the squad groups
+# and what places any of them (trigger firing is never on the wire).
 
 @activity_bundle("enc_dome_c_m4")
 bool corridors_done = false
 bool assault_done = false
+object o_auto_door02
 object o_hei_satellite_event_a01
 object o_hei_satellite_event_a02
 object o_terminal_invis_device
@@ -94,7 +97,10 @@ def wait_fall(boss):
     sleep_until_timeout(boss.is_alive(), 30)  # open value: ours
     sleep_until(not boss.is_alive())
 
+# the auto door opens as the control level starts, with nothing to wait for (the 56578 reference script's value, 1)
 def begin_corridors():
+    o_auto_door02.create()
+    o_auto_door02.set_device_position(1)
     sc_corridors.wake()
 
 script sc_corridors():
@@ -113,11 +119,29 @@ def arm_o2():
 def o2_used():
     return obj_placement_m4_o2.used()
 
+# the console: device position 0.28 once it is used (the 56578 reference script's value; its flicker afterwards is not written)
+def begin_console():
+    sc_console.wake()
+
+script sc_console():
+    sleep_until(obj_placement_m4_o2.used())
+    obj_placement_m4_o2._object.set_device_position(0.28)
+
 def begin_assault():
     o_hei_satellite_event_a01.create()
     o_hei_satellite_event_a02.create()
     o_terminal_invis_device.create()
+    sc_satellites.wake()
     sc_assault.wake()
+
+# the two satellite objects: device position 0 as they appear, then 1 and, 3 s later, 1 (the 56578 reference script's values and
+# 3 s; the reference writes the first 1 once the terminal device exists, which is here)
+script sc_satellites():
+    o_hei_satellite_event_a01.set_device_position(0)
+    o_hei_satellite_event_a02.set_device_position(0)
+    o_hei_satellite_event_a01.set_device_position(1)
+    sleep(3)  # the 56578 reference script's timing
+    o_hei_satellite_event_a02.set_device_position(1)
 
 script sc_assault():
     fight([sq_hive_assault_thrall_first1, sq_hive_assault_thrall_first2, sq_hive_assault_heavy01a], [])
