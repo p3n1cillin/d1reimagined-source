@@ -197,6 +197,8 @@ struct App {
     bool retryUpdateAsked = false;
     bool updatingRestart = false;
     bool autoReportSent = false;
+    std::wstring reportNote;         // "Report sent (R-...)": shown on Home until reportNoteUntil (GetTickCount64)
+    ULONGLONG reportNoteUntil = 0;
     // The tester terms (tester release only; d1l/terms.h): the text of tools/launcher/terms.txt and the stored decision for its version (accepted, declined,
     // or none yet). Play is never locked: with no decision, the first Play shows the terms screen (termsGate) and either answer then starts it (playAfterTerms).
     // termsReadOnly is the accepted terms read again from Settings; termsGate is the screen with Accept / Don't accept (first Play, or Read while not accepted).
@@ -317,10 +319,7 @@ bool acceptTerms() {
         return false;
     }
     app.termsDeclinedInMemory = false;
-    if (d1l_wizard::testerMode() && !settingsFile().empty()) {  // the old Settings switch is gone: the terms decide, so a stored "off" goes
-        auto knobs = d1l::parseKnobs(readFile(settingsFile()));
-        if (d1l::clearAutoReportsOff(knobs) && d1lw::writeFile(settingsFile(), d1l::writeKnobs(knobs))) d1_events::write(L"terms: removed D1_LAUNCHER_AUTO_REPORTS=0 from launcher.env");
-    }
+    // The Settings "Automatic reports" switch (D1_LAUNCHER_AUTO_REPORTS in launcher.env) is the durable control: accepting leaves it as it is.
     d1_events::write(L"terms: accepted, version " + widen(app.terms.version));
     refreshTerms();
     return true;
@@ -475,7 +474,7 @@ const wchar_t* phaseName(Phase p) {
 void setOutcome(const std::wstring& text) { d1_report::sessionFacts().lastOutcome = narrow(text); }
 
 // Automatic reports (with the play trace) are on exactly when the tester terms are accepted. launcher.env's D1_LAUNCHER_AUTO_REPORTS=0 (or the
-// same environment variable) still forces them off for the lab; there is no switch for it in Settings.
+// same environment variable) turns them off for the lab; Settings has the "Automatic reports" switch, which writes the same knob.
 bool autoReportsOn() {
     const auto knobs = d1l::parseKnobs(readFile(settingsFile()));
     return d1l::autoReportsAllowed(d1l_wizard::testerMode(), app.termsAccepted, knobs, narrow(d1lw::envVar(L"D1_LAUNCHER_AUTO_REPORTS")));
@@ -487,6 +486,7 @@ void maybeAutoReport(const char* kind, const char* reason, bool blocking = false
     const auto& f = d1_report::sessionFacts();
     const std::string desc = d1l::autoReportDescription(reason, f.session, f.lastOutcome);
     logEvent(L"auto-report started (" + widen(kind) + L"): " + widen(reason));
+    d1_upload::setNoticeWindow(app.window);  // "Report sent (id)" comes back as d1_upload::kMsgAutoSent
     d1l_wizard::autoSubmitReport(app.root, kind, desc, blocking);
 }
 
@@ -1811,11 +1811,9 @@ void enterNormalStart() {
     invalidate();
 }
 
-// D1_DISCORD in launcher.env: the sessions turn the presence on; "0" there turns it off.
+// The Settings switch "Show what I'm playing in Discord" (D1_LAUNCHER_DISCORD in launcher.env; an older D1_DISCORD=0 also counts): on by default.
 void loadDiscordState() {
-    const auto knobs = d1l::parseKnobs(readFile(settingsFile()));
-    const auto it = knobs.find("D1_DISCORD");
-    app.discordOn = it == knobs.end() || it->second != "0";
+    app.discordOn = d1l::settingsFromKnobs(d1l::parseKnobs(readFile(settingsFile()))).discord;
 }
 
 // The first-run flow on the home screen, in order: Setup (the next-step button, drawn by home_ui), then the terms, then the account name, then Play.
@@ -1939,6 +1937,10 @@ void renderFrame() {
         model.discordOn = app.discordOn;
         model.setup = d1l_wizard::summary();
         if (app.statusLine != kChoosePrompt) model.note = narrow(app.statusLine + (app.detailLine.empty() ? L"" : L". " + app.detailLine));
+        if (!app.reportNote.empty()) {
+            if (GetTickCount64() < app.reportNoteUntil) model.note = model.note.empty() ? narrow(app.reportNote) : model.note + ". " + narrow(app.reportNote);
+            else app.reportNote.clear();
+        }
         app.pending = d1ui::drawHome(app.home, model, size, io.DeltaTime, animating);
     } else {
         // Tester mode, while a session runs: "Save bug report" next to Cancel. It only writes the zip (the session goes on).
@@ -2151,6 +2153,14 @@ LRESULT CALLBACK wndProc(HWND w, UINT msg, WPARAM wp, LPARAM lp) {
     case d1l_wizard::kMsgDone:
         d1l_wizard::onWorkerDone();
         if (const std::wstring found = d1l_wizard::pwshPath(); !found.empty()) app.pwsh = found;  // installed while Setup was open
+        invalidate();
+        return 0;
+    case d1_upload::kMsgAutoSent:  // an automatic report was stored: a small note on the home screen, no dialog
+        if (const std::string note = d1_upload::takeAutoSentNote(); !note.empty()) {
+            app.reportNote = widen(note);
+            app.reportNoteUntil = GetTickCount64() + 20000;
+            logEvent(L"notice shown: " + app.reportNote);
+        }
         invalidate();
         return 0;
     case d1_upload::kMsgNotice:  // the quiet retry of saved reports dropped some: say so once

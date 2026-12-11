@@ -276,6 +276,8 @@ std::string newUploadUid() {
 
 std::mutex noticeLock;
 std::string noticeText;
+std::string autoSentText;
+HWND noticeWindow = nullptr;
 std::atomic<bool> retryRunning{false};
 std::mutex autoLock;
 std::condition_variable autoCv;
@@ -516,10 +518,12 @@ void showZip() {
 
 const char* const kIncluded =
     "The report holds facts about your PC (Windows version, processor, memory, graphics card and driver, monitors, the folders the game uses), "
-    "Windows' own crash records of our programs from the last 14 days, and the logs of the last three runs.";
+    "Windows' own crash records of our programs from the last 14 days, the logs of the last three runs, the play trace of your latest session "
+    "(your input, where your Guardian is and which screen you are in; only while the tester terms are accepted), and your install identifier "
+    "(a random number made once on this PC, not from your hardware or account).";
 
 const char* const kPrivacy =
-    "Logs can contain details about your PC. User folders and the PC name are replaced before sending. Reports are kept for 180 days; "
+    "Logs can contain details about your PC. User folders and the PC name are replaced before sending. Reports are kept for 90 days, then deleted; "
     "quote the report id to have one deleted.";
 
 }  // namespace
@@ -561,6 +565,18 @@ void startQuietRetry(HWND notify) {
         retryPending(notify);
         retryRunning = false;
     }).detach();
+}
+
+void setNoticeWindow(HWND notify) {
+    std::lock_guard<std::mutex> g(noticeLock);
+    noticeWindow = notify;
+}
+
+std::string takeAutoSentNote() {
+    std::lock_guard<std::mutex> g(noticeLock);
+    std::string t;
+    t.swap(autoSentText);
+    return t;
 }
 
 std::string takeNotice() {
@@ -668,6 +684,13 @@ void submitAuto(const Inputs& in, const char* kind, const std::string& descripti
         if (r.outcome == d1l::SendOutcome::Created) {
             if (!queued.empty()) removePending(queued);  // stored (201): only now is the copy deleted
             d1_events::write(L"auto-report sent (" + widen(k) + L"): " + (r.id.empty() ? std::wstring(L"ok") : widen(r.id)));
+            HWND notify = nullptr;
+            {
+                std::lock_guard<std::mutex> g(noticeLock);
+                autoSentText = r.id.empty() ? std::string("Report sent") : "Report sent (" + r.id + ")";
+                notify = noticeWindow;
+            }
+            if (notify) PostMessageW(notify, kMsgAutoSent, 0, 0);
         } else if (step.action == d1l::PendingAction::Keep && !queued.empty()) {
             // kept for the next start's retry, with the attempt counted
             if (!d1l::writeDurable(fs::path(queued.wstring() + L".state"), d1l::writePendingState(step.attempts))) removePending(queued);
@@ -801,7 +824,7 @@ bool draw(ImVec2 size) {
                     s.copied = true;
                 }
                 drawParagraph(dl, fonts.inter400, ds::caption, ImVec2(cx, cy + S(222)), colour::muted,
-                              "Keep this id. Reports are kept for 180 days; quote the id to have one deleted.", wrap, Align::Centre, 1.45f);
+                              "Keep this id. Reports are kept for 90 days, then deleted; quote the id to have one deleted.", wrap, Align::Centre, 1.45f);
             }
         } else if (s.phase == Phase::Queued) {
             drawBadge(dl, ImVec2(cx, cy), S(22), Badge::Ok);

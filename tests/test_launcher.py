@@ -226,6 +226,13 @@ class SessionScript(unittest.TestCase):
         self.assertRegex(src, r'if \(v\.fps < 0\) knobs\.erase\("D1_FPS"\)')
 
     @unittest.skipUnless(os.name == "nt", "the lab scripts' dry runs are Windows paths")
+    def test_the_settings_discord_switch_turns_the_presence_off(self):
+        for session in ("orbit", "mission1"):
+            text = self._dry(session, "D1_LAUNCHER_DISCORD=0\n")
+            self.assertRegex(text, r"D1_DISCORD\s+(?:=\s+)?0[ \t]*\r?\n", session)
+            self.assertNotRegex(text, r"D1_DISCORD\s+(?:=\s+)?1[ \t]*\r?\n", session)
+
+    @unittest.skipUnless(os.name == "nt", "the lab scripts' dry runs are Windows paths")
     def test_the_settings_file_wins_over_the_discord_defaults(self):
         for session in ("orbit", "mission1"):
             text = self._dry(session, "D1_DISCORD=0\nD1_DISCORD_STATE=Custom\n")
@@ -425,23 +432,24 @@ class LauncherTerms(unittest.TestCase):
         flat = " ".join(text.split())
         self.assertNotRegex(flat, r"(?i)can't be played|stays locked|play is locked|you need to accept")
         for phrase in ("the game stays playable", "nothing is recorded and nothing is sent automatically", "from your next Play",
-                       "without a play trace", "180 days", "frame rate and hitches", "system details"):
+                       "without a play trace", "90 days", "frame rate and hitches", "system details"):
             self.assertIn(phrase, flat)
-        self.assertRegex(text, r"(?m)^version 2026-12-10b$")                                    # the old text was 2026-12-10: everyone is asked again
+        self.assertRegex(text, r"(?m)^version 2026-12-11$")                                     # the old text was 2026-12-10b: everyone is asked again
 
-    def test_settings_reads_and_withdraws_and_has_no_auto_report_switch(self):
+    def test_settings_reads_and_withdraws_and_has_a_separate_auto_report_switch(self):
         self.assertIn('"Tester terms"', self.settings)
         self.assertIn('"Read"', self.settings)
         self.assertIn('"Withdraw"', self.settings)
-        self.assertNotIn("autoreports", self.settings)
-        self.assertNotIn("kKnobAutoReports", self.settings)
-        self.assertNotIn("Send crash and run reports automatically", self.settings)
+        self.assertIn('"##autoreports", ImVec2(x, y), S(620), "Automatic reports"', self.settings)   # its own switch, apart from Withdraw
+        self.assertIn('"Show what I\'m playing in Discord"', self.settings)
+        self.assertNotIn("clearAutoReportsOff(knobs)", self.main)                              # Accept no longer deletes the stored switch
+        self.assertIn("kMsgAutoSent", self.main)                                               # "Report sent (id)": a note, not a dialog
         self.assertIn("kTermsWithdrawEffect", self.main)                                       # the confirm names the effect
         header = (LAUNCHER / "include" / "d1l" / "terms.h").read_text(encoding="utf-8")
         self.assertIn("Recording and automatic reports stop from your next Play. You can still play", header)
         self.assertNotIn("locked until", header)
 
-    def test_the_auto_report_knob_still_forces_reports_off_for_the_lab_but_is_not_documented_for_testers(self):
+    def test_the_auto_report_knob_still_forces_reports_off_for_the_lab_and_is_what_the_settings_switch_writes(self):
         upload = (LAUNCHER / "include" / "d1l" / "upload.h").read_text(encoding="utf-8")
         self.assertIn('kKnobAutoReports = "D1_LAUNCHER_AUTO_REPORTS"', upload)
         self.assertIn('narrow(d1lw::envVar(L"D1_LAUNCHER_AUTO_REPORTS"))', self.main)

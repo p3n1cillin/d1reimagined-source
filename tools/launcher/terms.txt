@@ -3,7 +3,7 @@
 #
 # The tester terms the launcher shows before Play (tools/launcher). "version" is what the launcher stores on Accept;
 # change it whenever the meaning changes, and every tester is asked again. "## Heading" starts a section; other lines are text.
-version 2026-12-10b
+version 2026-12-11
 ## Project Tiger tester terms
 These terms are for the Project Tiger tester release. Project Tiger is a volunteer, non-commercial preservation project. It is not made, endorsed or supported by Bungie, Activision or Sony. Please read them. Accepting turns on the recording described below; not accepting turns it off, and you can still play.
 ## What we record while you play
@@ -13,10 +13,10 @@ To find bugs and to teach automated test players how people play the missions, t
 - which screen or activity you are in, with timings, frame rate and hitches.
 It records nothing outside the game window: no screen video, no audio, no microphone, no text you type elsewhere.
 ## What we send, and where
-If you accept, then when a session ends, and whenever the game crashes, the launcher sends the play trace to our servers together with the session's logs and system details (operating system, CPU, GPU, memory). Accepting turns all of this on; there are no separate switches. If you don't accept, or you withdraw later, nothing is recorded and nothing is sent automatically, and the game stays playable.
+If you accept, then when a session ends, and whenever the game crashes, the launcher sends the play trace to our servers together with the session's logs and system details (operating system, CPU, GPU, memory). Accepting turns all of this on; the automatic reports have their own switch in Settings (Servers), which you can turn off at any time. If you don't accept, or you withdraw later, nothing is recorded and nothing is sent automatically, and the game stays playable.
 Everything is tied to an anonymous install id and your tester key, never to your name or e-mail. Your Guardian's name can appear in the logs.
 ## How long we keep it
-Play traces and reports are kept for up to 180 days, then deleted. Routes we work out from many traces (positions and inputs only, with no id) may be kept longer and may be published as part of the project.
+Play traces and reports are kept for 90 days, then deleted. Routes we work out from many traces (positions and inputs only, with no id) may be kept longer and may be published as part of the project.
 ## Your choices
 You can read these terms again, accept them, or withdraw at any time in Settings. Not accepting, or withdrawing, stops all recording and all automatic reports, and the game stays playable. Withdrawing takes effect from your next Play, and automatic reports still waiting to be sent are deleted. You can always send a bug report by hand, without a play trace. To have your recordings deleted, ask in the project's Discord (#help) with your tester id.
 ## The rules

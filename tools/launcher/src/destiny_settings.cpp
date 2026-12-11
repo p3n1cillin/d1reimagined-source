@@ -76,7 +76,7 @@ struct State {
     std::string loadedLook, loadedAim;
     bool loadedInvert = false;
     char floorFps[kField] = "", lookSens[kField] = "", aimSens[kField] = "";
-    bool showFps = false, towerNpcs = false, pcLayout = false, prompts = false, invertY = false, teleport = false, fps60 = false, startItems = false;
+    bool showFps = false, towerNpcs = false, pcLayout = false, prompts = false, invertY = false, teleport = false, fps60 = false, startItems = false, autoReports = true, discord = true;
     std::map<std::string, std::string> keys;   // action id -> key name
     std::map<std::string, std::string> knobs;  // the file as read: keys the window does not own are kept
     int capturing = -1;                        // index into bindActions(), or -1
@@ -153,6 +153,8 @@ void applyValues(const d1l::LauncherSettings& v) {
     s.teleport = v.teleport;
     s.fps60 = v.fps60;
     s.startItems = v.startItems;
+    s.autoReports = v.autoReports;
+    s.discord = v.discord;
     s.prompts = v.kbmPrompts;
     copyTo(s.lookSens, v.lookSens);
     copyTo(s.aimSens, v.adsSens);
@@ -217,6 +219,8 @@ std::string save() {
     v.teleport = s.teleport;
     v.fps60 = s.fps60;
     v.startItems = s.startItems;
+    v.autoReports = s.autoReports;
+    v.discord = s.discord;
     v.lookSens = look;
     v.adsSens = aim;
 
@@ -382,6 +386,9 @@ float displayPage(ImDrawList* dl, ImVec2 min, ImVec2 max) {
         bool* value;
     };
     const Toggle toggles[] = {{"##showfps", "Show the frame rate", "A counter in the corner of the game", &s.showFps},
+                              {"##discord", "Show what I'm playing in Discord",
+                               "Discord rich presence: \"Playing Project Tiger\" with where you are (In orbit, The Tower, a mission). Discord's own activity sharing must be on too.",
+                               &s.discord},
                               {"##towernpcs", "Tower characters (experimental)", "Places the characters of all three Tower areas", &s.towerNpcs},
                               {"##fps60", "Frame rate above 30 (experimental)",
                                "Uses the 60 Hz game clock so the in-game frame-rate setting can go above 30. Known issue: a crash in the first mission between the Breach and the Divide (#662).",
@@ -496,8 +503,8 @@ float serversPage(ImDrawList* dl, ImVec2 min, ImVec2) {
                                 : "Your first Play is A Guardian Rises, then the Tower. After that, Play goes to Orbit.");
         y += S(kRowH) + S(16);
     }
-    // The tester terms: accepting them turns on the play trace and the automatic reports (there is no separate switch); withdrawing turns them off
-    // (Play is never locked). Read opens them, with Accept when they are not accepted. The caller confirms a withdraw (takeTermsWithdrawRequest).
+    // The tester terms: accepting them turns on the play trace and the automatic reports; withdrawing turns both off (Play is never locked).
+    // "Automatic reports" is a separate switch: off, nothing is sent by itself (the play trace is still recorded while the terms are accepted). Read opens them, with Accept when they are not accepted. The caller confirms a withdraw (takeTermsWithdrawRequest).
     {
         const float tcy = y + h * 0.5f;
         drawTextMid(dl, fonts.inter600, ds::body - 1, x, tcy, colour::text, "Tester terms");
@@ -506,11 +513,15 @@ float serversPage(ImDrawList* dl, ImVec2 min, ImVec2) {
         if (button("##withdrawterms", ImVec2(fx + bw + S(12), by), ImVec2(bw, bh), "Withdraw", ButtonKind::Outline, termsAcceptedNow).pressed && !s.preview) {
             s.termsWithdrawRequest = true;
         }
-        const std::string note = termsAcceptedNow ? "Accepted (version " + termsVersionNow + "). Play traces and automatic reports are on."
+        const std::string note = termsAcceptedNow ? "Accepted (version " + termsVersionNow + "). Play traces are on, and automatic reports unless switched off below."
                                                   : std::string(d1l::kTermsNotAcceptedLine);
         drawTextMid(dl, fonts.inter400, ds::caption, fx, tcy + S(36), colour::muted, note.c_str());
         y += S(kRowH) + S(16);
     }
+    // Automatic reports: on while the terms are accepted unless switched off here. Manual Send works either way.
+    const char* const autoHint = "Sends a redacted report (with the play trace) when a start fails, the game crashes, or a session ends. Only while the tester terms are accepted. Send report\xE2\x80\xA6 on the home screen always works.";
+    toggle("##autoreports", ImVec2(x, y), S(620), "Automatic reports", autoHint, s.autoReports, termsAcceptedNow);
+    y += toggleHeight(autoHint, S(620)) + S(8);
     return y + S(4);
 }
 
@@ -611,7 +622,7 @@ void preview(int tab, int capturing, bool scrolledToEnd) {
         s.guardian = "SampleGuardian";
         s.started = "Started: fresh";
         s.firstDone = true;
-        setTermsStatus(true, "2026-12-10b");  // a made-up accepted state
+        setTermsStatus(true, "2026-12-11");  // a made-up accepted state
     }
     s.pcInfo = "Sample CPU, 8 cores\nSample graphics card\nDisplay: 1920 \xC3\x97 1080 at 60 Hz";
     s.capturing = capturing;

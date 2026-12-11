@@ -5,7 +5,8 @@
 // The file is plain text: "#" lines are comments, "version <v>" (before the first section) is what an acceptance is stored against,
 // "## Heading" starts a section, "- text" is a bullet, any other line is a paragraph.
 //
-// Accepting turns on everything (play trace recording, and the automatic reports that carry the trace); there are no separate switches.
+// Accepting turns on the play trace recording and the automatic reports that carry the trace; the automatic reports also have their own
+// switch in Settings (D1_LAUNCHER_AUTO_REPORTS=0 = off), which Accept leaves as it is.
 // Not accepting (Decline, or Withdraw later in Settings) is the opt-out: nothing is recorded and nothing is sent automatically, and the
 // game stays playable. Play is never locked by the terms. A changed "version" asks again.
 // Tester mode only: the lab is never asked and never forced to record.
