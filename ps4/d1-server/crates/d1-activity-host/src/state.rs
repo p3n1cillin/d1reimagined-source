@@ -612,6 +612,9 @@ pub struct ActivityInstance {
     public_incidents: bool,
     /// A whole-image incident delivery found no mission bridge (warned once).
     incidents_drop_logged: bool,
+    /// `D1_AH_SCRIPTS_PUBLIC_SENSE` (read once): a public instance forwards its udt 6 counts.
+    public_sense: bool,
+    sense_drop_logged: bool,
     /// `D1_AH_SCRIPTS_READY_ON_SENSE`: the client's player-row senses on a public instance's
     /// connection (the mission bridge's own are tracked in the bridge).
     ready_on_sense: bool,
@@ -936,6 +939,8 @@ impl ActivityInstance {
             interaction_drop_logged: false,
             public_incidents: crate::script_bridge::public_incidents_knob(),
             incidents_drop_logged: false,
+            public_sense: crate::script_bridge::public_sense_knob(),
+            sense_drop_logged: false,
             ready_on_sense: crate::script_bridge::ready_on_sense_knob(),
             public_row_sense: Default::default(),
             ready_drop_logged: false,
@@ -2562,8 +2567,26 @@ impl ActivityInstance {
         // D1_AH_SCRIPTS hook (script_bridge.rs): squad senses of the current epoch.
         if let Some(b) = self.script_bridge.as_mut().filter(|_| update.epoch == self.squad_live.epoch()) {
             b.on_sense(&update.counts, &update.squads);
+        } else if self.public_sense && self.script_bridge.is_none() && update.epoch == self.squad_live.epoch() {
+            self.forward_sense(&update.counts, &update.squads);
         }
         self.squad_live.apply(update);
+    }
+
+    /// `D1_AH_SCRIPTS_PUBLIC_SENSE`: a public instance's squad and player-monitor counts go to the
+    /// mission bridge its join named (process-wide link), which takes them as its own connection's.
+    fn forward_sense(&mut self, counts: &[crate::sense::SquadCount], squads: &[crate::script_bridge::SquadSense]) {
+        if counts.is_empty() && squads.is_empty() {
+            return;
+        }
+        let Some(mh) = self.public.as_ref().and_then(|p| p.mission_host()) else { return };
+        if !crate::script_bridge::interaction_links().deliver_senses(mh, counts, squads) && !self.sense_drop_logged {
+            self.sense_drop_logged = true;
+            tracing::warn!(
+                "public instance {:#x}: udt 6 counts not passed on: no mission bridge is registered for mission host {mh:#x}",
+                self.ah_id
+            );
+        }
     }
 
     pub fn set_sense_ready(&mut self, ready: bool) { self.squad_live.set_ready(ready); }
