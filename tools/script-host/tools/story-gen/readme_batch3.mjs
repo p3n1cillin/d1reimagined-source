@@ -45,7 +45,7 @@ an arrangement we chose; **inferred** = a reading of ours with the way to confir
 
 ${m.provenance}
 
-**No community source was consulted.** Every flow below is read from row names and is labelled ours or inferred.
+${m.sources ?? "**No community source was consulted.** Every flow below is read from row names and is labelled ours or inferred."}
 
 ## Bundle names
 
@@ -100,6 +100,7 @@ const ROADS = [
 
 const DARK_WITHIN = {
   world: "act_cosmo_m1_dome_a",
+  sources: "**One community source:** the basement flow (the keypad, the console and door positions, the basement squads and their timing) follows Blam Network's restored 56578 mission scripts (Fukugen Daihon, read from a local checkout; see THIRD_PARTY.md), as values and order in our own words. Those timings come from one retail capture. Every other flow below is read from row names and is labelled ours or inferred.",
   title: "The Dark Within",
   activity: 168,
   spec: "dark_within.mjs",
@@ -109,7 +110,7 @@ const DARK_WITHIN = {
 
 **The slice sequence is \`capture\`:** one run of the live capture shows 56, 48, 64 (\`delta_s\`, \`delta_n\`, \`dome_a\`; 48 is a long travel). The objective order in that run is \`capture\`: \`obj_m1_o1a\` (announced in 56 and again on entering 64), \`obj_m1_o1b\`, \`obj_m1_o1c\`, then \`obj_m1_o2\` of the second phase, then the activity completes. Phase membership (row-name prefixes) gives \`phase00_dome_a\` and \`phase01_dome_a\`; \`phase_end\` is inferred last. Two trigger rows (\`obj_m1_o1a._player_trigger\`, \`obj_m1_o1c._player_trigger\`) and the monitor \`pm_dome_a\` are served on entering 64.
 
-**The squads are the ones one run of the live capture serves, in the order it serves them.** The Hive bundle \`enc_dome_a_m1\` (once 64 is entered): the basement placement, the basement thrall and troopers, the door, the four scare squads, the second basement troopers, the upper front, back and wizard squads, then the rush squads. The tank and road bundles (\`0x51f665ba\`, \`0x6071a5f0\`) are served from the start until 64 is entered. Which objective each belongs to is ours. The sequence bundle \`0x8bd80dbe\` is not written.`,
+**The squads are the ones one run of the live capture serves, in the order it serves them.** The Hive bundle \`enc_dome_a_m1\` (once 64 is entered): the basement placement, the basement thrall and troopers, the door, the four scare squads, the second basement troopers, the upper front, back and wizard squads, then the rush squads. The tank and road bundles (\`0x51f665ba\`, \`0x6071a5f0\`) are served from the start until 64 is entered. Which objective each belongs to is ours. The basement's flow after the keypad is used follows the 56578 reference script's order and timing (keypad device position 0.4, then 1, then the thrall and troopers, then the door's device position 1, then the scare squads in three steps); nothing in the basement is placed or opened before the keypad is used. The sequence bundle \`0x8bd80dbe\` is not written.`,
   names: "The phase bundle is the world's own name; one encounter matched a name (`enc_dome_a_m1`, found by hashing `enc_<region>_<mission>` candidates against the export's group ids); the two road bundles hold no name found, so their scripts are files named for their group id.",
   bundles: [
     ["`act_cosmo_m1_dome_a`", "`0xff4a0c1a`", "the three phase rows (type 60), their objectives, triggers and volumes (36 rows)"],

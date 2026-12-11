@@ -49,7 +49,9 @@ in this repository. The settings generator is project code derived from the nati
   (Blam Network; **no licence**): the restored mission scripts the sidecar runs, read from a
   local checkout through `D1_SCRIPTS_DIR` under the owner's exception in
   `ps4/design/licensing.md` (rule 2). Never copied, quoted or redistributed here; the repository
-  holds only activity names and counts derived from running them.
+  holds only activity names and counts derived from running them, and, for a few steps in two
+  generated worlds (`act_venus_m01_engineering`, `act_cosmo_m1_dome_a`), the order and timing
+  values its scripts give (from one retail capture), reproduced in our own code and words.
 
 ## Activity framework sources (strikes, raids, arenas, the Crucible)
 
