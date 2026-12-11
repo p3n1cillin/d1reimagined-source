@@ -105,7 +105,7 @@ of the game is in the zip.
    **The Tower** plays with either servers (Settings > Servers): it runs a short Mission 1 that finishes by itself after a few
    minutes (`lab-agr-quick-only-steps.txt`, as our servers' tower session) and you hold CONTINUE on the rewards screen to go
    to the Tower (#660).
-7. **Save bug report** (home screen, and Setup's panel) writes `ProjectTiger-report-<time>.zip` to the Desktop and opens the
+7. **Save bug report** (home screen, and Setup's panel) writes `D1Reimagined-report-<time>.zip` to the Desktop and opens the
    folder. It is meant to be enough to see why a start failed. It holds:
    - `report.txt`: a summary first (release, mode, session, last outcome, the emulator's exit code, seconds until it ended, whether a game
      window was seen), then the launcher label, `RELEASE.txt`, the check results, the list of files and what was left out and why;

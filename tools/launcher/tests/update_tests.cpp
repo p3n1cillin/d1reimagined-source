@@ -128,6 +128,21 @@ void testUrlsAndReleaseJson() {
     EXPECT(!parseLatestRelease("{\"tag_name\":\"v0.1.8\",\"assets\":[{\"name\":\"ProjectTiger-tester-0.1.8.zip\",\"browser_download_url\":\"https://x/z\"},{\"name\":\"SHA256SUMS.txt\",\"browser_download_url\":\"https://x/s1\"},{\"name\":\"SHA256SUMS.txt\",\"browser_download_url\":\"https://x/s2\"}]}", info, why));
     EXPECT(!parseLatestRelease("{\"tag_name\":\"v0.1.8\",\"assets\":[{\"name\":\"ProjectTiger-tester-0.1.8.zip\",\"browser_download_url\":\"http://evil.invalid/z\"},{\"name\":\"SHA256SUMS.txt\",\"browser_download_url\":\"https://x/s\"}]}", info, why));
     EXPECT(!parseLatestRelease("{\"tag_name\":\"v0.1.8\",\"assets\":[{\"name\":\"ProjectTiger-tester-0.1.8.zip\",\"size\":999999999999,\"browser_download_url\":\"https://x/z\"},{\"name\":\"SHA256SUMS.txt\",\"browser_download_url\":\"https://x/s\"}]}", info, why));
+
+    // A release that carries both names: the ProjectTiger- one wins. One that carries only the legacy name still updates.
+    const std::string both =
+        "{\"tag_name\":\"v0.1.8\",\"assets\":["
+        "{\"name\":\"D1Reimagined-tester-0.1.8.zip\",\"size\":12345,\"browser_download_url\":\"https://github.com/a/D1Reimagined-tester-0.1.8.zip\"},"
+        "{\"name\":\"ProjectTiger-tester-0.1.8.zip\",\"size\":12345,\"browser_download_url\":\"https://github.com/a/ProjectTiger-tester-0.1.8.zip\"},"
+        "{\"name\":\"SHA256SUMS.txt\",\"size\":128,\"browser_download_url\":\"https://github.com/a/SHA256SUMS.txt\"}]}";
+    EXPECT(parseLatestRelease(both, info, why) && info.zipName == "ProjectTiger-tester-0.1.8.zip" &&
+           info.zipUrl == "https://github.com/a/ProjectTiger-tester-0.1.8.zip");
+    const std::string legacyOnly =
+        "{\"tag_name\":\"v0.1.8\",\"assets\":["
+        "{\"name\":\"D1Reimagined-tester-0.1.8.zip\",\"size\":12345,\"browser_download_url\":\"https://github.com/a/D1Reimagined-tester-0.1.8.zip\"},"
+        "{\"name\":\"SHA256SUMS.txt\",\"size\":128,\"browser_download_url\":\"https://github.com/a/SHA256SUMS.txt\"}]}";
+    EXPECT(parseLatestRelease(legacyOnly, info, why) && info.zipName == "D1Reimagined-tester-0.1.8.zip" &&
+           info.zipUrl == "https://github.com/a/D1Reimagined-tester-0.1.8.zip" && info.sumsUrl == "https://github.com/a/SHA256SUMS.txt");
 }
 
 void testChecksums(const fs::path& dir) {
