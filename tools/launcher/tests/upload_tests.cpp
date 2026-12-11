@@ -309,6 +309,9 @@ int main() {
             EXPECT(zipHoldsPlaytrace(withTrace) && !zipHoldsPlaytrace(without) && !zipHoldsPlaytrace(""));
             EXPECT(pendingMaySend(autoMeta, without, true) && pendingMaySend(autoMeta, withTrace, true) && pendingMaySend(manualMeta, withTrace, true));  // in force: all
             EXPECT(!pendingMaySend(autoMeta, without, false) && !pendingMaySend(autoMeta, withTrace, false));  // automatic: never without the terms
+            EXPECT(!pendingMaySend(autoMeta, without, true, false) && !pendingMaySend(autoMeta, withTrace, true, false));  // switch off: automatic stays queued
+            EXPECT(pendingMaySend(manualMeta, without, true, false) && pendingMaySend(manualMeta, withTrace, true, false));  // a manual one still goes
+            EXPECT(pendingMaySend(autoMeta, without, true, true));
             EXPECT(!pendingMaySend(manualMeta, withTrace, false));                                              // a trace: never without the terms
             EXPECT(pendingMaySend(manualMeta, without, false));                                                 // by hand, no trace: still sent
         }

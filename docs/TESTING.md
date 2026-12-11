@@ -258,7 +258,7 @@ and start again.
 
 ## Linux
 
-There is no Linux launcher yet. A script, `linux/d1-linux.sh`, runs the game with a native Linux build of our shadPS4 fork,
+The Linux tester release (0.1.14 on) ships `Play-Linux.sh` and `d1-launcher.py`, a small launcher over `linux/d1-linux.sh`, which runs the game with a native Linux build of our shadPS4 fork,
 either on **This PC** (`run`) or on **our servers** (`hosted`, with your tester key). It is a first version, checked only
 statically so far: [linux/README.md](../linux/README.md) has the emulator build steps for Fedora and Ubuntu, the server
 programs, the settings and what is not proven yet. Mouse look on Linux needs an emulator build that includes the Linux mouse
@@ -333,7 +333,7 @@ first line, a URL to a server other than ours is replaced by `(hidden)`, and so 
 the encoded forms a URL uses. A file Windows keeps only online (OneDrive and the like) is never opened; the report says it was not
 read. The window keeps drawing while the report is gathered.
 **Logs folder** and **Data folder** (Setup window) open the last run's folder and your data folder.
-**Send report…** (home screen) sends the same redacted report to the project by hand after you read it and press **Send**: it shows the files that go, lets you open the zip first, and gives you a report id to quote if you want it deleted (reports are kept for 180 days). In tester releases, redacted crash and run reports are also submitted automatically when a start fails, the game crashes or closes unexpectedly, or a session ends (accepting the tester terms turns this on, with the play trace; not accepting, or withdrawing under **Settings -> Servers**, turns it off and the game stays playable; withdrawing takes effect from the next Play). If the network is down, saved reports try again at the next start (up to 3 tries).
+**Send report…** (home screen) sends the same redacted report to the project by hand after you read it and press **Send**: it shows the files that go, lets you open the zip first, and gives you a report id to quote if you want it deleted (reports are kept for 90 days, then deleted). In tester releases, redacted crash and run reports are also submitted automatically when a start fails, the game crashes or closes unexpectedly, or a session ends (accepting the tester terms turns this on, with the play trace; the **Automatic reports** switch under **Settings -> Servers** turns just these reports off, and not accepting, or withdrawing there, turns off the play trace and these reports and the game stays playable; withdrawing takes effect from the next Play; a small "Report sent (id)" note on the home screen tells you when one went). If the network is down, saved reports try again at the next start (up to 3 tries).
 
 Open a [tester report](https://github.com/p3n1cillin/project-tiger-source/issues/new?template=tester-report.yml).
 Fill in every field. Please attach:
