@@ -6529,6 +6529,11 @@ fn roster_grant_deltas(root_soid: u64) -> Vec<(u32, Vec<u8>)> {
                 Err(e) => warn!("      ⛔ the pickup's equipment on the stored character: {e:#} (the grant file's peer view goes out)"),
             }
         }
+        // The grant files are fixture cards (level 40): with the store on they go out at the store
+        // character's level (grant_equipment already wrote it into a peer it re-encoded).
+        if player_store::enabled() {
+            payload = player_store::card_at_store_level(&name, payload);
+        }
         let mut b = d1_bap::queuez_family_header_versioned(fam, root_soid, 1, next_loadout_version(fam), d1_bap::QUEUEZ_FLAG_DELTA);
         b.extend_from_slice(&instance.to_be_bytes());
         b.extend_from_slice(&key.to_be_bytes());
