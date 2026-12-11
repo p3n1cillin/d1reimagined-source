@@ -1,13 +1,13 @@
 # Branding
 
-The project's logo is a plain typographic mark, set in [Space Grotesk](https://github.com/floriankarsten/space-grotesk)
+Project Tiger's logo is a plain typographic mark ("PT"), set in [Space Grotesk](https://github.com/floriankarsten/space-grotesk)
 (Florian Karsten, SIL Open Font License 1.1; the font and its licence are in `fonts/`). It is **interim**: a community
 artist is making the long-term logo, and it will replace this one.
 
-- `logo.svg`: the mark. A rounded square (corner radius 22% of the side) in flat `#101424`, "D1" in Space Grotesk Bold
+- `logo.svg`: the mark. A rounded square (corner radius 22% of the side) in flat `#101424`, "PT" in Space Grotesk Bold
   (`#F2F0EA`), centred and lifted 3% of the side, and a flat `#4FA3FF` bar under it as wide as the text. No gradient,
   glow or shadow.
-- `wordmark.svg`, `wordmark.png` (2400 x 600, transparent, 120 px left margin): "D1 REIMAGINED" in Space Grotesk
+- `wordmark.svg`, `wordmark.png` (2400 x 600, transparent, 120 px left margin): "PROJECT TIGER" in Space Grotesk
   Medium, `#F2F0EA`. It is light text for dark backgrounds.
 - `mark-512.png`: a 512 x 512 render of the mark. The emulator's Discord presence links to this file by URL, so the name
   stays. The launcher embeds it too (`tools/launcher/src/destiny.rc`) and draws it with `drawMark`.
