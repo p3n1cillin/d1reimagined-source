@@ -162,7 +162,7 @@ using Sink = std::function<bool(const char*, DWORD)>;  // false: stop (error alr
 using LengthFn = std::function<void(std::uint64_t)>;
 
 std::string statusWords(int status) {
-    if (status == 403 || status == 429) return "GitHub is limiting requests from this connection (HTTP " + std::to_string(status) + ")";
+    if (status == 403 || status == 429) return "The update server is limiting requests from this connection (HTTP " + std::to_string(status) + ")";
     if (status == 404) return "the file was not found (HTTP 404)";
     return "the server answered HTTP " + std::to_string(status);
 }
