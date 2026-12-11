@@ -92,6 +92,7 @@ pub(crate) mod test_inputs {
 pub mod activity_host;
 pub mod activity_modes;
 pub mod art_arrangement;
+pub mod art_tables;
 pub mod character;
 pub mod codec;
 pub mod control;
