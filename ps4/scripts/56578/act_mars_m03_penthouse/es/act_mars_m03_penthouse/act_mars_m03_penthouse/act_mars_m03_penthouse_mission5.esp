@@ -7,7 +7,7 @@
 # volume row and is bound to the phase's location row (penthouse): done when the party enters
 # slice 136.
 
-act_mars_m03_penthouse_goto_area pf_objective_penthouse_goto
+act_mars_m03_penthouse_goto_area_nav pf_objective_penthouse_goto
 location penthouse
 
 script init(): pass

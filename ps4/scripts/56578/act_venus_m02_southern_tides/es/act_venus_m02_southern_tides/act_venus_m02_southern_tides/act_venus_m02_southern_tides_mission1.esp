@@ -10,8 +10,8 @@
 # written). What completes the loot objective is not observed: the 10 s wait is an open value, a
 # placeholder of ours.
 
-act_venus_m02_southern_tides_goto_area ch2m2_enter_bubble
-act_venus_m02_southern_tides_objective ch2m2_collect_loot
+act_venus_m02_southern_tides_goto_area_nav ch2m2_enter_bubble
+act_venus_m02_southern_tides_objective_nav ch2m2_collect_loot
 location headlands
 
 script init(): pass

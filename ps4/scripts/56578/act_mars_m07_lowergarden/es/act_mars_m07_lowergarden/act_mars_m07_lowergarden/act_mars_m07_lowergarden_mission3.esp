@@ -7,7 +7,7 @@
 # volume row and is bound to the phase's location row, catacombs): one run of the live capture
 # shows it served in slices 208 and then 32.
 
-act_mars_m07_lowergarden_goto_area sp_objective_goto
+act_mars_m07_lowergarden_goto_area_nav sp_objective_goto
 location catacombs
 
 script init(): pass

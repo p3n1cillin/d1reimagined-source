@@ -6,7 +6,7 @@
 # Phase 2 of 8, pandora_tower_goto_phase: to the tower. A goto whose trigger has no volume row:
 # it is bound to the phase's location row (tower).
 
-strike_pandora_goto_area pf_goto_tower
+strike_pandora_goto_area_nav pf_goto_tower
 location tower
 
 script init(): pass

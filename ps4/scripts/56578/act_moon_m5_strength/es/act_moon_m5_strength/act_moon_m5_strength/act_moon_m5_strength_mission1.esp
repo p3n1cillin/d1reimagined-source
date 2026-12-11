@@ -8,7 +8,7 @@
 # trigger): active in slice 16. What the four interactions are and what completes the objective
 # are not observed: the 10 s wait is an open value, a placeholder of ours.
 
-act_moon_m5_strength_objective obj_m5_multi_interact
+act_moon_m5_strength_objective_nav obj_m5_multi_interact
 location hellmouth
 
 script init(): pass

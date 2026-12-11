@@ -10,7 +10,7 @@
 # the Ghost at the console) is our reading of its rows: an object import and a nav point. The
 # Ghost prefab and the nav point are not written.
 
-strike_dolphin_dlc03_objective obj_r1_s2_strike2_phase01_m1
+strike_dolphin_dlc03_objective_nav obj_r1_s2_strike2_phase01_m1
 encounter_handle enc_dolphin_dome_c_dlc03
 trigger_volume tv_md_10_40
 player_trigger pt_md_10_40 bind(tv_md_10_40)

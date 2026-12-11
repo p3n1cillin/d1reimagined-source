@@ -13,7 +13,7 @@
 
 mission_hound_objective foundry_interior_enter_plaguelands_generic_objective
 mission_hound_objective foundry_interior_kill_ai_generic_objective
-mission_hound_goto foundry_goto_bluff_obj
+mission_hound_goto_nav foundry_goto_bluff_obj
 encounter_handle bundle_9d3694b6
 
 script init(): pass

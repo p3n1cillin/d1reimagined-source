@@ -11,7 +11,7 @@
 # action point are not written.
 
 strike_dolphin_dlc03_objective obj_r1_s2_strike2_phase03_m1
-strike_dolphin_dlc03_goto_area obj_r1_s2_strike2_phase03_m2
+strike_dolphin_dlc03_goto_area_nav obj_r1_s2_strike2_phase03_m2
 location array
 encounter_handle enc_dolphin_dome_c_dlc03
 

@@ -16,7 +16,7 @@
 # The phase's other trigger (pt_grotto_start) is never crossed in that run and is not written
 # (open).
 
-quest_bonzo_dlc01_goto_area pf_goto_grotto
+quest_bonzo_dlc01_goto_area_nav pf_goto_grotto
 location hive_shore
 encounter_handle bundle_b94fb2d7
 encounter_handle bundle_478ee338

@@ -7,7 +7,7 @@
 # activity goes live and the first objective points at the blast furnace; it is done at its volume
 # (the rows name it "rocketyard_to_blast").
 
-strike_starfish_goto obj_s1_phase00_m1
+strike_starfish_goto_nav obj_s1_phase00_m1
 
 script init(): pass
 

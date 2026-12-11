@@ -14,7 +14,7 @@
 # go-to-the-hangar objective is never served in that run and is not scripted (open); its action
 # point and the other rows are not written.
 
-act_cosmo_m0_highway_goto obj_m0_m04a
+act_cosmo_m0_highway_goto_nav obj_m0_m04a
 act_cosmo_m0_highway_objective obj_m0_m04b
 encounter_handle bundle_062dd95d
 

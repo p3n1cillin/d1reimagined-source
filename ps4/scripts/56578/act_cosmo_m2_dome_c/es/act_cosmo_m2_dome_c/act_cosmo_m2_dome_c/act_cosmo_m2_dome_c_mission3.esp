@@ -9,7 +9,7 @@
 # are placed in the order one run of the live capture serves them, and the objective is done once
 # the placement has been used (ours: what completes it is not observed).
 
-act_cosmo_m2_dome_c_objective obj_m2_o3
+act_cosmo_m2_dome_c_objective_nav obj_m2_o3
 encounter_handle enc_dome_c_m2
 
 script init(): pass

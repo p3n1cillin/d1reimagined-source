@@ -9,7 +9,7 @@
 # then the eye's boss must fall. The eye's _alt squads are not written. The phase row holds no
 # location row; its region is the moon bay's (inferred).
 
-strike_oyster_goto eye_trigger_volume_objective
+strike_oyster_goto_nav eye_trigger_volume_objective
 encounter_handle bundle_f35bc347
 
 script init(): pass

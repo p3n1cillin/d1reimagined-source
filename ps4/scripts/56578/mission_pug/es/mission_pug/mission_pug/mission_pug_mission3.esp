@@ -17,7 +17,7 @@
 
 mission_pug_objective obj_start_gondola
 mission_pug_objective obj_ride_the_gondola
-mission_pug_goto obj_escape_gondola
+mission_pug_goto_nav obj_escape_gondola
 object o_gondola_interactable
 squad sq_ridgeline_1
 squad sq_ridgeline_2

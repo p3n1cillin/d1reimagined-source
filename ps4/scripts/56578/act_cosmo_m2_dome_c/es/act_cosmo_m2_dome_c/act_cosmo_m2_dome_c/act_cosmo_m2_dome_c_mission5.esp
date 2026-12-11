@@ -10,7 +10,7 @@
 # ends): the lifetime ends the game after the results (30 follows the #506 scripts' usage,
 # unverified; the restored scripts were not read for this folder).
 
-act_cosmo_m2_dome_c_objective obj_m2_o4b
+act_cosmo_m2_dome_c_objective_nav obj_m2_o4b
 encounter_handle enc_dome_c_m2
 
 script init(): pass

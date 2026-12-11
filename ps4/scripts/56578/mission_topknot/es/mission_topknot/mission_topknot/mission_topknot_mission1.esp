@@ -11,7 +11,7 @@
 # they belong to is not observed; they are not waited on). The phase's navigation point is not
 # written.
 
-mission_topknot_goto goto_volume_wall
+mission_topknot_goto_nav goto_volume_wall
 encounter_handle bundle_4e8d6ed0
 
 script init(): pass

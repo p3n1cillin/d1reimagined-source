@@ -7,7 +7,7 @@
 # with its own trigger), active in slice 24 in one run of the live capture; the party then enters
 # slice 25, the cinematic.
 
-act_moon_m5_strength_goto pf_obj_cine_trigger
+act_moon_m5_strength_goto_nav pf_obj_cine_trigger
 
 script init(): pass
 

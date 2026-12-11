@@ -20,9 +20,9 @@
 # declared; what they gate is not observed. The pipes object, the gantry ghost link, the elevator
 # device and the circuit-box nav point are not written.
 
-mission_elevator_goto goto_ball
+mission_elevator_goto_nav goto_ball
 mission_elevator_objective elevator_objective
-mission_elevator_goto goto_bridge
+mission_elevator_goto_nav goto_bridge
 mission_elevator_objective gantry_objective
 trigger_volume skip_gantry_volume
 player_trigger skip_gantry_trigger bind(skip_gantry_volume)

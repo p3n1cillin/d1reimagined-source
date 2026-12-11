@@ -8,7 +8,7 @@
 # entered (capture). What completes it is not observed: the 10 s wait is an open value, a
 # placeholder of ours.
 
-act_moon_m1_launchtubes_objective pf_obj_moonbase_m1_terminal
+act_moon_m1_launchtubes_objective_nav pf_obj_moonbase_m1_terminal
 
 script init(): pass
 

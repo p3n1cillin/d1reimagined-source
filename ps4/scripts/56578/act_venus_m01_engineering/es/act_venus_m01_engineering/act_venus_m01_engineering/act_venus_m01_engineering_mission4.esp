@@ -15,7 +15,7 @@
 # and goblins, the fifth cloud, the anchor, the centre squad and the second cloud (the same order)
 # and is done once they are dead (ours). The phase's kill volume and action point are not written.
 
-act_venus_m01_engineering_objective pf_vex_block
+act_venus_m01_engineering_objective_nav pf_vex_block
 act_venus_m01_engineering_objective pf_kill_vex
 encounter_handle enc_entrance_m01
 

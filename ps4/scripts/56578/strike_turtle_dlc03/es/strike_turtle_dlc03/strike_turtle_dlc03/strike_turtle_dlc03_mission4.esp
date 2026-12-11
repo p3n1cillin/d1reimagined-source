@@ -8,9 +8,9 @@
 # (a start squad, two reinforcement waves and a skiff) fight from the start-fighting volume of its
 # encounter, and the last objective waits for them to be down.
 
-strike_turtle_dlc03_goto pf_tv_wormway_entrance
-strike_turtle_dlc03_goto pf_tv_follow_to_wormway
-strike_turtle_dlc03_goto pf_tv_push_through_hall
+strike_turtle_dlc03_goto_nav pf_tv_wormway_entrance
+strike_turtle_dlc03_goto_nav pf_tv_follow_to_wormway
+strike_turtle_dlc03_goto_nav pf_tv_push_through_hall
 encounter_handle enc_turtle_wormway_dlc03
 
 script init(): pass

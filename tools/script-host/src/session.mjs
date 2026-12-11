@@ -132,6 +132,10 @@ export class ActivitySession {
       bundles: this.bundles,
       clock: { activityTicks: () => this.now },
       log: (line) => this.log(line),
+      // The activity host encodes only the reference of navPoints[0]; the export has no positions, so none are given.
+      navPoints: this.bundles.flatMap((t) =>
+        t.rows.filter((r) => r.typeId === this.types.NavPoint).map((r) => ({ bundle: t.bundle, typeIndex: r.typeIndex }))
+      ),
       onActivityComplete: () => this.activityComplete(),
       onActivityFlag: (hash, active) =>
         this.out.push({ active, hash: hash >>> 0, type: "activity_flag" }),

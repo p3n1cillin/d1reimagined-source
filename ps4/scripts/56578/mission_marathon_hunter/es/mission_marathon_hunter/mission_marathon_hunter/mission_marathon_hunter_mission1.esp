@@ -13,7 +13,7 @@
 # are not written. Once the push is dead Tevis's interaction (an object with an interactable) is
 # armed and the objective is done when a player has used it (ours).
 
-mission_marathon_hunter_objective pf_obj_tevis_interact
+mission_marathon_hunter_objective_nav pf_obj_tevis_interact
 encounter_handle bundle_def1e620
 
 script init(): pass

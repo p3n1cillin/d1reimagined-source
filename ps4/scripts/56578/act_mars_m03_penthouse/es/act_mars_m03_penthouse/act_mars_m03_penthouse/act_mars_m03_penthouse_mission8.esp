@@ -11,7 +11,7 @@
 # follows the #506 scripts' usage, unverified; the restored scripts were not read for this
 # folder).
 
-act_mars_m03_penthouse_objective pf_objective_penthouse_interact
+act_mars_m03_penthouse_objective_nav pf_objective_penthouse_interact
 act_mars_m03_penthouse_interact pf_placement_penthouse_interact
 
 script init(): pass

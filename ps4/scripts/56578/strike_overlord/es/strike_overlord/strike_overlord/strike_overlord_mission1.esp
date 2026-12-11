@@ -9,7 +9,7 @@
 # plays in the public slice set 152 and ends on entering the hold, slice set 96 (capture, Xbox
 # 360, build 51539); slice set 0, the block, is never visited.
 
-strike_overlord_goto_area pf_enter_hold
+strike_overlord_goto_area_nav pf_enter_hold
 location hold
 encounter_handle enc_hold_overlord
 

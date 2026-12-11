@@ -10,7 +10,7 @@
 # before is dead, are dead; ours). The phase's archive ghost link and clear volume are not
 # written.
 
-mission_pitbull_objective pitbull_atrium_get_data_objective
+mission_pitbull_objective_nav pitbull_atrium_get_data_objective
 mission_pitbull_objective pitbull_atrium_clear_again_objective
 encounter_handle bundle_e45dbdc3
 

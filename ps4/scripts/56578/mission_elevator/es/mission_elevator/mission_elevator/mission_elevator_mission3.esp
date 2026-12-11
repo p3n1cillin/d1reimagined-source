@@ -15,8 +15,8 @@
 # squad. The objective is done once its own trigger has fired. The phase's two objects (the gantry
 # arm and the elevator) are not written.
 
-mission_elevator_goto goto_boss_trigger_volume_objective
-mission_elevator_goto checkpoint_trigger_volume_objective
+mission_elevator_goto_nav goto_boss_trigger_volume_objective
+mission_elevator_goto_nav checkpoint_trigger_volume_objective
 encounter_handle bundle_9d6d5f70
 trigger_volume tv_gantry_fall_a
 player_trigger pt_gantry_fall_a bind(tv_gantry_fall_a)

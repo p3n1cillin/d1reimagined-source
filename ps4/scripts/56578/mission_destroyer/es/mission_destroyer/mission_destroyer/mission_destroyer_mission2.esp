@@ -14,7 +14,7 @@
 # is an open value of ours. The loot and squad rows of the phase and the core point are not
 # written.
 
-mission_destroyer_objective collect_loot
+mission_destroyer_objective_nav collect_loot
 encounter_handle bundle_b3cdc348
 encounter_handle bundle_50e92c05
 

@@ -18,8 +18,8 @@
 # waited on until then. The phase's player monitor, the Oracle navigation points and its other
 # volumes are not written.
 
-quest_safari_goto vault_trigger_volume_objective
-quest_safari_goto trough_trigger_volume_objective
+quest_safari_goto_nav vault_trigger_volume_objective
+quest_safari_goto_nav trough_trigger_volume_objective
 quest_safari_objective kill_captain_generic_objective
 encounter_handle bundle_f300fb1f
 

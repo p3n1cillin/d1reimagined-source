@@ -17,7 +17,7 @@
 # bundle's other rows are not written.
 
 mission_traitor_objective pf_eliminate_vanguard
-mission_traitor_objective pf_tower_elevator
+mission_traitor_objective_nav pf_tower_elevator
 encounter_handle bundle_253d3c66
 
 script init(): pass

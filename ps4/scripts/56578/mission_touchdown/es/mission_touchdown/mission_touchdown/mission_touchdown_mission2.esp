@@ -16,9 +16,9 @@
 # own trigger. The phase's other trigger sets (platforms, caves, exploring, the ghost prompt) and
 # nav points are not written.
 
-mission_touchdown_goto goto_core
-mission_touchdown_goto find_path
-mission_touchdown_goto goto_core_fallback
+mission_touchdown_goto_nav goto_core
+mission_touchdown_goto_nav find_path
+mission_touchdown_goto_nav goto_core_fallback
 trigger_volume fallback_volume
 player_trigger objective_fallback_trigger bind(fallback_volume)
 encounter_handle bundle_9405a5b0

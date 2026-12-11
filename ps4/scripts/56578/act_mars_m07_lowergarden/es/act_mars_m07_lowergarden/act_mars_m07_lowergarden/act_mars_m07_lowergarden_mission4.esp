@@ -13,7 +13,7 @@
 # as the kill starts, behind pt_gulch, pt_pit, pt_stair and pt_bottom (ours), and the kill is done
 # once they are dead (ours).
 
-act_mars_m07_lowergarden_goto sp_objective_pit
+act_mars_m07_lowergarden_goto_nav sp_objective_pit
 act_mars_m07_lowergarden_objective sp_objective_kill
 encounter_handle enc_catacombs_m07
 encounter_handle enc_uppergarden_m07

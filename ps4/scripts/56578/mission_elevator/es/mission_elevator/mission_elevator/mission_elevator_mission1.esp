@@ -11,7 +11,7 @@
 # placed as it starts and the objective waits for its trigger; they are not waited on (ours). The
 # phase's door controller object is not written.
 
-mission_elevator_goto goto_ship_trigger_volume_objective
+mission_elevator_goto_nav goto_ship_trigger_volume_objective
 encounter_handle bundle_4a0f2dd9
 
 script init(): pass

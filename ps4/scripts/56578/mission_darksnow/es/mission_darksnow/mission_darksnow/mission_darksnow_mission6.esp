@@ -13,7 +13,7 @@
 # its cinematic ci_159_sep_entry (unidentified), its return-to-orbit override and the airfield's
 # other rows are not written.
 
-mission_darksnow_goto exfil_trigger_volume_objective
+mission_darksnow_goto_nav exfil_trigger_volume_objective
 trigger_volume ship_fly_in_volume
 player_trigger ship_fly_in_trigger bind(ship_fly_in_volume)
 encounter_handle bundle_15823806

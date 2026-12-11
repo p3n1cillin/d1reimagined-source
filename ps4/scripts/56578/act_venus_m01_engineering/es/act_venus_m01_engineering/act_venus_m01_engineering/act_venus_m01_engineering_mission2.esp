@@ -14,8 +14,8 @@
 # reference waits for its Ghost line. An optional reminder line before the second sensor and a
 # closing line are not rows of this bundle and are not written.
 
-act_venus_m01_engineering_objective pf_sensor01
-act_venus_m01_engineering_objective pf_sensor02
+act_venus_m01_engineering_objective_nav pf_sensor01
+act_venus_m01_engineering_objective_nav pf_sensor02
 
 script init(): pass
 

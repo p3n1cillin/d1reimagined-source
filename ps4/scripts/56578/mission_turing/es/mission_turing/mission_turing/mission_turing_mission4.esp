@@ -7,7 +7,7 @@
 # the door charge (a volume with its own trigger), in the order one run of the live capture shows.
 # The checkpoint itself is not written.
 
-mission_turing_goto goto_door_charge
+mission_turing_goto_nav goto_door_charge
 
 script init(): pass
 

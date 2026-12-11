@@ -13,10 +13,10 @@
 # the top squads and the second interior squad with the third (done once they are dead; ours). The
 # phase's three dialogue triggers are not written.
 
-mission_hound_goto bunker_go_to_gun_obj
+mission_hound_goto_nav bunker_go_to_gun_obj
 mission_hound_objective bunker_goto_shield_obj
 mission_hound_objective bunker_destroy_generators_generic_obj
-mission_hound_goto bunker_go_to_trenches_obj
+mission_hound_goto_nav bunker_go_to_trenches_obj
 encounter_handle bundle_7aae6008
 
 script init(): pass

@@ -9,7 +9,7 @@
 # the five escape infantry squads, are dead; ours). The tomb bundle places them as the second
 # starts. The phase's door-close and tomb-escape monitors and volumes are not written.
 
-mission_mutt_objective mutt_tomb_start_destruct_objective
+mission_mutt_objective_nav mutt_tomb_start_destruct_objective
 mission_mutt_objective mutt_tomb_escape_objective
 encounter_handle bundle_eff29b22
 

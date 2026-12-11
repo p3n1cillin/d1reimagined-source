@@ -10,8 +10,8 @@
 # (enc_lowercitadel_amb1: the cutter's pilot, the drops, the transport and wave squads and the
 # arena, placed in the order one run of the live capture shows them activate) are dead.
 
-act_moon_m3_lowercitadel_goto pf_obj_ultra_trigger
-act_moon_m3_lowercitadel_objective pf_objective_loot
+act_moon_m3_lowercitadel_goto_nav pf_obj_ultra_trigger
+act_moon_m3_lowercitadel_objective_nav pf_objective_loot
 encounter_handle enc_lowercitadel_amb1
 
 script init(): pass

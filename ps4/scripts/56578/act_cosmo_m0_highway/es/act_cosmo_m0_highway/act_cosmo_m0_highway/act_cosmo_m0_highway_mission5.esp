@@ -12,7 +12,7 @@
 # phase's backup trigger (pt_obj_backup_adv) is declared and not waited on; its object row and nav
 # point are not written.
 
-act_cosmo_m0_highway_objective obj_m0_m04
+act_cosmo_m0_highway_objective_nav obj_m0_m04
 encounter_handle bundle_9243dffb
 trigger_volume tv_obj_backup_adv
 player_trigger pt_obj_backup_adv bind(tv_obj_backup_adv)

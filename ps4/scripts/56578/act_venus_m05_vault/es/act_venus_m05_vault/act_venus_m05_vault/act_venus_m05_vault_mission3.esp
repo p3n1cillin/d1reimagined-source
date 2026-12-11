@@ -8,7 +8,7 @@
 # the rows, the capture shows the objective active in the vault slice). The objective's phase-side
 # object (row type 61) is not written.
 
-act_venus_m05_vault_objective pf_po_vault_core
+act_venus_m05_vault_objective_nav pf_po_vault_core
 act_venus_m05_vault_interact pf_ia_vault_core
 
 script init(): pass

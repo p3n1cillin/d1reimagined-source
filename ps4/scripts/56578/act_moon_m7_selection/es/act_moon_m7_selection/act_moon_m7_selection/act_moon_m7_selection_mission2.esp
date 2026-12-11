@@ -10,7 +10,7 @@
 # whether they must die is not observed). The phase's monitor pm_selection is declared; its
 # dialogue trigger (pt_selection_phase_dialog_a) is not written.
 
-act_moon_m7_selection_goto sp_objective_goto
+act_moon_m7_selection_goto_nav sp_objective_goto
 location selection
 encounter_handle enc_strength_m7
 player_monitor pm_selection

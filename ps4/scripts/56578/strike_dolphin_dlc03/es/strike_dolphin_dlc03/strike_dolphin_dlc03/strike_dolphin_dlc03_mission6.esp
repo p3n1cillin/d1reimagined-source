@@ -11,8 +11,8 @@
 # pt_dialog_30 releases the first objective. Whether this phase plays in dome C or already in the
 # Hive dome is not in the rows.
 
-strike_dolphin_dlc03_objective obj_r1_s2_strike2_phase04_m1
-strike_dolphin_dlc03_objective obj_r1_s2_strike2_phase04_m2
+strike_dolphin_dlc03_objective_nav obj_r1_s2_strike2_phase04_m1
+strike_dolphin_dlc03_objective_nav obj_r1_s2_strike2_phase04_m2
 encounter_handle enc_dolphin_dome_c_dlc03
 trigger_volume tv_dialog_30
 player_trigger pt_dialog_30 bind(tv_dialog_30)

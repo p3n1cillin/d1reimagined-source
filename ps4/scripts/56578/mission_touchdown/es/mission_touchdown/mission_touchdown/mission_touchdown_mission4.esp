@@ -10,8 +10,8 @@
 # deploy_link (no trigger of its own). What deploys the link is not observed: the 10 s wait is an
 # open value, a placeholder of ours (the phase's placement object and its filter are not written).
 
-mission_touchdown_goto investigate_cabal
-mission_touchdown_objective deploy_link
+mission_touchdown_goto_nav investigate_cabal
+mission_touchdown_objective_nav deploy_link
 location breech
 encounter_handle bundle_9e7d3c02
 

@@ -14,8 +14,8 @@
 # activates in that run and is not scripted (open); the phase's backup monitor and volume, the
 # crashed ship's flare and the nav points are not written.
 
-act_cosmo_m0_5_hangar_objective obj_m0_5_o1
-act_cosmo_m0_5_hangar_objective obj_m0_5_o2
+act_cosmo_m0_5_hangar_objective_nav obj_m0_5_o1
+act_cosmo_m0_5_hangar_objective_nav obj_m0_5_o2
 encounter_handle bundle_d7f68da0
 
 script init(): pass

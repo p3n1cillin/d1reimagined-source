@@ -9,8 +9,8 @@
 # to Mind A, bound to the phase's location row (mind_a). The two ghost lights of the door
 # (gl_hive_door_r, gl_hive_door_l) are not written.
 
-strike_reliquary_objective interactable_objective_hive_shore
-strike_reliquary_goto_area trigger_bubble_objective_mind_a
+strike_reliquary_objective_nav interactable_objective_hive_shore
+strike_reliquary_goto_area_nav trigger_bubble_objective_mind_a
 location mind_a
 encounter_handle enc_hive_shore_reliquary
 

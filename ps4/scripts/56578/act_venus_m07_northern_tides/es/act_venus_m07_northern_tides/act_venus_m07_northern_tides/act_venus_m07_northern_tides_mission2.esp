@@ -11,7 +11,7 @@
 # phase's own trigger (pt_southern_tides, bound to the phase's location row) is declared; what it
 # does is not observed.
 
-act_venus_m07_northern_tides_goto pf_goto_northern_tides
+act_venus_m07_northern_tides_goto_nav pf_goto_northern_tides
 location southern_tides
 player_trigger pt_southern_tides
 encounter_handle enc_south_tides_m07

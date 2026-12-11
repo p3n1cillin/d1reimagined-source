@@ -11,7 +11,7 @@
 # ends once they are dead and the party is at the block. Whether those squads are fought before
 # the party leaves the public slice is open: the capture does not say.
 
-strike_pandora_goto_area pf_objective_block
+strike_pandora_goto_area_nav pf_objective_block
 location block
 encounter_handle enc_block_pandora
 

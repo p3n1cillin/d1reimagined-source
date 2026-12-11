@@ -13,7 +13,7 @@
 # nine triggers are declared and not waited on.
 
 mission_pug_objective obj_mountain_clear
-mission_pug_goto obj_sepiks_investigate
+mission_pug_goto_nav obj_sepiks_investigate
 mission_pug_objective obj_kill_worshippers
 mission_pug_objective obj_sepiks_kill
 squad sq_intro_stealth

@@ -11,7 +11,7 @@
 # lifetime then ends the game after the results (30 follows the #506 scripts' usage, unverified;
 # the restored scripts were not read for this folder).
 
-quest_rock_objective pf_obj_scan_titan
+quest_rock_objective_nav pf_obj_scan_titan
 encounter_handle bundle_ff87b71e
 
 script init(): pass

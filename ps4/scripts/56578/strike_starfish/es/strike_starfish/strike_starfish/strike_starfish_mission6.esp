@@ -7,7 +7,7 @@
 # guards at the hangar door (m2: the ship's Fallen, the sweeper and the anti-cheese squads). The
 # hangar door itself (a device) and the dialogue trigger (pt_play_s01_x120) are not written.
 
-strike_starfish_goto obj_s1_phase05_m1
+strike_starfish_goto_nav obj_s1_phase05_m1
 strike_starfish_objective obj_s1_phase05_m2
 encounter_handle enc_ship_starfish
 

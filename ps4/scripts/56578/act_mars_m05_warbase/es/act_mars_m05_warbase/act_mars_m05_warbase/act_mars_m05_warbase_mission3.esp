@@ -7,7 +7,7 @@
 # its own in the phase): one run of the live capture shows it served in slice 112. What completes
 # it is not observed: the 10 s wait is an open value, a placeholder of ours.
 
-act_mars_m05_warbase_objective pf_objective_button
+act_mars_m05_warbase_objective_nav pf_objective_button
 
 script init(): pass
 
