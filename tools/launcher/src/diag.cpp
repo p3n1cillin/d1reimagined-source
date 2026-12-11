@@ -222,7 +222,7 @@ void scanPackageDir(const std::filesystem::path& dir, int depth, int* budget, co
         ++out.checked;
         if (!isRecallAttribute(a)) continue;
         ++out.onlineTotal;
-        if (out.names.size() < kOnlineNamesKept) out.names.push_back(it->path().filename().string());
+        if (out.names.size() < kOnlineNamesKept) { const std::u8string n8 = it->path().filename().u8string(); out.names.emplace_back(n8.begin(), n8.end()); }  // u8string: string() throws on MSVC for a name the code page can't hold
     }
 }
 
