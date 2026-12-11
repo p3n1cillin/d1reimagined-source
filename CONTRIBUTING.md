@@ -41,9 +41,9 @@ or raw private traces. Share only your own work, or material you may redistribut
 attribution notices. Keep the exact executable and manifest pins, and one implementation per format.
 Report security issues privately.
 
-## Merge requests on GitLab
+## Merge requests on the GitLab standby
 
-The repository lives on the project's GitLab; "pull request" above means a merge request there.
+GitHub is the main home. A mirror at [git.d1reimagined.com](https://git.d1reimagined.com/project-tiger/project-tiger-source) is kept in sync and runs the same checks, so the project can move there at once if GitHub is ever unavailable. If that happens, "pull request" above means a merge request there:
 
 1. **Fork** the project (or, if you have access, branch inside it) and branch from `main`.
 2. Push the branch and open a **merge request** to `main`. The description template
@@ -60,7 +60,7 @@ The repository lives on the project's GitLab; "pull request" above means a merge
    label from a maintainer and a new pipeline.
 
 Issues have templates for build failures, investigations, region reports, tasks and tester reports. The
-review labels and bot comments described below came from the GitHub setup; on GitLab a maintainer reviews
+review labels and bot comments described below are GitHub-only; on GitLab a maintainer reviews
 by hand.
 
 ## What happens next

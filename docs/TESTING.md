@@ -361,8 +361,8 @@ Reports with game material are removed.
 
 ## Running the repository's checks yourself
 
-This section is for contributors. The repository lives on the project's GitLab, and every merge request
-runs the pipeline in [.gitlab-ci.yml](../.gitlab-ci.yml). The jobs and what they run:
+This section is for contributors. Every pull request runs the GitHub workflows in [.github/workflows](../.github/workflows); the GitLab standby runs the same jobs from [.gitlab-ci.yml](../.gitlab-ci.yml) on every mirrored push and merge request.
+The jobs and what they run:
 
 | Job | Runs | Locally |
 |---|---|---|
