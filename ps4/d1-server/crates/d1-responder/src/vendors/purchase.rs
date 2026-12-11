@@ -190,7 +190,11 @@ pub(crate) fn slot_unlock_enabled() -> bool {
 }
 
 /// The completion sub the character screen reads for a weapon slot's padlock: primary 615 (flag
-/// 2503), special 616 (2504), heavy 614 (2502), by the weapon buckets 0x02, 0x03, 0x04.
+/// 2503), special 616 (2504), heavy 614 (2502), by the weapon buckets 0x02, 0x03, 0x04. The flags are
+/// the ones the 56578 client's unlock evaluator queries when the character screen opens, each served
+/// alone to see which padlock it opens (runs lock1-lock4, loot5, loot6; docs/UNLOCK-FLAGS.md); flag to
+/// sub is the client's unlock-flag table (tools/ps4_setup/d1-flagtable.py), the same subs
+/// tools/ps4_setup/d1-geared-profile-flags.ps1 sets.
 pub(crate) fn weapon_slot_sub(bucket: u8) -> Option<(u16, &'static str)> {
     match bucket {
         0x02 => Some((615, "primary")),
