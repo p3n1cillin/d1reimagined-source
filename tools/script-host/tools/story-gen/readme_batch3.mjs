@@ -140,7 +140,7 @@ const DARK_WITHIN = {
 
 const WARMIND = {
   world: "act_cosmo_m2_dome_c",
-  sources: "**One community source:** the basement door's opening (device position 1, 1.3 s after the pipe room's first pair is dead) and the first console's device position 1 (13.3 s after the last wave is dead) follow Blam Network's restored 56578 mission scripts (Fukugen Daihon, read from a local checkout; see THIRD_PARTY.md), as values, order and timing in our own words. Every other flow below is read from row names and is labelled ours or inferred.",
+  sources: "**One community source:** the basement door's opening (device position 1, 1.3 s after the pipe room's first pair is dead; ours waits for both squads, the reference for the second alone) and the first console's device position 1 (13.3 s after the last wave is dead) follow Blam Network's restored 56578 mission scripts (Fukugen Daihon, read from a local checkout; see THIRD_PARTY.md), as values, order and timing in our own words. Every other flow below is read from row names and is labelled ours or inferred.",
   title: "The Warmind",
   activity: 170,
   spec: "warmind.mjs",
@@ -150,7 +150,7 @@ const WARMIND = {
 
 **The slice sequence is \`capture\`:** one run of the live capture shows 56, 48, 88, 72 (\`delta_s\`, \`delta_n\`, \`dry_sea\`, \`dome_c\`). The objective order in that run is \`capture\`: \`obj_m2_o1\` (56), \`obj_m2_o2a\` and \`obj_m2_o2b\` (each active in 48 then 88), \`obj_m2_o3\` (88, announced again after 72), \`obj_m2_o4a\`, \`obj_m2_o4b\`, then the activity completes. Phase membership (row-name prefixes) gives, in that order, \`phase00_delta_n\`, \`phase01_dry_sea\`, \`phase02_dome_c\`, \`phase03_dome_c\`, \`phase04_dome_c\`. The trigger \`obj_m2_o2a._player_trigger\` and the monitor \`pm_dry_sea\` are served on entering 88, the monitor \`pm_delta_n\` on entering 48.
 
-**The squads are the ones one run of the live capture serves, in the order it serves them.** The dome bundle \`enc_dome_c_m2\` (once 72 is entered): the first placement, the pipe room squads and the basement door (created open 1.3 s after the first pair is dead, the 56578 reference script's timing), the reinforcement, the guards with the early wave squads, the later guards, then the three waves (the first with \`obj_m2_o4a\`) and the second placement (with \`obj_m2_o4b\`); the first placement's console goes to device position 1 13.3 s after the last wave is dead (the 56578 reference script's timing). The tank and road bundles are served from the start until 72 is entered. The dry sea objects of \`0x96268dc5\` (the two antenna cages) are served by an area host and are in this world's export, so the script creates them as \`obj_m2_o2b\` starts (ours). Which objective each squad belongs to is ours. The sequence bundle \`0x82945a01\` is not written.`,
+**The squads are the ones one run of the live capture serves, in the order it serves them.** The dome bundle \`enc_dome_c_m2\` (once 72 is entered): the first placement, the pipe room squads and the basement door (created open 1.3 s after both of the first pair are dead; the 56578 reference script's timing, which waits for one of the two), the reinforcement, the guards with the early wave squads, the later guards, then the three waves (the first with \`obj_m2_o4a\`) and the second placement (with \`obj_m2_o4b\`); the first placement's console goes to device position 1 13.3 s after the last wave is dead (the 56578 reference script's timing). The tank and road bundles are served from the start until 72 is entered. The dry sea objects of \`0x96268dc5\` (the two antenna cages) are served by an area host and are in this world's export, so the script creates them as \`obj_m2_o2b\` starts (ours). Which objective each squad belongs to is ours. The sequence bundle \`0x82945a01\` is not written.`,
   names: "The phase bundle is the world's own name; one encounter matched a name (`enc_dome_c_m2`, found by hashing `enc_<region>_<mission>` candidates against the export's group ids); the road and dry sea bundles hold no name found, so their scripts are files named for their group id.",
   bundles: [
     ["`act_cosmo_m2_dome_c`", "`0x79d97fdd`", "the five phase rows (type 60), their objectives, triggers and volumes (59 rows)"],
@@ -183,7 +183,7 @@ const WARMIND = {
 
 const LAST_ARRAY = {
   world: "act_cosmo_m4_dome_c",
-  sources: "**One community source:** the gate and the auto door opening at startup (device position 1), the satellite objects (0, then 1 and, 3 s later, 1) and the console's device position 0.28 follow Blam Network's restored 56578 mission scripts (Fukugen Daihon, read from a local checkout; see THIRD_PARTY.md), as values, order and timing in our own words; the console's flicker is not written. Every other flow below is read from row names and is labelled ours or inferred.",
+  sources: "**One community source:** the gate and the auto door opening (device position 1; ours: both at the mission's start, the reference does it at startup), the satellite objects (a01 set to 1 when the terminal appears, the reference first holds it at 0; a02 at 0, then 1 three seconds later) and the console's device position 0.28 follow Blam Network's restored 56578 mission scripts (Fukugen Daihon, read from a local checkout; see THIRD_PARTY.md), as values, order and timing in our own words; the console's flicker is not written. Every other flow below is read from row names and is labelled ours or inferred.",
   title: "The Last Array",
   activity: 172,
   spec: "last_array.mjs",
@@ -216,7 +216,7 @@ const LAST_ARRAY = {
   notWritten: [
     "The mission's dialogue and music sequences (the sequence bundle `0xf9e600a7`) and the objectives' own incoming and completion lines beyond waiting on them.",
     "`obj_m4_o3b`, the loot and squad rows of `obj_m4_o1b`, the volumes `tv_obj_m4_o1b` and `tv_assault_start`, the action point `ap_mission05b`, and the objectives' phase-side objects and nav points.",
-    "The door and monitors of the upper level; the other thrall elements, troopers, heavies, second landing and `sq_ds_*` squads, the sniper squad, the auto door, the spawn monitors, the wave announce sequence and action points of the control level.",
+    "The monitors of the upper level; the other thrall elements, troopers, heavies, second landing and `sq_ds_*` squads, the sniper squad, the spawn monitors, the wave announce sequence and action points of the control level.",
     "The other slice bundles (patrols, chests, events, ambient squads of the world).",
     "Checkpoints and rewards: not in the rows.",
   ],
