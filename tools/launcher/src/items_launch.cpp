@@ -89,15 +89,15 @@ void stop() {
     forget();
 }
 
-static void start(bool quiet) {
+static bool start(bool quiet) {  // true: running or answering afterwards
     if (answering()) {  // already up (started earlier, or by hand): just show it
         if (!quiet) openPage();
-        return;
+        return true;
     }
     if (alive()) {
         if (!quiet) problem(L"The item manager is still starting. The first start downloads the item names (about 3 MB), "
                 L"so give it a minute: the page opens by itself when it is ready.");
-        return;
+        return true;
     }
     forget();
     const std::wstring py = pythonExe(), root = d1lw::ownExeDir();
@@ -109,7 +109,7 @@ static void start(bool quiet) {
     if (!CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr,
                         root.empty() ? nullptr : root.c_str(), &si, &pi)) {
         if (!quiet) problem(L"The item manager could not be started (the bundled Python did not run).");
-        return;
+        return false;
     }
     HANDLE job = CreateJobObjectW(nullptr, nullptr);
     if (job) {
@@ -128,10 +128,11 @@ static void start(bool quiet) {
     CloseHandle(pi.hThread);
     static const bool registered = (std::atexit(stop), true);  // the launcher closing ends it, once
     (void)registered;
+    return true;
 }
 
 void open() { start(false); }
 
-void autoStart() { start(true); }
+bool autoStart() { return start(true); }
 
 }  // namespace d1items
