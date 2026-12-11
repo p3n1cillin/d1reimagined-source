@@ -6,9 +6,9 @@
 - A Guardian Rises (Mission 1), then the reveal and on to the Tower, on This PC. On our servers it can still stop on the way: please send a report when it does.
 - Orbit on This PC: the Director's maps show their missions, and Patrol the Cosmodrome launches from it.
 - The Tower: Tower North, the plaza and the hangar, on This PC.
-- Equipping gear changes your Guardian at once, and the item manager runs from the launcher.
+- Equipping gear changes your Guardian at once, and the item manager runs from the launcher (in sessions started from orbit).
 ## Experimental
-- Orbit on our servers: you sign in, reach Orbit and can launch patrols from the Director. Some loads still hang, mostly going A to B and straight back to A.
+- Orbit on our servers: you sign in, reach Orbit and can launch patrols from the Director. Some public loads can still hang going A to B and straight back to A.
 - Missions & strikes (our servers): story missions, strikes and raids on the project's own scripts. Enemies appear in private areas; in public areas they and other objects are often missing, and some doors don't open.
 - Vault of Glass (our servers): the plates appear but don't activate yet.
 ## Not yet
