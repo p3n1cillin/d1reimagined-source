@@ -2896,6 +2896,7 @@ const KNOBS: &[(&str, &str, &str)] = &[
     ("D1_FAMILY4_SERIAL", "0", "⚠ objects mode only: account field [2] (+0x60) = N, which makes 0x56B5F0's memcmp differ so the object is announced as an UPDATE. NOT needed for the invalidation; +0x60's inertness is [U]"),
     ("D1_EMPTY_ROSTER", "<unset>", "⭐⭐ roster with 0 characters AND an account-only family 4 (no profile object, +0x68 ABSENT) - client offers CREATION and STAYS in it. ⭐ D1_CHARACTER_SOID=0 does the same"),
     ("D1_CHARACTER_SELECT", "<unset>", "⭐ 1 = a returning account stops at the character select screen: the sign-in family 4 withholds the profile (account field 3 + the 4/1 object) until the client sends 504, then delivers it as a delta. Empty roster and post-501 unchanged"),
+    ("D1_LIGHT_FROM_GEAR", "<unset>", "⭐ 1 = with the player store on, the served profile (0x80801743) carries no stat override (present byte 0, entries {0xFF,0}; 56578 +0x6FDC/+0x6FE0), so the client derives Light from the equipped gear; sign-on, every re-encode and an adopted push are cleared. Unset = the profile keeps its override"),
     ("D1_NO_ROSTER", "<unset>", "family 3 = character only"),
     ("D1_CHARACTER_LIFECYCLE", "1", "⭐ answer investment 501/502/505/506 (create/delete/signout/customize). DEFAULT ON since 2026-08-10 - measured: the proven route never SENDS them. =0 opts out"),
     ("D1_CREATED_CHARACTER_SOID", "0xD100000000000101", "SOID minted in the 501 create_character reply, then served as family 3/1 + 4/1"),
