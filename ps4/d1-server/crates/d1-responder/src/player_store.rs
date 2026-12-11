@@ -3342,6 +3342,21 @@ fn write_peer_level(obj: &mut [u8], level: Option<u32>) {
     }
 }
 
+/// A roster file about to be pushed as a delta (`f0t1-*` / `f2t1-*`, e.g. a loot grant's fixture
+/// card) with the store character's level written in ([`card_with_level`]). Without a store, a level,
+/// or a decodable card, the payload goes out as it is.
+pub fn card_at_store_level(name: &str, payload: Vec<u8>) -> Vec<u8> {
+    let Some(level) = view(store_level).flatten() else { return payload };
+    match card_with_level(&crate::vendor::oracle_path(), name, &payload, level) {
+        Ok(Some(encoded)) => encoded,
+        Ok(None) => payload,
+        Err(e) => {
+            tracing::warn!("      ⛔ roster level: the pushed {name} keeps its level ({e:#})");
+            payload
+        }
+    }
+}
+
 /// Cards already checked for a level: (name, payload hash, level).
 fn level_settled() -> &'static Mutex<std::collections::HashSet<(String, u64, u32)>> {
     static S: OnceLock<Mutex<std::collections::HashSet<(String, u64, u32)>>> = OnceLock::new();
