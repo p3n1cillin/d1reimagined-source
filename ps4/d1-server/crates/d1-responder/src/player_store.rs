@@ -6274,6 +6274,7 @@ mod tests {
     /// empty weapon bucket, it opens that slot's padlock (completion sub 616 special, 614 heavy).
     #[test]
     fn a_dropped_special_or_heavy_weapon_opens_its_slot() {
+        let _knob = crate::vendors::purchase::KNOB_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let d = tempdir("slot-loot");
         let mut s = open(&d.0, &lab_sources());
         let mut obj = vec![0xFFu8; 29_560];
