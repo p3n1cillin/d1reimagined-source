@@ -196,6 +196,11 @@ pub struct Character {
     pub next_activity: Option<HandOff>,
     #[serde(default)]
     pub attributes: BTreeMap<String, Value>,
+    /// D1 `D1_CHARACTER_USER_DATA`: the client's character user data as it last saved it with
+    /// investment message 702 (the 2,592-byte image of `0x8080193c`, profile +11,328), written into
+    /// the profile at the next sign-on. Opaque: the server reads none of it.
+    #[serde(default, with = "b64::opt")]
+    pub character_user_data: Option<Vec<u8>>,
     /// True once this character was made by the player through character creation (a 501 was answered for it).
     #[serde(default)]
     pub created: bool,
@@ -1123,6 +1128,36 @@ impl Store {
     /// The profile is decoded for it only when the summary shows no emblem equipped and no object is
     /// held; a decode failure leaves everything as it was. The object is then stale (the caller
     /// re-encodes it). Returns whether it equipped one.
+    /// D1 `D1_CHARACTER_USER_DATA`: the kept 702 image into the profile object before it is served
+    /// (decoded from the payload when no object is held); flags a re-encode when it changed.
+    pub fn apply_character_user_data_at_signon(&mut self, decode: impl FnOnce(&[u8]) -> anyhow::Result<Vec<u8>>) -> bool {
+        if !crate::character_user_data::enabled() {
+            return false;
+        }
+        let Some(image) = self.chr().character_user_data.clone() else { return false };
+        let mut object = match self.chr().profile_object.clone() {
+            Some(o) => o,
+            None => {
+                let Some(payload) = self.chr().profile.clone() else { return false };
+                match decode(&payload) {
+                    Ok(o) => o,
+                    Err(e) => {
+                        tracing::warn!("      ⛔ player store: the stored profile did not decode for the character user data ({e:#})");
+                        return false;
+                    }
+                }
+            }
+        };
+        if object.len() != layout::OBJECT_BYTES || !crate::character_user_data::apply(&mut object, &image) {
+            return false;
+        }
+        let c = self.chr_mut();
+        c.profile_object = Some(object);
+        c.profile_stale = true;
+        tracing::warn!("      💾 D1_CHARACTER_USER_DATA: the kept character user data goes out with the profile");
+        true
+    }
+
     pub fn equip_held_emblem_at_signon(&mut self, decode: impl FnOnce(&[u8]) -> anyhow::Result<Vec<u8>>) -> bool {
         if self.chr().summary.as_ref().is_some_and(|m| m.equipped.iter().any(|(i, _)| *i as usize == EMBLEM_INDEX)) {
             return false;
@@ -1830,6 +1865,7 @@ fn global() -> Option<&'static Mutex<Store>> {
                     |o| Ok(crate::vendor::encode(&oracle, "0x80801732", o, &crate::vendor::unique_name("signon-item-out"))?.0),
                     template.as_deref(),
                 );
+                s.apply_character_user_data_at_signon(|p| crate::vendor::decode_object(&oracle, "0x80801743", p, &crate::vendor::unique_name("signon-user-data")));
                 if s.chr().profile_stale {
                     match reencode(&mut s) {
                         Ok(()) => tracing::warn!("      💾 the stored profile was edited since it was encoded: re-encoded"),
@@ -2977,6 +3013,31 @@ pub(super) fn set_account_user_data_in(s: &mut Store, image: &[u8]) -> bool {
             false
         }
     }
+}
+
+/// D1 `D1_CHARACTER_USER_DATA`: keep the client's character user data (investment 702) on the
+/// current character, and write it into the held profile object (flagged for re-encoding) so a push
+/// carries it. None: the store is off. Some(true): it changed and was saved. Some(false): unchanged,
+/// or the save failed (logged; the record is put back).
+pub fn set_character_user_data(image: &[u8]) -> Option<bool> {
+    let m = current_store()?;
+    let mut s = m.lock().ok()?;
+    if s.chr().character_user_data.as_deref() == Some(image) {
+        return Some(false);
+    }
+    let old = s.chr_mut().character_user_data.replace(image.to_vec());
+    if let Err(e) = s.save(&format!("character user data ({} B)", image.len())) {
+        tracing::warn!("      ⛔ player store: character user data not saved: {e:#}");
+        s.chr_mut().character_user_data = old;
+        return Some(false);
+    }
+    let c = s.chr_mut();
+    if let Some(o) = c.profile_object.as_mut() {
+        if crate::character_user_data::apply(o, image) {
+            c.profile_stale = true;
+        }
+    }
+    Some(true)
 }
 
 /// The account user data the current player's record keeps (None: the store is off, or none yet).
