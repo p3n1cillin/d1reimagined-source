@@ -41,6 +41,32 @@ or raw private traces. Share only your own work, or material you may redistribut
 attribution notices. Keep the exact executable and manifest pins, and one implementation per format.
 Report security issues privately.
 
+## Merge requests on the GitLab standby
+
+GitHub is the main home. A mirror at [git.d1reimagined.com](https://git.d1reimagined.com/project-tiger/project-tiger-source) is kept in sync and runs the same checks, so the project can move there at once if GitHub is ever unavailable. If that happens, "pull request" above means a merge request there:
+
+1. **Fork** the project (or, if you have access, branch inside it) and branch from `main`.
+2. Push the branch and open a **merge request** to `main`. The description template
+   ([.gitlab/merge_request_templates/Default.md](.gitlab/merge_request_templates/Default.md)) loads by itself:
+   fill in every section, including `AI-assisted`. Tick "Allow commits from members who can merge to the
+   target branch" so a maintainer can fix a title or a conflict for you.
+3. **Pipelines** run on every push to the merge request ([.gitlab-ci.yml](.gitlab-ci.yml)): the Python and
+   Rust tests on Linux and Windows, the Node checks, `inputs`, `conventions` and `lint`. Merging needs the
+   pipeline to succeed. Open the failed job's log, push a fix, and the pipeline runs again; a new push
+   cancels the older pipeline. `lint` only gives hints. To run the checks yourself first, see
+   [docs/TESTING.md](docs/TESTING.md#running-the-repositorys-checks-yourself).
+   Editing the merge request's title or description does not start a pipeline: after fixing a title that
+   `conventions` rejected, press "Run pipeline" on the merge request. The "a maintainer merges this by hand"
+   notice is based on who started the pipeline (GitLab has no variable for the merge request's author), so
+   it can name the person who pushed or pressed the button rather than the author.
+4. **Review and merge:** code owners ([.gitlab/CODEOWNERS](.gitlab/CODEOWNERS)) are asked to review. A
+   maintainer squash-merges once the pipeline is green. Large or unusual files need the `inputs-reviewed`
+   label from a maintainer and a new pipeline.
+
+Issues have templates for build failures, investigations, region reports, tasks and tester reports. The
+review labels and bot comments described below are GitHub-only; on GitLab a maintainer reviews
+by hand.
+
 ## What happens next
 
 CI runs on every push: the Python and Rust tests, the package tools on Linux and Windows, an inputs check

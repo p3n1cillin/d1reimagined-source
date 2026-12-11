@@ -358,3 +358,24 @@ Reports with game material are removed.
 3. Delete the data folders the Setup window named (the prepared game data, and the launcher's
    `%APPDATA%\d1reimagined` and `%LOCALAPPDATA%\d1reimagined`).
 4. Your dump was never changed. Keep it or delete it.
+
+## Running the repository's checks yourself
+
+This section is for contributors. Every pull request runs the GitHub workflows in [.github/workflows](../.github/workflows); the GitLab standby runs the same jobs from [.gitlab-ci.yml](../.gitlab-ci.yml) on every mirrored push and merge request.
+The jobs and what they run:
+
+| Job | Runs | Locally |
+|---|---|---|
+| `python`, `python-windows` | unit tests of `server`, `scripts`, `tests`, `tools/content_capture` | `python -m pip install -r requirements.txt`, then `python -m unittest discover -s tests -p "test_*.py"` (once per folder) |
+| `rust-package-tools`, `rust-package-tools-windows` | package and platform tools, the tracer's synthetic tests | in `ps4/d1-server`: `cargo test --locked -p d1-pkg --bin d1-byte-scan --bin d1-platform --bin d1-pkg-header-audit` |
+| `rust-workspace`, `rust-workspace-windows` | the workspace tests (not `d1-activity-host`, `d1-pkg`, `d1-live`) | in `ps4/d1-server`: `cargo test --locked --no-fail-fast --workspace --exclude d1-activity-host --exclude d1-pkg --exclude d1-live`; on Windows `python tools/check.py --rust` (needs `protoc` and `LIBCLANG_PATH`) |
+| `script-host` | the mission-script sidecar's Node tests | `D1_TIGER_DIR=<your tiger checkout> node --test` in `tools/script-host` |
+| `launcher-ui` | typecheck, tests and build of the React launcher | in `tools/launcher/ui`: `npm ci`, `npm run typecheck`, `npm test`, `npm run build` |
+| `inputs` | no game files, keys or files over 5 MB are added | review `git diff --name-only --diff-filter=A origin/main...HEAD` |
+| `conventions` | title `area: summary`, no secrets or personal paths, no broken relative links | `python3 .github/scripts/check_pr.py --title "area: summary"` |
+| `lint` (hints only) | `ruff`, `rustfmt` and `clippy` findings on the lines you add | `ruff check <files>`, `rustfmt --check --edition 2021 <files>` |
+| `workflows` | the pipeline file parses and is consistent | `python -m unittest tests.test_gitlab_ci` (needs `pyyaml`) |
+
+Tests that need game inputs skip in the pipeline; run them with `D1_EBOOT` and `D1_REPO` set, as
+[CONTRIBUTING.md](../CONTRIBUTING.md) describes. The `windows` jobs run on a Windows runner with the tools
+preinstalled; they fail at the start with a clear message if `protoc` or `LIBCLANG_PATH` is missing.
