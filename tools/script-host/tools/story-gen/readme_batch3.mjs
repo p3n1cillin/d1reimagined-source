@@ -121,14 +121,14 @@ const DARK_WITHIN = {
   orderLabel: "`capture` except the last phase, which is inferred (above)",
   phases: [
     ["1", "`cosmo_m1_phase00_dome_a`", "`delta_s` (56, the start)", "o1a (goto), o1b (the basement), o1c (goto)", "road bundles, `enc_dome_a_m1`", "ready, the road squads; o1a at its trigger; the basement squads and placement for o1b; o1c at its trigger"],
-    ["2", "`cosmo_m1_phase01_dome_a`", "`dome_a` (64)", "o2", "`enc_dome_a_m1`", "the upper and rush squads, done once they are dead (ours)"],
-    ["3", "`cosmo_m1_phase_end`", "`dome_a` (64)", "none (inferred)", "none", "a 3 s wait (open value: ours), then `set_activity_complete()` and the lifetime's `end_game(30)`"],
+    ["2", "`cosmo_m1_phase01_dome_a`", "`dome_a` (64)", "o2", "`enc_dome_a_m1`", "the upper and rush squads are placed; done 0.8 s after the Hive wizard appears and dies (the original mission script's flow and value, from the 56578 reference)"],
+    ["3", "`cosmo_m1_phase_end`", "`dome_a` (64)", "none (inferred)", "none", "a player reaches the far end of the upper floor (`pt_upper_rush02_spawn`), 1.7 s (from the original mission script), then `set_activity_complete()` and the lifetime's `end_game(30)`"],
   ],
   regionNote: "Regions: the first phase plays in the start slice (56), the later two in `dome_a` (64), the slice their names carry; slice 48 is passed through and has no phase of its own.",
   replay: "`cosmo_m1_phase00_dome_a` begins at 0 s, `cosmo_m1_phase01_dome_a` 68, `cosmo_m1_phase_end` 155, `activity_complete` at about 158 s with 10 assists",
   members: 46,
-  openValues: "- 3 s: the wait before the activity completes (`cosmo_m1_phase_end`). Open value, ours.\n- Which squads each objective counts, and where and when each is placed, are ours (one run of the live capture serves them and says no more).\n",
-  openList: "Open: the activity table's private start (8, never seen); what completes `obj_m1_o1b` and `obj_m1_o2` (the placement's use and the upper squads' death are ours); the `phase_end` row's place (inferred last); the sequences.",
+  openValues: "- 0.8 s (after the wizard's death, `cosmo_m1_phase01_dome_a`) and 1.7 s (after the far-end trigger, `cosmo_m1_phase_end`): from the original mission script (56578 reference), not open values.\n- Which squads each objective counts, and where and when each is placed, are ours (one run of the live capture serves them and says no more).\n",
+  openList: "Open: the activity table's private start (8, never seen); what completes `obj_m1_o1b` (the placement's use is ours); whether the reference's ending stops (three lines and music cues) are needed here (not written); the `phase_end` row's place (inferred last); the sequences.",
   notWritten: [
     "The mission's dialogue and music sequences (the sequence bundle `0x8bd80dbe`) and the objectives' own incoming and completion lines beyond waiting on them.",
     "The `ap_o2_fallback` action point, the volume `tv_obj_m1_o2` and the objectives' phase-side objects and nav points.",

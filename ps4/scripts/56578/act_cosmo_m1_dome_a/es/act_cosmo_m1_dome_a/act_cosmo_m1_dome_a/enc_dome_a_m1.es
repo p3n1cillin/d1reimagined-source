@@ -17,14 +17,16 @@
 # steps 0.5 s apart (02b; 02a and 02c; 02d); nothing opens or is placed before the use. The second
 # troopers are placed once the basement is dead (ours; the reference places them from a player
 # trigger, which is never on the wire). Not written: the first scare squad (sq_hive_scare01) and
-# the tier-2 squads (sq_t2_*), which that run does not serve, the spawn triggers and monitors
-# (pt_*, pm_*), the wave announce sequence and action point, the squad groups, the firing areas
-# and what places any of them (trigger firing is never on the wire).
+# the tier-2 squads (sq_t2_*), which that run does not serve, the other spawn triggers and
+# monitors (pt_*, pm_*; pt_upper_rush02_spawn, the far end of the upper floor, is written and ends
+# the mission, as the reference does), the wave announce sequence and action point, the squad
+# groups, the firing areas and what places any of them (trigger firing is never on the wire).
 
 @activity_bundle("enc_dome_a_m1")
 bool basement_done = false
-bool upper_done = false
 object o_door01
+trigger_volume tv_upper_rush02_spawn
+player_trigger pt_upper_rush02_spawn bind(tv_upper_rush02_spawn)
 squad sq_hive_basement_thrall01
 squad sq_hive_basement_troopers01
 squad sq_hive_scare02b
@@ -114,11 +116,19 @@ def begin_upper():
     sc_upper.wake()
 
 script sc_upper():
-    fight([sq_hive_upper_front02, sq_hive_upper_front03, sq_hive_upper_back01, sq_hive_upper_wizard01], [])
+    place_squads([sq_hive_upper_front02, sq_hive_upper_front03, sq_hive_upper_back01, sq_hive_upper_wizard01], [])
     fight([sq_hive_upper_front01], [])
-    fight([sq_hive_upper_rush01], [])
-    fight([sq_hive_upper_rush02, sq_hive_upper_back02], [])
-    upper_done = true
+    place_squads([sq_hive_upper_rush01], [])
+    sleep_until(squads_dead([sq_hive_upper_wizard01], []))
+    place_squads([sq_hive_upper_rush02, sq_hive_upper_back02], [])
 
-def upper_cleared():
-    return upper_done
+# the wizard has appeared, then is dead (the reference's order: it waits for one alive, then for none)
+def wizard_seen():
+    return sq_hive_upper_wizard01.alive_count() > 0
+
+def wizard_dead():
+    return sq_hive_upper_wizard01.alive_count() == 0
+
+# a player has reached the far end of the upper floor
+def far_end_reached():
+    return pt_upper_rush02_spawn.is_triggered()

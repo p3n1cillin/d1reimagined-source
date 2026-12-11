@@ -9,8 +9,9 @@
 # first phase calls the methods that start and stop the others the reference's mission starts and
 # stops (the first line, the door line and the scan line, the basement line). Not written: the
 # music cue seq_m_cue1 and its switch mask (no duration), and the lines the reference starts from
-# the dome's point triggers (seq_d_o3_s01, seq_d_o3_s016, seq_d_o3_s05, seq_m_outro): this script
-# does not declare those triggers.
+# the dome's other point triggers (seq_d_o3_s01, seq_d_o3_s016, seq_d_o3_s05, seq_m_outro, which
+# the reference starts on the far-end trigger the last phase now waits on): not done, the outro is
+# not started.
 
 @activity_bundle(0x8bd80dbe)
 sequence seq_d_o1_s015

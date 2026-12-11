@@ -60,8 +60,8 @@ Order is `capture` except the last phase, which is inferred (above). The objecti
 | # | Phase row | Region (slice set) | Objectives (row group) | Encounter | The phase |
 |---|---|---|---|---|---|
 | 1 | `cosmo_m1_phase00_dome_a` | `delta_s` (56, the start) | o1a (goto), o1b (the basement), o1c (goto) | road bundles, `enc_dome_a_m1` | ready, the road squads; o1a at its trigger; the basement squads and placement for o1b; o1c at its trigger |
-| 2 | `cosmo_m1_phase01_dome_a` | `dome_a` (64) | o2 | `enc_dome_a_m1` | the upper and rush squads, done once they are dead (ours) |
-| 3 | `cosmo_m1_phase_end` | `dome_a` (64) | none (inferred) | none | a 3 s wait (open value: ours), then `set_activity_complete()` and the lifetime's `end_game(30)` |
+| 2 | `cosmo_m1_phase01_dome_a` | `dome_a` (64) | o2 | `enc_dome_a_m1` | the upper and rush squads are placed; done 0.8 s after the Hive wizard appears and dies (the original mission script's flow and value, from the 56578 reference) |
+| 3 | `cosmo_m1_phase_end` | `dome_a` (64) | none (inferred) | none | a player reaches the far end of the upper floor (`pt_upper_rush02_spawn`), 1.7 s (from the original mission script), then `set_activity_complete()` and the lifetime's `end_game(30)` |
 
 Regions: the first phase plays in the start slice (56), the later two in `dome_a` (64), the slice their names carry; slice 48 is passed through and has no phase of its own.
 
@@ -74,13 +74,13 @@ The test also checks that every declared member (46 of them) is a row of its bun
 
 - 15 s: how long an objective's incoming and completion lines may hold it (`*_objective*.esu`, `*_goto*.esu`). Open value, placeholder of ours.
 - 30 s: how long a boss's `is_alive()` is waited on before its death is (so a boss killed before it is seen standing does not hang a phase). Ours.
-- 3 s: the wait before the activity completes (`cosmo_m1_phase_end`). Open value, ours.
+- 0.8 s (after the wizard's death, `cosmo_m1_phase01_dome_a`) and 1.7 s (after the far-end trigger, `cosmo_m1_phase_end`): from the original mission script (56578 reference), not open values.
 - Which squads each objective counts, and where and when each is placed, are ours (one run of the live capture serves them and says no more).
 
 ## Not observable (open)
 
 Dialogue, music and cinematics (playback and state), trigger conditions and firing, counters, failure and retry, checkpoints and rewards are in neither the rows nor the capture.
-Open: the activity table's private start (8, never seen); what completes `obj_m1_o1b` and `obj_m1_o2` (the placement's use and the upper squads' death are ours); the `phase_end` row's place (inferred last); the sequences.
+Open: the activity table's private start (8, never seen); what completes `obj_m1_o1b` (the placement's use is ours); whether the reference's ending stops (three lines and music cues) are needed here (not written); the `phase_end` row's place (inferred last); the sequences.
 Everything the scripts do about them is ours and labelled so above.
 
 ## Not written
