@@ -5,8 +5,8 @@
 // classes) bind that row, call nav_point_activate before set_active() and nav_point_clear() in finish(). The static
 // checks read the committed scripts; the replay needs the private content export (D1_BUNDLES_DIR) and skips without it.
 // The replay reports per world: objectives announced / with a paired nav row / shown (the playerObjective row carries
-// navPoints[0], a NavPoint row, typeId 0x2C). The "shown" check needs the host to hand the runtime the NavPoint rows
-// (the runtime's navPoints option); without that the native logs "no NavPoint position" and the check says so and skips.
+// navPoints[0], a NavPoint row, typeId 0x2C). The host hands the runtime the NavPoint rows (the runtime's navPoints option); without them the native logs
+// "no NavPoint position" and the test fails.
 // Offline: no emulator, no client. Nothing here says a waypoint draws in game.
 
 import assert from "node:assert/strict";
@@ -121,7 +121,7 @@ if (skipReplay) console.log(`# skipped: ${skipReplay}`);
 describe("every changed world: an announced objective with a paired nav row shows its waypoint", { skip: skipReplay }, () => {
   const table = [];
   for (const world of worlds) {
-    it(world, async (t) => {
+    it(world, async () => {
       const { bundles, messages } = await replay(world);
       const paired = pairs(bundles);
       const announced = new Set();
@@ -139,10 +139,7 @@ describe("every changed world: an announced objective with a paired nav row show
       const logs = messages.filter((m) => m.type === "log").map((m) => m.text);
       const called = logs.filter((l) => /nav_point_activate\(/.test(l));
       assert.ok(called.length > 0, `${world}: the scripts call nav_point_activate`);
-      if (called.some((l) => /no NavPoint position/.test(l))) {
-        t.skip("the host gives the runtime no NavPoint rows (navPoints option), so the native is a no-op");
-        return;
-      }
+      assert.ok(!called.some((l) => /no NavPoint position/.test(l)), `${world}: the host gives the runtime its NavPoint rows`);
       assert.deepEqual([...shown].sort(), withNav.sort(), `${world}: every announced objective with a nav row shows it`);
     });
   }
