@@ -4,14 +4,25 @@
 # es\mission_turing\mission_turing\bundle_d6312be4.es
 #
 # Rasputin's hall: the encounter of goto_mind_a_phase, in the bundle 0xd6312be4 (no name found for
-# it). Written: the front and mid snipers (sniper_front_squad, sniper_mid_squad), the squads one
-# run of the live capture serves. Not written: the back snipers and anchors, the stairs sniper,
-# the thrall squads and their triggers, the void hop-on, the hazard filter, the doors and the
-# crypt lights. Authored from the row names.
+# it). Written: the squads one run of the live capture spawns, by the bundle's startup thread once
+# slice 136 is loaded: the mid, stairs and back snipers, the mid and back anchors and the first
+# thrall squad (capture: all are served 0.5 s after the load, and those six spawn about 7 s
+# later), then the second and third thrall squads, after the gaps that run shows between their
+# spawns (the three waits are open values of ours: the runtime only places a squad, so it places
+# each at the moment the capture spawns it; one run, test targets). The front sniper
+# (sniper_front_squad) is served and never spawned in that run, so it is not placed. Not written:
+# the squads' triggers, the void hop-on, the hazard filter, the doors and the crypt lights.
+# Authored from the row names.
 
 @activity_bundle(0xd6312be4)
-squad sniper_front_squad
 squad sniper_mid_squad
+squad sniper_stairs_squad
+squad sniper_back_squad
+squad mid_anchor_squad
+squad back_anchor_squad
+squad thrall_squad01
+squad thrall_squad02
+squad thrall_squad03
 
 def place_group(squads):
     for sq in squads:
@@ -53,5 +64,12 @@ def wait_fall(boss):
     sleep_until_timeout(boss.is_alive(), 30)  # open value: ours
     sleep_until(not boss.is_alive())
 
-def place_snipers():
-    place_squads([sniper_front_squad, sniper_mid_squad], [])
+# The bundle's own thread: it runs once slice 136 is loaded (capture: the rows are first served then).
+@startup()
+script ss_place_hall():
+    sleep(7)  # open value: ours (capture, one run: the first six spawn about 7 s after the load)
+    place_squads([sniper_mid_squad, sniper_stairs_squad, sniper_back_squad, mid_anchor_squad, back_anchor_squad, thrall_squad01], [])
+    sleep(26)  # open value: ours (capture, one run: thrall_squad02 spawns 26 s later)
+    place_squads([thrall_squad02], [])
+    sleep(21)  # open value: ours (capture, one run: thrall_squad03 spawns 21 s later)
+    place_squads([thrall_squad03], [])
