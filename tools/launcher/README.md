@@ -406,8 +406,9 @@ The emulator asks Windows to commit about 8.3 GB at once (7936 MB + 512 MB, plus
 `extra_fmem_in_mbytes` from `user/config.json`); when Windows cannot, it ends at boot with no window. Before a start
 changes anything, `d1l::commitPreflight` (`include/d1l/preflight.h`) compares that need plus a 512 MB margin with the free
 commit and with how far the page files can grow (the registry's `PagingFiles` list and the free space of their drives). It
-refuses, saying how much to free, only when it is known not to fit. When the page-file growth cannot be read it logs a
-line in the events log and starts anyway.
+refuses, saying how much to free, only when it is known not to fit, and only once per launcher session: pressing Play
+again starts anyway (logged), so a wrong reading cannot lock a player out. When the page-file growth cannot be read it
+logs a line in the events log and starts anyway.
 
 ## Settings file and paths
 
