@@ -335,7 +335,10 @@ report (or one with a trace) only while the terms are accepted. The lab (a devel
 
 The Settings screen writes `%APPDATA%/d1reimagined/launcher.env`, next to the lab's `paths.json`: one
 `D1_KEY=VALUE` line per emulator knob (an empty value unsets the knob), and three launcher-only keys,
-`D1_LAUNCHER_WIDTH`, `D1_LAUNCHER_HEIGHT` (the render size) and `D1_LAUNCHER_TOWER_NPCS`, which are not passed on. 
+`D1_LAUNCHER_WIDTH`, `D1_LAUNCHER_HEIGHT` (the render size), `D1_LAUNCHER_TOWER_NPCS` and `D1_LAUNCHER_FPS60`, which are not passed on.
+`D1_LAUNCHER_FPS60=1` ("Frame rate above 30 (experimental)", off by default) swaps the session's client patch for the 60 Hz engine clock one,
+`ps4/patches/CUSA00219-56578-lab-orbit-60hz.xml` (`launch:CLIENT_PATCH` for orbit and tower, `-ClientPatch` for mission1); without it the stock 30 Hz clock runs,
+because above 30 the first mission's Breach to Divide transition crashes (#662). 
 `Start-D1Session.ps1` gives the emulator knobs to `d1-full-game.ps1` as the optional (`?`) lines of a generated
 profile that includes the session's own, so an emulator build that lacks a knob drops it and reports it instead of
 refusing to start; the mission1 session sets them as environment variables of the emulator. Nothing else is stored.

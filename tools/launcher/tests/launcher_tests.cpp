@@ -184,6 +184,11 @@ int main() {
     LauncherSettings tp;
     tp.teleport = true;
     EXPECT(settingsToKnobs(tp).at("D1_TELEPORT") == "1" && settingsFromKnobs(settingsToKnobs(tp)).teleport);
+    // "Frame rate above 30" (the 60 Hz clock patch): off by default, saved as the launcher-only key, read back.
+    EXPECT(!settingsFromKnobs({}).fps60 && settingsToKnobs(LauncherSettings{}).at("D1_LAUNCHER_FPS60").empty());
+    LauncherSettings f60;
+    f60.fps60 = true;
+    EXPECT(settingsToKnobs(f60).at("D1_LAUNCHER_FPS60") == "1" && settingsFromKnobs(settingsToKnobs(f60)).fps60);
     // Defaults: the video controls on at 1920x1080 too, the title's rate, no guard, and the layout on.
     const auto d = settingsToKnobs(LauncherSettings{});
     EXPECT(d.at("D1_VIDEO") == "1" && d.at("D1_FPS").empty() && d.at("D1_FPS_FAST_GUARD").empty());
