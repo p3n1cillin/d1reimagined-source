@@ -5,19 +5,28 @@
 #
 # The interaction that opens the boss fight (rows
 # overlord_crux_boss_phase.pf_interact_boss_placement._object and ._object_filter in the phase
-# bundle). The object is an interactable bound to the object row, used once a player has used
-# it; the filter is declared and not used. Our name for the class.
+# bundle). The object is an interactable bound to the object row, usable by the players holding
+# an activity flag the class raises when it arms (the filter lets those players use it), and
+# used once a player has used it. Our name for the class.
 
 object _object
 object_filter _object_filter
+activity_flag _activity_flag
 interactable _use
 
 def user_import():
     _use.import_only_bind(_object)
+    _activity_flag.import_only_bind("strike_overlord_interact")
+    _activity_flag.import_only_bind(_object.import_identifier())
 
 def arm():
     _object.create()
-    _use.enable_all_players()
+    _object_filter.add_players_with_activity_flag(_activity_flag)
+    _use.set_enabled_player_filter(_object_filter)
+    _activity_flag.activate()
+
+def disarm():
+    _activity_flag.clear()
 
 def used():
     return _use.is_active()
