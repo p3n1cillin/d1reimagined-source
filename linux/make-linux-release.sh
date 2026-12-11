@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
+# SPDX-License-Identifier: GPL-2.0-or-later
 # make-linux-release.sh: turn a Windows tester release into the Linux release zip.
 #
 #   make-linux-release.sh --base <release folder or .zip> --servers <dir> --appimage <file> [--out <zip>]
@@ -7,6 +9,9 @@
 #   --servers   Linux builds of d1-activity-host, d1-oracle, d1-pkg, d1-relay, d1-responder, shadnet-server
 #   --appimage  the shadPS4 AppImage built from d1reimagined-shadps4 (branch d1)
 #   --linux-src folder with d1-linux.sh and d1-launcher.py (default: the folder this script is in)
+#   --emulator-commit the fork commit the AppImage was built from; it must be the one the base's RELEASE.txt names
+#                     ("Emulator commit ...: <sha>"), and it goes into the "Linux build" line
+#   --emulator-note   free text for a "Linux emulator" line (e.g. which release the AppImage came from)
 #   --allow-missing   build a skeleton without servers or AppImage (for layout checks only; never publish it)
 #
 # Dropped from the base: Destiny.exe, bin/pwsh, bin/shadPS4, bin/servers/*.exe.
@@ -14,16 +19,18 @@
 #        Play-Linux.sh, LINUX-RELEASE.md. RELEASE.txt gains a "Linux build" line (line 1 stays as it was,
 #        because d1-linux.sh reads the release version from it). SHA256SUMS.txt is regenerated.
 # No game files, keys or credentials are ever copied: the script refuses if it finds any.
+# (help: lines 4-22)
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
-base=""; servers=""; appimage=""; out=""; lsrc="$HERE"; allow=0; enote=""
+base=""; servers=""; appimage=""; out=""; lsrc="$HERE"; allow=0; enote=""; ecommit=""
 while [[ $# -gt 0 ]]; do
-    case "$1" in --base|--servers|--appimage|--out|--linux-src|--emulator-note)
+    case "$1" in --base|--servers|--appimage|--out|--linux-src|--emulator-note|--emulator-commit)
         [[ $# -ge 2 ]] || { echo "make-linux-release: $1 needs a value (see --help)" >&2; exit 2; } ;; esac
     case "$1" in
         --base) base="$2"; shift 2 ;; --servers) servers="$2"; shift 2 ;; --appimage) appimage="$2"; shift 2 ;;
         --out) out="$2"; shift 2 ;; --linux-src) lsrc="$2"; shift 2 ;; --allow-missing) allow=1; shift ;; --emulator-note) enote="$2"; shift 2 ;;
-        -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+        --emulator-commit) ecommit="$2"; shift 2 ;;
+        -h|--help) sed -n '4,22p' "$0"; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit 2 ;;
     esac
 done
@@ -47,6 +54,15 @@ if [[ -f "$base" ]]; then
 else src="$base"; fi
 [[ -f "$src/RELEASE.txt" ]] || die "$src has no RELEASE.txt: not a release"
 ver="$(head -n1 "$src/RELEASE.txt" | sed 's/^D1 Reimagined tester release //')"
+# the AppImage must be of the release's own emulator commit
+bcommit="$(sed -n 's/^Emulator commit ([^)]*): *\([0-9a-f]\{7,40\}\).*/\1/p' "$src/RELEASE.txt" | head -n1)"
+if [[ -n "$ecommit" ]]; then
+    [[ -n "$bcommit" ]] || die "the base's RELEASE.txt names no emulator commit to check --emulator-commit against"
+    n=${#bcommit}; (( ${#ecommit} < n )) && n=${#ecommit}
+    [[ "${ecommit:0:n}" == "${bcommit:0:n}" ]] || die "--emulator-commit $ecommit is not the release's emulator commit $bcommit"
+elif [[ $allow -eq 0 ]]; then
+    echo "make-linux-release: note: no --emulator-commit; the AppImage is not checked against the release's emulator commit ${bcommit:-?}" >&2
+fi
 name="D1Reimagined-linux-${ver}"
 dst="$work/$name"
 mkdir "$dst"
@@ -78,7 +94,7 @@ chmod 755 "$dst/Play-Linux.sh"
 if grep -rIlE 'd1t_[0-9A-HJKMNP-TV-Z]{32}' "$dst/linux" "$dst/Play-Linux.sh" "$lsrc/LINUX-RELEASE.md" 2>/dev/null; then die "a tester key is in the Linux files"; fi
 [[ -f "$lsrc/LINUX-RELEASE.md" ]] && install -m 644 "$lsrc/LINUX-RELEASE.md" "$dst/LINUX-RELEASE.md"
 # RELEASE.txt: keep line 1, note the Linux build after it
-{ head -n1 "$src/RELEASE.txt"; echo "Linux build: $(date -u +%Y-%m-%dT%H:%M:%SZ) (make-linux-release.sh)"; [[ -n "$enote" ]] && echo "Linux emulator: $enote"; tail -n +2 "$src/RELEASE.txt"; } > "$dst/RELEASE.txt"
+{ head -n1 "$src/RELEASE.txt"; echo "Linux build: $(date -u +%Y-%m-%dT%H:%M:%SZ) (make-linux-release.sh)${ecommit:+, emulator commit $ecommit}"; [[ -n "$enote" ]] && echo "Linux emulator: $enote"; tail -n +2 "$src/RELEASE.txt"; } > "$dst/RELEASE.txt"
 ( cd "$dst" && find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt )
 [[ -n "$out" ]] || out="$PWD/$name.zip"
 case "$out" in /*) ;; *) out="$PWD/$out" ;; esac
