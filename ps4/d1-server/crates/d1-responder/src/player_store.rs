@@ -970,6 +970,10 @@ impl Store {
         if self.chr().profile.as_deref() != Some(payload) {
             return Ok(vec!["a decoded profile that is no longer the served one: ignored".into()]);
         }
+        let mut object = object;
+        // D1_LIGHT_FROM_GEAR: a delivered profile with the override is cleared in the object; the
+        // object is then stale, so the next push or serve re-encodes it without the override.
+        let light_cleared = light_from_gear() && clear_stat_override(&mut object);
         let new = summarize(&object, &self.curves);
         let revision = self.record.revision + 1;
         let old = self.chr().summary.clone();
@@ -978,6 +982,10 @@ impl Store {
         let c = self.chr_mut();
         c.profile_object = Some(object);
         c.summary = Some(new.clone());
+        if light_cleared {
+            c.profile_stale = true;
+            log_light_override_off();
+        }
         let mut events = Vec::new();
         let was = old.as_ref().and_then(|o| o.activity);
         if let Some((activity, completed)) = new.activity {
@@ -1036,6 +1044,39 @@ impl Store {
             (Some(_), None) => true,
             (None, _) => false,
         }
+    }
+
+    /// `D1_LIGHT_FROM_GEAR` at sign-on: the stored profile without its stat override. The decoded
+    /// object is edited and marked stale (the caller re-encodes); with only the payload, it is
+    /// decoded first. A profile that does not decode is served as stored. Returns whether the
+    /// profile changed.
+    pub fn clear_light_override_at_signon(&mut self, decode: impl FnOnce(&[u8]) -> anyhow::Result<Vec<u8>>) -> bool {
+        if !light_from_gear() {
+            return false;
+        }
+        let mut object = match (self.chr().profile_object.clone(), self.chr().profile.clone()) {
+            (Some(o), _) => o,
+            (None, Some(p)) => match decode(&p) {
+                Ok(o) if o.len() == layout::OBJECT_BYTES => o,
+                Ok(o) => {
+                    tracing::warn!("      ⛔ player store: the stored profile decoded to {} bytes, not {}; its Light override stays", o.len(), layout::OBJECT_BYTES);
+                    return false;
+                }
+                Err(e) => {
+                    tracing::warn!("      ⛔ player store: the stored profile did not decode ({e:#}); its Light override stays");
+                    return false;
+                }
+            },
+            (None, None) => return false,
+        };
+        if !clear_stat_override(&mut object) {
+            return false;
+        }
+        let c = self.chr_mut();
+        c.profile_object = Some(object);
+        c.profile_stale = true;
+        log_light_override_off();
+        true
     }
 
     /// Fold the store's reputation into the decoded profile through each curve's exported runtime
@@ -1718,6 +1759,7 @@ fn global() -> Option<&'static Mutex<Store>> {
                     tracing::warn!("      ⛔ player store: reputation not folded into the profile ({e:#})");
                 }
                 s.equip_held_emblem_at_signon(|p| crate::vendor::decode_object(&oracle, "0x80801743", p, &crate::vendor::unique_name("signon-emblem")));
+                s.clear_light_override_at_signon(|p| crate::vendor::decode_object(&oracle, "0x80801743", p, &crate::vendor::unique_name("signon-light")));
                 if s.chr().profile_stale {
                     match reencode(&mut s) {
                         Ok(()) => tracing::warn!("      💾 the stored profile was edited since it was encoded: re-encoded"),
@@ -1846,6 +1888,13 @@ fn open_other(dir: &Path, id: &Identity) -> Option<&'static Mutex<Store>> {
     };
     match Store::open(dir, id.account, id.character, id.profile, &Sources::from_env()) {
         Ok(mut s) => {
+            // D1_LIGHT_FROM_GEAR: another player's first serve is cleared too (as global() does).
+            let oracle = crate::vendor::oracle_path();
+            if s.clear_light_override_at_signon(|p| crate::vendor::decode_object(&oracle, "0x80801743", p, &crate::vendor::unique_name("signon-light-other"))) {
+                if let Err(e) = reencode(&mut s) {
+                    tracing::warn!("      ⛔ player store: re-encoding '{player}' without the Light override failed ({e:#}); serving the last encoding");
+                }
+            }
             if s.record.player != player {
                 s.record.player = player.clone();
                 let _ = s.save(&format!("player {player}"));
@@ -1954,10 +2003,58 @@ fn start_periodic_save(every: std::time::Duration) {
     });
 }
 
+/// 56578 decoded layout (profile object 0x80801743): the stat-override present byte. Source:
+/// notes/ps4-56578-level1-2026-11-02.md (the flag at +0x6FDC, key +0x6FE0, Light 385 at +0x6FE4,
+/// edited through the client's codec).
+const STAT_OVERRIDE_PRESENT_AT: usize = 0x6FDC;
+/// 56578 decoded layout: the first of the stat-override entries.
+const STAT_OVERRIDE_ENTRIES_AT: usize = 0x6FE0;
+/// 56578 decoded layout: the number of stat-override entries.
+const STAT_OVERRIDE_ENTRIES: usize = 7;
+/// 56578 decoded layout: bytes per entry, `{ u8 key at +0, i32 LE value at +4 }`.
+const STAT_OVERRIDE_STRIDE: usize = 8;
+/// 56578 decoded layout: the key of an absent entry.
+const STAT_OVERRIDE_ABSENT: u8 = 0xFF;
+
+/// `D1_LIGHT_FROM_GEAR=1`: the served profile carries no Light/stat override, so the client derives
+/// Light from the equipped gear.
+pub(crate) fn light_from_gear() -> bool {
+    std::env::var("D1_LIGHT_FROM_GEAR").is_ok_and(|v| v == "1")
+}
+
+/// Clear the profile's stat override: the present byte 0 and every entry `{0xFF, 0}` (the bulk
+/// reader 0x281860 applies each non-0xFF entry, and `{0, 0}` would set Light to 0). Every other
+/// byte is untouched. Returns whether anything changed; a too-short object is left alone.
+pub fn clear_stat_override(obj: &mut [u8]) -> bool {
+    let end = STAT_OVERRIDE_ENTRIES_AT + STAT_OVERRIDE_ENTRIES * STAT_OVERRIDE_STRIDE;
+    if obj.len() < end {
+        return false;
+    }
+    let before = obj[STAT_OVERRIDE_PRESENT_AT..end].to_vec();
+    obj[STAT_OVERRIDE_PRESENT_AT] = 0;
+    for i in 0..STAT_OVERRIDE_ENTRIES {
+        let at = STAT_OVERRIDE_ENTRIES_AT + i * STAT_OVERRIDE_STRIDE;
+        obj[at] = STAT_OVERRIDE_ABSENT;
+        obj[at + 4..at + 8].copy_from_slice(&0i32.to_le_bytes());
+    }
+    obj[STAT_OVERRIDE_PRESENT_AT..end] != before[..]
+}
+
+fn log_light_override_off() {
+    static ONCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    if !ONCE.swap(true, std::sync::atomic::Ordering::Relaxed) {
+        tracing::warn!("      💾 profile: the Light override is off (Light follows the gear)");
+    }
+}
+
 /// Encode the edited profile object into the served payload (the client's codec).
 fn reencode(s: &mut Store) -> anyhow::Result<()> {
     s.sync_reputation()?;
-    let obj = s.chr().profile_object.clone().ok_or_else(|| anyhow::anyhow!("no profile object"))?;
+    let mut obj = s.chr().profile_object.clone().ok_or_else(|| anyhow::anyhow!("no profile object"))?;
+    if light_from_gear() && clear_stat_override(&mut obj) {
+        log_light_override_off();
+        s.chr_mut().profile_object = Some(obj.clone());
+    }
     let oracle = crate::vendor::oracle_path();
     let (encoded, _) = crate::vendor::encode(&oracle, "0x80801743", &obj, &crate::vendor::unique_name("store-reencode"))?;
     let c = s.chr_mut();
@@ -2015,7 +2112,7 @@ pub fn grant_equipment(grant_peer: &[u8]) -> anyhow::Result<(Vec<u8>, Vec<u8>)> 
     };
     let character = s.chr().character.clone().ok_or_else(|| anyhow::anyhow!("no stored character object"))?;
     let mut peer_obj = decoded(&oracle, PEER_TAG, &peer)?;
-    write_peer_level(&mut peer_obj, store_level(&s));
+    write_peer_level(&mut peer_obj, store_level(&s), store_gear_light(&s));
     peer_obj[PEER_EQUIPMENT_AT..PEER_EQUIPMENT_AT + EQUIPMENT_BYTES].copy_from_slice(&list);
     let mut char_obj = decoded(&oracle, CARD_TAG, &character)?;
     char_obj
@@ -2385,7 +2482,8 @@ pub fn follow_equip(instance: u64, content: u16, index: usize) -> anyhow::Result
     };
     let (arrangement, weapon_object) = art_numbers(&oracle, &element, content, class)?;
     let mut peer_obj = decoded(&oracle, PEER_TAG, &peer)?;
-    write_peer_level(&mut peer_obj, m.lock().ok().and_then(|s| store_level(&s)));
+    let (level, light) = m.lock().ok().map(|s| (store_level(&s), store_gear_light(&s))).unwrap_or((None, None));
+    write_peer_level(&mut peer_obj, level, light);
     let mut char_obj = decoded(&oracle, CARD_TAG, &character)?;
     let p = PEER_EQUIPMENT_AT + 64 * index;
     let c = CHARACTER_EQUIPMENT_AT + 64 * index;
@@ -3333,12 +3431,70 @@ fn store_level(s: &Store) -> Option<u32> {
         .or_else(|| s.curves.by_name(progression::CHARACTER_LEVEL).map(|c| c.level(0)))
 }
 
-/// Write `level` into a decoded peer view (u32 at +0x30, f32 at +0x38), so a peer card re-encoded
-/// for a push carries the store character's level even before [`cards_following_level`] ran.
-fn write_peer_level(obj: &mut [u8], level: Option<u32>) {
+/// 56578 decoded peer view (`0x808017FD`): the Light stat entry's value (stat table at +0x838, key 0
+/// = Light; notes/ps4-56578-level1-2026-11-02.md). The roster fixtures carry 385 here.
+const PEER_LIGHT_AT: usize = 0x83C;
+/// 56578 decoded roster card (`0x80801810`): Light, after the level at +0x10 (same note: 385 -> 5).
+const ROSTER_LIGHT_AT: usize = 0x14;
+
+/// `D1_LIGHT_FROM_GEAR`: the character's Light from its equipped gear, the way the client sums stat 0
+/// when the profile carries no override. Each weighted equip index (curve 0's `slot_weights` in the
+/// exported stat curves, keyed `index << 8`: weapons 12, armour 10, class item, Ghost and artifact 8,
+/// of 100) contributes its item's Light: curve 0 at the element's level (+0x18) plus the quality of
+/// its curve offset (+0x20), floored. An empty slot counts 0; the weighted sum is floored. None with
+/// the knob off, without a decoded profile, or when an equipped item's element is missing or does
+/// not decode (the cards then keep what they carry).
+fn store_gear_light(s: &Store) -> Option<u32> {
+    if !light_from_gear() {
+        return None;
+    }
+    let profile = s.chr().profile_object.as_ref()?;
+    let items = &s.chr().items;
+    gear_light(profile, |soid| {
+        let wire = &items.iter().find(|i| i.soid == soid)?.element;
+        d1_rsat::decode(ITEM_ELEMENT_TAG, wire).ok().map(|d| d.object)
+    })
+}
+
+/// [`store_gear_light`] on a decoded profile; `element` gives an equipped SOID's decoded element.
+fn gear_light(profile: &[u8], element: impl Fn(u64) -> Option<Vec<u8>>) -> Option<u32> {
+    use crate::progression::layout::EQUIPPED;
+    use crate::investment::snapshot::element as el;
+    let curve = crate::content::stat_curves().first()?; // curve 0 = Light (stat key 0)
+    let total: u64 = curve.slot_weights.iter().map(|[_, w]| u64::from(*w)).sum();
+    if total == 0 {
+        return None;
+    }
+    let mut sum = 0u64;
+    for [key, weight] in &curve.slot_weights {
+        let at = EQUIPPED + 8 * usize::from(key >> 8);
+        let soid = u64::from_le_bytes(profile.get(at..at + 8)?.try_into().ok()?);
+        if soid == 0 {
+            continue;
+        }
+        let e = element(soid)?;
+        if e.len() < el::CURVE_OFFSET + 2 {
+            return None;
+        }
+        let light = curve.primary(el::i32_at(&e, el::LEVEL), el::i16_at(&e, el::CURVE_OFFSET))?;
+        sum += u64::from(*weight) * u64::from(light);
+    }
+    u32::try_from(sum / total).ok()
+}
+
+/// The item element tag (`0x80801732`), for the native codec.
+const ITEM_ELEMENT_TAG: u32 = 0x8080_1732;
+
+/// Write `level` into a decoded peer view (u32 at +0x30, f32 at +0x38), and `light` at
+/// [`PEER_LIGHT_AT`], so a peer card re-encoded for a push carries the store character's own values
+/// even before [`cards_following_level`] ran.
+fn write_peer_level(obj: &mut [u8], level: Option<u32>, light: Option<u32>) {
     if let (Some(l), Some(w)) = (level, obj.get_mut(0x30..0x3C)) {
         w[..4].copy_from_slice(&l.to_le_bytes());
         w[8..12].copy_from_slice(&(l as f32).to_le_bytes());
+    }
+    if let (Some(l), Some(w)) = (light, obj.get_mut(PEER_LIGHT_AT..PEER_LIGHT_AT + 4)) {
+        w.copy_from_slice(&l.to_le_bytes());
     }
 }
 
@@ -3346,8 +3502,8 @@ fn write_peer_level(obj: &mut [u8], level: Option<u32>) {
 /// card) with the store character's level written in ([`card_with_level`]). Without a store, a level,
 /// or a decodable card, the payload goes out as it is.
 pub fn card_at_store_level(name: &str, payload: Vec<u8>) -> Vec<u8> {
-    let Some(level) = view(store_level).flatten() else { return payload };
-    match card_with_level(&crate::vendor::oracle_path(), name, &payload, level) {
+    let Some((Some(level), light)) = view(|s| (store_level(s), store_gear_light(s))) else { return payload };
+    match card_with_level(&crate::vendor::oracle_path(), name, &payload, level, light) {
         Ok(Some(encoded)) => encoded,
         Ok(None) => payload,
         Err(e) => {
@@ -3357,30 +3513,35 @@ pub fn card_at_store_level(name: &str, payload: Vec<u8>) -> Vec<u8> {
     }
 }
 
-/// Cards already checked for a level: (name, payload hash, level).
-fn level_settled() -> &'static Mutex<std::collections::HashSet<(String, u64, u32)>> {
-    static S: OnceLock<Mutex<std::collections::HashSet<(String, u64, u32)>>> = OnceLock::new();
+/// Cards already checked for a level and Light: (name, payload hash, level, Light or u32::MAX).
+fn level_settled() -> &'static Mutex<std::collections::HashSet<(String, u64, u32, u32)>> {
+    static S: OnceLock<Mutex<std::collections::HashSet<(String, u64, u32, u32)>>> = OnceLock::new();
     S.get_or_init(Default::default)
 }
 
-/// Re-encode a peer view (`f0t1-*`: level u32 at +0x30, f32 at +0x38) or roster card (`f2t1-*`:
-/// level u32 at +0x10) so it carries `level`. Ok(None) when the card has neither tag or already
-/// carries it. The re-encoded card must read back the level; any failure is an Err and the caller
-/// keeps the card as it was.
-fn card_with_level(oracle: &str, name: &str, payload: &[u8], level: u32) -> anyhow::Result<Option<Vec<u8>>> {
-    let (tag, at, float_at) = if name.starts_with("f0t1-") {
-        (PEER_VIEW_TAG, 0x30usize, Some(0x38usize))
+/// Re-encode a peer view (`f0t1-*`: level u32 at +0x30, f32 at +0x38, Light at [`PEER_LIGHT_AT`])
+/// or roster card (`f2t1-*`: level u32 at +0x10, Light at [`ROSTER_LIGHT_AT`]) so it carries `level`
+/// and, when given, `light` (`D1_LIGHT_FROM_GEAR`). Ok(None) when the card has neither tag or already
+/// carries them. The re-encoded card must read back what was written; any failure is an Err and the
+/// caller keeps the card as it was.
+fn card_with_level(oracle: &str, name: &str, payload: &[u8], level: u32, light: Option<u32>) -> anyhow::Result<Option<Vec<u8>>> {
+    let (tag, at, float_at, light_at) = if name.starts_with("f0t1-") {
+        (PEER_VIEW_TAG, 0x30usize, Some(0x38usize), PEER_LIGHT_AT)
     } else if name.starts_with("f2t1-") {
-        (ROSTER_CARD_TAG, 0x10usize, None)
+        (ROSTER_CARD_TAG, 0x10usize, None, ROSTER_LIGHT_AT)
     } else {
         return Ok(None);
     };
     let mut obj = crate::vendor::decode_object(oracle, tag, payload, "level-card")?;
-    anyhow::ensure!(obj.len() >= float_at.unwrap_or(at) + 4, "the decoded card is too short");
+    let need = float_at.unwrap_or(at).max(if light.is_some() { light_at } else { 0 }) + 4;
+    anyhow::ensure!(obj.len() >= need, "the decoded card is too short");
     let before = obj.clone();
     obj[at..at + 4].copy_from_slice(&level.to_le_bytes());
     if let Some(f) = float_at {
         obj[f..f + 4].copy_from_slice(&(level as f32).to_le_bytes());
+    }
+    if let Some(l) = light {
+        obj[light_at..light_at + 4].copy_from_slice(&l.to_le_bytes());
     }
     if obj == before {
         return Ok(None);
@@ -3388,27 +3549,39 @@ fn card_with_level(oracle: &str, name: &str, payload: &[u8], level: u32) -> anyh
     let encoded = crate::vendor::encode(oracle, tag, &obj, &crate::vendor::unique_name("level-card"))?.0;
     let back = crate::vendor::decode_object(oracle, tag, &encoded, "level-card-check")?;
     anyhow::ensure!(back.get(at..at + 4) == Some(&level.to_le_bytes()[..]), "the re-encoded card does not read back the level");
+    if let Some(l) = light {
+        anyhow::ensure!(back.get(light_at..light_at + 4) == Some(&l.to_le_bytes()[..]), "the re-encoded card does not read back the Light");
+    }
     Ok(Some(encoded))
 }
 
 /// The store's roster cards carrying the character's own level ([`store_level`]), not the level of
 /// the fixture they were seeded from (the roster fixtures are level-40 cards), kept in the store,
-/// under the caller's one lock. Light is not touched here. A card that does not decode keeps its
-/// bytes.
+/// under the caller's one lock. With `D1_LIGHT_FROM_GEAR` the cards also carry the Light of the
+/// equipped gear ([`store_gear_light`]), not the fixture's 385; otherwise Light is not touched. A
+/// card that does not decode keeps its bytes.
 fn cards_following_level(s: &mut Store, mut cards: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
     let Some(level) = store_level(s) else { return cards };
     if !cards.iter().any(|(n, _)| n.starts_with("f0t1-") || n.starts_with("f2t1-")) {
         return cards;
     }
+    let light = store_gear_light(s);
+    if light_from_gear() && light.is_none() {
+        tracing::warn!("      ⛔ roster Light: the equipped gear's Light could not be worked out; the cards keep theirs");
+    }
+    let key_light = light.unwrap_or(u32::MAX);
     let oracle = crate::vendor::oracle_path();
     let mut changed = Vec::new();
     for (name, payload) in cards.iter_mut() {
-        if level_settled().lock().map(|g| g.contains(&(name.clone(), payload_hash(payload), level))).unwrap_or(false) {
+        if level_settled().lock().map(|g| g.contains(&(name.clone(), payload_hash(payload), level, key_light))).unwrap_or(false) {
             continue;
         }
-        match card_with_level(&oracle, name, payload, level) {
+        match card_with_level(&oracle, name, payload, level, light) {
             Ok(Some(encoded)) => {
-                tracing::warn!("      💾 roster level: {name} now carries level {level}");
+                match light {
+                    Some(l) => tracing::warn!("      💾 roster level: {name} now carries level {level}, Light {l} (the equipped gear)"),
+                    None => tracing::warn!("      💾 roster level: {name} now carries level {level}"),
+                }
                 *payload = encoded.clone();
                 changed.push((name.clone(), encoded));
             }
@@ -3417,7 +3590,7 @@ fn cards_following_level(s: &mut Store, mut cards: Vec<(String, Vec<u8>)>) -> Ve
             Err(e) => tracing::warn!("      ⛔ roster level: {name} kept as it was ({e:#})"),
         }
         if let Ok(mut g) = level_settled().lock() {
-            g.insert((name.clone(), payload_hash(payload), level));
+            g.insert((name.clone(), payload_hash(payload), level, key_light));
         }
     }
     if !changed.is_empty() {
@@ -3677,6 +3850,35 @@ pub fn apply_pickup(current: &[u8], base: &[u8], after: &[u8]) -> (Vec<u8>, usiz
         }
     }
     (out, applied, kept)
+}
+
+/// `D1_LIGHT_FROM_GEAR`: an encoded profile about to be served, without its stat override (decode,
+/// clear, encode). Off, already clear, or a decode/encode failure: the payload as it is.
+pub fn profile_without_override(payload: Vec<u8>) -> Vec<u8> {
+    if !light_from_gear() {
+        return payload;
+    }
+    let oracle = crate::vendor::oracle_path();
+    let mut obj = match crate::vendor::decode_object(&oracle, "0x80801743", &payload, &crate::vendor::unique_name("light-out-in")) {
+        Ok(o) => o,
+        Err(e) => {
+            tracing::warn!("      ⛔ profile: did not decode ({e:#}); served with its Light override");
+            return payload;
+        }
+    };
+    if !clear_stat_override(&mut obj) {
+        return payload;
+    }
+    match crate::vendor::encode(&oracle, "0x80801743", &obj, &crate::vendor::unique_name("light-out")) {
+        Ok((encoded, _)) => {
+            log_light_override_off();
+            encoded
+        }
+        Err(e) => {
+            tracing::warn!("      ⛔ profile: re-encoding without the Light override failed ({e:#}); served as it was");
+            payload
+        }
+    }
 }
 
 /// F43 (run agr20): with the store on, a loot grant's fixture profile replaced the character's
@@ -4087,6 +4289,9 @@ fn run_command_inner(cmd: Command) -> anyhow::Result<String> {
         let s = m.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
         edit_profile(&mut obj, &cmd, &s)?
     };
+    if light_from_gear() && clear_stat_override(&mut obj) {
+        log_light_override_off();
+    }
     let (encoded, _) = crate::vendor::encode(&oracle, "0x80801743", &obj, &crate::vendor::unique_name("store-control-out"))?;
     let events = {
         let mut s = m.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
@@ -4659,6 +4864,52 @@ mod hex64 {
 
 #[cfg(test)]
 mod tests {
+    /// The gear's Light: each weighted equip index's item at curve 0 (level +0x18 plus the quality
+    /// of +0x20), weighted 10 armour / 8 class item, Ghost, artifact / 12 weapons of 100. A level-40
+    /// helmet with curve offset 70 is 40 + 7 = 47 -> 270; level-40 items with offset 0 are 200;
+    /// special, heavy and artifact are empty: (2700 + 6000 + 1600 + 1600 + 2400) / 100 = 143.
+    #[test]
+    fn gear_light_weights_the_equipped_items_by_curve_0() {
+        use super::*;
+        use crate::investment::snapshot::element as el;
+        // The decoded profile object (0x80801743) is 29,560 bytes (`Character::profile_object`).
+        let mut profile = vec![0u8; 29_560];
+        let element = |soid: u64, level: i32, offset: i16| {
+            let mut e = vec![0u8; crate::rewards::item_instance::ELEMENT_BYTES];
+            e[..8].copy_from_slice(&soid.to_le_bytes());
+            e[el::LEVEL..el::LEVEL + 4].copy_from_slice(&level.to_le_bytes());
+            e[el::CURVE_OFFSET..el::CURVE_OFFSET + 2].copy_from_slice(&offset.to_le_bytes());
+            (soid, e)
+        };
+        let mut items = Vec::new();
+        // equip index: 1 head, 2 arms, 3 chest, 4 legs, 5 class item, 6 primary, 11 Ghost.
+        for (index, offset) in [(1usize, 70i16), (2, 0), (3, 0), (4, 0), (5, 0), (6, 0), (11, 0)] {
+            let soid = 0xD100_0000_0000_1000 + index as u64;
+            let at = crate::progression::layout::EQUIPPED + 8 * index;
+            profile[at..at + 8].copy_from_slice(&soid.to_le_bytes());
+            items.push(element(soid, 40, offset));
+        }
+        let lookup = |items: &Vec<(u64, Vec<u8>)>| {
+            let items = items.clone();
+            move |soid: u64| items.iter().find(|(s, _)| *s == soid).map(|(_, e)| e.clone())
+        };
+        assert_eq!(gear_light(&profile, lookup(&items)), Some(143));
+        // A missing element is not guessed: None, and the cards keep their Light.
+        items.pop();
+        assert_eq!(gear_light(&profile, lookup(&items)), None);
+        // Every weighted index filled (special 7, heavy 8, artifact 16 at level 40, offset 0 = 200):
+        // + 2400 + 2400 + 1600 = 20700 / 100 = 207.
+        for index in [7usize, 8, 16, 11] {
+            let soid = 0xD100_0000_0000_1000 + index as u64;
+            let at = crate::progression::layout::EQUIPPED + 8 * index;
+            profile[at..at + 8].copy_from_slice(&soid.to_le_bytes());
+            items.push(element(soid, 40, 0));
+        }
+        assert_eq!(gear_light(&profile, lookup(&items)), Some(207));
+        // Nothing equipped is Light 0.
+        assert_eq!(gear_light(&vec![0u8; 29_560], |_| None), Some(0));
+    }
+
     /// A created look replaces identity and customization f0..f9 and nothing else: the object's
     /// key, the profile's last-orbited destination (f10, +0x28) and the wear-helmet field (+0x2C)
     /// stay.
@@ -5058,6 +5309,42 @@ mod tests {
         assert!(!s.equip_held_emblem_at_signon(|_| panic!("an empty emblem bucket needs no decode")));
     }
 
+    /// D1_LIGHT_FROM_GEAR at sign-on: a stored profile with the override is cleared and left stale
+    /// for the re-encode; knob off, already clear, or a failed decode: unchanged.
+    #[test]
+    fn the_light_override_is_cleared_at_signon_only_with_the_knob() {
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let d = tempdir("light-signon");
+        let mut s = open(&d.0, &lab_sources());
+        let mut with = profile_object();
+        with[STAT_OVERRIDE_PRESENT_AT] = 1;
+        for i in 0..STAT_OVERRIDE_ENTRIES {
+            with[STAT_OVERRIDE_ENTRIES_AT + i * STAT_OVERRIDE_STRIDE] = STAT_OVERRIDE_ABSENT;
+        }
+        with[STAT_OVERRIDE_ENTRIES_AT..STAT_OVERRIDE_ENTRIES_AT + 8].copy_from_slice(&[0, 0, 0, 0, 0x81, 0x01, 0, 0]);
+        std::env::remove_var("D1_LIGHT_FROM_GEAR");
+        s.chr_mut().profile_object = Some(with.clone());
+        s.chr_mut().profile_stale = false;
+        assert!(!s.clear_light_override_at_signon(|_| panic!("knob off: no decode")));
+        assert_eq!(s.chr().profile_object.as_deref(), Some(&with[..]), "knob off: unchanged");
+        assert!(!s.chr().profile_stale);
+        std::env::set_var("D1_LIGHT_FROM_GEAR", "1");
+        assert!(s.clear_light_override_at_signon(|_| panic!("an object needs no decode")));
+        let cleared = s.chr().profile_object.clone().unwrap();
+        assert_eq!(cleared[STAT_OVERRIDE_PRESENT_AT], 0);
+        assert!(s.chr().profile_stale);
+        assert!(!s.clear_light_override_at_signon(|_| panic!("no decode")), "already clear");
+        // Only a payload: decoded first; a decode failure leaves it alone.
+        s.chr_mut().profile_object = None;
+        s.chr_mut().profile = Some(vec![1, 2, 3]);
+        assert!(s.clear_light_override_at_signon(|_| Ok(with.clone())));
+        assert_eq!(s.chr().profile_object.as_deref(), Some(&cleared[..]));
+        s.chr_mut().profile_object = None;
+        assert!(!s.clear_light_override_at_signon(|_| anyhow::bail!("no codec")));
+        assert!(s.chr().profile_object.is_none());
+        std::env::remove_var("D1_LIGHT_FROM_GEAR");
+    }
+
     /// The card writers set what the client reads: the roster card's u16 at +0x20, the peer view's
     /// element 12 (+0x518: SOID at +0, content at +8). Element 13 and the rest are not touched.
     #[test]
@@ -5082,7 +5369,7 @@ mod tests {
     /// changed. Needs the owned eboot (`D1_EBOOT`) for the native codec's schemas.
     #[test]
     fn re_encoded_cards_carry_the_level() {
-        assert!(card_with_level("unused", "f2t0-d100000000000001.bin", &[1, 2, 3], 1).unwrap().is_none(), "not a card");
+        assert!(card_with_level("unused", "f2t0-d100000000000001.bin", &[1, 2, 3], 1, None).unwrap().is_none(), "not a card");
         if !std::env::var_os("D1_EBOOT").is_some_and(|p| Path::new(&p).exists()) {
             eprintln!("SKIP: set D1_EBOOT to the owned build 56578 executable (the codec's schemas)");
             return;
@@ -5096,8 +5383,8 @@ mod tests {
         assert_eq!(&before0[0x30..0x34], &40u32.to_le_bytes(), "fixture peer level");
         assert_eq!(&before2[0x10..0x14], &40u32.to_le_bytes(), "fixture card level");
         let oracle = "unused: the native codec takes these";
-        let new0 = card_with_level(oracle, "f0t1-d100000000000501.bin", &f0, 1).unwrap().expect("re-encoded");
-        let new2 = card_with_level(oracle, "f2t1-d100000000000501.bin", &f2, 1).unwrap().expect("re-encoded");
+        let new0 = card_with_level(oracle, "f0t1-d100000000000501.bin", &f0, 1, None).unwrap().expect("re-encoded");
+        let new2 = card_with_level(oracle, "f2t1-d100000000000501.bin", &f2, 1, None).unwrap().expect("re-encoded");
         let (after0, after2) = (decode(PEER_VIEW_TAG, &new0), decode(ROSTER_CARD_TAG, &new2));
         let mut want0 = before0.clone();
         want0[0x30..0x34].copy_from_slice(&1u32.to_le_bytes());
@@ -5106,8 +5393,66 @@ mod tests {
         let mut want2 = before2.clone();
         want2[0x10..0x14].copy_from_slice(&1u32.to_le_bytes());
         assert_eq!(after2, want2, "roster card: only the level word changes");
-        assert!(card_with_level(oracle, "f0t1-d100000000000501.bin", &new0, 1).unwrap().is_none(), "already at the level");
-        assert!(card_with_level(oracle, "f2t1-d100000000000501.bin", &new2, 1).unwrap().is_none(), "already at the level");
+        assert!(card_with_level(oracle, "f0t1-d100000000000501.bin", &new0, 1, None).unwrap().is_none(), "already at the level");
+        assert!(card_with_level(oracle, "f2t1-d100000000000501.bin", &new2, 1, None).unwrap().is_none(), "already at the level");
+    }
+
+    /// The stat override cleared: present 0, every entry `{0xFF, 0}`, every other byte unchanged.
+    #[test]
+    fn clear_stat_override_clears_only_the_override() {
+        let end = STAT_OVERRIDE_ENTRIES_AT + STAT_OVERRIDE_ENTRIES * STAT_OVERRIDE_STRIDE;
+        let mut obj = vec![0x5Au8; end + 16];
+        obj[STAT_OVERRIDE_PRESENT_AT] = 1;
+        for i in 0..STAT_OVERRIDE_ENTRIES {
+            let at = STAT_OVERRIDE_ENTRIES_AT + i * STAT_OVERRIDE_STRIDE;
+            obj[at..at + 8].copy_from_slice(&[0xFF, 0x5A, 0x5A, 0x5A, 0, 0, 0, 0]);
+        }
+        obj[STAT_OVERRIDE_ENTRIES_AT..STAT_OVERRIDE_ENTRIES_AT + 8].copy_from_slice(&[0, 0x5A, 0x5A, 0x5A, 0x81, 0x01, 0, 0]);
+        let before = obj.clone();
+        assert!(clear_stat_override(&mut obj));
+        assert_eq!(obj[STAT_OVERRIDE_PRESENT_AT], 0);
+        for i in 0..STAT_OVERRIDE_ENTRIES {
+            let at = STAT_OVERRIDE_ENTRIES_AT + i * STAT_OVERRIDE_STRIDE;
+            assert_eq!(obj[at], 0xFF, "entry {i} key");
+            assert_eq!(&obj[at + 4..at + 8], &[0u8; 4], "entry {i} value");
+        }
+        // Everything but the present byte, the keys and the values is as it was.
+        for (i, (a, b)) in obj.iter().zip(&before).enumerate() {
+            let in_entry = i >= STAT_OVERRIDE_ENTRIES_AT && i < end && matches!((i - STAT_OVERRIDE_ENTRIES_AT) % STAT_OVERRIDE_STRIDE, 0 | 4..=7);
+            if i != STAT_OVERRIDE_PRESENT_AT && !in_entry {
+                assert_eq!(a, b, "byte {i:#x} changed");
+            }
+        }
+        assert!(!clear_stat_override(&mut obj), "already clear");
+    }
+
+    #[test]
+    fn clear_stat_override_leaves_a_short_object_alone() {
+        let mut obj = vec![1u8; STAT_OVERRIDE_ENTRIES_AT + 8];
+        assert!(!clear_stat_override(&mut obj));
+        assert_eq!(obj, vec![1u8; STAT_OVERRIDE_ENTRIES_AT + 8]);
+    }
+
+    /// The fixture profile, cleared and re-encoded with the client's codec, decodes back with the
+    /// override cleared and nothing else changed. Needs the owned eboot (`D1_EBOOT`).
+    #[test]
+    fn re_encoded_profile_has_no_light_override() {
+        if !std::env::var_os("D1_EBOOT").is_some_and(|p| Path::new(&p).exists()) {
+            eprintln!("SKIP: set D1_EBOOT to the owned build 56578 executable (the codec's schemas)");
+            return;
+        }
+        let Ok(profile) = std::fs::read(fixtures().join("characters/profile-tutorial-t.bin")) else {
+            eprintln!("SKIP: no fixture profile (characters/profile-tutorial-t.bin)");
+            return;
+        };
+        let before = d1_rsat::decode(0x8080_1743, &profile).expect("native decode").object;
+        let mut cleared = before.clone();
+        clear_stat_override(&mut cleared);
+        let encoded = d1_rsat::encode(0x8080_1743, &cleared).expect("native encode").payload;
+        let after = d1_rsat::decode(0x8080_1743, &encoded).expect("native decode").object;
+        assert_eq!(after, cleared, "only the override block changed");
+        assert_eq!(after[STAT_OVERRIDE_PRESENT_AT], 0);
+        assert!(!clear_stat_override(&mut after.clone()), "the override reads cleared");
     }
 
     /// The fixture cards, re-encoded with the client's codec to carry an emblem, decode back with it

@@ -231,7 +231,7 @@ impl StatCurve {
     }
     /// The integer curve after quality has been added to the primary instance input. This is
     /// the primary, base-only part of 0x281A20, not a complete rolled/talented item calculation.
-    #[cfg(test)]
+    /// Also an equipped item's Light for `D1_LIGHT_FROM_GEAR` (player_store::gear_light, curve 0).
     pub fn primary(&self, input: i32, quality_index: i16) -> Option<u32> {
         if self.flags != 0 && !self.slot_weights.is_empty() {
             return None; // an equipment slot is required for a weighted stat
