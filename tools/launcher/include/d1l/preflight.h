@@ -16,7 +16,8 @@ namespace d1l {
 
 // The emulator's fixed backing size in MB: 7936 (ORBIS_KERNEL_TOTAL_MEM_DEV_PRO) + 512 (ORBIS_KERNEL_FLEXIBLE_MEMORY_SIZE).
 constexpr unsigned long long kEmulatorBackingMb = 7936 + 512;
-// Room kept for the emulator's other allocations (the process, graphics, the servers) on top of the backing size.
+// Room kept for the emulator's other allocations (the process, graphics, the servers) on top of the backing size. A
+// judgement, not a measurement: the check refuses only when even the backing plus this cannot fit.
 constexpr unsigned long long kCommitMarginMb = 512;
 
 // extra_dmem_in_mbytes + extra_fmem_in_mbytes from the General group of the emulator's config.json text. 0 for text that does not parse,

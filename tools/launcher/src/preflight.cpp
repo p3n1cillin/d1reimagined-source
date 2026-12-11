@@ -105,7 +105,9 @@ Growth pageFileGrowth(bool listRead, const std::vector<PagingFile>& files, char 
         if (!f.systemManaged) want = std::min(want, f.maxMb > f.initialMb ? (f.maxMb - f.initialMb) * kMb : 0ull);
         left[drive] -= want;
         g.bytes += want;
-        if (want > best || !g.drive) {  // the first entry names the drive even when nothing can grow
+        // Only a system-managed page file grows into its drive's free space, so only it names a drive to free; a sized one is
+        // capped by its maximum, where freeing disk space does not help.
+        if (f.systemManaged && (want > best || !g.drive)) {
             best = std::max(best, want);
             g.drive = drive;
         }
@@ -140,12 +142,12 @@ Preflight commitPreflight(unsigned long long needMb, unsigned long long availCom
     r.verdict = Verdict::Refuse;
     r.log += " -> refused, short by " + formatBytes(need - give);
     r.message = "The game needs about " + needText + " of memory it can reserve, and Windows can only give it " + formatBytes(give) + " right now. ";
-    if (growableBytes == 0 && drive.empty()) {
-        r.message += "Close other programs, or turn on automatic virtual memory (the page file) in Windows settings, then press Play again.";
-    } else if (!drive.empty()) {
+    if (!drive.empty()) {
+        // A system-managed page file grows into this drive's free space.
         r.message += "Free about " + formatBytes(shortBy) + " on " + drive + " (the drive with the page file), or close other programs, then press Play again.";
     } else {
-        r.message += "Close other programs or free about " + formatBytes(shortBy) + " of disk space, then press Play again.";
+        // No page file, or one with a set maximum: freeing disk space does not help.
+        r.message += "Close other programs, or let Windows manage the page file size (or raise its maximum) in Windows' virtual memory settings, then press Play again.";
     }
     return r;
 }
