@@ -280,7 +280,7 @@ int main() {
             EXPECT(got.size() == 2 && got[0] == both[0] && got[1] == both[1]);
         }
         EXPECT(scanPackageDirs(gamePackageDirs(tmp / "s"), 100, fakeAttributes).checked == 5);
-        // A base whose update has no packages folder: only the base's. Any names for the pair (a parent holding exactly one of each).
+        // Two dump folders of any names, packages only under the first: only that one. Any names for the pair (a parent holding exactly one of each).
         writeDump(tmp / "a" / "dumpA", "CUSA00568", "gd");
         writeDump(tmp / "a" / "dumpB", "CUSA00568", "gp");
         writeFiles(tmp / "a" / "dumpA" / "packages", "b", 1);
