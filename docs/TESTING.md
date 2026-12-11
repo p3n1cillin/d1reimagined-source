@@ -180,7 +180,7 @@ four things:
   and Windows Firewall judges each program by its exact path. For `d1-responder.exe`, `d1-activity-host.exe`
   and `shadnet-server.exe` in that folder (found from the setup script's own location, never from an
   environment variable; a network, subst or relative path is refused), the setup adds inbound **Allow** rules
-  named `D1 server - <name>` in the firewall group "D1 Reimagined servers" (TCP; the responder has a second
+  named `D1 server - <name>` in the firewall group "Project Tiger servers" (TCP; the responder has a second
   one for UDP). Each rule covers only that exact program, your lab address 10.77.0.2 (and 127.0.0.1), and
   connections from 10.77.0.0/24 (and 127.0.0.1): nothing else on your network can reach the servers.
   The setup also deletes the block rules Windows creates when its prompt for these servers is cancelled
@@ -219,7 +219,7 @@ hosts block is found. Run `tools\ps4_setup\d1-lab-net-remove.cmd` as administrat
 - removes the 10.77.0.2 address,
 - points the hosts entries back at 127.0.0.1,
 - puts the firewall rule back to blocking all outbound traffic for the emulator,
-- deletes the firewall group "D1 Reimagined servers" (the allow rules for the servers).
+- deletes the firewall group "Project Tiger servers" (the allow rules for the servers), and the older "D1 Reimagined servers" group if an earlier release left one.
 
 It does **not** delete the adapter, the hosts block or the emulator's firewall rule. To remove those too:
 
@@ -318,7 +318,7 @@ shows a `sku_config` warning (it never stops **Play**) when that file looks chan
 
 ## Reporting a problem
 
-**Save bug report** (on the home screen and in the Setup window) writes `D1Reimagined-report-<time>.zip` to your Desktop and
+**Save bug report** (on the home screen and in the Setup window) writes `ProjectTiger-report-<time>.zip` to your Desktop and
 opens the folder. It holds the launcher version and `RELEASE.txt` (with the commit), the results of the setup checks, and the
 server and launcher logs of your last run (error logs first). `report.txt` opens with a summary (what the launcher did last,
 how the emulator ended and, when the emulator's log has one, a plain explanation of a known fatal line, with that log line).

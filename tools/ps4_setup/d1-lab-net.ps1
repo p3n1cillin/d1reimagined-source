@@ -6,10 +6,10 @@
 #            When this release's own server folder exists (<repo root>\bin\servers, found from this script's
 #            location, never from D1_SERVER_BIN) it also allows the servers (d1-responder,
 #            d1-activity-host, shadnet-server and the hosted-servers relay d1-relay) inbound on the lab address, by exact program path, in the
-#            firewall group "D1 Reimagined servers", and removes the block rules Windows creates when its
+#            firewall group "Project Tiger servers", and removes the block rules Windows creates when its
 #            prompt for those exact programs is cancelled (Block beats Allow). Every removed rule is logged.
 #   remove : restore 127.0.0.1 redirects and the full outbound block; remove the lab address and the
-#            firewall group "D1 Reimagined servers".
+#            firewall group "Project Tiger servers" (and the older "D1 Reimagined servers" one).
 # The game rejects a loopback-only transport (error marionberry / transport_method_invalid), which
 # is why it needs a real-looking interface. The adapter is virtual: nothing on it leaves this PC.
 # Run elevated via d1-lab-net.cmd (apply) or d1-lab-net-remove.cmd (remove).
@@ -26,7 +26,9 @@ try {
 if ($script:startupError -and $MyInvocation.InvocationName -eq '.') { throw $script:startupError }
 
 # -- the release's servers: inbound allow rules on the lab address (pure logic first) ---------------------
-$D1ServerGroup = 'D1 Reimagined servers'
+$D1ServerGroup = 'Project Tiger servers'
+# The group name before the rename: rules still in it are replaced on setup and removed on remove.
+$D1LegacyServerGroups = @('D1 Reimagined servers')
 $D1ServerExes = @('d1-responder.exe', 'd1-activity-host.exe', 'shadnet-server.exe')
 # Programs that get rules only when they are in the server folder: the lab's own folder and releases before the hosted-servers
 # mode have no d1-relay.exe, and the setup must still work for them.
@@ -135,9 +137,9 @@ function Select-D1PromptBlocks($Rules, [string[]]$Programs) {
             $_.DisplayName -ieq $base -and -not $_.Group }
     }
 }
-# Our own rules (group "D1 Reimagined servers") that are not in the set just created: the old ones to remove.
+# Our own rules (group "Project Tiger servers" or the older "D1 Reimagined servers") that are not in the set just created: the old ones to remove.
 function Select-D1ObsoleteOwnRules($Rules, [string[]]$KeepNames) {
-    $Rules | Where-Object { $_.Group -eq $D1ServerGroup -and $_.Name -notin $KeepNames }
+    $Rules | Where-Object { $_.Group -in (@($D1ServerGroup) + $D1LegacyServerGroups) -and $_.Name -notin $KeepNames }
 }
 # A rule that lets $Program accept the emulator on the lab address: enabled, inbound, Allow, exact program, every
 # profile, local address the lab address, remote address the whole lab /24, TCP (or any protocol), all the server's ports.
@@ -368,7 +370,7 @@ if ($Mode -eq 'apply') {
                 $keepNames += $made.Name
                 Write-Host "Allowed inbound: $($spec.DisplayName) ($($spec.Protocol), $($spec.Program), local $($spec.LocalAddress -join ','), remote $($spec.RemoteAddress -join ','))"
             }
-            $old = @(Get-NetFirewallRule -Group $D1ServerGroup -ErrorAction SilentlyContinue | ForEach-Object { ConvertTo-D1FlatRule $_ })
+            $old = @(@($D1ServerGroup) + $D1LegacyServerGroups | ForEach-Object { Get-NetFirewallRule -Group $_ -ErrorAction SilentlyContinue } | ForEach-Object { ConvertTo-D1FlatRule $_ })
             foreach ($o in @(Select-D1ObsoleteOwnRules $old $keepNames)) {
                 Write-Host "Replacing an older '$D1ServerGroup' rule: '$($o.DisplayName)'"
                 Remove-NetFirewallRule -Name $o.Name
@@ -409,7 +411,7 @@ if ($Mode -eq 'apply') {
     Set-D1LabNetStep 'set the emulator outbound block'
     Set-Block @('Any')
     Set-D1LabNetStep 'remove the server firewall rules'
-    $mine = @(Get-NetFirewallRule -Group $D1ServerGroup -ErrorAction SilentlyContinue)
+    $mine = @(@($D1ServerGroup) + $D1LegacyServerGroups | ForEach-Object { Get-NetFirewallRule -Group $_ -ErrorAction SilentlyContinue })
     if ($mine.Count) { Write-Host "Removing the firewall group '$D1ServerGroup': $(($mine | ForEach-Object DisplayName) -join ', ')"; $mine | Remove-NetFirewallRule }
     Write-Host "Removed the lab address; redirects back to 127.0.0.1; full shadPS4 outbound block restored." -ForegroundColor Green
 }
