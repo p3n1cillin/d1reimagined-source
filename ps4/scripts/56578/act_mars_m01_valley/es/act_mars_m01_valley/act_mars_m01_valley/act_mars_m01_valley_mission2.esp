@@ -28,10 +28,10 @@ script init(): pass
 script complete(): pass
 
 script main():
-    enc_plains_m01.place_garage()
     sp_objective_vent.announce()
     sleep_until(pt_dunes.is_triggered())
     enc_plains_m01.begin_plains()
+    enc_plains_m01.place_garage()
     enc_plains_m01.arm_vent()
     sleep_until(enc_plains_m01.vent_used())
     sp_objective_vent.finish()
