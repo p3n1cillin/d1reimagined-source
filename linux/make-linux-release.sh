@@ -53,7 +53,7 @@ if [[ -f "$base" ]]; then
         src="$(find "$work/in" -mindepth 1 -maxdepth 1)"; else src="$work/in"; fi
 else src="$base"; fi
 [[ -f "$src/RELEASE.txt" ]] || die "$src has no RELEASE.txt: not a release"
-ver="$(head -n1 "$src/RELEASE.txt" | sed 's/^Project Tiger tester release //')"
+ver="$(head -n1 "$src/RELEASE.txt" | sed -E 's/^(Project Tiger|D1 Reimagined) tester release //')"
 # the AppImage must be of the release's own emulator commit
 bcommit="$(sed -n 's/^Emulator commit ([^)]*): *\([0-9a-f]\{7,40\}\).*/\1/p' "$src/RELEASE.txt" | head -n1)"
 if [[ -n "$ecommit" ]]; then
