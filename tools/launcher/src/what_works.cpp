@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// D1 Reimagined launcher - the "What works now" file parser (see d1l/what_works.h).
+// Project Tiger launcher - the "What works now" file parser (see d1l/what_works.h).
 #include "d1l/what_works.h"
 
 #include <cctype>

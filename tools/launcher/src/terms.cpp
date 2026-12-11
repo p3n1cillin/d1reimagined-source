@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// D1 Reimagined launcher - the tester terms: the file parser and the acceptance rules (see d1l/terms.h).
+// Project Tiger launcher - the tester terms: the file parser and the acceptance rules (see d1l/terms.h).
 #include "d1l/terms.h"
 
 #include "d1l/upload.h"

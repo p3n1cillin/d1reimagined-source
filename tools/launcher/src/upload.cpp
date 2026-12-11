@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// D1 Reimagined launcher - "Send report": meta JSON, multipart body, size trimming, send outcomes and the pending queue
+// Project Tiger launcher - "Send report": meta JSON, multipart body, size trimming, send outcomes and the pending queue
 // (d1l/upload.h). Portable and unit tested.
 #include "d1l/upload.h"
 
@@ -178,7 +178,7 @@ ReleaseFacts parseReleaseText(std::string_view text) {
         const std::string_view line = trimView(text.substr(pos, end - pos));
         pos = end + 1;
         const std::string_view key = "tester release ";
-        if (f.version.empty() && line.rfind("D1 Reimagined ", 0) == 0) {
+        if (f.version.empty() && line.rfind("Project Tiger ", 0) == 0) {
             if (const std::size_t at = line.find(key); at != std::string_view::npos) f.version = std::string(trimView(line.substr(at + key.size())));
         }
         if (f.emulatorRev.empty() && line.rfind("Emulator commit", 0) == 0) {

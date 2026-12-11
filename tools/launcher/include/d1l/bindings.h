@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: Copyright 2026 xpbeats00-sudo (Platinum Banner)
 // SPDX-License-Identifier: GPL-2.0-or-later
-// D1 Reimagined launcher - keyboard bindings for the PC layout (portable, unit tested).
+// Project Tiger launcher - keyboard bindings for the PC layout (portable, unit tested).
 // The fork reads user\input_config\d1-pc.ini: lines "<pad control> = <key name>". This module
 // owns the list of game actions, writes that file from a key per action, and reads it back.
 #pragma once

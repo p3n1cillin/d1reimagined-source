@@ -4,8 +4,8 @@
 # The tester terms the launcher shows before Play (tools/launcher). "version" is what the launcher stores on Accept;
 # change it whenever the meaning changes, and every tester is asked again. "## Heading" starts a section; other lines are text.
 version 2026-12-10b
-## D1 Reimagined tester terms
-These terms are for the D1 Reimagined tester release. D1 Reimagined is a volunteer, non-commercial preservation project. It is not made, endorsed or supported by Bungie, Activision or Sony. Please read them. Accepting turns on the recording described below; not accepting turns it off, and you can still play.
+## Project Tiger tester terms
+These terms are for the Project Tiger tester release. Project Tiger is a volunteer, non-commercial preservation project. It is not made, endorsed or supported by Bungie, Activision or Sony. Please read them. Accepting turns on the recording described below; not accepting turns it off, and you can still play.
 ## What we record while you play
 To find bugs and to teach automated test players how people play the missions, the game records a play trace of each session:
 - your controller, keyboard and mouse input as the game receives it, about 30 times a second;

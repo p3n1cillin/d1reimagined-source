@@ -134,7 +134,7 @@ class WindowsSide(unittest.TestCase):
 
     def test_the_zip_goes_to_the_desktop_with_the_agreed_name(self):
         self.assertIn('FOLDERID_Desktop', self.src)
-        self.assertRegex(self.src, r'D1Reimagined-report-')
+        self.assertRegex(self.src, r'ProjectTiger-report-')
 
     def test_auto_submit_uses_redaction_and_pending_cap(self):
         upload = (LAUNCHER / 'src' / 'report_upload.cpp').read_text(encoding='utf-8')

@@ -3,7 +3,7 @@
 //
 // Destiny.exe: one Windows program to double-click.
 //
-// Adapted for D1 Reimagined from the Platinum Banner launcher by xpbeats00-sudo (window, job object,
+// Adapted for Project Tiger from the Platinum Banner launcher by xpbeats00-sudo (window, job object,
 // game-window watch and error dialogs are theirs). It starts this repository's own contained boot
 // path (tools/launcher/Start-D1Session.ps1, which runs tools/ps4_setup/d1-full-game.ps1 or
 // d1-agr-run.ps1) as a hidden child inside a job object that kills everything it started when the
@@ -1695,7 +1695,7 @@ void tick() {
 
 // --- the window and its frame ---------------------------------------------------------------------------
 
-// "Tester release 0.1.0" from the RELEASE.txt the release script writes at the zip's root ("D1 Reimagined tester release
+// "Tester release 0.1.0" from the RELEASE.txt the release script writes at the zip's root ("Project Tiger tester release
 // 0.1.0"); "Developer checkout" outside tester mode.
 std::string releaseLabel() {
     if (!d1l_wizard::testerMode()) return "Developer checkout";
@@ -2074,7 +2074,7 @@ void runPending() {
     case d1ui::HomeKind::SendReport: d1l_wizard::sendReport(app.window, app.root, "bug"); break;
     case d1ui::HomeKind::OpenSettings: openSettings(); break;
     case d1ui::HomeKind::KnownIssues:  // the project's page, in the default browser (a .md file has no reliable program to open it)
-        ShellExecuteW(nullptr, L"open", L"https://github.com/p3n1cillin/d1reimagined-source/blob/main/docs/KNOWN-ISSUES.md", nullptr, nullptr, SW_SHOWNORMAL);
+        ShellExecuteW(nullptr, L"open", L"https://github.com/p3n1cillin/project-tiger-source/blob/main/docs/KNOWN-ISSUES.md", nullptr, nullptr, SW_SHOWNORMAL);
         break;
     case d1ui::HomeKind::None: return;
     }
@@ -2417,7 +2417,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     }
     if (app.root.empty()) {
         MessageBoxW(nullptr,
-                    L"Destiny.exe must stay inside the D1 Reimagined repository (it looks for tools\\launcher\\Start-D1Session.ps1 "
+                    L"Destiny.exe must stay inside the Project Tiger repository (it looks for tools\\launcher\\Start-D1Session.ps1 "
                     L"in the folders above it), or set D1_REPO to the repository.",
                     L"Destiny could not start", MB_OK | MB_ICONERROR);
         return 1;

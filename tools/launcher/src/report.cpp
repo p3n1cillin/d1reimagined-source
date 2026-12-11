@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// D1 Reimagined launcher - the bug report core (see d1l/report.h).
+// Project Tiger launcher - the bug report core (see d1l/report.h).
 #include "d1l/report.h"
 
 #include "d1l/deflate.h"
@@ -592,7 +592,7 @@ std::string zipEntryName(std::string_view name) {
 std::string buildReportText(std::string_view releaseLabel, std::string_view releaseTxt, const std::vector<CheckResult>& checks,
                             const std::vector<std::string>& logNames, const Redaction& what, const std::vector<std::string>& notes,
                             std::string_view summary) {
-    std::string t = "D1 Reimagined bug report\n\n";
+    std::string t = "Project Tiger bug report\n\n";
     t += summary;
     t += "launcher: " + std::string(releaseLabel) + "\n";
     t += "release file (RELEASE.txt):\n";

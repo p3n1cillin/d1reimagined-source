@@ -1,6 +1,6 @@
 # Repository consolidation — 20 October 2026
 
-The owner requested one public repository containing the former public source and both private D1 repositories. The canonical repository is https://github.com/p3n1cillin/d1reimagined-source.
+The owner requested one public repository containing the former public source and both private D1 repositories. The canonical repository is https://github.com/p3n1cillin/project-tiger-source.
 
 ## Preserved history and layout
 

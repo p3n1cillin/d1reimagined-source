@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// D1 Reimagined launcher - what the one Play button starts (see d1l/first_playthrough.h).
+// Project Tiger launcher - what the one Play button starts (see d1l/first_playthrough.h).
 #include "d1l/first_playthrough.h"
 
 #include <cstdio>

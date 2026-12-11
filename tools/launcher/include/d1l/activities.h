@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// D1 Reimagined launcher - the story missions, strikes and raids the "Missions & strikes" tile offers (tools/launcher/activities.tsv).
+// Project Tiger launcher - the story missions, strikes and raids the "Missions & strikes" tile offers (tools/launcher/activities.tsv).
 // Portable (no OS calls), unit tested.
 #pragma once
 

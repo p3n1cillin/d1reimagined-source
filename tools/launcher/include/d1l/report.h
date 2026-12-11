@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// D1 Reimagined launcher - the bug report: what may go in it, the redaction of user paths, the report text and the zip.
+// Project Tiger launcher - the bug report: what may go in it, the redaction of user paths, the report text and the zip.
 // Portable (std only, no Windows calls), unit tested. The Windows side (which files, the Desktop) is src/bug_report.cpp.
 #pragma once
 

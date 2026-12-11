@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// D1 Reimagined launcher - the tester terms shown before Play (tools/launcher/terms.txt). Portable (no OS calls), unit tested.
+// Project Tiger launcher - the tester terms shown before Play (tools/launcher/terms.txt). Portable (no OS calls), unit tested.
 // The file is plain text: "#" lines are comments, "version <v>" (before the first section) is what an acceptance is stored against,
 // "## Heading" starts a section, "- text" is a bullet, any other line is a paragraph.
 //

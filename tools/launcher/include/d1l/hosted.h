@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// D1 Reimagined launcher - playing on the project's hosted servers (the VPS): which servers a start uses, the tester key (its shape,
+// Project Tiger launcher - playing on the project's hosted servers (the VPS): which servers a start uses, the tester key (its shape,
 // its masking, its file), the answer of GET https://d1reimagined.com/api/tester/relay, the retry rules of the session script's exit
 // codes 75 and 76, and the child environment block that carries the relay address. Portable (std only, no Windows calls), unit tested.
 // The WinHTTP call, the key file and the dialogs are src/hosted_win.cpp and the screens.

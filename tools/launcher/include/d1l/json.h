@@ -1,6 +1,6 @@
 // SPDX-FileCopyrightText: Copyright 2026 xpbeats00-sudo (Platinum Banner)
 // SPDX-License-Identifier: GPL-2.0-or-later
-// D1 Reimagined launcher - a small JSON value with parse and serialize.
+// Project Tiger launcher - a small JSON value with parse and serialize.
 // Enough for the emulator's config.json and upstream's builds.json: objects keep
 // their key order, numbers keep their original text so a file that is read,
 // edited and written back changes only what was edited.
