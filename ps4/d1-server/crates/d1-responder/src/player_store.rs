@@ -1636,6 +1636,17 @@ impl PlayerStore for Store {
                         tracing::warn!("      💾 rewards: {soid:#x} equipped at index {index} (its bucket {bucket:#x} had none)");
                     }
                 }
+                // The first weapon for a slot opens it, as `deliver` does for a purchase or a give:
+                // a loot drop is how a player finds their first special or heavy weapon in the game.
+                if crate::vendors::purchase::slot_unlock_enabled() {
+                    if let Some((sub, name)) = crate::vendors::purchase::weapon_slot_sub(bucket) {
+                        let at = crate::progression::layout::COMPLETIONS + usize::from(sub);
+                        if usize::from(sub) < crate::progression::layout::COMPLETION_BYTES && obj.len() > at && obj[at] != 2 {
+                            obj[at] = 2;
+                            tracing::warn!("      ⭐ weapon slot: {name} opened (sub {sub}) by content {content}");
+                        }
+                    }
+                }
             }
             c.profile_stale = true;
             slot
@@ -6257,6 +6268,26 @@ mod tests {
         assert_eq!(names, sorted);
         names.dedup();
         assert_eq!(names.len(), s.chr().roster.len(), "replaced by name, not duplicated");
+    }
+
+    /// A loot drop is how a player finds their first special or heavy weapon: delivered into an
+    /// empty weapon bucket, it opens that slot's padlock (completion sub 616 special, 614 heavy).
+    #[test]
+    fn a_dropped_special_or_heavy_weapon_opens_its_slot() {
+        let _knob = crate::vendors::purchase::KNOB_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let d = tempdir("slot-loot");
+        let mut s = open(&d.0, &lab_sources());
+        let mut obj = vec![0xFFu8; 29_560];
+        let c0 = crate::progression::layout::COMPLETIONS;
+        obj[c0..c0 + crate::progression::layout::COMPLETION_BYTES].fill(0);
+        let e0 = crate::progression::layout::EQUIPPED;
+        obj[e0..e0 + 8 * 16].fill(0);
+        s.chr_mut().profile_object = Some(obj);
+        s.deliver_instance(3598, 0x03, 0xD100_0000_0000_0A01, b"special").unwrap();
+        s.deliver_instance(3598, 0x04, 0xD100_0000_0000_0A02, b"heavy").unwrap();
+        let obj = s.chr().profile_object.as_ref().unwrap();
+        assert_eq!((obj[c0 + 616], obj[c0 + 614]), (2, 2), "special and heavy slots open");
+        assert_eq!(obj[c0 + 615], 0, "the primary slot is untouched");
     }
 
     // ── crash safety ──
