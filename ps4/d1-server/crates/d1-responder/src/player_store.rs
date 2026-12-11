@@ -3360,20 +3360,48 @@ fn select_card_from_peer(peer: &[u8]) -> Option<Vec<u8>> {
     Some(c)
 }
 
-/// The encoded select card (3/1) for the character `soid`, derived from its `f0t1-<soid>.bin` roster
-/// card in `cards`. None, with a warning naming why, when there is no such card or a step fails.
-fn select_card_from_cards(oracle: &str, soid: u64, cards: &[(String, Vec<u8>)]) -> Option<Vec<u8>> {
+/// The store character's own peer card in `cards`: `f0t1-<soid>.bin` when there is one, else the only
+/// `f0t1-*` card. A store holds one character, and its seeded cards keep the roster fixture's link
+/// key (`f0t1-d100000000000501.bin`, the key its 2/0 contact and 2/1 card also carry), not the SOID
+/// the store keys the character by (`D1_CHARACTER_SOID`, 0x...0101). Two or more cards, none named
+/// for `soid`: None.
+fn own_peer_card(soid: u64, cards: &[(String, Vec<u8>)]) -> Option<&(String, Vec<u8>)> {
     let name = format!("f0t1-{soid:016x}.bin");
-    let Some((_, payload)) = cards.iter().find(|(n, _)| n.eq_ignore_ascii_case(&name)) else {
-        tracing::warn!("      ⛔ character select: no roster card {name}; the 3/1 card stays as it was");
+    if let Some(c) = cards.iter().find(|(n, _)| n.eq_ignore_ascii_case(&name)) {
+        return Some(c);
+    }
+    let mut peers = cards.iter().filter(|(n, _)| n.starts_with("f0t1-"));
+    match (peers.next(), peers.next()) {
+        (Some(c), None) => Some(c),
+        _ => None,
+    }
+}
+
+/// The encoded select card (3/1) for the character `soid`, derived from its own peer card in `cards`
+/// ([`own_peer_card`]). The derived copy is keyed by `soid` (the roster's cards keep their link key)
+/// and, with `level`, carries that level (u32 at +0x68, f32 at +0x70: the peer's +0x30/+0x38 re-laid,
+/// the fields [`set_card_level`] writes). None, with a warning naming why, when there is no such card
+/// or a step fails.
+fn select_card_from_cards(oracle: &str, soid: u64, cards: &[(String, Vec<u8>)], level: Option<u32>) -> Option<Vec<u8>> {
+    let Some((name, payload)) = own_peer_card(soid, cards) else {
+        let n = cards.iter().filter(|(n, _)| n.starts_with("f0t1-")).count();
+        tracing::warn!("      ⛔ character select: no peer card for {soid:#x} ({n} f0t1 card(s), none named for it); the 3/1 card stays as it was");
         return None;
     };
     let step = || -> anyhow::Result<Vec<u8>> {
         let peer = crate::vendor::decode_object(oracle, PEER_VIEW_TAG, payload, "select-card-peer")?;
-        let card = select_card_from_peer(&peer)
+        let mut card = select_card_from_peer(&peer)
             .ok_or_else(|| anyhow::anyhow!("the decoded peer card is {} B, not {PEER_STRUCT}", peer.len()))?;
+        // The card must be the one its file name keys (the roster's link key): a card that decodes
+        // to another SOID, or none, is not this character's.
         let at = u64::from_le_bytes(card[..8].try_into().expect("8 bytes"));
-        anyhow::ensure!(at == soid, "the card's SOID {at:#x} is not the character's {soid:#x}");
+        let key = name.trim_end_matches(".bin").rsplit('-').next().and_then(|k| u64::from_str_radix(k, 16).ok());
+        anyhow::ensure!(at != 0 && Some(at) == key, "the card's SOID {at:#x} is not the key its name carries ({name})");
+        card[..8].copy_from_slice(&soid.to_le_bytes());
+        if let Some(l) = level {
+            card[0x68..0x6C].copy_from_slice(&l.to_le_bytes());
+            card[0x70..0x74].copy_from_slice(&(l as f32).to_le_bytes());
+        }
         Ok(crate::vendor::encode(oracle, SELECT_CARD_TAG, &card, &crate::vendor::unique_name("select-card"))?.0)
     };
     match step() {
@@ -3388,8 +3416,9 @@ fn select_card_from_cards(oracle: &str, soid: u64, cards: &[(String, Vec<u8>)]) 
 /// The 3/1 card for the CURRENT store character, derived at serve time from its f0t1 roster card
 /// (so a character stored before this existed is fixed too, and nothing is cached into
 /// `Character.character`). `serving` is the character SOID the family-3 body is keyed by: the card
-/// is derived only when it is the store's character. None without a store, on a mismatch, or when
-/// the derivation fails.
+/// is derived only when it is the store's character. Its level is the store's: the profile's
+/// character_level progression through the game's level curve ([`summarize`]), or that curve at
+/// 0 XP before a profile was read. None without a store, on a mismatch, or when the derivation fails.
 pub fn select_card_from_roster(serving: u64) -> Option<Vec<u8>> {
     let Some(soid) = view(|s| s.character_soid()).filter(|s| *s != 0) else {
         tracing::warn!("      ⛔ character select: no store character; the 3/1 card stays as it was");
@@ -3399,8 +3428,10 @@ pub fn select_card_from_roster(serving: u64) -> Option<Vec<u8>> {
         tracing::warn!("      ⛔ character select: the store's character is {soid:#x} but family 3 is served for {serving:#x}; the 3/1 card stays as it was");
         return None;
     }
+    let level = view(|s| s.chr().summary.as_ref().map(|m| m.level)
+        .or_else(|| s.curves.by_name(progression::CHARACTER_LEVEL).map(|c| c.level(0)))).flatten();
     let cards = roster_cards()?;
-    select_card_from_cards(&crate::vendor::oracle_path(), soid, &cards)
+    select_card_from_cards(&crate::vendor::oracle_path(), soid, &cards, level)
 }
 
 /// Decode `payload` with the client's codec off the caller's task, then adopt it.
@@ -4974,8 +5005,9 @@ mod tests {
         crate::reset_created_state();
         std::env::remove_var("D1_CREATE_IF_NEW");
         std::env::remove_var("D1_EMPTY_ROSTER");
-        // The store's character is the one the fixture's f0t1 card is named for.
-        const CREATED: u64 = 0xD100_0000_0000_0501;
+        // The store keys its character by D1_CHARACTER_SOID's default, not by the fixture card's
+        // link key (f0t1-d100000000000501.bin): the case every VPS store is in.
+        const CREATED: u64 = 0xD100_0000_0000_0101;
         let src = lab_sources();
         let d = tempdir("select-card-body");
         let m: &'static Mutex<Store> = Box::leak(Box::new(Mutex::new(Store::open(&d.0, ACCT, CREATED, PROF, &src).unwrap())));
@@ -4999,6 +5031,7 @@ mod tests {
             let f0 = m.lock().unwrap().chr().roster.iter().find(|c| c.name.starts_with("f0t1-")).unwrap().payload.clone();
             let peer = d1_rsat::decode(0x8080_17FD, &f0).expect("native decode").object;
             assert_eq!([card[8], card[9], card[0xA]], [peer[8], peer[9], peer[0xA]], "race, gender, class");
+            assert_eq!(u64::from_le_bytes(card[..8].try_into().unwrap()), CREATED, "keyed by the store's character");
         } else {
             eprintln!("SKIP (knob-on half): set D1_EBOOT to the owned build 56578 executable");
         }
@@ -5018,14 +5051,21 @@ mod tests {
         assert!(select_card_from_peer(&card).is_none());
     }
 
-    /// A character with no f0t1 card, or whose card names another SOID, gets no derived 3/1 card.
+    /// The character's own peer card: the one named for its SOID, else the store's only f0t1 card;
+    /// none among several cards named for others, and none without an f0t1 card.
     #[test]
     fn the_select_card_needs_the_characters_own_f0t1_card() {
-        assert!(select_card_from_cards("unused", 0x501, &[]).is_none());
-        let other = vec![("f0t1-0000000000000502.bin".to_string(), vec![1, 2, 3])];
-        assert!(select_card_from_cards("unused", 0x501, &other).is_none());
-        let junk = vec![("f0t1-0000000000000501.bin".to_string(), vec![1, 2, 3])];
-        assert!(select_card_from_cards("unused", 0x501, &junk).is_none());
+        let card = |n: &str| (n.to_string(), vec![1, 2, 3]);
+        assert!(own_peer_card(0x101, &[]).is_none());
+        assert!(own_peer_card(0x101, &[card("f2t1-0000000000000501.bin")]).is_none());
+        let one = vec![card("f2t1-0000000000000501.bin"), card("f0t1-0000000000000501.bin")];
+        assert_eq!(own_peer_card(0x101, &one).unwrap().0, "f0t1-0000000000000501.bin", "the only f0t1 card");
+        let two = vec![card("f0t1-0000000000000501.bin"), card("f0t1-0000000000000502.bin")];
+        assert!(own_peer_card(0x101, &two).is_none(), "several, none named for it");
+        assert_eq!(own_peer_card(0x502, &two).unwrap().0, "f0t1-0000000000000502.bin", "the one named for it");
+        assert!(select_card_from_cards("unused", 0x501, &[], None).is_none());
+        let junk = vec![card("f0t1-0000000000000501.bin")];
+        assert!(select_card_from_cards("unused", 0x501, &junk, None).is_none(), "an undecodable card");
     }
 
     /// The fixture's f0t1 card becomes a 3/1 card whose decoded class/race/gender are the peer's.
@@ -5046,7 +5086,7 @@ mod tests {
         // of the game: every value below is compared with what the same card decodes to.
         assert_eq!(soid, 0xD100_0000_0000_0501);
         let cards = vec![(name.to_string(), f0)];
-        let payload = select_card_from_cards("unused: native codec", soid, &cards).expect("derived");
+        let payload = select_card_from_cards("unused: native codec", soid, &cards, None).expect("derived");
         let card = decode(SELECT_CARD_TAG, &payload);
         assert_eq!(card.len(), SELECT_CARD_STRUCT);
         assert_eq!([card[8], card[9], card[0xA]], [peer[8], peer[9], peer[0xA]], "race, gender, class");
@@ -5054,8 +5094,18 @@ mod tests {
         // Level (u32 at +0x68 of the card, the block's first field) and the emblem slot move with it.
         assert_eq!(card[0x68..0x6C], peer[0x30..0x34]);
         assert_eq!(card[0x258 + 64 * 12..0x258 + 64 * 12 + 2], peer[0x258 + 64 * 12 - 0x38..0x258 + 64 * 12 - 0x38 + 2]);
-        // A different character SOID is refused.
-        assert!(select_card_from_cards("unused", soid + 1, &cards).is_none());
+        // The store's character (keyed 0x...0101, not the card's link key) gets the same card keyed by
+        // its own SOID, with the store's level written where the level moved to (+0x68 u32, +0x70 f32);
+        // identity and emblem slot unchanged.
+        const STORE_CHARACTER: u64 = 0xD100_0000_0000_0101;
+        let payload = select_card_from_cards("unused: native codec", STORE_CHARACTER, &cards, Some(1)).expect("derived");
+        let own = decode(SELECT_CARD_TAG, &payload);
+        assert_eq!(u64::from_le_bytes(own[..8].try_into().unwrap()), STORE_CHARACTER);
+        assert_eq!(own[8..0x30], card[8..0x30]);
+        assert_eq!(u32::from_le_bytes(own[0x68..0x6C].try_into().unwrap()), 1);
+        assert_eq!(f32::from_le_bytes(own[0x70..0x74].try_into().unwrap()), 1.0);
+        assert_eq!(own[0x74..], card[0x74..]);
+        assert_eq!(own[0x6C..0x70], card[0x6C..0x70]);
     }
 
 
