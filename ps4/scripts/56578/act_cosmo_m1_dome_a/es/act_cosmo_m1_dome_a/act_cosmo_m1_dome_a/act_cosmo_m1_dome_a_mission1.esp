@@ -12,8 +12,14 @@
 # is entered, not which objective they belong to) and obj_m1_o1c (a volume with its own trigger).
 # The tank and road bundles are served by the capture from the start until slice 64 is entered;
 # the script places their squads as the first objective starts (ours; whether they must die is not
-# observed). The phase's monitor pm_dome_a is declared. Trigger firing is never on the wire: what
-# completes obj_m1_o1b is ours (the placement's use).
+# observed). The phase's monitor pm_dome_a is declared. The Ghost's lines follow the 56578
+# reference script's order and timing: five lines start when the party is ready (the sequence
+# bundle), the first of the mission 1.5 s plus 1.3 s after that (seq_d_o1_s015), the line that
+# sends the player to the door (seq_d_o2_s02) as the first objective is reached, the scan line
+# (seq_d_o2_s03) once that one is done (a timeout of its duration plus 1 s, ours), three of the
+# early lines stop 5 s after the first objective ends, and the line on reaching the basement
+# (seq_d_o3_s012) as the third is reached. Trigger firing is never on the wire: what completes
+# obj_m1_o1b is ours (the placement's use).
 
 act_cosmo_m1_dome_a_goto_nav obj_m1_o1a
 act_cosmo_m1_dome_a_objective_nav obj_m1_o1b
@@ -22,6 +28,7 @@ location dome_a
 encounter_handle bundle_51f665ba
 encounter_handle bundle_6071a5f0
 encounter_handle enc_dome_a_m1
+encounter_handle bundle_8bd80dbe
 player_monitor pm_dome_a
 
 script init(): pass
@@ -31,15 +38,22 @@ script complete(): pass
 script main():
     sleep_until(c_player_script_utilities.all_players_are_ready())
     c_lifetime_script_utilities.get_lifetime_sensor().set_state(e_activity_lifetime_state.active)
+    bundle_8bd80dbe.begin_lines()
+    sleep(1.5)  # the 56578 reference script's timing: the first line and the first objective start after it
+    bundle_8bd80dbe.first_line()
     obj_m1_o1a.announce()
     bundle_51f665ba.place_tank()
     bundle_6071a5f0.place_road()
     sleep_until(obj_m1_o1a.reached())
+    bundle_8bd80dbe.door_line()
     obj_m1_o1a.finish()
+    sleep(5)  # the 56578 reference script's timing
+    bundle_8bd80dbe.stop_early_lines()
     obj_m1_o1b.announce()
     enc_dome_a_m1.begin_basement()
     sleep_until(enc_dome_a_m1.placement_used())
     obj_m1_o1b.finish()
     obj_m1_o1c.announce()
     sleep_until(obj_m1_o1c.reached())
+    bundle_8bd80dbe.basement_line()
     obj_m1_o1c.finish()

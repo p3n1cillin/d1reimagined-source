@@ -100,7 +100,7 @@ const ROADS = [
 
 const DARK_WITHIN = {
   world: "act_cosmo_m1_dome_a",
-  sources: "**One community source:** the basement flow (the keypad, the console and door positions, the basement squads and their timing) follows Blam Network's restored 56578 mission scripts (Fukugen Daihon, read from a local checkout; see THIRD_PARTY.md), as values and order in our own words. Those timings come from one retail capture. Every other flow below is read from row names and is labelled ours or inferred.",
+  sources: "**One community source:** the basement flow (the keypad, the console and door positions, the basement squads and their timing) and the Ghost's dialogue starts follows Blam Network's restored 56578 mission scripts (Fukugen Daihon, read from a local checkout; see THIRD_PARTY.md), as values and order in our own words. Those timings come from one retail capture. Every other flow below is read from row names and is labelled ours or inferred.",
   title: "The Dark Within",
   activity: 168,
   spec: "dark_within.mjs",

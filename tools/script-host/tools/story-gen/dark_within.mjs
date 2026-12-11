@@ -11,6 +11,8 @@ const HIVE = "enc_dome_a_m1";
 // No name was found for the two road bundles: each is a file named for its group id (ours).
 const TANK = "bundle_51f665ba";
 const ROAD = "bundle_6071a5f0";
+// The sequence bundle (group id 0x8bd80dbe; the reference's file for it has no known name): the Ghost's lines and the music.
+const LINES = "bundle_8bd80dbe";
 
 export const spec = {
   world: W,
@@ -18,8 +20,8 @@ export const spec = {
   start: ["delta_s", P0],
   pad: 28,
   extraClasses: [[`${W}_interact`, INTERACT_CLASS(W, "Used by the basement placement (obj_placement_m1_o1b).")]],
-  encountersComment: `The encounters are the mission's own bundles. One has a name (the FNV-1 of the file name is the bundle's group id; the name was recovered by hashing candidates against the export's group ids, see the README); the two road bundles have none and are files named for their group id. The sequence bundle (0x8bd80dbe) is not written.`,
-  rootComment: `The Dark Within (world ${W}; activity 168 and the activities that name the same world). The root starts nothing of its own: it declares the three phase rows of its bundle (named ${W}: the FNV-1 of that name is the bundle's group id) in the order they are played, and each phase is the mission file beside it. Authored for this project from the rows of the content export; the start slice, the objective order and the slice sequence come from one run of the live capture (Xbox 360, build 51539) of this same world (provenance label capture); the place of the last phase (${PE}) is inferred; the flow inside a phase is read from row names and is ours or inferred wherever it says so. It is not Bungie's script (see the README beside the scripts). The bundle lists the phases in no order. The mission's dialogue and music sequences, its cinematics and checkpoints are not written.`,
+  encountersComment: `The encounters are the mission's own bundles. One has a name (the FNV-1 of the file name is the bundle's group id; the name was recovered by hashing candidates against the export's group ids, see the README); the two road bundles have none and are files named for their group id. The sequence bundle (0x8bd80dbe, no name found) is written: the Ghost's lines and the music intro the reference starts when the party is ready.`,
+  rootComment: `The Dark Within (world ${W}; activity 168 and the activities that name the same world). The root starts nothing of its own: it declares the three phase rows of its bundle (named ${W}: the FNV-1 of that name is the bundle's group id) in the order they are played, and each phase is the mission file beside it. Authored for this project from the rows of the content export; the start slice, the objective order and the slice sequence come from one run of the live capture (Xbox 360, build 51539) of this same world (provenance label capture); the place of the last phase (${PE}) is inferred; the flow inside a phase is read from row names and is ours or inferred wherever it says so. It is not Bungie's script (see the README beside the scripts). The bundle lists the phases in no order. The mission's Ghost lines the reference starts when the party is ready or from its mission file are written (the sequence bundle); its music cues, the lines it starts from point triggers, its cinematics and checkpoints are not.`,
   regionsComment: `The regions are the slice sets' own (FNV-1 of the names equals the region hashes: delta_n is slice set 48, delta_s 56, dome_a 64). One run of the live capture (Xbox 360, build 51539; label capture) shows the party start in slice 56 (the activity table's start; its private start, 8, is never seen in that run) and move 56, 48, 64. The first phase plays in the start slice, the later ones in dome_a (64), the slice their names carry; the first objective is announced in 56 and again on entering 64. The capture is of one run: it gives the order and the slices, not timings, and no timing is taken from it.`,
   sliceNote: "# slices: one run of the live capture (Xbox 360, build 51539); test targets, not constants",
   phases: [
@@ -27,23 +29,30 @@ export const spec = {
       name: P0,
       region: "delta_s",
       short: "the dome, the basement (the start)",
-      comment: `the start, so once the party is ready the activity goes live here. Three objectives in the order one run of the live capture shows them: obj_m1_o1a (a volume with its own trigger, active in the start slice 56 and announced again on entering 64; that its trigger is done when the party is in the volume is inferred from the row names), obj_m1_o1b (no trigger of its own; the basement's placement, an object with an interactable, and the basement squads belong to it, ours: the capture shows the squads of the Hive bundle served once slice 64 is entered, not which objective they belong to) and obj_m1_o1c (a volume with its own trigger). The tank and road bundles are served by the capture from the start until slice 64 is entered; the script places their squads as the first objective starts (ours; whether they must die is not observed). The phase's monitor pm_dome_a is declared. Trigger firing is never on the wire: what completes obj_m1_o1b is ours (the placement's use).`,
+      comment: `the start, so once the party is ready the activity goes live here. Three objectives in the order one run of the live capture shows them: obj_m1_o1a (a volume with its own trigger, active in the start slice 56 and announced again on entering 64; that its trigger is done when the party is in the volume is inferred from the row names), obj_m1_o1b (no trigger of its own; the basement's placement, an object with an interactable, and the basement squads belong to it, ours: the capture shows the squads of the Hive bundle served once slice 64 is entered, not which objective they belong to) and obj_m1_o1c (a volume with its own trigger). The tank and road bundles are served by the capture from the start until slice 64 is entered; the script places their squads as the first objective starts (ours; whether they must die is not observed). The phase's monitor pm_dome_a is declared. The Ghost's lines follow the 56578 reference script's order and timing: five lines start when the party is ready (the sequence bundle), the first of the mission 1.5 s plus 1.3 s after that (seq_d_o1_s015), the line that sends the player to the door (seq_d_o2_s02) as the first objective is reached, the scan line (seq_d_o2_s03) once that one is done (a timeout of its duration plus 1 s, ours), three of the early lines stop 5 s after the first objective ends, and the line on reaching the basement (seq_d_o3_s012) as the third is reached. Trigger firing is never on the wire: what completes obj_m1_o1b is ours (the placement's use).`,
       objectives: ["obj_m1_o1a", "obj_m1_o1b", "obj_m1_o1c"],
       monitors: ["pm_dome_a"],
       decls: [["location", "dome_a"]],
-      encs: [TANK, ROAD, HIVE],
+      encs: [TANK, ROAD, HIVE, LINES],
       body: `${READY}
+${LINES}.begin_lines()
+sleep(1.5)  # the 56578 reference script's timing: the first line and the first objective start after it
+${LINES}.first_line()
 obj_m1_o1a.announce()
 ${TANK}.place_tank()
 ${ROAD}.place_road()
 sleep_until(obj_m1_o1a.reached())
+${LINES}.door_line()
 obj_m1_o1a.finish()
+sleep(5)  # the 56578 reference script's timing
+${LINES}.stop_early_lines()
 obj_m1_o1b.announce()
 ${HIVE}.begin_basement()
 sleep_until(${HIVE}.placement_used())
 obj_m1_o1b.finish()
 obj_m1_o1c.announce()
 sleep_until(obj_m1_o1c.reached())
+${LINES}.basement_line()
 obj_m1_o1c.finish()`,
     },
     {
@@ -117,6 +126,46 @@ script sc_upper():
 
 def upper_cleared():
     return upper_done`;
+      },
+    },
+    {
+      bundle: LINES,
+      id: 0x8bd80dbe,
+      header: `The sequence bundle 0x8bd80dbe (no name found for it): the Ghost's lines and the music. Written: the lines the 56578 reference script starts as soon as the party is ready (seq_d_o1_s018, seq_d_o1_s02, seq_d_o2_s015, seq_d_o2_s04 and the music intro seq_m_intro), in its order. The first phase calls the methods that start and stop the others the reference's mission starts and stops (the first line, the door line and the scan line, the basement line). Not written: the music cue seq_m_cue1 and its switch mask (no duration), and the lines the reference starts from the dome's point triggers (seq_d_o3_s01, seq_d_o3_s016, seq_d_o3_s05, seq_m_outro): this script does not declare those triggers.`,
+      body(e) {
+        for (const n of ["seq_d_o1_s015", "seq_d_o1_s018", "seq_d_o1_s02", "seq_d_o2_s015", "seq_d_o2_s02", "seq_d_o2_s03", "seq_d_o2_s04", "seq_d_o3_s01", "seq_d_o3_s012", "seq_m_intro"]) e.decl("sequence", n);
+        return `def begin_lines():
+    seq_d_o1_s018.start()
+    seq_d_o1_s02.start()
+    seq_d_o2_s015.start()
+    seq_d_o2_s04.start()
+    seq_m_intro.start()
+
+def first_line():
+    sc_first_line.wake()
+
+script sc_first_line():
+    sleep(1.3)  # the 56578 reference script's timing
+    seq_d_o1_s015.start()
+
+# the line that sends the player to the door, then the scan line once it is done; the wait is the row's own
+# duration (5.274 s in the export) plus a margin of 1 s (ours), so a line that never ends cannot hold the next one
+def door_line():
+    seq_d_o2_s02.start()
+    sc_scan_line.wake()
+
+script sc_scan_line():
+    sleep_until_timeout(seq_d_o2_s02.is_done(), 6.3)
+    seq_d_o2_s03.start()
+
+def stop_early_lines():
+    seq_d_o1_s018.stop()
+    seq_d_o1_s02.stop()
+    seq_d_o2_s015.stop()
+
+def basement_line():
+    seq_d_o3_s01.stop()
+    seq_d_o3_s012.start()`;
       },
     },
     {
