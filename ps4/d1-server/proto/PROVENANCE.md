@@ -47,7 +47,7 @@ against the client's own text instead of against numbers somebody typed in.
 | `src/shadnet/client.h` (`PacketType`, `CommandType`, `NotificationType`, `ErrorType`) | `4aa258b67fb9585878700f3993b1b471c06729fd74b68c6240a35f8908007c0c` |
 | `src/core/libraries/np/np_types2.h` (`OrbisNpMatching2Event`, `OrbisNpMatching2EventCause`) | `eb600e689777ed6058d6f586d37dc3b4a0f78ec2514b80a30d33fdd542f4d73c` |
 
-Taken from project-tiger-shadps4 `d1-upstream-1107` (fork PR #10) at `79b8a71e96e16d108942283699eb7866110d638b` on 7 November 2026 (first from `~/dev/shadPS4-d1trace` at `1a51a41696a17a9a3b67ad6658dda547ddca4a98`). That brought 21 new commands (13 `SetClientVersion`, 41 `LookupOnlineId`, 201-214 TUS and TSS, 301-302 trophies) and `ErrorType::TooLarge`.
+Taken from project-tiger-shadps4 `d1-upstream-1107` (fork PR #10) at `79b8a71e96e16d108942283699eb7866110d638b` on 7 November 2026 (first from a local working tree at `1a51a41696a17a9a3b67ad6658dda547ddca4a98`). That brought 21 new commands (13 `SetClientVersion`, 41 `LookupOnlineId`, 201-214 TUS and TSS, 301-302 trophies) and `ErrorType::TooLarge`.
 
 `shadnet-server controls` re-derives both hashes **and** asserts each block still occurs verbatim in
 the upstream file, whenever the shadPS4 tree is present (`SHADPS4_SRC`, default
