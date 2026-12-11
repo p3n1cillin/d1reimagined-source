@@ -516,7 +516,12 @@ fn spawn_as_player(f: impl FnOnce() + Send + 'static) {
 /// destroyed instance.
 fn publish(st: &State, sidecar: Option<(u64, Vec<u8>)>, what: &str, removed: Option<u64>) -> anyhow::Result<()> {
     let account = account_payload(&st.oracle, &st.account, &st.account_instances, &st.refunds)?;
-    let (profile, _) = encode(&st.oracle, "0x80801743", &st.profile, "profile")?;
+    // D1_LIGHT_FROM_GEAR: the pushed profile carries no stat override (Light follows the gear).
+    let mut object = st.profile.clone();
+    if crate::player_store::light_from_gear() {
+        crate::player_store::clear_stat_override(&mut object);
+    }
+    let (profile, _) = encode(&st.oracle, "0x80801743", &object, "profile")?;
     // Stream O3: the player's own push files (player_store::player_file).
     if let Some(p) = crate::player_store::account_push_file() {
         // An equip changes no account field: an account equal to the last one pushed is not sent

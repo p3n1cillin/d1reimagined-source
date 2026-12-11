@@ -5551,7 +5551,7 @@ async fn main() -> Result<()> {
                                                                         };
                                                                         // F43: with the store on, the pickup applied to the character's
                                                                         // current profile, not the fixture's.
-                                                                        let profile = profile.as_deref().and_then(player_store::loot_grant_profile).or(profile);
+                                                                        let profile = profile.as_deref().and_then(player_store::loot_grant_profile).or_else(|| profile.map(player_store::profile_without_override));
                                                                         let element = rewards::item_instance::served_with_grid(element);
                                                                         let version = family4_version.unwrap_or(0).wrapping_add(1);
                                                                         let acct = env_soid("D1_ACCOUNT_SOID", 0xD100_0000_0000_0001);
