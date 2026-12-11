@@ -351,6 +351,20 @@ void scanForOnlineOnly(const fs::path& dir, int depth, int maxDepth, int* budget
     }
 }
 
+// The game dump's package files (the base's and the update's "packages" folders, see d1l::gamePackageDirs) are looked at as well: a package
+// OneDrive fetches while the game reads it can fail the game's own header check. Attributes only.
+void scanGamePackages(const std::wstring& game, d1l::FolderFacts& f) {
+    const std::vector<fs::path> dirs = d1l::gamePackageDirs(fs::path(game));
+    if (dirs.empty()) {
+        f.notChecked = "packages folder not found";
+        return;
+    }
+    const d1l::PackageScan scan = d1l::scanPackageDirs(dirs, d1l::kPackageScanBudget, [](const fs::path& p) -> unsigned long { return GetFileAttributesW(p.c_str()); });
+    f.onlineOnly = scan.names;
+    f.onlineOnlyTotal = scan.onlineTotal;
+    f.checked = d1l::packageScanText(scan, dirs.size());
+}
+
 d1l::FolderFacts folderFacts(const std::string& label, const std::wstring& path, const std::vector<std::string>& oneDrive) {
     d1l::FolderFacts f;
     f.label = label;
@@ -449,7 +463,11 @@ d1l::SystemFacts gatherSystemFacts(const Inputs& in) {
         }
         f.folders.push_back(std::move(data));
     }
-    f.folders.push_back(folderFacts("game", in.game, oneDrive));
+    {
+        d1l::FolderFacts game = folderFacts("game", in.game, oneDrive);
+        if (!in.game.empty()) scanGamePackages(in.game, game);
+        f.folders.push_back(std::move(game));
+    }
 
     const std::wstring appdata = d1lw::envVar(L"APPDATA");
     if (!appdata.empty()) f.settings = d1l::knownKnobLines(d1l::parseKnobs(readLocalFile(appdata + L"\\d1reimagined\\launcher.env")));
@@ -459,6 +477,13 @@ d1l::SystemFacts gatherSystemFacts(const Inputs& in) {
     f.session = !in.session.session.empty() ? d1l::Val::of(in.session.session) : d1l::Val::fail("no session was started since the launcher opened");
     f.sessionStarted = !in.session.startedUtc.empty() ? d1l::Val::of(in.session.startedUtc) : d1l::Val::fail("no session was started since the launcher opened");
     return f;
+}
+
+int gameOnlineOnlyCount(const std::wstring& game) {
+    if (game.empty()) return 0;
+    d1l::FolderFacts f;
+    scanGamePackages(game, f);
+    return f.onlineOnlyTotal;
 }
 
 std::string systemText(const Inputs& in) { return d1l::formatSystemText(gatherSystemFacts(in)); }
