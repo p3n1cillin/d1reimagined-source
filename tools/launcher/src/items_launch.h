@@ -18,6 +18,10 @@ d1l::ItemsButton button(bool ourServers);
 // is shown in a message box. Safe to call again.
 void open();
 
+// "Start the item manager with the launcher": the same start as open(), but quiet (no message box, and the page is not opened
+// again when it is already up). Called once, after the launcher's window is ready, when d1l::startItemsWithLauncher says so.
+bool autoStart();  // false: the bundled Python did not run
+
 // Ends the item manager started by open(), by its process id. Called at exit automatically; safe to call twice.
 void stop();
 

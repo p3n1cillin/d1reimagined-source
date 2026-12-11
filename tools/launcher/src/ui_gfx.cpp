@@ -176,6 +176,10 @@ GfxInit gfxInit(HWND window) {
     ImGui::CreateContext();
     ImGuiIO& io = ImGui::GetIO();
     io.IniFilename = nullptr;  // nothing is written beside the program
+    // The launcher's window is hidden while the game runs and shown again, not always activated, when the game ends (a crash dialog).
+    // While ImGui believes the window has lost focus it clears every mouse and key state each frame, so a window shown without a
+    // WM_SETFOCUS ignored every click. A launcher has nothing to cancel on focus loss, so the loss is not acted on.
+    io.ConfigDebugIgnoreFocusLoss = true;
     io.LogFilename = nullptr;
     fonts.inter400 = embedded(IDR_FONT_INTER_400);
     fonts.inter500 = embedded(IDR_FONT_INTER_500);

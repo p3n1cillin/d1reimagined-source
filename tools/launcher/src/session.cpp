@@ -374,6 +374,7 @@ LauncherSettings settingsFromKnobs(const std::map<std::string, std::string>& kno
     if (const char* v = get(knobs, kKnobHeight); v && knobProblem(kKnobHeight, v).empty()) s.height = std::atoi(v);
     s.towerNpcs = isOn(knobs, kKnobTowerNpcs);
     s.fps60 = isOn(knobs, kKnobFps60);
+    s.startItems = isOn(knobs, kKnobStartItems);
     return s;
 }
 
@@ -403,6 +404,7 @@ std::map<std::string, std::string> settingsToKnobs(const LauncherSettings& s) {
     k[kKnobHeight] = std::to_string(s.height);
     k[kKnobTowerNpcs] = flag(s.towerNpcs);
     k[kKnobFps60] = flag(s.fps60);
+    k[kKnobStartItems] = flag(s.startItems);
     return k;
 }
 
