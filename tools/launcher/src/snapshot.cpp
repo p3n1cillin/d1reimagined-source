@@ -431,7 +431,7 @@ std::vector<Shot> screens() {
           "boot-refused.txt: Refusing to start: the lab adapter KM-TEST Loopback Adapter was not found.",
           d1ui::ModalKind::Problem, true);
     modal("modal-info", "Your bug report is on the Desktop",
-          "<Desktop>\\ProjectTiger-report-20261206-094100.zip\n\nIt holds the setup check results and the logs of the last run (errors first), with your home folder replaced by "
+          "<Desktop>\\D1Reimagined-report-20261206-094100.zip\n\nIt holds the setup check results and the logs of the last run (errors first), with your home folder replaced by "
           "%USERPROFILE%. It never holds game files, screenshots, the manifest or ELF, config.json or paths.json. Look through it, then attach it to your report.",
           d1ui::ModalKind::Info, false);
     return list;
