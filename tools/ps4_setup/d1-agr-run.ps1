@@ -21,7 +21,7 @@ param(
     # Unlock-flag indices served on the 503/205 pair list. Not 308 or 3391 by default: the Tower's own
     # activity (index 0) requires both CLEAR (notes/ps4-56578-tower-social-vendors-2026-10-30.md).
     # lab/tower-route serves both, as run sense73 did (it reaches the Tower through 165).
-    [string]$UnlockFlags = '98,419,433,440,830,832,833,834,2539,2549,2667,2668,2669,2670,3520,3527,3531,3533,3534,3535,3536,3544,3558,3568,3587,3594,3595,3912,5015,5021,5436,5987,5998,6018,6029',
+    [string]$UnlockFlags = '98,419,433,440,830,832,833,834,2480,2539,2549,2667,2668,2669,2670,3520,3527,3531,3533,3534,3535,3536,3544,3558,3568,3587,3594,3595,3912,5015,5021,5436,5987,5998,6018,6029',
     # A cold shader/content load can take longer than the old 200-second world wait.
     [ValidateRange(1, 3600)][int]$WorldTimeoutSeconds = 900,
     # The host encodes every mission-step list before it listens; a long schedule (25 steps with
