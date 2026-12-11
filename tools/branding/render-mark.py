@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Render the D1 Reimagined logo and wordmark from Space Grotesk (SIL OFL 1.1, branding/fonts/).
+"""Render the Project Tiger logo and wordmark from Space Grotesk (SIL OFL 1.1, branding/fonts/).
 
 Usage:  python tools/branding/render-mark.py [--out-dir branding]
 
-The mark is a plain typographic one: "D1" in Space Grotesk Bold, off-white, centred on a flat dark rounded square, with a
-flat blue bar under it. No gradient, glow or shadow. The wordmark is "D1 REIMAGINED" in Space Grotesk Medium.
+The mark is a plain typographic one: "PT" in Space Grotesk Bold, off-white, centred on a flat dark rounded square, with a
+flat blue bar under it. No gradient, glow or shadow. The wordmark is "PROJECT TIGER" in Space Grotesk Medium.
 This is an INTERIM mark: it stands in until a community artist's logo replaces it.
 
 One run writes logo.svg, wordmark.svg, mark-512.png, logo-256.png, logo.ico (16, 24, 32, 48, 64, 256) and wordmark.png.
@@ -31,12 +31,12 @@ BG = (0x10, 0x14, 0x24)                  # #101424
 FG = (0xF2, 0xF0, 0xEA)                  # #F2F0EA
 ACCENT = (0x4F, 0xA3, 0xFF)              # #4FA3FF
 CORNER = 0.22                            # corner radius
-FONT_SIZE = 0.56                         # em size of the "D1" text
+FONT_SIZE = 0.56                         # em size of the "PT" text
 LIFT = 0.03                              # the text is shifted up by this
 BAR_H = 0.035                            # the bar's height
 BAR_GAP = 0.06                           # from the text's ink bottom to the bar
-MARK_TEXT, MARK_WGHT = 'D1', 700
-WORD_TEXT, WORD_WGHT = 'D1 REIMAGINED', 500
+MARK_TEXT, MARK_WGHT = 'PT', 700
+WORD_TEXT, WORD_WGHT = 'PROJECT TIGER', 500
 WORD_W, WORD_H, WORD_MARGIN, WORD_SIZE = 2400, 600, 120, 220
 SVG_SIDE = 1024                          # the mark's SVG user units
 ICO_SIZES = [(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (256, 256)]
@@ -188,7 +188,7 @@ def logo_svg():
     side = float(SVG_SIDE)
     face, items, scale, ox, oy, bar = mark_geometry(side)
     return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" width="%d" height="%d">\n'
-            '<title>D1 Reimagined</title>\n'
+            '<title>Project Tiger</title>\n'
             '<rect width="%d" height="%d" rx="%s" fill="%s"/>\n'
             '<path d="%s" fill="%s"/>\n'
             '<rect x="%s" y="%s" width="%s" height="%s" fill="%s"/>\n'
@@ -200,7 +200,7 @@ def logo_svg():
 def wordmark_svg():
     face, items, scale, ox, oy = wordmark_layout()
     return ('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 %d %d" width="%d" height="%d">\n'
-            '<title>D1 Reimagined</title>\n'
+            '<title>Project Tiger</title>\n'
             '<path d="%s" fill="%s"/>\n'
             '</svg>\n') % (WORD_W, WORD_H, WORD_W, WORD_H, face.svg_path(items, scale, ox, oy), hex_colour(FG))
 
