@@ -78,7 +78,7 @@ The test also checks that every declared member (48 of them) is a row of its bun
 
 - 15 s: how long an objective's incoming and completion lines may hold it (`*_objective*.esu`, `*_goto*.esu`). Open value, placeholder of ours.
 - 30 s: how long a boss's `is_alive()` is waited on before its death is (so a boss killed before it is seen standing does not hang a phase). Ours.
-- 54 s and 40 s: how long the first and the second sensor objective wait: the 56578 reference timing (the reference scan runs its course with no player input). The reference's nag line before the second sensor and its closing line are not rows of this bundle and are not written.
+- 54 s and 40 s: how long the first and the second sensor objective wait: the 56578 reference timing (the scans take that long with no player input); each wait starts after the objective's incoming line has finished (up to 15 s), so completion is a little later than in the reference. An optional reminder line before the second sensor and a closing line are not rows of this bundle and are not written.
 - The Vex block is done by a player using the conflux (the reference completes it on the block's interactable); the marching squads no longer end it. Ours: the interaction is the activity-flag filter form (an object, a filter and an interactable).
 - 3 s: the wait before the activity completes. Open value, ours.
 - That the Vex block and the waves belong to the objectives above, and that kill and resist end separately, are ours (that run shows kill and resist overlapping and ending together).
