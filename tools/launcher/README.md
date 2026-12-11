@@ -2,7 +2,7 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # Destiny.exe: the one-click launcher
 
-A small Windows program that starts D1 Reimagined the way the lab does, without a console window: the
+A small Windows program that starts Project Tiger the way the lab does, without a console window: the
 servers, the emulator and the game, one double-click. It stops everything it started when the game window
 closes. It is a front end for this repository's own scripts. It does not replace them, and it does not
 change what they check (the contained boot still refuses to start unless the lab network is in place).
@@ -10,7 +10,7 @@ change what they check (the contained boot still refuses to start unless the lab
 It is adapted from the launcher of **Platinum Banner** by
 [xpbeats00-sudo](https://github.com/xpbeats00-sudo) (the window, the job object, the game-window watch, the
 error dialogs, the key-binding editor and the PowerShell session logic are theirs). See [CREDITS.md](../../CREDITS.md)
-and [THIRD_PARTY.md](../../THIRD_PARTY.md). The parts that came from D1 Reimagined stay GPL-2.0-or-later, and so
+and [THIRD_PARTY.md](../../THIRD_PARTY.md). The parts that came from Project Tiger stay GPL-2.0-or-later, and so
 does this folder.
 
 ## What you need
@@ -105,7 +105,7 @@ of the game is in the zip.
    **The Tower** plays with either servers (Settings > Servers): it runs a short Mission 1 that finishes by itself after a few
    minutes (`lab-agr-quick-only-steps.txt`, as our servers' tower session) and you hold CONTINUE on the rewards screen to go
    to the Tower (#660).
-7. **Save bug report** (home screen, and Setup's panel) writes `D1Reimagined-report-<time>.zip` to the Desktop and opens the
+7. **Save bug report** (home screen, and Setup's panel) writes `ProjectTiger-report-<time>.zip` to the Desktop and opens the
    folder. It is meant to be enough to see why a start failed. It holds:
    - `report.txt`: a summary first (release, mode, session, last outcome, the emulator's exit code, seconds until it ended, whether a game
      window was seen), then the launcher label, `RELEASE.txt`, the check results, the list of files and what was left out and why;
@@ -161,7 +161,7 @@ grows or a spinner turns).
   placed by the middle of its capital letters (`drawTextMid`, `drawTextCentre`, `drawTextIn`), so labels in buttons, pills,
   tiles, rows and keycaps are optically centred; paragraphs are wrapped and centred by `drawParagraph`. The layout is written for
   1280x720 and scales with the window (960x600 at least, any size and display scale above it).
-- **Home**: a dark gradient window. Top: the project logo, "D1 Reimagined", a pill ("Tester release <version>",
+- **Home**: a dark gradient window. Top: the project logo, "Project Tiger", a pill ("Tester release <version>",
   read from the release's `RELEASE.txt`; "Developer checkout" otherwise), then on the right a status pill ("Setup
   complete" or "Setup needed", from the last setup check; tester release only), the gear (Settings) and the clock.
   Then one large **Play** card with **What works now** beside it (the file `tools/launcher/what-works.txt`, read at start from the release;
@@ -355,7 +355,7 @@ The knob names are the fork's (`d1/README.md`, `d1/PC-CONTROLS.md`).
 | Keyboard keys in the game's prompts | `D1_KBM_PROMPTS=1` | Experimental in the fork. |
 | F10 test teleport | `D1_TELEPORT=1` | Testing only: Teleport forward in the F10 panel (#671). |
 | Look and aim sensitivity, invert look | `D1_MOUSE_LOOK_SENS`, `D1_MOUSE_ADS_SENS`, `D1_MOUSE_INVERT_Y=1` | Empty is the fork's default. |
-| Discord status | `D1_DISCORD` (set to `1` by every session; `0` in `launcher.env` turns it off), `D1_DISCORD_STATE` (the state line, up to 127 bytes; the session sets "In orbit", "A Guardian Rises" or "The Tower"; a value in `launcher.env` wins), `D1_DISCORD_APP_ID` (optional, 17 to 20 digits: another Discord application), `D1_DISCORD_STATUS_FILE` (optional path for the servers' live activity status; empty disables it) | Discord rich presence from the emulator, with the image `branding/mark-512.png` (rendered by `tools/branding/render-mark.py` from the geometry of `branding/logo.svg`). The header line reads "Playing <Discord application name>": since fork `d1` 45029954 (tester build 0.1.3) the emulator's default application is the project's own, so it reads "Playing D1 Reimagined" (older builds used shadPS4's); `D1_DISCORD_APP_ID` picks another application. The local servers and emulator use the same status-file override. Discord's activity sharing (User Settings, Activity Privacy) must be on. An emulator build without these knobs ignores them. There is no Settings window entry yet: edit `launcher.env`. |
+| Discord status | `D1_DISCORD` (set to `1` by every session; `0` in `launcher.env` turns it off), `D1_DISCORD_STATE` (the state line, up to 127 bytes; the session sets "In orbit", "A Guardian Rises" or "The Tower"; a value in `launcher.env` wins), `D1_DISCORD_APP_ID` (optional, 17 to 20 digits: another Discord application), `D1_DISCORD_STATUS_FILE` (optional path for the servers' live activity status; empty disables it) | Discord rich presence from the emulator, with the image `branding/mark-512.png` (rendered by `tools/branding/render-mark.py` from the geometry of `branding/logo.svg`). The header line reads "Playing <Discord application name>": since fork `d1` 45029954 (tester build 0.1.3) the emulator's default application is the project's own, so it reads "Playing Project Tiger" (older builds used shadPS4's); `D1_DISCORD_APP_ID` picks another application. The local servers and emulator use the same status-file override. Discord's activity sharing (User Settings, Activity Privacy) must be on. An emulator build without these knobs ignores them. There is no Settings window entry yet: edit `launcher.env`. |
 | Key bindings | `%APPDATA%/d1reimagined/input/d1-pc.ini` and `d1-kbm-prompts.ini` (the launcher's own copies), applied to the emulator's `user/input_config` for the session | The files the fork reads (F8 reloads them in game). Nothing is stored in the emulator's folder: at the start of a session the launcher copies your two files into `user/input_config` only if they differ from what is there, after saving the originals (or the fact that a file was absent) beside them, and puts the originals back byte for byte when the session ends. Back at the default keys, your copies are removed and the emulator's files are never touched. Esc, F2-F12, Delete, keypad + and - cannot be bound (the emulator's own hotkeys). |
 
 The emulator's folder is where `tools/ps4_setup/D1Paths.ps1 ShadPS4` puts it. The fork's `d1/README.md` lists `D1_OVERLAY`,

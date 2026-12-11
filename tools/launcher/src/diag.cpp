@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// D1 Reimagined launcher - the detail of a bug report (see d1l/diag.h). Portable, unit tested.
+// Project Tiger launcher - the detail of a bug report (see d1l/diag.h). Portable, unit tested.
 #include "d1l/diag.h"
 
 #include "d1l/setup.h"
@@ -288,7 +288,7 @@ std::vector<std::string> knownKnobLines(const std::map<std::string, std::string>
 }
 
 std::string formatSystemText(const SystemFacts& f) {
-    std::string t = "D1 Reimagined: facts about this PC, read when the report was made\n";
+    std::string t = "Project Tiger: facts about this PC, read when the report was made\n";
     t += "Never read or written here: the computer name, the user name, e-mail, serial numbers, network addresses, the list of installed\n"
          "programs, window titles.\n\n";
     t += "[Windows]\n";

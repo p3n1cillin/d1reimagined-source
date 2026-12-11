@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// D1 Reimagined launcher - the tester's account on our servers: the Guardian name and the start choice. The name rule, the answers of
+// Project Tiger launcher - the tester's account on our servers: the Guardian name and the start choice. The name rule, the answers of
 // GET and PUT https://d1reimagined.com/api/tester/account, the body of the PUT, the local copy (account.json, display only) and the
 // environment entry that carries the name to a hosted session. Portable (std only), unit tested. The WinHTTP call and the dialog are
 // src/hosted_win.cpp and src/account_ui.cpp.

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""D1 Reimagined launcher for Linux: a Qt window around d1-linux.sh.
+"""Project Tiger launcher for Linux: a Qt window around d1-linux.sh.
 
 Put this file next to d1-linux.sh (the macos/ folder of the source tree) and run:
     python3 d1-launcher.py
@@ -486,7 +486,7 @@ TOWER_MARKS = (b"requesting activity host startup [activity HASH(0xdf283afb) (ac
 INWORLD_MARK = b"Entering state 'activity:in_world'"
 CARD_FIRST = "Your first time: A Guardian Rises, then the Tower."
 CARD_AFTER = "Sign in to Orbit and choose where to go from the Director."
-KNOWN_ISSUES_URL = "https://github.com/p3n1cillin/d1reimagined-source/blob/main/docs/KNOWN-ISSUES.md"
+KNOWN_ISSUES_URL = "https://github.com/p3n1cillin/project-tiger-source/blob/main/docs/KNOWN-ISSUES.md"
 
 
 def first_done():
@@ -674,7 +674,7 @@ def grep_lines(path, pattern, n):
 
 
 def build_report(run, env):
-    lines = [f"D1 Reimagined Linux launcher {VERSION}", f"date: {time.strftime('%Y-%m-%d %H:%M:%S %z')}",
+    lines = [f"Project Tiger Linux launcher {VERSION}", f"date: {time.strftime('%Y-%m-%d %H:%M:%S %z')}",
              f"system: {platform.platform()}"]
     try:
         for l in Path("/etc/os-release").read_text().splitlines():
@@ -810,10 +810,10 @@ class Launcher(QMainWindow):
         ver = ""
         if REL:
             try:
-                ver = " " + (REL / "RELEASE.txt").read_text().splitlines()[0].replace("D1 Reimagined tester release", "").strip()
+                ver = " " + (REL / "RELEASE.txt").read_text().splitlines()[0].replace("Project Tiger tester release", "").strip()
             except (OSError, IndexError):
                 pass
-        self.setWindowTitle(f"D1 Reimagined{ver} - Linux")
+        self.setWindowTitle(f"Project Tiger{ver} - Linux")
         self.resize(940, 760)
         self.qs = QSettings("d1reimagined", "linux-launcher")
         self.script = self.find_script()
@@ -1119,7 +1119,7 @@ class Launcher(QMainWindow):
         v.addWidget(self.dev_toggle)
         self.dev_box = QGroupBox("Source and emulator")
         form = QFormLayout(self.dev_box)
-        path_row(form, "D1_SRC", "d1reimagined source folder")
+        path_row(form, "D1_SRC", "Project Tiger source folder")
         path_row(form, "D1_EMU", "Emulator build folder")
         b = QPushButton("Find the source and emulator folders for me")
         b.clicked.connect(self.autodetect)
@@ -1919,7 +1919,7 @@ class Launcher(QMainWindow):
         d = Path.home() / ".local" / "share" / "applications"
         d.mkdir(parents=True, exist_ok=True)
         entry = d / "d1-reimagined.desktop"
-        entry.write_text("[Desktop Entry]\nType=Application\nName=D1 Reimagined\nComment=Destiny 1 launcher\n"
+        entry.write_text("[Desktop Entry]\nType=Application\nName=Project Tiger\nComment=Destiny 1 launcher\n"
                          f"Exec={shlex.quote(sys.executable)} {shlex.quote(str(Path(__file__).resolve()))}\n"
                          "Icon=applications-games\nTerminal=false\nCategories=Game;\n")
         QMessageBox.information(self, "Application menu", f"Added. It may take a moment to show up in the menu.\n{entry}")

@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// D1 Reimagined launcher - the tester's account on our servers (see d1l/account.h).
+// Project Tiger launcher - the tester's account on our servers (see d1l/account.h).
 #include "d1l/account.h"
 
 #include <cwctype>

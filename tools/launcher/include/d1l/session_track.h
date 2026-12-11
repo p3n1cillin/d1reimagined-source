@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// D1 Reimagined launcher - the processes of one session, found by parentage (Windows). A Microsoft Store PowerShell leaves its
+// Project Tiger launcher - the processes of one session, found by parentage (Windows). A Microsoft Store PowerShell leaves its
 // job object's children outside the job; the launcher still has to end them with the session. The growth rule itself is
 // d1l::growSessionProcesses (session.h, unit tested); this class holds the handles that make it safe (a held process keeps its id).
 #pragma once

@@ -407,7 +407,7 @@ int main() {
         EXPECT(sessionEndedText("", "").empty());
         EXPECT(sessionEndedText(ready, "").empty());  // a normal end
         EXPECT(sessionEndKind(ready + staff, "") == SessionEnd::StaffEnded);
-        EXPECT(has(sessionEndedText(ready + staff, ""), "D1 Reimagined team") && has(sessionEndedText(ready + staff, ""), "press Play"));
+        EXPECT(has(sessionEndedText(ready + staff, ""), "Project Tiger team") && has(sessionEndedText(ready + staff, ""), "press Play"));
         EXPECT(has(sessionEndedText(ready + staff, ""), "Discord"));
         EXPECT(sessionEndKind(ready + newer, "") == SessionEnd::Replaced);
         EXPECT(has(sessionEndedText(ready + newer, ""), "newer session from this PC"));

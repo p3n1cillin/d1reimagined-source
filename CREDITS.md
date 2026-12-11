@@ -1,6 +1,6 @@
 # Credits
 
-D1 Reimagined only got this far because other people published their work. This page names them and
+Project Tiger only got this far because other people published their work. This page names them and
 says what of theirs the project uses. Licence details are in [LICENSE](LICENSE),
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) and the file headers; this page is about credit.
 
@@ -23,7 +23,7 @@ Most of the PS4 work here is built on **aknumbers'** Destiny 1 Preservation Proj
 
 - **[shadPS4](https://github.com/shadps4-emu/shadPS4)**, by the shadPS4 Emulator Project and its
   contributors (GPL-2.0). It is the emulator Destiny runs on.
-  - The project's build, [d1reimagined-shadps4](https://github.com/p3n1cillin/d1reimagined-shadps4),
+  - The project's build, [project-tiger-shadps4](https://github.com/p3n1cillin/project-tiger-shadps4),
     is upstream shadPS4 plus the `d1` branch.
   - shadPS4's in-tree shadNet client is the authority the services are written against; see
     [`ps4/d1-server/ATTRIBUTION.md`](ps4/d1-server/ATTRIBUTION.md).
@@ -156,7 +156,7 @@ AGPL projects are not used and not read ([licensing](ps4/design/licensing.md)). 
 
 ## Rights holders
 
-Destiny is © Bungie, Inc., originally published by Activision. D1 Reimagined is an independent
+Destiny is © Bungie, Inc., originally published by Activision. Project Tiger is an independent
 preservation project and isn't affiliated with or endorsed by Bungie, Activision or Sony. No game
 files are distributed here.
 
