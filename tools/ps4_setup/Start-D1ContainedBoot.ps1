@@ -493,11 +493,18 @@ function Write-D1Degrade([string]$Line) {
 # processes' sockets; with the owner unknown, every listener (the caller then matches by address and port).
 function Get-D1TcpListen([int[]]$Owners = $null) {
     if (Test-D1Cmdlet 'Get-NetTCPConnection') {
-        $all = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue)
-        if ($null -ne $Owners) { $all = @($all | Where-Object { $_.OwningProcess -in $Owners }) }
-        return $all
+        # With WMI/CIM broken ("Cannot connect to CIM server. Not found") the cmdlet throws under $ErrorActionPreference = 'Stop'
+        # whatever -ErrorAction says: any error falls back to the .NET listener list below.
+        try {
+            $all = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue)
+            if ($null -ne $Owners) { $all = @($all | Where-Object { $_.OwningProcess -in $Owners }) }
+            return $all
+        } catch {
+            Write-D1Degrade 'CIM unavailable: TCP/UDP listeners read without their owning process'
+        }
+    } else {
+        Write-D1Degrade 'no Get-NetTCPConnection (Wine): TCP listeners are read without their owning process'
     }
-    Write-D1Degrade 'no Get-NetTCPConnection (Wine): TCP listeners are read without their owning process'
     try {
         @([System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() |
             ForEach-Object { [pscustomobject]@{ LocalAddress = $_.Address.ToString(); LocalPort = [int]$_.Port; OwningProcess = $null } })
@@ -508,9 +515,14 @@ function Get-D1TcpListen([int[]]$Owners = $null) {
 }
 function Get-D1UdpEndpoint([int[]]$Owners = $null) {
     if (Test-D1Cmdlet 'Get-NetUDPEndpoint') {
-        $all = @(Get-NetUDPEndpoint -ErrorAction SilentlyContinue)
-        if ($null -ne $Owners) { $all = @($all | Where-Object { $_.OwningProcess -in $Owners }) }
-        return $all
+        try {
+            $all = @(Get-NetUDPEndpoint -ErrorAction SilentlyContinue)
+            if ($null -ne $Owners) { $all = @($all | Where-Object { $_.OwningProcess -in $Owners }) }
+            return $all
+        } catch {
+            Write-D1Degrade 'CIM unavailable: TCP/UDP listeners read without their owning process'
+            return @()
+        }
     }
     Write-D1Degrade 'no Get-NetUDPEndpoint (Wine): UDP listeners are not checked'
     @()
