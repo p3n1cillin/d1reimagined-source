@@ -145,7 +145,7 @@ class FakeRelay(unittest.TestCase):
             "$p = [int](Get-Content (Join-Path $env:RUN_DIR 'relay.pid')); \"ALIVE=$([bool](Get-Process -Id $p -ErrorAction SilentlyContinue))\"")
         drv = self.tmp / 'driver.ps1'
         drv.write_text(EXTRACT + body, encoding='utf-8')
-        env = {'D1_TEST_SRC': str(BOOT), 'D1_TEST_FUNCS': 'Start-D1Relay,Format-RelayArg,Get-D1BindHint,Test-D1Wine', 'D1_TEST_PATHS': str(PATHS), 'FAKE_EXE': str(self.exe),
+        env = {'D1_TEST_SRC': str(BOOT), 'D1_TEST_FUNCS': 'Start-D1Relay,Get-D1RelayLabWords,Format-RelayArg,Get-D1BindHint,Test-D1Wine', 'D1_TEST_PATHS': str(PATHS), 'FAKE_EXE': str(self.exe),
                'KEY_FILE': str(self.key), 'REL': release, 'RUN_DIR': str(self.run_dir), 'FAKE_MODE': mode,
                'FAKE_ARGS': str(self.args)}
         r = run_pwsh(['-File', str(drv)], env)

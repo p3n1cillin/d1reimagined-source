@@ -321,6 +321,37 @@ function Test-D1Wine {
     } catch { }
     $script:D1IsWine
 }
+# Hosted servers on the contained network bind 127.77.0.2. Windows and Linux carry all of 127.0.0.0/8; macOS carries only 127.0.0.1 until an
+# alias is added, so under CrossOver (Wine) on a Mac the relay stopped with "cannot bind 127.77.0.2:20080: OS Error 10049". Bind once and
+# release before anything starts. Returns the host address to use: $Address, or 127.0.0.1 when $Address can't be bound and the emulator
+# accepts it ($LoopbackOk: it carries D1_NET_HOST_PORTS and so limits the guest to the relay's ports). Otherwise it refuses with the
+# one-line fix. The address is a parameter only so an offline test can inject one.
+function Assert-D1ContainedHostBindable([string]$Address = '127.77.0.2', [bool]$LoopbackOk = $false) {
+    $err = $null
+    $l = $null
+    try {
+        $l = New-Object System.Net.Sockets.TcpListener ([System.Net.IPAddress]::Parse($Address)), 0
+        $l.Start()
+    } catch { $err = $_.Exception.Message } finally { if ($l) { try { $l.Stop() } catch { } } }
+    if ($null -eq $err) { return $Address }
+    if ($LoopbackOk) { return '127.0.0.1' }
+    if (Test-D1Wine) {
+        throw "Refusing: this Mac carries only 127.0.0.1 on its loopback, so Our servers' address $Address can't be used. In macOS Terminal (outside CrossOver/Wine) run once: sudo ifconfig lo0 alias $Address up  - then start again (repeat after each restart of the Mac). Or use the native macOS route: macos/d1-mac.sh (see macos/README.md)."
+    }
+    throw "Refusing: Our servers' address $Address can't be bound on this PC ($err). Check that no security program or network setting blocks the loopback address, then press Play again."
+}
+# The host ports the emulator lets the guest reach when the host side is 127.0.0.1 (D1_NET_HOST_PORTS): every role 0 (lab address) TCP
+# port the relay listens on, ports below 1024 moved up by the low-port offset as the relay moves them. The role 0 list is
+# Allowlist::standard() in ps4/d1-server/crates/d1-relay/src/ports.rs (tests/test_wine_loopback.py fails when they differ).
+function Get-D1HostPortsList([int]$Offset) {
+    $role0Tcp = 80, 443, 3075, 4110, 8080, 8788, 31315, 32556
+    ($role0Tcp | ForEach-Object { if ($_ -lt 1024) { $_ + $Offset } else { $_ } }) -join ','
+}
+# The emulator's side: set only for a loopback host side, and never let one be inherited otherwise (as D1_NET_LOW_PORT_OFFSET).
+function Set-D1NetHostPortsEnv([string]$Ports) {
+    if ($Ports) { $env:D1_NET_HOST_PORTS = $Ports }
+    else { Remove-Item -Path env:D1_NET_HOST_PORTS -ErrorAction SilentlyContinue }
+}
 # -- containment ----------------------------------------------------------------------------------
 $exe = (Get-Item -LiteralPath $Emulator).FullName
 # Hosted servers and an emulator that carries its own contained network (the ASCII string D1_NET_CONTAINED is in the exe): the
@@ -330,11 +361,19 @@ $exe = (Get-Item -LiteralPath $Emulator).FullName
 # local run, take the gates and addresses below as they always did.
 $Contained = [bool]($Hosted -and (Test-D1ContainedCapable $exe))
 $ContainedHost = '127.77.0.2'
+$HostPortsFallback = $false
 # The emulator reads D1_NET_HOSTS as a narrow string: it needs a path of ASCII characters only (the path, or its 8.3 name).
 if ($Contained) {
     $HostsFull = (Get-Item -LiteralPath $HostsList).FullName
     $HostsEnv = Get-D1AsciiPath $HostsFull
     if (-not $HostsEnv) { throw "Refusing: the contained network reads its hosts list ($HostsFull) through the emulator's narrow environment string, and that path has characters outside ASCII and no ASCII short name on this disk. Put the release in a folder with an ASCII-only path (or turn on 8.3 names for the drive)." }
+}
+# macOS lo0 carries only 127.0.0.1: when 127.77.0.2 can't be bound, an emulator that limits the guest to listed host ports
+# (D1_NET_HOST_PORTS in its exe) takes 127.0.0.1; an older one gets the refusal naming the alias.
+if ($Contained) {
+    Write-D1BootProgress 'checking the contained host address'
+    $ContainedHost = Assert-D1ContainedHostBindable $ContainedHost (Test-D1ContainedCapable $exe 'D1_NET_HOST_PORTS')
+    $HostPortsFallback = ($ContainedHost -eq '127.0.0.1')
 }
 # Where Windows reaches the servers: the contained host address, the lab address, or loopback.
 $target = if ($Contained) { $ContainedHost } else { $(if ($LabIp) { $LabIp } else { '127.0.0.1' }) }
@@ -458,11 +497,18 @@ function Write-D1Degrade([string]$Line) {
 # processes' sockets; with the owner unknown, every listener (the caller then matches by address and port).
 function Get-D1TcpListen([int[]]$Owners = $null) {
     if (Test-D1Cmdlet 'Get-NetTCPConnection') {
-        $all = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue)
-        if ($null -ne $Owners) { $all = @($all | Where-Object { $_.OwningProcess -in $Owners }) }
-        return $all
+        # With WMI/CIM broken ("Cannot connect to CIM server. Not found") the cmdlet throws under $ErrorActionPreference = 'Stop'
+        # whatever -ErrorAction says: any error falls back to the .NET listener list below.
+        try {
+            $all = @(Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue)
+            if ($null -ne $Owners) { $all = @($all | Where-Object { $_.OwningProcess -in $Owners }) }
+            return $all
+        } catch {
+            Write-D1Degrade 'CIM unavailable: TCP/UDP listeners read without their owning process'
+        }
+    } else {
+        Write-D1Degrade 'no Get-NetTCPConnection (Wine): TCP listeners are read without their owning process'
     }
-    Write-D1Degrade 'no Get-NetTCPConnection (Wine): TCP listeners are read without their owning process'
     try {
         @([System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() |
             ForEach-Object { [pscustomobject]@{ LocalAddress = $_.Address.ToString(); LocalPort = [int]$_.Port; OwningProcess = $null } })
@@ -473,9 +519,14 @@ function Get-D1TcpListen([int[]]$Owners = $null) {
 }
 function Get-D1UdpEndpoint([int[]]$Owners = $null) {
     if (Test-D1Cmdlet 'Get-NetUDPEndpoint') {
-        $all = @(Get-NetUDPEndpoint -ErrorAction SilentlyContinue)
-        if ($null -ne $Owners) { $all = @($all | Where-Object { $_.OwningProcess -in $Owners }) }
-        return $all
+        try {
+            $all = @(Get-NetUDPEndpoint -ErrorAction SilentlyContinue)
+            if ($null -ne $Owners) { $all = @($all | Where-Object { $_.OwningProcess -in $Owners }) }
+            return $all
+        } catch {
+            Write-D1Degrade 'CIM unavailable: TCP/UDP listeners read without their owning process'
+            return @()
+        }
     }
     Write-D1Degrade 'no Get-NetUDPEndpoint (Wine): UDP listeners are not checked'
     @()
@@ -531,13 +582,22 @@ function Get-D1BindHint([string]$Reason, [bool]$Wine) {
     return "$Reason. Another program or a Windows port reservation holds port $port (for port 80 often the Windows HTTP " +
         "service: 'netsh http show servicestate' lists it)"
 }
+# The relay's words for the contained host address. Normally the game's lab address is separate from loopback, and loopback carries
+# only the emulator's shadNet 31313 and WebAPI 31315 (--loop-ports). In the 127.0.0.1 fallback (macOS) both roles share one address:
+# role 0 already listens on 127.0.0.1:31315 (d1-responder's WebAPI on the lab address, the friendList service), so the emulator's own
+# 127.0.0.1:31315 reaches that same service, and a role 1 listener on 31315 would be a second bind of the same address and port.
+# Only 31313 is then a loopback port. D1_NET_HOST_PORTS applies to TCP and UDP in the emulator, so the list also covers UDP 3075.
+function Get-D1RelayLabWords([string]$LabAddr) {
+    $loop = if ($LabAddr -eq '127.0.0.1') { '31313' } else { '31313,31315' }
+    @('--lab-addr', $LabAddr, '--loop-ports', $loop)
+}
 function Start-D1Relay([string]$Exe, [string]$Url, [string]$KeyFile, [string]$InstallId, [string]$Release, [string]$Session, [string]$RunDir, [int]$TimeoutSeconds = 60, [string]$LabAddr = '', [int]$LowPortOffset = 0, [int]$Activity = 0) {
     function Format-RelayArg([string]$v) { ConvertTo-D1ProcessArg $v }   # one quoting rule (D1Paths.ps1)
     # The address $Url is on this command line and nowhere else. $LabAddr (the contained network's host side) is given only when the emulator has one.
     $relayWords = @('client', '--url', $Url, '--key-file', $KeyFile, '--install-id', $InstallId, '--release', $Release, '--session', $Session)
     if ($LabAddr) {
         # The contained game talks to the lab address. Only shadPS4's shadnet and WebAPI use host loopback.
-        $relayWords += @('--lab-addr', $LabAddr, '--loop-ports', '31313,31315')
+        $relayWords += Get-D1RelayLabWords $LabAddr
     }
     if ($LowPortOffset -gt 0) { $relayWords += @('--low-port-offset', [string]$LowPortOffset) }
     if ($Activity -gt 0) { $relayWords += @('--activity', [string]$Activity) }
@@ -586,6 +646,14 @@ if ($LowPortOffset -gt 0 -and -not (Test-D1ContainedCapable $exe 'D1_NET_LOW_POR
     $LowPortOffset = 0
 }
 if ($LowPortOffset -gt 0) { Write-D1BootProgress "Wine found: ports 80/443 are moved +$LowPortOffset" }
+$HostPorts = if ($Contained -and $HostPortsFallback) { Get-D1HostPortsList $LowPortOffset } else { '' }
+if ($HostPorts) {
+    Write-D1BootProgress "contained host 127.77.0.2 isn't available (macOS loopback): using 127.0.0.1 with ports $HostPorts"
+    # The relay listens on 127.0.0.1 then: another program on those ports would take the game's connections.
+    $hp = @($HostPorts -split "," | ForEach-Object { [int]$_ })
+    $taken = @(Get-D1TcpListen | Where-Object { $_.LocalPort -in $hp -and $_.LocalAddress -in @('127.0.0.1', '0.0.0.0') })
+    if ($taken.Count) { throw "Refusing: server ports already in use on 127.0.0.1: $(@($taken | ForEach-Object { $_.LocalPort }) -join ' '). Close the program using them, or restart the PC, then press Play again." }
+}
 # The hosted launcher passes the tester's Guardian name as D1_PLAYER_NAME; unset or not a valid name: the default (D1Guardian).
 # The emulator signs on with it (users.json) and the local responders are told it too (--npid): with D1_MP=1 only the
 # responder's own npid keeps the knobs' identity and geared profile, and any other name gets a fresh, empty Guardian (no
@@ -884,6 +952,7 @@ $receipt.guestIpOverride = $env:D1_GUEST_IP
 if ($Contained) { $env:D1_NET_CONTAINED = $ContainedHost; $env:D1_NET_HOSTS = $HostsEnv }
 else { Remove-Item -Path env:D1_NET_CONTAINED, env:D1_NET_HOSTS -ErrorAction SilentlyContinue }   # an emulator that is not confirmed contained never inherits them
 Set-D1NetLowPortEnv $(if ($Contained) { $LowPortOffset } else { 0 })
+Set-D1NetHostPortsEnv $(if ($Contained) { $HostPorts } else { '' })
 # The D1 emulator ignores keyboard and mouse while its window is unfocused (D1_FOCUS_INPUT_GATE, on by default), so typing
 # in another window can't skip a cutscene. Lab runs drive the game with key messages posted to the window (d1-pad.ps1 -Post),
 # often with the desktop locked, so lab mode turns the gate off unless the caller set it. Tester mode keeps the default.
