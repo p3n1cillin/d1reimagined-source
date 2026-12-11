@@ -12,7 +12,7 @@
 - No network setup or game data needed. Orbit ~2 min, Mission 1 ~5 min.
 - Key required (`/tester-key` in Discord); 30 players max. Error **weasel**: connection lost.
 - Mission 1 and Missions & strikes keep your Guardian (new); orbit and Tower reset.
-- **Linux**: `d1-linux.sh` (untested by us).
+- **Linux**: use the **Linux zip** (native). The Windows zip under Proton can close ~5 s after start (`sku_manager`); not fixed yet.
 - **This PC** servers need network setup once per folder.
 - Updates install when `Destiny.exe` starts.
 
@@ -22,7 +22,6 @@
 - 30 FPS by default; **Settings > Frame rate above 30** for 60 (experimental: the Breach to Divide load can crash, #662, and recoil rises).
 
 **Fixed in 0.1.14**
-- Linux (Proton): starts that sometimes closed after ~5 s (`sku_manager`) should now load; if one still does, the log names the file (emulator #61).
 - A new Guardian on our servers has its level data from creation (#741).
 - **This PC** no longer refuses some Windows PCs as "Wine/Proton" (#745).
 
