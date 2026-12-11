@@ -648,6 +648,10 @@ pub struct ActivityInstance {
     /// `D1_AH_HOLD_STEPS_IN_SLICE_LOAD`: `Some(cap)` holds a due mission step while the client's
     /// slice-set transition is in flight, for at most `cap` (`D1_AH_HOLD_STEPS_MAX_S`).
     hold_steps_cap: Option<Duration>,
+    /// `D1_AH_FOLLOW_PRIVATE_TARGET`: follow a slice target whose record carries the empty-name
+    /// hash (every PRIVATE slice set) on a real index, as `track_current_slice` and
+    /// `track_target_search` already read it.
+    follow_private_target: bool,
     /// The transition in flight: (the newest slice set the client targets, when the window opened).
     slice_load: Option<(u32, Instant)>,
     /// The mission step index that was due and is being held (it fires once the window closes).
@@ -948,6 +952,7 @@ impl ActivityInstance {
             frames_installed: 0,
             slice_request: None,
             hold_steps_cap: None,
+            follow_private_target: false,
             slice_load: None,
             held_step: None,
             membership_dirty: false,
@@ -2575,6 +2580,15 @@ impl ActivityInstance {
         self.hold_steps_cap = cap;
     }
 
+    /// `D1_AH_FOLLOW_PRIVATE_TARGET=1`: the region record follows a client target into a PRIVATE
+    /// slice set. Its record has no name, so it carries the FNV basis `0x811c9dc5`; without the
+    /// knob every such target is dropped, and a client going back into a private set it already
+    /// left waits for "valid host-tabulated data" for ever (a tester's strike_oyster set 00a1,
+    /// 10 Dec: 24 -> 48 -> 24 -> 64 -> back to 24 never got a record for 24). Off: unchanged.
+    pub fn set_follow_private_target(&mut self, on: bool) {
+        self.follow_private_target = on;
+    }
+
     /// Move to the latest mission step that is due. Returns true when the step changed, so the
     /// caller sends its state now instead of waiting for the repeat interval.
     fn advance_mission(&mut self, now: Instant) -> bool {
@@ -2825,7 +2839,10 @@ impl ActivityInstance {
         // Do not act on an uninitialised baseline or a cleared target. Token zero is
         // reserved; the client skips it on wrap. Preserve the explicit no-PAH bisect.
         let target_hash = image.get(TARGET + 4..TARGET + 8).map(|b| u32::from_le_bytes(b.try_into().unwrap()));
-        if matches!(target_hash, None | Some(0) | Some(0x811C_9DC5)) || target == 0x3FF || client_token == 0 {
+        // The empty-name hash is "unset" only on index 0 when D1_AH_FOLLOW_PRIVATE_TARGET is on
+        // (a private slice set's record carries it on its real index); without it, it is always unset.
+        let unset_name = target_hash == Some(0x811C_9DC5) && (!self.follow_private_target || target == 0);
+        if matches!(target_hash, None | Some(0)) || unset_name || target == 0x3FF || client_token == 0 {
             return false;
         }
         match self.pah_region {
@@ -3484,6 +3501,47 @@ mod tests {
         img[0x1F8] = 4;
         i.on_client_message(&ClientMessage::ClientAuthoritativeDataUpdate { struct_image: img.clone() }, now);
         assert_eq!(i.pah_region(), Some((24, 0, 4)), "a same-target retry follows the client's token");
+    }
+
+    /// D1_AH_FOLLOW_PRIVATE_TARGET: a private slice set's record has no name, so the client's
+    /// target for it carries the FNV basis 0x811c9dc5 on a real index. A tester's strike_oyster set
+    /// (00a1, 10 Dec) went 64 -> back to its private start set 24 with `target 0x18/0x811c9dc5`
+    /// and no region record ever followed; the client waited for host data for ever.
+    #[test]
+    fn a_target_into_a_private_slice_set_is_followed_only_with_the_knob() {
+        let image = |target: u32, hash: u32, token: u8| {
+            let mut img = vec![0u8; 0x220];
+            img[0xB8..0xBC].copy_from_slice(&64u32.to_le_bytes());
+            img[0x158..0x15C].copy_from_slice(&target.to_le_bytes());
+            img[0x15C..0x160].copy_from_slice(&hash.to_le_bytes());
+            img[0x1F8] = token;
+            ClientMessage::ClientAuthoritativeDataUpdate { struct_image: img }
+        };
+        // Off (the default): unchanged, the private target is dropped.
+        let (mut off, now) = instance();
+        off.set_pah_region(64, 0, 10);
+        off.on_client_message(&image(24, 0x811C_9DC5, 11), now);
+        assert_eq!(off.pah_region(), Some((64, 0, 10)), "without the knob a private target is not followed");
+        // On: the record follows the client back into private set 24 with its token.
+        let (mut on, now) = instance();
+        on.set_follow_private_target(true);
+        on.set_pah_region(64, 0, 10);
+        on.on_client_message(&image(24, 0x811C_9DC5, 11), now);
+        assert_eq!(on.pah_region(), Some((24, 0, 11)), "the knob follows a private target");
+        // Still not followed with the knob: the basis hash on index 0 (an unset record), the
+        // "none" index 0x3FF (a cleared target), hash 0 (a delta artefact) and token 0.
+        for (target, hash, token, why) in [
+            (0, 0x811C_9DC5, 12, "index 0 with the basis hash is an unset record"),
+            (0x3FF, 0x811C_9DC5, 12, "index 0x3FF is a cleared target"),
+            (88, 0, 12, "hash 0 is a delta artefact"),
+            (88, 0x811C_9DC5, 0, "token 0 is reserved"),
+        ] {
+            on.on_client_message(&image(target, hash, token), now);
+            assert_eq!(on.pah_region(), Some((24, 0, 11)), "{why}");
+        }
+        // A named (public) target is followed with or without the knob, as before.
+        on.on_client_message(&image(48, 0xEFEF_8119, 12), now);
+        assert_eq!(on.pah_region(), Some((48, 0, 12)), "a named target is followed as before");
     }
 
     /// ⭐ Plan step 5, as the live PAH did it in Restoration: the client's udt 21 TARGET record
