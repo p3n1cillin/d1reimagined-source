@@ -14,7 +14,7 @@ import unittest
 from test_hosted_session import BOOT, EXTRACT, PWSH, run_pwsh
 
 UNBINDABLE = '192.0.2.1'  # TEST-NET-1: never a local address
-FUNCS = 'Assert-D1ContainedHostBindable,Get-D1HostPortsList,Set-D1NetHostPortsEnv'
+FUNCS = 'Assert-D1ContainedHostBindable,Get-D1HostPortsList,Set-D1NetHostPortsEnv,Get-D1RelayLabWords'
 
 
 @unittest.skipUnless(PWSH, 'pwsh is not installed')
@@ -89,6 +89,15 @@ Set-D1NetHostPortsEnv '20080,20443'
 ''')
         self.assertIn('cleared=[]', out)
         self.assertIn('set=[20080,20443]', out)
+
+    def test_relay_loop_ports_in_the_fallback(self):
+        out = self.run_driver('''
+"fallback=" + ((Get-D1RelayLabWords '127.0.0.1') -join ' ')
+"normal=" + ((Get-D1RelayLabWords '127.77.0.2') -join ' ')
+''')
+        self.assertIn('fallback=--lab-addr 127.0.0.1 --loop-ports 31313' + chr(10), out.replace(chr(13), '') + chr(10))
+        self.assertIn('normal=--lab-addr 127.77.0.2 --loop-ports 31313,31315', out)
+        self.assertIn('$relayWords += Get-D1RelayLabWords $LabAddr', BOOT.read_text(encoding='utf-8'))
 
     def test_boot_wiring(self):
         text = BOOT.read_text(encoding='utf-8')

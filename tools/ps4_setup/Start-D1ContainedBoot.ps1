@@ -582,13 +582,22 @@ function Get-D1BindHint([string]$Reason, [bool]$Wine) {
     return "$Reason. Another program or a Windows port reservation holds port $port (for port 80 often the Windows HTTP " +
         "service: 'netsh http show servicestate' lists it)"
 }
+# The relay's words for the contained host address. Normally the game's lab address is separate from loopback, and loopback carries
+# only the emulator's shadNet 31313 and WebAPI 31315 (--loop-ports). In the 127.0.0.1 fallback (macOS) both roles share one address:
+# role 0 already listens on 127.0.0.1:31315 (d1-responder's WebAPI on the lab address, the friendList service), so the emulator's own
+# 127.0.0.1:31315 reaches that same service, and a role 1 listener on 31315 would be a second bind of the same address and port.
+# Only 31313 is then a loopback port. D1_NET_HOST_PORTS applies to TCP and UDP in the emulator, so the list also covers UDP 3075.
+function Get-D1RelayLabWords([string]$LabAddr) {
+    $loop = if ($LabAddr -eq '127.0.0.1') { '31313' } else { '31313,31315' }
+    @('--lab-addr', $LabAddr, '--loop-ports', $loop)
+}
 function Start-D1Relay([string]$Exe, [string]$Url, [string]$KeyFile, [string]$InstallId, [string]$Release, [string]$Session, [string]$RunDir, [int]$TimeoutSeconds = 60, [string]$LabAddr = '', [int]$LowPortOffset = 0, [int]$Activity = 0) {
     function Format-RelayArg([string]$v) { ConvertTo-D1ProcessArg $v }   # one quoting rule (D1Paths.ps1)
     # The address $Url is on this command line and nowhere else. $LabAddr (the contained network's host side) is given only when the emulator has one.
     $relayWords = @('client', '--url', $Url, '--key-file', $KeyFile, '--install-id', $InstallId, '--release', $Release, '--session', $Session)
     if ($LabAddr) {
         # The contained game talks to the lab address. Only shadPS4's shadnet and WebAPI use host loopback.
-        $relayWords += @('--lab-addr', $LabAddr, '--loop-ports', '31313,31315')
+        $relayWords += Get-D1RelayLabWords $LabAddr
     }
     if ($LowPortOffset -gt 0) { $relayWords += @('--low-port-offset', [string]$LowPortOffset) }
     if ($Activity -gt 0) { $relayWords += @('--activity', [string]$Activity) }
