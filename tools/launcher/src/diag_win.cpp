@@ -333,22 +333,36 @@ bool wantServerProgram(const std::string& lowerName) {
 }
 
 // Looks at the attributes of files under `dir` (never opens or reads one, so nothing is fetched from a cloud): counts the ones `want`
-// accepts and lists the online-only ones. At most `*budget` directory entries in all.
-void scanForOnlineOnly(const fs::path& dir, int depth, int maxDepth, int* budget, bool (*want)(const std::string&), int& checked, std::vector<std::string>& online) {
+// accepts and lists the online-only ones (the first 30 names; `total`, when given, counts them all). At most `*budget` directory entries in all.
+void scanForOnlineOnly(const fs::path& dir, int depth, int maxDepth, int* budget, bool (*want)(const std::string&), int& checked, std::vector<std::string>& online, int* total = nullptr) {
     std::error_code ec;
     for (fs::directory_iterator it(dir, fs::directory_options::skip_permission_denied, ec), end; !ec && it != end; it.increment(ec)) {
         if (--*budget < 0) return;
         const DWORD a = GetFileAttributesW(it->path().c_str());
         if (a == INVALID_FILE_ATTRIBUTES) continue;
         if (a & FILE_ATTRIBUTE_DIRECTORY) {
-            if (depth < maxDepth && !(a & FILE_ATTRIBUTE_REPARSE_POINT)) scanForOnlineOnly(it->path(), depth + 1, maxDepth, budget, want, checked, online);
+            if (depth < maxDepth && !(a & FILE_ATTRIBUTE_REPARSE_POINT)) scanForOnlineOnly(it->path(), depth + 1, maxDepth, budget, want, checked, online, total);
             continue;
         }
         const std::string name = narrow(it->path().filename().wstring());
         if (!want(lowerAscii(name))) continue;
         ++checked;
-        if (d1l::isRecallAttribute(a) && online.size() < 30) online.push_back(name);
+        if (!d1l::isRecallAttribute(a)) continue;
+        if (total) ++*total;
+        if (online.size() < 30) online.push_back(name);
     }
+}
+
+bool wantAnyFile(const std::string&) { return true; }
+
+// The game dump's package files (<game>\packages, about 2100 of them) are looked at as well: a package OneDrive fetches while the game
+// reads it can fail the game's own header check. Attributes only.
+constexpr int kGamePackagesBudget = 20000;
+void scanGamePackages(const std::wstring& game, d1l::FolderFacts& f) {
+    int checked = 0, budget = kGamePackagesBudget, total = 0;
+    scanForOnlineOnly(fs::path(game) / L"packages", 0, 2, &budget, wantAnyFile, checked, f.onlineOnly, &total);
+    f.onlineOnlyTotal = total;
+    f.checked = std::to_string(checked) + " package files (the packages folder of the game dump" + (budget < 0 ? ", the first " + std::to_string(kGamePackagesBudget) + " entries" : std::string()) + ")";
 }
 
 d1l::FolderFacts folderFacts(const std::string& label, const std::wstring& path, const std::vector<std::string>& oneDrive) {
@@ -449,7 +463,11 @@ d1l::SystemFacts gatherSystemFacts(const Inputs& in) {
         }
         f.folders.push_back(std::move(data));
     }
-    f.folders.push_back(folderFacts("game", in.game, oneDrive));
+    {
+        d1l::FolderFacts game = folderFacts("game", in.game, oneDrive);
+        if (!in.game.empty()) scanGamePackages(in.game, game);
+        f.folders.push_back(std::move(game));
+    }
 
     const std::wstring appdata = d1lw::envVar(L"APPDATA");
     if (!appdata.empty()) f.settings = d1l::knownKnobLines(d1l::parseKnobs(readLocalFile(appdata + L"\\d1reimagined\\launcher.env")));
@@ -459,6 +477,13 @@ d1l::SystemFacts gatherSystemFacts(const Inputs& in) {
     f.session = !in.session.session.empty() ? d1l::Val::of(in.session.session) : d1l::Val::fail("no session was started since the launcher opened");
     f.sessionStarted = !in.session.startedUtc.empty() ? d1l::Val::of(in.session.startedUtc) : d1l::Val::fail("no session was started since the launcher opened");
     return f;
+}
+
+int gameOnlineOnlyCount(const std::wstring& game) {
+    if (game.empty()) return 0;
+    d1l::FolderFacts f;
+    scanGamePackages(game, f);
+    return f.onlineOnlyTotal;
 }
 
 std::string systemText(const Inputs& in) { return d1l::formatSystemText(gatherSystemFacts(in)); }

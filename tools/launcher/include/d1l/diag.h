@@ -83,6 +83,10 @@ bool hasNonAscii(std::string_view path);
 // True when `path` is inside one of the OneDrive folders (`roots`), or one of its folders is named OneDrive (also "OneDrive - <name>").
 bool pathInOneDrive(std::string_view path, const std::vector<std::string>& roots);
 
+// The warning shown before a start when `count` files of the game folder are online-only (stored in OneDrive, fetched when opened).
+// "" for 0 or less. Plain words, no jargon; the one wording for the start path and the report.
+std::string onlineGameWarningText(int count);
+
 struct GpuFacts {
     std::string name, vendorId, deviceId;  // ids as "10DE"-style hex
     Val dedicatedMemory;                   // text, e.g. "8.0 GB"
@@ -99,7 +103,8 @@ struct FolderFacts {
     Val driveType, fileSystem, freeSpace;
     int pathLength = 0;
     bool nonAscii = false, inOneDrive = false;
-    std::vector<std::string> onlineOnly;  // names of the files checked that are online-only
+    std::vector<std::string> onlineOnly;  // names of the files checked that are online-only (at most 30)
+    int onlineOnlyTotal = 0;              // how many were online-only in all (0: use onlineOnly.size())
     std::string checked;                  // what was checked for that, "shadPS4.exe and 5 server programs" ("" none)
 };
 struct SystemFacts {

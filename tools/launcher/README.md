@@ -113,7 +113,10 @@ of the game is in the zip.
      BMI1/2, F16C, FMA, SSE4.2; memory total, free and commit limit; every graphics adapter (name, vendor and device id, dedicated memory,
      driver version and date, which is the main one); the Vulkan loader and the Visual C++ runtime DLLs with their versions; monitors (size,
      refresh rate, HDR); the release, emulator, data and game folders (drive type, file system, free space, path length, non-ASCII characters,
-     inside OneDrive, online-only program files); whether the launcher is elevated; the known `launcher.env` settings; the mode and session.
+     inside OneDrive, online-only program files, and for the game folder the count of online-only package files); whether the launcher is elevated; the known `launcher.env` settings; the mode and session. Before a start the launcher also counts the
+     game dump's online-only package files (attributes only, nothing is downloaded); if any are, it logs it and shows a warning on the
+     start screen ("N game files are stored online only in OneDrive ... choose Always keep on this device, or move it out of OneDrive"). The
+     warning never blocks Play: a package OneDrive fetches while the game reads it can fail the game's own package check.
      Never the computer name, user name, e-mail, serial numbers, network addresses, the list of installed programs or window titles. A fact that
      cannot be read says so and why. It is read on its own thread with a 10 second limit;
    - `windows-events.txt`: from the Windows Application log of the last 14 days (at most 40 newest) the Application Error (1000), Windows Error
