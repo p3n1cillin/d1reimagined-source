@@ -138,6 +138,7 @@ if ($Activity -ne 0) {
 }
 # The settings file is written by a program but may be edited by hand: it is read tolerantly (a BOM, blanks
 # around the key and the value), and a line that is not D1_KEY=VALUE or a value out of range is skipped with a warning.
+$localPlayerName = ''
 if ($Settings -and (Test-Path -LiteralPath $Settings -PathType Leaf)) {
     $text = [IO.File]::ReadAllText($Settings).TrimStart([char]0xFEFF)
     $n = 0
@@ -150,6 +151,8 @@ if ($Settings -and (Test-Path -LiteralPath $Settings -PathType Leaf)) {
         # An empty D1_FPS is "Default" (older Settings saves wrote it): the profile's own value stays, it is not unset.
         if ($key -eq 'D1_FPS' -and $value -eq '') { continue }
         if ($key -in 'D1_SERVERS', 'D1_RELAY_URL') { $hosting[$key] = $value; continue }
+        # D1: the player's own name for a This PC session (the item manager writes it); checked as the boot checks it.
+        if ($key -eq 'D1_PLAYER_NAME') { $localPlayerName = $value; continue }
         $problem = Get-KnobProblem $key $value
         if ($problem) { Write-Warning "launcher.env line ${n}: $key $problem; ignored"; continue }
         if ($key.StartsWith('D1_LAUNCHER_')) { $own[$key] = $value } else { $knobs[$key] = $value }
@@ -225,7 +228,12 @@ $pwsh = (Get-Process -Id $PID).Path
 # passed on to the emulator or the servers.
 foreach ($ambient in @(Get-ChildItem env: | Where-Object { $_.Name -eq 'D1_SERVERS' -or $_.Name -like 'D1_RELAY_*' })) { Remove-Item -Path "env:$($ambient.Name)" }
 # D1_PLAYER_NAME reaches the boot only from the launcher's hosted child environment; a This PC session never takes one from the tester's own.
-if (-not $Hosted) { Remove-Item -Path env:D1_PLAYER_NAME -ErrorAction SilentlyContinue }
+# D1: a This PC session signs in with launcher.env's D1_PLAYER_NAME when it is a valid name (the local servers get the
+# same name as --npid, so the Guardian stays the knobs' own); otherwise the default, as before.
+if (-not $Hosted) {
+    Remove-Item -Path env:D1_PLAYER_NAME -ErrorAction SilentlyContinue
+    if ($localPlayerName -cmatch '^[A-Za-z0-9_-]{3,16}\z') { $env:D1_PLAYER_NAME = $localPlayerName }
+}
 # The relay's address: D1_LAUNCHER_RELAY_URL in this script's environment (the launcher sets it for this script only), else launcher.env's
 # D1_RELAY_URL. It goes on from script to script in the environment under that name, never as an argument, -Set value, profile, receipt,
 # dry-run line, log or error text: only d1-relay.exe's own command line carries it, and the contained boot takes it out of the

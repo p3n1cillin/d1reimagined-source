@@ -4334,6 +4334,9 @@ pub enum Command {
     Ended(crate::rewards::remote::GrantTarget, u32),
     /// `start-over`: every character leaves the record and creation is offered again (`D1_CREATE_IF_NEW`).
     StartOver,
+    /// D1 `talent SOID NODE`: choose a talent node (a weapon's sight, scope or perk; a subclass's
+    /// ability) on a held item, exactly as the game's 802 does ([`apply_talent_node`]).
+    Talent(u64, u8),
 }
 
 pub fn parse_command(line: &str) -> anyhow::Result<Command> {
@@ -4345,6 +4348,13 @@ pub fn parse_command(line: &str) -> anyhow::Result<Command> {
         Some("start-over") => {
             anyhow::ensure!(f.len() == 1, "{line:?}: start-over takes no argument");
             Command::StartOver
+        }
+        Some("talent") => {
+            anyhow::ensure!(f.len() == 3, "{line:?}: talent takes SOID NODE");
+            let soid = u64::from_str_radix(f[1].trim_start_matches("0x"), 16).map_err(|e| anyhow::anyhow!("{line:?}: SOID: {e}"))?;
+            let node = num(2)?;
+            anyhow::ensure!(node < 36, "{line:?}: NODE is 0 to 35");
+            Command::Talent(soid, node as u8)
         }
         Some("activity") if f.get(1..) == Some(&["-"][..]) => Command::ClearActivity,
         Some("activity") => Command::Activity(num(1)? as u16),
@@ -4407,7 +4417,7 @@ pub fn parse_command(line: &str) -> anyhow::Result<Command> {
             }
             Command::Unlock { add, clear }
         }
-        _ => anyhow::bail!("{line:?}: not a store command (activity, xp, complete, checkpoint, clear-checkpoint, lockout, grant, handoff, completed, started, ended, reputation, unlock, give, set-xp, subclass-xp, account-stack)"),
+        _ => anyhow::bail!("{line:?}: not a store command (activity, xp, complete, checkpoint, clear-checkpoint, lockout, grant, handoff, completed, started, ended, reputation, unlock, give, set-xp, subclass-xp, account-stack, talent)"),
     })
 }
 
@@ -4567,6 +4577,11 @@ fn run_command_inner(cmd: Command) -> anyhow::Result<String> {
             return Ok(what);
         }
         Command::SubclassXp(n) => return set_subclass_xp(*n),
+        Command::Talent(soid, node) => {
+            let what = apply_talent_node(*soid, *node)?;
+            tracing::warn!("      ⭐ talent (item manager): {what}");
+            return Ok(what);
+        }
         Command::AccountStack(slot, content, n) => {
             {
                 let mut s = m.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
@@ -6174,6 +6189,8 @@ mod tests {
     fn give_parses_a_hash_and_a_quantity() {
         assert_eq!(parse_command("give 0x1cba8a98").unwrap(), Command::Give(0x1cba_8a98, 1));
         assert_eq!(parse_command("give 482 3").unwrap(), Command::Give(482, 3));
+        assert_eq!(parse_command("talent 0xd10000000001003a 7").unwrap(), Command::Talent(0xd100_0000_0001_003a, 7));
+        assert!(parse_command("talent 0xd10000000001003a 36").is_err());
         assert!(parse_command("give").is_err());
         assert_eq!(parse_command("set-xp 120000").unwrap(), Command::SetXp(120_000));
         assert_eq!(parse_command("subclass-xp 5000").unwrap(), Command::SubclassXp(5000));
