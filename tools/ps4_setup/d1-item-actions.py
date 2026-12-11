@@ -98,7 +98,7 @@ def main():
     ap.add_argument('--reward-table-status', action='store_true',
                     help='report the optional 56578 reward table reference, without scanning item definitions')
     ap.add_argument('--items', help='content indices (comma-separated); default: every row')
-    ap.add_argument('--index', default=str(d1paths.workspace() / 'capture-rig' / 'item-content-index.tsv'))
+    ap.add_argument('--index', default=str(Path(__file__).resolve().parents[2] / 'ps4' / 'fixtures' / '56578' / 'items' / 'item-content-index.tsv'))
     ap.add_argument('--jobs', type=int, default=8)
     a = ap.parse_args()
     if a.reward_table_status:
