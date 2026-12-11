@@ -773,7 +773,7 @@ std::wstring write(const std::wstring& root, const std::string& releaseLabel, co
     GetLocalTime(&t);
     wchar_t stamp[40];
     swprintf(stamp, std::size(stamp), L"%04d%02d%02d-%02d%02d%02d", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
-    const std::wstring file = desktop + L"\\ProjectTiger-report-" + stamp + L".zip";
+    const std::wstring file = desktop + L"\\D1Reimagined-report-" + stamp + L".zip";
     const std::string zip = d1l::makeZip(all);
     if (!d1lw::writeFile(file, zip)) {
         d1_events::write(L"bug report not written: the zip could not be written to the Desktop");

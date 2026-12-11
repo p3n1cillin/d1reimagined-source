@@ -53,7 +53,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           for i in 1 2 3 4 5 6 7 8 9 10; do
+            # Releases before the rename carry only the D1Reimagined-tester zip; newer ones carry both names (identical bytes).
             gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern 'ProjectTiger-tester-*.zip' --output base.zip --clobber && break
+            gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern 'D1Reimagined-tester-*.zip' --output base.zip --clobber && break
             [ "$i" = 10 ] && { echo "::error::no ProjectTiger-tester zip on release $RELEASE_TAG"; exit 1; }
             echo "base zip not there yet, retrying in 60 s"; sleep 60
           done
