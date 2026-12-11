@@ -535,7 +535,7 @@ class OrbitProfileParity(unittest.TestCase):
     # Keys a This PC session must resolve to exactly full-game.env's value (parity: lab = This PC = VPS).
     GAMEPLAY = ('D1_MP', 'D1_MM_CONFIG_FILE', 'D1_AH_SHARED_INSTANCES', 'D1_AH_ACTIVITY_FRAMEWORK', 'D1_SOCIAL', 'D1_SOCIAL_STOCK',
                 'D1_DISMANTLE_PLACEHOLDER', 'D1_REWARDS', 'D1_REWARDS_SEED', 'D1_STARTING_KIT', 'D1_CREATION_FLAGS',
-                'D1_PROGRESSION_CURVES', 'D1_VENDOR_RESETS', 'D1_REFUND_POLICIES', 'D1_ACTIVITY_REWARDS', 'D1_ACCOUNT_USER_DATA',
+                'D1_PROGRESSION_CURVES', 'D1_VENDOR_RESETS', 'D1_REFUND_POLICIES', 'D1_ACTIVITY_REWARDS', 'D1_ACCOUNT_USER_DATA', 'D1_CHARACTER_USER_DATA',
                 'D1_UNLOCK_CLOCK', 'D1_STORE', 'D1_STORE_CONTROL')
     # Every other full-game key that is NOT inherited, with the reason. A new full-game key must be inherited or named here.
     LAB_ONLY = {

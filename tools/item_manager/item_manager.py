@@ -15,6 +15,7 @@
 #
 # Run:  python item_manager.py     (then open http://127.0.0.1:8777)
 import base64
+import gzip
 import json
 import os
 import re
@@ -245,6 +246,12 @@ BUCKET_NAMES = {
     27: "Shaders", 28: "Emotes", 29: "Ornaments", 30: "Horns",
     31: "Glimmer", 32: "Vanguard Marks", 33: "Crucible Marks", 34: "Silver", 35: "Legendary Marks", 36: "Artifacts", 37: "Ornaments",
 }
+# D1: the weapon buckets' padlocks, profile completion subs from +0x53C0 (2 = completed; the
+# responder's D1_UNLOCK_SLOTS sets them at sign-in): primary 615 (flag 2503), special 616 (2504),
+# heavy 614 (2502). An item equipped in a padlocked slot is never in hand and the screen hides it,
+# yet a hidden exotic there still blocks equipping another exotic.
+PADLOCK_SUBS = {2: 615, 3: 616, 4: 614}
+PADLOCK_COMPLETIONS = 0x53C0
 TIERS = {2: "Basic", 3: "Common", 4: "Rare", 5: "Legendary", 6: "Exotic"}
 CLASSES = {0: "Titan", 1: "Hunter", 2: "Warlock", 3: "Any"}
 
@@ -862,7 +869,7 @@ def get_name():
         return {"name": "", "clan": ""}
 
 
-# The clan the game shows is the family-2/0 roster card (0x808018B7, 80 B, stored as "f2t0-<soid>"): +0x10 is
+# The clan the game shows is in the contact cards (0x808018B7, 80 B, stored as "f0t0-<soid>" and "f2t0-<soid>"): +0x10 is
 # 27 UTF-16 units (26 and a NUL), +0x46 is 5 (4 and a NUL). Layout: d1-oracle/src/roster.rs OFF_CONTACT_NAME (0x10) and
 # OFF_CONTACT_CLAN (0x46), build 56578. The responder keeps the roster inside
 # the player store and has no store command for it, so the card is written into the store file itself, which
@@ -904,16 +911,29 @@ def patch_clan_card(card, want):
     return changes
 
 
+# D1: both contact cards carry the clan line: family 0/0 (f0t0, what the character screen's nameplate reads; it
+# showed D1Guardian while f2t0 had the saved clan, 10 Dec) and family 2/0 (f2t0). Every one is written so they match.
+CLAN_CARD_PREFIXES = ("f0t0-", "f2t0-")
+
+
+def clan_roster_changes(c, want):
+    """(changes, [(roster index, new payload)]) for one stored character: every contact card that differs."""
+    changes, new = [], []
+    for i, r in enumerate(c.get("roster", [])):
+        if not r["name"].startswith(CLAN_CARD_PREFIXES):
+            continue
+        card = decode(CLAN_CARD_TAG, base64.b64decode(r["payload"]), "clan-card", CLAN_CARD_BYTES)
+        got = patch_clan_card(card, want)
+        if got:
+            changes += [f"{r['name'][:4]} {g}" for g in got]
+            new.append((i, encode(CLAN_CARD_TAG, bytes(card), "clan-card")))
+    return changes, new
+
+
 def clan_roster_change(c, want):
-    """(changes, (roster index, new payload) or None) for one stored character."""
-    i = next((k for k, r in enumerate(c.get("roster", [])) if r["name"].startswith("f2t0-")), None)
-    if i is None:
-        return [], None
-    card = decode(CLAN_CARD_TAG, base64.b64decode(c["roster"][i]["payload"]), "clan-card", CLAN_CARD_BYTES)
-    changes = patch_clan_card(card, want)
-    if not changes:
-        return [], None
-    return changes, (i, encode(CLAN_CARD_TAG, bytes(card), "clan-card"))
+    """The first changed contact card (kept for callers that write one): (changes, (index, payload) or None)."""
+    changes, new = clan_roster_changes(c, want)
+    return changes, (new[0] if new else None)
 
 
 def apply_clan():
@@ -932,9 +952,9 @@ def apply_clan():
         rec = json.load(f)
     changed = False
     for c in rec.get("characters", {}).values():
-        changes, new = clan_roster_change(c, want)
-        if new:
-            c["roster"][new[0]]["payload"] = base64.b64encode(new[1]).decode()
+        changes, new = clan_roster_changes(c, want)
+        for i, payload in new:
+            c["roster"][i]["payload"] = base64.b64encode(payload).decode()
             changed = True
     if not changed:
         return True, "the stored Guardian already has this clan"
@@ -1000,6 +1020,50 @@ def set_name(name, clan):
     if not ok:
         return {"ok": True, "applied": False, "message": what + f". Not written into a Guardian yet: {why}."}
     return {"ok": True, "applied": True, "message": what + ": written into your Guardian; it shows at the next launch."}
+
+
+# The player's own name is the name the emulator signs in with (D1_PLAYER_NAME; the local servers are told the same
+# with --npid). The launcher keeps it in launcher.env, beside its Settings window's keys, and a This PC session takes it
+# from there (Start-D1Session.ps1). The same rule as the boot: 3-16 letters, digits, _ or -.
+PLAYER_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{3,16}$")
+
+
+def launcher_env():
+    base = os.environ.get("APPDATA") or os.path.join(os.path.expanduser("~"), ".config")
+    return os.path.join(base, "d1reimagined", "launcher.env")
+
+
+def get_player_name():
+    try:
+        with open(launcher_env(), encoding="utf-8-sig") as f:
+            for line in f:
+                k, _, v = line.strip().partition("=")
+                if k.strip() == "D1_PLAYER_NAME":
+                    return v.strip()
+    except OSError:
+        pass
+    return ""
+
+
+def set_player_name(name):
+    name = (name or "").strip()
+    if name and not PLAYER_NAME_RE.match(name):
+        return {"ok": False, "error": "A player name is 3-16 letters, digits, _ or - (no spaces)."}
+    path = launcher_env()
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        lines = []
+    lines = [l for l in lines if l.strip().partition("=")[0].strip() != "D1_PLAYER_NAME"]
+    if name:
+        lines.append(f"D1_PLAYER_NAME={name}")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".tmp", "w", encoding="utf-8", newline="\r\n") as f:
+        f.write("\n".join(lines) + "\n")
+    os.replace(path + ".tmp", path)
+    shown = name or "D1Guardian (the default)"
+    return {"ok": True, "message": f"Player name saved as {shown}; it shows from the next launch."}
 
 
 def set_xp(kind, value):
@@ -1163,10 +1227,13 @@ def guardian():
     obj = current_profile(rec)
     worn = set(equipped(obj)) - {0}
     levels = {}
+    has_grid = set()  # D1: items with perks to choose (a talent grid)
     for it in c.get("items", []):
         try:
             el = decode(ITEM_TAG, base64.b64decode(it["element"]), "item", ELEMENT_BYTES)
             levels[int(it["soid"], 16)] = struct.unpack_from("<i", el, 0x18)[0]
+            if struct.unpack_from("<H", el, 0x58)[0] != 0xFFFF:
+                has_grid.add(int(it["soid"], 16))
         except Refused:
             pass
     mine = guardian_class(obj)
@@ -1184,11 +1251,14 @@ def guardian():
                 can, why = True, ""
             except Refused as e:
                 can, why = False, str(e)
+            sub = PADLOCK_SUBS.get(bucket)
+            padlocked = sub is not None and inst in worn and obj[PADLOCK_COMPLETIONS + sub] != 2
             held.append({
+                "padlocked": padlocked,
                 "slot": slot, "content": content, "name": d.get("name") or f"Item #{content}",
                 "where": BUCKET_NAMES.get(bucket, f"Bucket {bucket}"), "rarity": d.get("rarity", "None"),
                 "instance": f"{inst:#x}" if inst else "", "quantity": qty, "equipped": inst in worn,
-                "level": levels.get(inst), "can_equip": can, "equip_reason": why,
+                "level": levels.get(inst), "can_equip": can, "equip_reason": why, "perks": inst in has_grid and has_choices(content),
             })
     held.sort(key=lambda h: h["slot"])
     try:
@@ -1197,7 +1267,7 @@ def guardian():
         xp = {"error": str(e)[:160]}
     on = signed_in()
     push_path = _push_path()
-    return {"character": key, "signed_in": on, "editable": not on or key.lower() == on, "xp": xp, "display": get_name(),
+    return {"character": key, "signed_in": on, "editable": not on or key.lower() == on, "xp": xp, "display": get_name(), "player_name": get_player_name(),
             "revision": rec.get("revision"), "held": held, "running": responder_running(),
             "pending": bool(push_path) and os.path.exists(push_path), "saved": os.path.isdir(SAVED_DIR)}
 
@@ -1294,6 +1364,214 @@ def push(profile_obj, item, what):
             "message": what + ": written, but the game has not picked it up yet (it will when it next talks to the server)"}
 
 
+# ── stat rolls and item Light ───────────────────────────────────────────────────────────────
+# D1: an item's stats are not stored numbers. The client derives them from the element's level
+# (+0x18) through the stat curves (ps4/fixtures/56578/items/stat-curves.json: Light/Defense/Attack
+# 200 at level 40, 400 at level 60) and from its talent grid: random nodes pick their option and
+# their stat records' weight from the 8 roll bytes at +0x7E. 0x285924: option = byte % options;
+# 0x286D77: weight = lerp(min, max, byte / 255). (The +0x88/+0x98 lists are the definition's own
+# stat list, def+0x68, copied by the client's constructor; armour definitions have none.)
+# A given item gets level 60 and roll bytes as near 255 as keeps every random node on the option
+# it shows now (all bytes 0 = option 0, so a multiple of every option count: 252 for 3 and 4).
+MAX_LIGHT_LEVEL = 60  # D1: 400 Attack/Defense, the cap; nothing here makes an item higher
+
+
+def item_quality(offset):
+    """The stat curves' quality bonus at curve offset +0x20 (every curve: -100 -> -10, 250 -> 25)."""
+    return max(-10.0, min(25.0, offset / 10.0))
+
+
+# D1: a Year 1 item's "Upgrade Damage" / "Upgrade Defense" nodes add a talent quality on top of its
+# level (0x286890, the active nodes' share of its value, 0x26F400): 25, 30 or 40 on our Year 1 gear,
+# so 400 showed as 425, 430 or 440 (the emulator's D1_QUALITY_PROBE=1, 11 Dec). Light leaves that
+# term out, so cancelling it with the curve offset dropped Light instead (349). Those nodes carry no
+# perk and no stat (manifest: every step affectsQuality, no perkHashes, no statHashes), so they are
+# switched off: 400 Attack/Defense and 400 Light, every perk kept.
+_UPGRADE_NODES = None
+
+
+def upgrade_nodes(item_hash):
+    """The item's pure quality nodes (Upgrade Damage / Upgrade Defense) by node index, from the manifest."""
+    global _UPGRADE_NODES
+    if _UPGRADE_NODES is None:
+        with gzip.open(os.path.join(MANIFEST, "d1-manifest-base.json.gz")) as f:
+            base = json.load(f)
+        grids = {}
+        for k, g in base["DestinyTalentGridDefinition"].items():
+            grids[int(k)] = {n["nodeIndex"] for n in g.get("nodes", [])
+                             if n.get("steps") and all(st.get("affectsQuality") and not st.get("perkHashes")
+                                                       and not st.get("statHashes") for st in n["steps"])}
+        _UPGRADE_NODES = {int(k): grids.get(d.get("talentGridHash") or 0, set())
+                          for k, d in base["DestinyInventoryItemDefinition"].items()}
+    return _UPGRADE_NODES.get(item_hash, set())
+
+
+def cap_item_level(el):
+    """An item above 400 (level +0x18 plus the quality at +0x20 over 60) becomes exactly 400:
+    level 60, curve offset 0. True if changed. Same rule as the responder's cap_item_level."""
+    level, offset = struct.unpack_from("<i", el, 0x18)[0], struct.unpack_from("<h", el, 0x20)[0]
+    if level + item_quality(offset) <= MAX_LIGHT_LEVEL:
+        return False
+    struct.pack_into("<i", el, 0x18, MAX_LIGHT_LEVEL)
+    struct.pack_into("<h", el, 0x20, 0)
+    return True
+ROLL_AT, ROLL_BYTES = 0x7E, 8
+_RANDOM_OPTIONS = None
+
+
+def random_options(item_hash):
+    """The option counts of the item's random talent nodes (manifest), [] when it has none."""
+    global _RANDOM_OPTIONS
+    if _RANDOM_OPTIONS is None:
+        with gzip.open(os.path.join(MANIFEST, "d1-manifest-base.json.gz")) as f:
+            base = json.load(f)
+        grids = {int(k): sorted({len(n.get("steps") or []) for n in g.get("nodes", []) if n.get("isRandom") and len(n.get("steps") or []) > 1})
+                 for k, g in base["DestinyTalentGridDefinition"].items()}
+        _RANDOM_OPTIONS = {int(k): grids.get(d.get("talentGridHash") or 0, []) for k, d in base["DestinyInventoryItemDefinition"].items()}
+    return _RANDOM_OPTIONS.get(item_hash, [])
+
+
+def best_roll(el, item_hash):
+    """Level 60 and a best-but-same-options roll for a decoded element with a talent grid. True if changed."""
+    changed = cap_item_level(el)
+    if struct.unpack_from("<H", el, 0x58)[0] == 0xFFFF:
+        return changed
+    # Exactly 400: level 60, no curve offset, and the Year 1 upgrade nodes off (upgrade_nodes).
+    if struct.unpack_from("<i", el, 0x18)[0] != MAX_LIGHT_LEVEL or struct.unpack_from("<h", el, 0x20)[0] != 0:
+        struct.pack_into("<i", el, 0x18, MAX_LIGHT_LEVEL)
+        struct.pack_into("<h", el, 0x20, 0)
+        changed = True
+    for node in upgrade_nodes(item_hash):
+        if node < 36 and el[0x5A + node] != 0:
+            el[0x5A + node] = 0
+            changed = True
+    # Undo an earlier experiment (10 Dec) that put Intellect/Discipline/Strength (keys 5, 6, 7) into
+    # the definition stat lists at +0x88/+0x98: keep only the other entries.
+    count = struct.unpack_from("<H", el, 0x88)[0]
+    if 0 < count <= 7 and struct.unpack_from("<I", el, 0x98)[0] == count:
+        pairs = [(struct.unpack_from("<H", el, 0x8A + 2 * i)[0], struct.unpack_from("<I", el, 0x9C + 4 * i)[0]) for i in range(count)]
+        kept = [p for p in pairs if p[0] not in (5, 6, 7)]
+        if len(kept) != len(pairs):
+            el[0x88:0x98] = bytes(16)
+            el[0x98:0xB8] = bytes(32)
+            struct.pack_into("<H", el, 0x88, len(kept))
+            struct.pack_into("<I", el, 0x98, len(kept))
+            for i, (k, v) in enumerate(kept):
+                struct.pack_into("<H", el, 0x8A + 2 * i, k)
+                struct.pack_into("<I", el, 0x9C + 4 * i, v)
+            changed = True
+    if not any(el[ROLL_AT:ROLL_AT + ROLL_BYTES]):
+        step = 1
+        for n in random_options(item_hash):
+            step = step * n // __import__("math").gcd(step, n)
+        best = 255 - 255 % step
+        if best >= 200:  # else a middling roll: leave the bytes alone
+            el[ROLL_AT:ROLL_AT + ROLL_BYTES] = bytes([best]) * ROLL_BYTES
+            changed = True
+    return changed
+
+
+# ── perks (talent grids) ────────────────────────────────────────────────────────────────────
+# D1: a held item's sights, scopes, perks (or a subclass's abilities) are its talent grid's nodes.
+# The page lists them by column; a pick goes to the responder as `talent SOID NODE`, which runs the
+# same code as a pick in game (802: player_store::apply_talent_node) and pushes the item. Node order
+# is the manifest's nodeIndex: checked on Hawkmoon (grid 949), whose 16 manifest nodes fall into the
+# game's exclusive sets column by column (sights 6-8, perks 3-5).
+_TALENT_MANIFEST = None
+CHOICE_GRIDS = {}  # grid hash -> True when an exclusive set offers two or more shown nodes
+
+
+def has_choices(content):
+    """True when the item's talent grid offers a choice (sights, perks, abilities): the Perks button."""
+    try:
+        _, items = talent_manifest()
+    except (OSError, ValueError, KeyError):
+        return False
+    return CHOICE_GRIDS.get(items.get(int(ITEMS.get(content, {}).get("hash") or "0", 16), 0), False)
+
+
+def talent_manifest():
+    """{grid hash: [node, ...]} with names, and {item hash: grid hash}, kept after the first read."""
+    global _TALENT_MANIFEST
+    if _TALENT_MANIFEST is None:
+        with gzip.open(os.path.join(MANIFEST, "d1-manifest-base.json.gz")) as f:
+            base = json.load(f)
+        with gzip.open(os.path.join(MANIFEST, "d1-manifest-strings-en.json.gz")) as f:
+            strings = json.load(f).get("DestinyTalentGridDefinition", {})
+        grids = {}
+        for gh, g in base["DestinyTalentGridDefinition"].items():
+            named = strings.get(gh, {}).get("nodes", [])
+            nodes = []
+            for i, n in enumerate(g.get("nodes", [])):
+                step = (n.get("steps") or [{}])[0]
+                text = (((named[i] or {}).get("steps") or [{}])[0] or {}) if i < len(named) else {}
+                nodes.append({"node": n.get("nodeIndex", i), "column": n.get("column", -1), "row": n.get("row", 0),
+                              "name": text.get("nodeStepName") or "", "about": text.get("nodeStepDescription") or "",
+                              "icon": os.path.basename(step.get("icon") or "")})
+            shown = {n["node"] for n in nodes if n["column"] >= 0}
+            choices = any(len([i for i in e.get("nodeIndexes", []) if i in shown]) > 1 for e in g.get("exclusiveSets", []))
+            grids[int(gh)] = nodes
+            CHOICE_GRIDS[int(gh)] = choices
+        items = {int(k): d.get("talentGridHash") or 0 for k, d in base["DestinyInventoryItemDefinition"].items()}
+        _TALENT_MANIFEST = (grids, items)
+    return _TALENT_MANIFEST
+
+
+def held_element(rec, obj, slot):
+    """(instance, decoded element, item definition) of the held item in `slot`."""
+    content, inst, _ = entry(obj, slot)
+    if content == 0xFFFF or not inst:
+        raise Refused("that slot holds no single item")
+    _, c = character(rec)
+    it = next((i for i in c.get("items", []) if int(i["soid"], 16) == inst), None)
+    if it is None:
+        raise Refused("the store has no copy of that item yet (pick it up in game first)")
+    return inst, decode(ITEM_TAG, base64.b64decode(it["element"]), "item", ELEMENT_BYTES), ITEMS.get(content, {})
+
+
+def talent_grid(slot):
+    rec = read_store()
+    obj = current_profile(rec)
+    inst, el, d = held_element(rec, obj, slot)
+    grid = struct.unpack_from("<H", el, 0x58)[0]
+    if grid == 0xFFFF:
+        raise Refused(f"{d.get('name') or 'this item'} has no perks to choose")
+    active = el[0x5A:0x5A + 36]
+    grids_, items = talent_manifest()
+    nodes = grids_.get(items.get(int(d.get("hash") or "0", 16), 0), [])
+    import talent_node
+    sets = talent_node.sets_of(grid)
+    no_set, set_of = sets["no_set"], sets["sets"]
+    columns = {}
+    for n in nodes:
+        i = n["node"]
+        if n["column"] < 0 or not 0 <= i < min(36, len(set_of)):
+            continue
+        choice = set_of[i] != no_set and sum(1 for x in set_of if x == set_of[i]) > 1
+        columns.setdefault(n["column"], []).append(dict(n, active=bool(active[i]), choice=choice,
+                                                        name=n["name"] or f"Node {i}"))
+    return {"slot": slot, "instance": f"{inst:#x}", "name": d.get("name") or "", "grid": grid,
+            "columns": [sorted(columns[k], key=lambda n: n["row"]) for k in sorted(columns)]}
+
+
+def choose_talent(slot, node):
+    rec = read_store()
+    require_signed_in(rec)
+    obj = current_profile(rec)
+    inst, el, d = held_element(rec, obj, slot)
+    grid = struct.unpack_from("<H", el, 0x58)[0]
+    if grid == 0xFFFF:
+        raise Refused(f"{d.get('name') or 'this item'} has no perks to choose")
+    if not 0 <= node < 36:
+        raise Refused("no such perk")
+    if el[0x5A + node] == 1:
+        return {"ok": True, "message": "already active"}
+    backup_store("pre-talent")
+    r = control(f"talent {inst:#x} {node}")
+    r["message"] = f"{d.get('name') or 'Item'}: perk chosen, sent to the game"
+    return r
+
+
 def backup_store(tag):
     """Copy the player store before a write, keeping the ten most recent copies of this kind."""
     root = BACKUPS
@@ -1385,6 +1663,7 @@ def give(content, quantity, level):
         el = element_template(rec)
         struct.pack_into("<Q", el, 0x00, soid)
         struct.pack_into("<i", el, 0x18, level)
+        cap_item_level(el)
         struct.pack_into("<H", el, 0x24, content)
         # Its talent grid with the default nodes: sights, scope, intrinsic trait (grids.py).
         g = grid_for(d.get("hash"))
@@ -1403,6 +1682,7 @@ def give(content, quantity, level):
             if got:
                 struct.pack_into("<I", el, 0x38, got[1])
                 struct.pack_into("<H", el, 0x44, got[0])
+        best_roll(el, int(d.get("hash") or "0", 16))  # D1: Light 400 and the best stat roll
         e = SLOTS + 32 * slot
         struct.pack_into("<H", obj, e, content)
         struct.pack_into("<Q", obj, e + 8, soid)
@@ -1502,6 +1782,9 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/api/guardian":
                 with LOCK:
                     return self._send(200, guardian())
+            if self.path.startswith("/api/talents?slot="):
+                with LOCK:
+                    return self._send(200, talent_grid(int(self.path.split("=", 1)[1])))
             if self.path == "/api/status":
                 return self._send(200, dict(NAMES_STATUS, items=len(ITEMS)))
             if self.path == "/api/guardians":
@@ -1523,10 +1806,12 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))) or b"{}")
             with LOCK:
                 if self.path == "/api/give":
-                    level = max(1, min(80, int(body.get("level", 40))))
+                    level = max(1, min(MAX_LIGHT_LEVEL, int(body.get("level", 40))))
                     return self._send(200, give(int(body["content"]), int(body.get("quantity", 1)), level))
                 if self.path == "/api/remove":
                     return self._send(200, remove(int(body["slot"])))
+                if self.path == "/api/talent":
+                    return self._send(200, choose_talent(int(body["slot"]), int(body["node"])))
                 if self.path == "/api/equip":
                     return self._send(200, equip(int(body["slot"])))
                 if self.path == "/api/keep":
@@ -1541,6 +1826,8 @@ class Handler(BaseHTTPRequestHandler):
                         return self._send(200, {"ok": False, "error": NAMES_STATUS["message"] or "the download did not finish"})
                     got = reload_items()
                     return self._send(200, {"ok": True, "message": f"{got['named']} items named. Reloading...", **got})
+                if self.path == "/api/player-name":
+                    return self._send(200, set_player_name(body.get("name")))
                 if self.path == "/api/name":
                     return self._send(200, set_name(body.get("name"), body.get("clan")))
                 if self.path == "/api/xp":

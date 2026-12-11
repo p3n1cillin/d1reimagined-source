@@ -60,6 +60,7 @@
   .charname { font-size: 17px; font-weight: 700; line-height: 1.2; letter-spacing: .01em; text-shadow: 0 1px 4px #000; }
   .charsub { margin-top: 2px; font-size: 11.5px; color: #c8d6e6; text-shadow: 0 1px 4px #000; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .charbadges { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; margin-top: 6px; }
+  .lockpill { margin-left: 6px; padding: 1px 8px; border: 1px solid rgba(230,120,90,.6); border-radius: 99px; background: rgba(230,120,90,.15); color: #f6c2b0; font-size: 11px; font-weight: 600; }
   .cbadge { padding: 1px 8px; border: 1px solid rgba(255,255,255,.22); border-radius: 99px; background: rgba(10,14,20,.55); color: #e6eef8; font-size: 10.5px; font-weight: 600; letter-spacing: .02em; }
   .cbadge.light { color: #f4e0a0; border-color: rgba(217,184,60,.55); background: rgba(217,184,60,.14); }
   .cbadge.playing { color: #bce8cb; border-color: rgba(126,214,155,.55); background: rgba(126,214,155,.14); }
@@ -295,6 +296,15 @@
   .held .acts input { width: 56px; padding: 4px 6px; font-size: 12px; }
   .held button { flex: none; padding: 4px 9px; border-radius: 6px; font-size: 12px; }
   .held button.equip { color: var(--accent); border-color: rgba(108,192,230,.45); background: rgba(108,192,230,.08); }
+  .held button.perks { color: #e6c36c; border-color: rgba(230,195,108,.45); background: rgba(230,195,108,.08); }
+  .perkgrid { display: flex; gap: 6px; padding: 8px 6px 12px 46px; overflow-x: auto; color: var(--dim); font-size: 12px; }
+  .perkgrid .pcol { display: flex; flex-direction: column; gap: 4px; min-width: 104px; }
+  .perkgrid .pnode { display: flex; align-items: center; gap: 5px; padding: 4px 6px; font-size: 11.5px; text-align: left;
+    border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.03); color: var(--dim); cursor: pointer; }
+  .perkgrid .pnode img { width: 22px; height: 22px; flex: none; }
+  .perkgrid .pnode.on { border-color: rgba(108,192,230,.7); background: rgba(108,192,230,.16); color: #fff; }
+  .perkgrid .pnode.fixed:not(.on) { opacity: .45; }
+  .perkgrid .pnode:disabled { cursor: default; }
   .held button.rm { color: var(--dimmer); border-color: transparent; background: transparent; }
   .held button.rm:hover:not(:disabled) { color: var(--bad); border-color: rgba(239,154,154,.4); background: rgba(239,154,154,.08); }
   .held.eq { background: rgba(108,192,230,.055); box-shadow: inset 3px 0 0 var(--accent); }
@@ -852,10 +862,10 @@ function showDetail() {
     : i.givable
     ? `<div class="givebox">
         <div class="row">${i.instanced
-          ? `<label>Item level <input id="lvl" type="number" min="1" max="80" value="40"></label>`
+          ? `<label>Item level <input id="lvl" type="number" min="1" max="60" value="40"></label>`
           : `<label>Amount <input id="qty" type="number" min="1" max="${i.stack}" value="1"></label>`}</div>
         <button class="primary give" id="give">Give to my Guardian</button>
-        ${i.instanced ? `<div class="hint">Item level sets Attack / Defense. 40 matches the project’s geared Guardian.</div>` : ""}
+        ${i.instanced ? `<div class="hint">Item level sets Attack / Defense: 40 is 200, 60 is 400 (the cap).</div>` : ""}
       </div>`
     : `<div class="note">${esc(i.slot)} items cannot be given yet.</div>`;
 
@@ -976,7 +986,7 @@ function renderXp(g) {
   const x = g.xp || {};
   const nm = g.display || {};
   const dis = g.editable === false ? " disabled" : "";
-  const sig = JSON.stringify([x, nm, g.editable, g.character]);
+  const sig = JSON.stringify([x, nm, g.player_name, g.editable, g.character]);
   // Do not rebuild while the user is typing in the panel, and skip identical polls.
   if (sig === xpSig) return;
   const el = document.activeElement;
@@ -1006,9 +1016,16 @@ function renderXp(g) {
       ${!x.guardian && !x.subclass ? `<div class="note">No progress data for this Guardian.</div>` : ""}
     </div>
     <div class="gcard">
-      <h3>Clan</h3>
+      <h3>Names</h3>
       <div class="grow">
-        <span class="glabel"><b>Clan name &amp; tag</b><small>shows from the next launch; the player name is the sign-in name</small></span>
+        <span class="glabel"><b>Player name</b><small>the name you sign in with · 3-16 letters, digits, _ or - · from the next launch</small></span>
+        <span class="gctl">
+          <input id="playerName" maxlength="16" placeholder="D1Guardian" value="${esc(g.player_name || "")}" style="width:180px">
+          <button id="playerSave">Save</button>
+        </span>
+      </div>
+      <div class="grow">
+        <span class="glabel"><b>Clan name &amp; tag</b><small>shows from the next launch</small></span>
         <span class="gctl">
           <input id="dispName" maxlength="26" placeholder="clan name" value="${esc(nm.name || "")}" style="width:118px">
           <input id="dispClan" maxlength="4" placeholder="tag" value="${esc(nm.clan || "")}" style="width:54px">
@@ -1053,6 +1070,7 @@ function renderXp(g) {
     $("savedBack").onclick = () => post("/api/guardians/restore", { file: $("savedPick").value });
   }).catch(() => {});
   $("dispSave").onclick = () => post("/api/name", { name: $("dispName").value, clan: $("dispClan").value });
+  $("playerSave").onclick = () => post("/api/player-name", { name: $("playerName").value });
   box.querySelectorAll("[data-xp]").forEach(b => b.onclick = () =>
     post("/api/xp", { kind: b.dataset.xp, value: Number($("xp_" + b.dataset.xp).value) }));
   box.querySelectorAll("[data-xpmax]").forEach(b => b.onclick = () =>
@@ -1075,12 +1093,29 @@ function heldRow(h) {
       <small><span class="ammo${ammoClass(h.where)}">${esc(h.where)}</span>${h.level != null ? " · Lv " + h.level : ""}</small>
     </span>
     <span class="acts">
+      ${h.perks ? `<button class="perks" data-perks="${h.slot}" title="Choose sights, scopes and perks">Perks</button>` : ""}
       ${h.equipped
-        ? `<span class="eqpill">✔ Equipped</span>`
+        ? `<span class="eqpill">✔ Equipped</span>${h.padlocked ? `<span class="lockpill" title="This slot is still padlocked in game, so the item is hidden and not in hand. A hidden exotic here blocks equipping another exotic. The padlock opens at your next sign-in.">🔒 Padlocked slot</span>` : ""}`
         : `${h.can_equip ? `<button class="equip" data-equip="${h.slot}" title="Equip in ${esc(h.where)}">Equip</button>` : ""}
            <button class="rm" data-slot="${h.slot}" title="Remove from Guardian">Remove</button>`}
     </span>
-  </div>`;
+  </div>${perksOpen === h.slot ? `<div class="perkgrid" id="perkgrid">Loading perks…</div>` : ""}`;
+}
+
+/* D1: a held item's talent grid, one column per row of choices; a click picks the node in game. */
+let perksOpen = null;
+async function showPerks(slot) {
+  const box = $("perkgrid");
+  if (!box) return;
+  try {
+    const g = await (await fetch("/api/talents?slot=" + slot)).json();
+    if (g.error) { box.textContent = g.error; return; }
+    box.innerHTML = g.columns.map(col => `<div class="pcol">${col.map(n =>
+      `<button class="pnode${n.active ? " on" : ""}${n.choice ? "" : " fixed"}" data-node="${n.node}" data-pslot="${slot}"
+         ${n.choice && !n.active ? "" : "disabled"} title="${esc(n.name)}${n.about ? "\n" + esc(n.about) : ""}">
+         ${n.icon ? `<img src="/icon/${esc(n.icon)}" alt="" onerror="this.remove()">` : ""}<span>${esc(n.name)}</span></button>`
+    ).join("")}</div>`).join("") || "No perks.";
+  } catch (e) { box.textContent = "The item manager is not answering: " + e; }
 }
 
 function heldGroupsHtml(held) {
@@ -1142,10 +1177,11 @@ async function loadGuardian() {
     if (JSON.stringify(counts) !== JSON.stringify(heldCounts)) { heldCounts = counts; patchOwned(); }
 
     $("heldCount").textContent = held.length;
-    const sig = JSON.stringify(held.map(h => [h.slot, h.content, h.name, h.where, h.quantity, h.level, h.equipped, h.can_equip]));
+    const sig = JSON.stringify(held.map(h => [h.slot, h.content, h.name, h.where, h.quantity, h.level, h.equipped, h.can_equip, h.perks, h.padlocked]));
     if (sig !== heldSig) {
       heldSig = sig;
       $("held").innerHTML = heldGroupsHtml(held);
+      if (perksOpen !== null) showPerks(perksOpen);
     }
     renderEquipBox();
   } catch (e) {
@@ -1410,6 +1446,21 @@ $("grid").onclick = e => {
 };
 
 $("held").onclick = e => {
+  const pk = e.target.closest("button[data-perks]");
+  if (pk) {
+    perksOpen = perksOpen === +pk.dataset.perks ? null : +pk.dataset.perks;
+    $("held").innerHTML = heldGroupsHtml(heldNow);
+    if (perksOpen !== null) showPerks(perksOpen);
+    return;
+  }
+  const pn = e.target.closest("button[data-node]");
+  if (pn) {
+    post("/api/talent", { slot: +pn.dataset.pslot, node: +pn.dataset.node }).then(() => {
+      $("held").innerHTML = heldGroupsHtml(heldNow);
+      showPerks(+pn.dataset.pslot);
+    });
+    return;
+  }
   const q = e.target.closest("button[data-equip]");
   if (q) {
     const h = heldNow.find(x => x.slot === +q.dataset.equip);

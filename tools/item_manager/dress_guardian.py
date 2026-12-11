@@ -364,6 +364,7 @@ def defense(peer, card, c):
         el = decode_any(m.ITEM_TAG, base64.b64decode(item["element"]), "def-el")
         struct.pack_into("<H", el, 0x58, NONE16)
         el[0x5A:0x5A + 36] = bytes(36)
+        el[0x7E:0x86] = bytes(8)  # D1: the roll bytes are talent state too (best_rolls)
         # Its progression too (now maxed, max_items): the base calculation refuses an instance whose
         # progression rank it cannot derive ("native progression rank must be derived", 14 Nov).
         struct.pack_into("<I", el, ITEM_PROGRESS, 0)
@@ -646,6 +647,19 @@ def item_light(c):
     return [f"item Light: {n} items given their primary stat {value}"] if n else []
 
 
+# D1 stat rolls: every carried item with a talent grid gets level 60 (Light 400 on the stat curves)
+# and the best roll that keeps its random nodes' options (item_manager.best_roll).
+def best_rolls(c):
+    n = 0
+    for it in c.get("items", []):
+        el = m.decode(m.ITEM_TAG, base64.b64decode(it["element"]), "roll-el", m.ELEMENT_BYTES)
+        content = struct.unpack_from("<H", el, 0x24)[0]
+        if m.best_roll(el, int(m.ITEMS.get(content, {}).get("hash") or "0", 16)):
+            it["element"] = base64.b64encode(m.encode(m.ITEM_TAG, bytes(el), "roll-el")).decode()
+            n += 1
+    return [f"stat rolls: {n} items at level {m.MAX_LIGHT_LEVEL} with their best roll (Year 1 upgrade nodes off)"] if n else []
+
+
 def put_back_saved_guardian(path, rec):
     """The item manager's "bring back" (player-store/guardian-swap.json): the chosen Guardian from
     player-store/guardians/ replaces the stored one, which is kept there in its place. The store
@@ -744,6 +758,7 @@ def main():
                 struct.pack_into("<H", buf, o + 0x0A, NONE16)
         name = m.ITEMS.get(content, {}).get("name") or f"item {content}"
         changes.append(f"entry {index}: {name} (arrangement {arrangement}, weapon object {weapon_object})")
+    changes += best_rolls(c)
     changes += weapon_tables(peer, card, worn)
     changes += level_and_light(peer, card)
     changes += write_dyes(peer, card, elements, cls)

@@ -196,6 +196,11 @@ pub struct Character {
     pub next_activity: Option<HandOff>,
     #[serde(default)]
     pub attributes: BTreeMap<String, Value>,
+    /// D1 `D1_CHARACTER_USER_DATA`: the client's character user data as it last saved it with
+    /// investment message 702 (the 2,592-byte image of `0x8080193c`, profile +11,328), written into
+    /// the profile at the next sign-on. Opaque: the server reads none of it.
+    #[serde(default, with = "b64::opt")]
+    pub character_user_data: Option<Vec<u8>>,
     /// True once this character was made by the player through character creation (a 501 was answered for it).
     #[serde(default)]
     pub created: bool,
@@ -1123,6 +1128,75 @@ impl Store {
     /// The profile is decoded for it only when the summary shows no emblem equipped and no object is
     /// held; a decode failure leaves everything as it was. The object is then stale (the caller
     /// re-encodes it). Returns whether it equipped one.
+    /// D1 `D1_CHARACTER_USER_DATA`: the kept 702 image into the profile object before it is served
+    /// (decoded from the payload when no object is held); flags a re-encode when it changed.
+    pub fn apply_character_user_data_at_signon(&mut self, decode: impl FnOnce(&[u8]) -> anyhow::Result<Vec<u8>>) -> bool {
+        if !crate::character_user_data::enabled() {
+            return false;
+        }
+        let Some(image) = self.chr().character_user_data.clone() else { return false };
+        let mut object = match self.chr().profile_object.clone() {
+            Some(o) => o,
+            None => {
+                let Some(payload) = self.chr().profile.clone() else { return false };
+                match decode(&payload) {
+                    Ok(o) => o,
+                    Err(e) => {
+                        tracing::warn!("      ⛔ player store: the stored profile did not decode for the character user data ({e:#})");
+                        return false;
+                    }
+                }
+            }
+        };
+        if object.len() != layout::OBJECT_BYTES || !crate::character_user_data::apply(&mut object, &image) {
+            return false;
+        }
+        let c = self.chr_mut();
+        c.profile_object = Some(object);
+        c.profile_stale = true;
+        tracing::warn!("      💾 D1_CHARACTER_USER_DATA: the kept character user data goes out with the profile");
+        true
+    }
+
+    /// D1 `D1_UNLOCK_SLOTS` (default on; `0` off): the character screen's padlocks are completion
+    /// subs (one byte each from profile `+0x53C0`, 2 = completed): 614 heavy, 615 primary, 616
+    /// special, 1182 the bottom-right slot (flags 2502/2503/2504/4998), and 609/610/613 the screen
+    /// also reads (tools/item_manager/dress_guardian.py UNLOCK_SUBS). A store saved before the
+    /// geared profile set them (#706, #764) kept special and heavy padlocked, and a fixture exotic
+    /// equipped behind a padlock refused every other exotic while showing none. They are set here at
+    /// sign-on, as the dress step does; flags a re-encode when one changed.
+    pub fn unlock_slots_at_signon(&mut self, decode: impl FnOnce(&[u8]) -> anyhow::Result<Vec<u8>>) -> bool {
+        if std::env::var("D1_UNLOCK_SLOTS").is_ok_and(|v| v.trim() == "0") {
+            return false;
+        }
+        if let Some(m) = self.chr().summary.as_ref() {
+            if UNLOCK_SLOT_SUBS.iter().all(|s| m.completion_subs.get(s) == Some(&2)) {
+                return false;
+            }
+        }
+        let mut object = match self.chr().profile_object.clone() {
+            Some(o) => o,
+            None => {
+                let Some(payload) = self.chr().profile.clone() else { return false };
+                match decode(&payload) {
+                    Ok(o) => o,
+                    Err(e) => {
+                        tracing::warn!("      ⛔ player store: the stored profile did not decode for the slot padlocks ({e:#})");
+                        return false;
+                    }
+                }
+            }
+        };
+        if !unlock_slots(&mut object) {
+            return false;
+        }
+        let c = self.chr_mut();
+        c.profile_object = Some(object);
+        c.profile_stale = true;
+        tracing::warn!("      🔓 D1_UNLOCK_SLOTS: the weapon and gear slot padlocks are completed");
+        true
+    }
+
     pub fn equip_held_emblem_at_signon(&mut self, decode: impl FnOnce(&[u8]) -> anyhow::Result<Vec<u8>>) -> bool {
         if self.chr().summary.as_ref().is_some_and(|m| m.equipped.iter().any(|(i, _)| *i as usize == EMBLEM_INDEX)) {
             return false;
@@ -1830,6 +1904,8 @@ fn global() -> Option<&'static Mutex<Store>> {
                     |o| Ok(crate::vendor::encode(&oracle, "0x80801732", o, &crate::vendor::unique_name("signon-item-out"))?.0),
                     template.as_deref(),
                 );
+                s.apply_character_user_data_at_signon(|p| crate::vendor::decode_object(&oracle, "0x80801743", p, &crate::vendor::unique_name("signon-user-data")));
+                s.unlock_slots_at_signon(|p| crate::vendor::decode_object(&oracle, "0x80801743", p, &crate::vendor::unique_name("signon-slots")));
                 if s.chr().profile_stale {
                     match reencode(&mut s) {
                         Ok(()) => tracing::warn!("      💾 the stored profile was edited since it was encoded: re-encoded"),
@@ -2691,9 +2767,32 @@ pub fn push_waiting() -> bool {
         || loadout_pushes().lock().is_ok_and(|p| p.is_some())
 }
 
-/// The loadout an equip changed, for the connection to push (taken once).
+/// The loadout an equip changed, for the connection to push (taken once). D1: the peer card goes under the
+/// key the sign-in served it with ([`cards_keyed_to_profile`]: the profile SOID). Pushed under the stored
+/// link key it named an object the client did not hold, and the client dropped the connection (error code
+/// PONY on an emblem swap, 10 Dec). A card that does not rekey is pushed as before.
 pub fn take_loadout_push() -> Option<(Vec<u8>, u64, Vec<u8>)> {
-    loadout_pushes().lock().ok()?.take()
+    let (peer, key, character) = loadout_pushes().lock().ok()?.take()?;
+    let profile = view(|s| s.chr().profile_soid).unwrap_or(0);
+    if profile == 0 || key == profile || SERVED_PEER_KEY.load(std::sync::atomic::Ordering::Relaxed) != profile {
+        return Some((peer, key, character));
+    }
+    let oracle = crate::vendor::oracle_path();
+    let rekeyed = (|| -> anyhow::Result<Vec<u8>> {
+        let mut obj = crate::vendor::decode_object(&oracle, PEER_VIEW_TAG, &peer, "rekey-push")?;
+        anyhow::ensure!(obj.len() >= 8 && obj[..8] == key.to_le_bytes(), "the peer card is not keyed {key:#x}");
+        obj[..8].copy_from_slice(&profile.to_le_bytes());
+        let encoded = crate::vendor::encode(&oracle, PEER_VIEW_TAG, &obj, &crate::vendor::unique_name("rekey-push"))?.0;
+        anyhow::ensure!(crate::vendor::decode_object(&oracle, PEER_VIEW_TAG, &encoded, "rekey-push-check")? == obj, "does not read back");
+        Ok(encoded)
+    })();
+    match rekeyed {
+        Ok(p) => Some((p, profile, character)),
+        Err(e) => {
+            tracing::warn!("      ⛔ loadout push: the peer card was not rekeyed to {profile:#x} ({e:#}); pushed under {key:#x}");
+            Some((peer, key, character))
+        }
+    }
 }
 
 /// An equip in the game: the in-world loadout follows. The character screen reads the profile (the
@@ -2977,6 +3076,31 @@ pub(super) fn set_account_user_data_in(s: &mut Store, image: &[u8]) -> bool {
             false
         }
     }
+}
+
+/// D1 `D1_CHARACTER_USER_DATA`: keep the client's character user data (investment 702) on the
+/// current character, and write it into the held profile object (flagged for re-encoding) so a push
+/// carries it. None: the store is off. Some(true): it changed and was saved. Some(false): unchanged,
+/// or the save failed (logged; the record is put back).
+pub fn set_character_user_data(image: &[u8]) -> Option<bool> {
+    let m = current_store()?;
+    let mut s = m.lock().ok()?;
+    if s.chr().character_user_data.as_deref() == Some(image) {
+        return Some(false);
+    }
+    let old = s.chr_mut().character_user_data.replace(image.to_vec());
+    if let Err(e) = s.save(&format!("character user data ({} B)", image.len())) {
+        tracing::warn!("      ⛔ player store: character user data not saved: {e:#}");
+        s.chr_mut().character_user_data = old;
+        return Some(false);
+    }
+    let c = s.chr_mut();
+    if let Some(o) = c.profile_object.as_mut() {
+        if crate::character_user_data::apply(o, image) {
+            c.profile_stale = true;
+        }
+    }
+    Some(true)
 }
 
 /// The account user data the current player's record keeps (None: the store is off, or none yet).
@@ -3914,6 +4038,18 @@ fn cards_following_level(s: &mut Store, mut cards: Vec<(String, Vec<u8>)>) -> Ve
 /// The roster cards: the store's (carrying the equipped emblem), or `D1_ROSTER_DIR`'s. Without
 /// `D1_STORE=1` there is no store and the directory is read untouched.
 pub fn roster_cards() -> Option<Vec<(String, Vec<u8>)>> {
+    if let Some((cards, profile)) = current_store().and_then(|m| m.lock().ok().map(|mut s| {
+        let cards = cards_following_emblem(&mut s);
+        (cards_following_level(&mut s, cards), s.chr().profile_soid)
+    })) {
+        return Some(cards_keyed_to_profile(profile, cards));
+    }
+    read_roster_dir(&std::env::var("D1_ROSTER_DIR").ok().filter(|d| !d.is_empty())?)
+}
+
+/// [`roster_cards`] under their stored names and keys (not rekeyed to the profile SOID), for readers that
+/// find a card by the character it is stored for.
+fn roster_cards_as_stored() -> Option<Vec<(String, Vec<u8>)>> {
     if let Some(cards) = current_store().and_then(|m| m.lock().ok().map(|mut s| {
         let cards = cards_following_emblem(&mut s);
         cards_following_level(&mut s, cards)
@@ -3921,6 +4057,96 @@ pub fn roster_cards() -> Option<Vec<(String, Vec<u8>)>> {
         return Some(cards);
     }
     read_roster_dir(&std::env::var("D1_ROSTER_DIR").ok().filter(|d| !d.is_empty())?)
+}
+
+/// The contact cards' (family 2/0 and 0/0, `0x808018B7`) link key at `+0x08`.
+const CONTACT_TAG: &str = "0x808018B7";
+const CONTACT_LINK_AT: usize = 0x08;
+
+/// D1: the cards served under the character's profile SOID. The character screen's top nameplate (build
+/// 56578, `0x9A61E3`..`0x9A6202`) looks the peer view (family 0/1) up by the profile SOID (`…0201`, seen live
+/// 10 Dec); the stored cards use the fixtures' link key `…0501`, so it found nothing and took its no-data
+/// branch (`0x9A6451`): no emblem on the plate, while the roster rows (contact -> link key) drew it. Here the
+/// peer view and roster card (0/1, 2/1) take the profile SOID as their key and the contacts link to it, at
+/// serve time only (the store keeps its cards). All or nothing: a card that does not decode or encode leaves
+/// every card as stored. Each result is kept per (cards, profile SOID), so the codec runs once per change.
+/// The profile SOID the roster cards were last served under by [`cards_keyed_to_profile`] (0: as stored).
+static SERVED_PEER_KEY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+fn cards_keyed_to_profile(profile: u64, cards: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
+    let served = cards_keyed_to_profile_inner(profile, cards);
+    let rekeyed = served.iter().any(|(n, _)| n == &format!("f0t1-{profile:016x}.bin"));
+    SERVED_PEER_KEY.store(if rekeyed { profile } else { 0 }, std::sync::atomic::Ordering::Relaxed);
+    served
+}
+
+fn cards_keyed_to_profile_inner(profile: u64, cards: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
+    let old = cards.iter().find_map(|(n, _)| {
+        n.strip_prefix("f0t1-").or_else(|| n.strip_prefix("f2t1-"))
+            .and_then(|k| u64::from_str_radix(k.trim_end_matches(".bin"), 16).ok())
+    });
+    let Some(old) = old.filter(|o| profile != 0 && *o != profile) else { return cards };
+    let sig = (cards.iter().map(|(n, p)| (n.clone(), payload_hash(p))).collect::<Vec<_>>(), profile);
+    static DONE: OnceLock<Mutex<std::collections::HashMap<(Vec<(String, u64)>, u64), Vec<(String, Vec<u8>)>>>> = OnceLock::new();
+    let done = DONE.get_or_init(Default::default);
+    if let Some(hit) = done.lock().ok().and_then(|d| d.get(&sig).cloned()) {
+        return hit;
+    }
+    let oracle = crate::vendor::oracle_path();
+    let rekey = |name: &str, payload: &[u8]| -> anyhow::Result<(String, Vec<u8>)> {
+        let (tag, at, new_name) = if name.starts_with("f0t0-") || name.starts_with("f2t0-") {
+            (CONTACT_TAG, CONTACT_LINK_AT, name.to_string())
+        } else if name.starts_with("f0t1-") || name.starts_with("f2t1-") {
+            let tag = if name.starts_with("f0t1-") { PEER_VIEW_TAG } else { ROSTER_CARD_TAG };
+            (tag, 0, format!("{}{profile:016x}.bin", &name[..5]))
+        } else {
+            return Ok((name.to_string(), payload.to_vec()));
+        };
+        let mut obj = crate::vendor::decode_object(&oracle, tag, payload, "rekey-card")?;
+        let key = obj.get(at..at + 8).map(|b| u64::from_le_bytes(b.try_into().unwrap())).ok_or_else(|| anyhow::anyhow!("{name}: too short"))?;
+        if key != old {
+            return Ok((name.to_string(), payload.to_vec()));
+        }
+        obj[at..at + 8].copy_from_slice(&profile.to_le_bytes());
+        let encoded = crate::vendor::encode(&oracle, tag, &obj, &crate::vendor::unique_name("rekey-card"))?.0;
+        let back = crate::vendor::decode_object(&oracle, tag, &encoded, "rekey-card-check")?;
+        anyhow::ensure!(back == obj, "{name}: the re-encoded card does not read back");
+        Ok((new_name, encoded))
+    };
+    let out: anyhow::Result<Vec<_>> = cards.iter().map(|(n, p)| rekey(n, p)).collect();
+    match out {
+        Ok(out) => {
+            tracing::warn!("      ⭐ roster cards: served under the profile SOID {profile:#x} (stored link key {old:#x})");
+            if let Ok(mut d) = done.lock() {
+                d.insert(sig, out.clone());
+            }
+            out
+        }
+        Err(e) => {
+            tracing::warn!("      ⛔ roster cards: not rekeyed to the profile SOID ({e:#}); served as stored");
+            cards
+        }
+    }
+}
+
+
+/// The padlock completion subs [`Store::unlock_slots_at_signon`] sets.
+pub const UNLOCK_SLOT_SUBS: [u16; 7] = [614, 615, 616, 1182, 609, 610, 613];
+
+/// Set the padlock completions in a decoded profile object. True when one changed.
+pub fn unlock_slots(object: &mut [u8]) -> bool {
+    if object.len() != layout::OBJECT_BYTES {
+        return false;
+    }
+    let mut changed = false;
+    for sub in UNLOCK_SLOT_SUBS {
+        let at = crate::store::PROFILE_COMPLETIONS + usize::from(sub);
+        if object[at] != 2 {
+            object[at] = 2;
+            changed = true;
+        }
+    }
+    changed
 }
 
 /// The select tile's object: family 3 / type 1, `0x80801954`, 2,688 B.
@@ -4021,7 +4247,7 @@ pub fn select_card_from_roster(serving: u64) -> Option<Vec<u8>> {
     }
     let level = view(|s| s.chr().summary.as_ref().map(|m| m.level)
         .or_else(|| s.curves.by_name(progression::CHARACTER_LEVEL).map(|c| c.level(0)))).flatten();
-    let cards = roster_cards()?;
+    let cards = roster_cards_as_stored()?;
     select_card_from_cards(&crate::vendor::oracle_path(), soid, &cards, level)
 }
 
@@ -4334,6 +4560,9 @@ pub enum Command {
     Ended(crate::rewards::remote::GrantTarget, u32),
     /// `start-over`: every character leaves the record and creation is offered again (`D1_CREATE_IF_NEW`).
     StartOver,
+    /// D1 `talent SOID NODE`: choose a talent node (a weapon's sight, scope or perk; a subclass's
+    /// ability) on a held item, exactly as the game's 802 does ([`apply_talent_node`]).
+    Talent(u64, u8),
 }
 
 pub fn parse_command(line: &str) -> anyhow::Result<Command> {
@@ -4345,6 +4574,13 @@ pub fn parse_command(line: &str) -> anyhow::Result<Command> {
         Some("start-over") => {
             anyhow::ensure!(f.len() == 1, "{line:?}: start-over takes no argument");
             Command::StartOver
+        }
+        Some("talent") => {
+            anyhow::ensure!(f.len() == 3, "{line:?}: talent takes SOID NODE");
+            let soid = u64::from_str_radix(f[1].trim_start_matches("0x"), 16).map_err(|e| anyhow::anyhow!("{line:?}: SOID: {e}"))?;
+            let node = num(2)?;
+            anyhow::ensure!(node < 36, "{line:?}: NODE is 0 to 35");
+            Command::Talent(soid, node as u8)
         }
         Some("activity") if f.get(1..) == Some(&["-"][..]) => Command::ClearActivity,
         Some("activity") => Command::Activity(num(1)? as u16),
@@ -4407,7 +4643,7 @@ pub fn parse_command(line: &str) -> anyhow::Result<Command> {
             }
             Command::Unlock { add, clear }
         }
-        _ => anyhow::bail!("{line:?}: not a store command (activity, xp, complete, checkpoint, clear-checkpoint, lockout, grant, handoff, completed, started, ended, reputation, unlock, give, set-xp, subclass-xp, account-stack)"),
+        _ => anyhow::bail!("{line:?}: not a store command (activity, xp, complete, checkpoint, clear-checkpoint, lockout, grant, handoff, completed, started, ended, reputation, unlock, give, set-xp, subclass-xp, account-stack, talent)"),
     })
 }
 
@@ -4567,6 +4803,11 @@ fn run_command_inner(cmd: Command) -> anyhow::Result<String> {
             return Ok(what);
         }
         Command::SubclassXp(n) => return set_subclass_xp(*n),
+        Command::Talent(soid, node) => {
+            let what = apply_talent_node(*soid, *node)?;
+            tracing::warn!("      ⭐ talent (item manager): {what}");
+            return Ok(what);
+        }
         Command::AccountStack(slot, content, n) => {
             {
                 let mut s = m.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
@@ -5182,6 +5423,18 @@ mod tests {
     /// of +0x20), weighted 10 armour / 8 class item, Ghost, artifact / 12 weapons of 100. A level-40
     /// helmet with curve offset 70 is 40 + 7 = 47 -> 270; level-40 items with offset 0 are 200;
     /// special, heavy and artifact are empty: (2700 + 6000 + 1600 + 1600 + 2400) / 100 = 143.
+    #[test]
+    fn the_slot_padlocks_are_completed_once() {
+        use super::*;
+        let mut object = vec![0u8; layout::OBJECT_BYTES];
+        assert!(unlock_slots(&mut object));
+        for sub in [614usize, 615, 616, 1182] {
+            assert_eq!(object[crate::store::PROFILE_COMPLETIONS + sub], 2);
+        }
+        assert!(!unlock_slots(&mut object), "a second pass changes nothing");
+        assert!(!unlock_slots(&mut vec![0u8; 100]), "a short object is left alone");
+    }
+
     #[test]
     fn gear_light_weights_the_equipped_items_by_curve_0() {
         use super::*;
@@ -6174,6 +6427,8 @@ mod tests {
     fn give_parses_a_hash_and_a_quantity() {
         assert_eq!(parse_command("give 0x1cba8a98").unwrap(), Command::Give(0x1cba_8a98, 1));
         assert_eq!(parse_command("give 482 3").unwrap(), Command::Give(482, 3));
+        assert_eq!(parse_command("talent 0xd10000000001003a 7").unwrap(), Command::Talent(0xd100_0000_0001_003a, 7));
+        assert!(parse_command("talent 0xd10000000001003a 36").is_err());
         assert!(parse_command("give").is_err());
         assert_eq!(parse_command("set-xp 120000").unwrap(), Command::SetXp(120_000));
         assert_eq!(parse_command("subclass-xp 5000").unwrap(), Command::SubclassXp(5000));
