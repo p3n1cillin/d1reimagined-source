@@ -23,12 +23,10 @@ export const spec = {
       name: "goto_rasputin_phase",
       region: S88,
       short: "goto Rasputin's vendor (the start)",
-      comment: `the start, so once the party is ready the activity goes live here. One objective, goto the vendor (a volume with its own trigger): active from the start slice 88 and done around the entry to slice 136, rasputin (capture). The vendor's squad (sq_rasputin_vendor, member __vendor) and the repairing Fallen (sq_fotc_repairing), the two squads one run of the live capture serves briefly at the load of slice 144, are placed as the objective starts (ours; the vendor's machine, doors and performance sensors are not written).`,
+      comment: `the start, so once the party is ready the activity goes live here. One objective, goto the vendor (a volume with its own trigger): active from the start slice 88 and done around the entry to slice 136, rasputin (capture). The vendor's squad (sq_rasputin_vendor, member __vendor) and the repairing Fallen (sq_fotc_repairing), the two squads one run of the live capture serves briefly at the load of slice 144, are placed by the vendor bundle's own startup thread, which runs once the bundle is active, that is when slice 144 is loaded (capture: both are first served 0.4 s after that load, never in slice 88). The capture shows both staying in their initial state and never spawning; the runtime only places a squad (it cannot place without spawning), so placing them spawns them: ours. The vendor's machine, doors and performance sensors are not written.`,
       objectives: ["goto_rasputin_vendor"],
-      encs: [VEND],
-      body: `${READY}
+            body: `${READY}
 goto_rasputin_vendor.announce()
-${VEND}.place_vendor()
 sleep_until(goto_rasputin_vendor.reached())
 goto_rasputin_vendor.finish()`,
     },
@@ -36,11 +34,10 @@ goto_rasputin_vendor.finish()`,
       name: "goto_mind_a_phase",
       region: "mind_a",
       short: "goto the mind",
-      comment: `the way to the mind. One objective, goto (a volume with its own trigger), active in slices 136 and 40 and done around the entry to 128 (capture). The squads one run of the live capture serves on the way are placed as the objective starts: the Rasputin bundle's front and mid snipers (sniper_front_squad, sniper_mid_squad) and the crypt's centurion and psion (centurion_squad, psion_squad); then, once the objective is reached, the entry's upper and lower snipers (entry_upper_sniper_squad, entry_lower_sniper_squad), which one run of the live capture serves on the load of slice 128 (ours: the order and the moment; whether they must die is not observed).`,
+      comment: `the way to the mind. One objective, goto (a volume with its own trigger), active in slices 136 and 40 and done around the entry to 128 (capture). The Rasputin hall's squads are placed by their bundle's own startup thread, which runs once the bundle is active, that is when slice 136 is loaded (the capture serves them 0.5 s after that load, during the previous phase, and spawns them as this objective begins). The crypt's centurion and psion (centurion_squad, psion_squad) are placed as the objective starts (ours; the capture serves them at the load of slice 40); then, once the objective is reached, the entry's upper and lower snipers (entry_upper_sniper_squad, entry_lower_sniper_squad), which one run of the live capture serves on the load of slice 128 (ours: the order and the moment; whether they must die is not observed).`,
       objectives: ["goto_mind_a"],
-      encs: [RAS, CRY, MIND],
+      encs: [CRY, MIND],
       body: `goto_mind_a.announce()
-${RAS}.place_snipers()
 ${CRY}.place_crypt()
 sleep_until(goto_mind_a.reached())
 ${MIND}.place_entry()
@@ -95,20 +92,29 @@ set_activity_complete()`,
     {
       bundle: VEND,
       id: 0xa21381dc,
-      header: `Rasputin's vendor: the encounter of goto_rasputin_phase, in the bundle 0xa21381dc (no name found for it). Written: the vendor (sq_rasputin_vendor, member __vendor) and the repairing Fallen (sq_fotc_repairing), the squads one run of the live capture serves briefly at the load of slice 144. Not written: the doors' devices, the two performance sensors, the proximity trigger and the location. Authored from the row names.`,
+      header: `Rasputin's vendor: the encounter of goto_rasputin_phase, in the bundle 0xa21381dc (no name found for it). Written: the vendor (sq_rasputin_vendor, member __vendor) and the repairing Fallen (sq_fotc_repairing), the squads one run of the live capture serves briefly at the load of slice 144, placed by the bundle's startup thread (ours: the capture never spawns them). Not written: the doors' devices, the two performance sensors, the proximity trigger and the location. Authored from the row names.`,
       body(e) {
         e.member("sq_rasputin_vendor__vendor");
-        return `def place_vendor():
+        return `# The bundle's own thread: it runs once slice 144 is loaded (capture: the rows are first served then).
+@startup()
+script ss_place_vendor():
     ${e.P("sq_rasputin_vendor", "sq_fotc_repairing")}`;
       },
     },
     {
       bundle: RAS,
       id: 0xd6312be4,
-      header: `Rasputin's hall: the encounter of goto_mind_a_phase, in the bundle 0xd6312be4 (no name found for it). Written: the front and mid snipers (sniper_front_squad, sniper_mid_squad), the squads one run of the live capture serves. Not written: the back snipers and anchors, the stairs sniper, the thrall squads and their triggers, the void hop-on, the hazard filter, the doors and the crypt lights. Authored from the row names.`,
+      header: `Rasputin's hall: the encounter of goto_mind_a_phase, in the bundle 0xd6312be4 (no name found for it). Written: the squads one run of the live capture spawns, by the bundle's startup thread once slice 136 is loaded: the mid, stairs and back snipers, the mid and back anchors and the first thrall squad (capture: all are served 0.5 s after the load, and those six spawn about 7 s later), then the second and third thrall squads, after the gaps that run shows between their spawns (the three waits are open values of ours: the runtime only places a squad, so it places each at the moment the capture spawns it; one run, test targets). The front sniper (sniper_front_squad) is served and never spawned in that run, so it is not placed. Not written: the squads' triggers, the void hop-on, the hazard filter, the doors and the crypt lights. Authored from the row names.`,
       body(e) {
-        return `def place_snipers():
-    ${e.P("sniper_front_squad", "sniper_mid_squad")}`;
+        return `# The bundle's own thread: it runs once slice 136 is loaded (capture: the rows are first served then).
+@startup()
+script ss_place_hall():
+    sleep(7)  # open value: ours (capture, one run: the first six spawn about 7 s after the load)
+    ${e.P("sniper_mid_squad", "sniper_stairs_squad", "sniper_back_squad", "mid_anchor_squad", "back_anchor_squad", "thrall_squad01")}
+    sleep(26)  # open value: ours (capture, one run: thrall_squad02 spawns 26 s later)
+    ${e.P("thrall_squad02")}
+    sleep(21)  # open value: ours (capture, one run: thrall_squad03 spawns 21 s later)
+    ${e.P("thrall_squad03")}`;
       },
     },
     {

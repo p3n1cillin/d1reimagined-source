@@ -4,16 +4,17 @@
 # es\mission_turing\mission_turing\mission_turing_mission2.esp
 #
 # Phase 2, goto_mind_a_phase: the way to the mind. One objective, goto (a volume with its own
-# trigger), active in slices 136 and 40 and done around the entry to 128 (capture). The squads one
-# run of the live capture serves on the way are placed as the objective starts: the Rasputin
-# bundle's front and mid snipers (sniper_front_squad, sniper_mid_squad) and the crypt's centurion
-# and psion (centurion_squad, psion_squad); then, once the objective is reached, the entry's upper
-# and lower snipers (entry_upper_sniper_squad, entry_lower_sniper_squad), which one run of the
-# live capture serves on the load of slice 128 (ours: the order and the moment; whether they must
-# die is not observed).
+# trigger), active in slices 136 and 40 and done around the entry to 128 (capture). The Rasputin
+# hall's squads are placed by their bundle's own startup thread, which runs once the bundle is
+# active, that is when slice 136 is loaded (the capture serves them 0.5 s after that load, during
+# the previous phase, and spawns them as this objective begins). The crypt's centurion and psion
+# (centurion_squad, psion_squad) are placed as the objective starts (ours; the capture serves them
+# at the load of slice 40); then, once the objective is reached, the entry's upper and lower
+# snipers (entry_upper_sniper_squad, entry_lower_sniper_squad), which one run of the live capture
+# serves on the load of slice 128 (ours: the order and the moment; whether they must die is not
+# observed).
 
 mission_turing_goto goto_mind_a
-encounter_handle bundle_d6312be4
 encounter_handle bundle_8c776dc2
 encounter_handle bundle_5e50029c
 
@@ -23,7 +24,6 @@ script complete(): pass
 
 script main():
     goto_mind_a.announce()
-    bundle_d6312be4.place_snipers()
     bundle_8c776dc2.place_crypt()
     sleep_until(goto_mind_a.reached())
     bundle_5e50029c.place_entry()
