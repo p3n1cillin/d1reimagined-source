@@ -185,13 +185,13 @@ pub(crate) fn deliver<S: PlayerStore + ?Sized>(
 }
 
 /// `D1_SLOT_UNLOCK_ON_PICKUP` (default on, the game's own rule; `0` turns it off).
-fn slot_unlock_enabled() -> bool {
+pub(crate) fn slot_unlock_enabled() -> bool {
     std::env::var("D1_SLOT_UNLOCK_ON_PICKUP").map(|v| v.trim() != "0").unwrap_or(true)
 }
 
 /// The completion sub the character screen reads for a weapon slot's padlock: primary 615 (flag
 /// 2503), special 616 (2504), heavy 614 (2502), by the weapon buckets 0x02, 0x03, 0x04.
-fn weapon_slot_sub(bucket: u8) -> Option<(u16, &'static str)> {
+pub(crate) fn weapon_slot_sub(bucket: u8) -> Option<(u16, &'static str)> {
     match bucket {
         0x02 => Some((615, "primary")),
         0x03 => Some((616, "special")),
