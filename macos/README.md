@@ -48,6 +48,8 @@ Put these in `~/.config/d1reimagined/`:
 
 On macOS `lo0` carries only `127.0.0.1`; Linux routes all of `127.0.0.0/8`. `net-up` therefore adds two aliases: `10.77.0.2` (what the game sees) and `127.77.0.2` (the host side of the emulator's contained network), and `hosted` stops with a message naming `d1-mac.sh net-up` when the one it needs is missing (binding an address that is not on `lo0` fails with `EADDRNOTAVAIL`).
 
+The Windows build under CrossOver (Wine) on a Mac needs the same alias for Our servers, and its boot stops early with a message saying so. In macOS Terminal (outside CrossOver) run once `sudo ifconfig lo0 alias 127.77.0.2 up`, then start again; repeat after each restart of the Mac. (`d1-mac.sh net-up` also adds it.)
+
 Which network `hosted` uses is `D1_MAC_NET` (`auto`, `contained`, `lab`):
 
 | Emulator | Network | Ports 80 and 443 |
