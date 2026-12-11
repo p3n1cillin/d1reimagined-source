@@ -1,0 +1,63 @@
+# Builds the Linux release zip from a published (Windows) tester release.
+# Run it by hand (Actions > linux-release > Run workflow) after a release is published.
+#   release_tag:   tag of the d1reimagined-source release whose zip is the base, e.g. v0.1.12
+#   emulator_repo/emulator_tag: where the shadPS4 AppImage was published (its release asset)
+# The result is uploaded as a workflow artifact and, if upload=true, attached to the same release.
+name: linux-release
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:   { description: "Source release tag (base zip)", required: true }
+      emulator_repo: { description: "Emulator repo", required: true, default: "p3n1cillin/d1reimagined-shadps4" }
+      emulator_tag:  { description: "Emulator release tag with the Linux AppImage zip", required: true, default: "d1-latest" }
+      upload:        { description: "Attach the Linux zip to the source release", type: boolean, default: false }
+permissions:
+  contents: write
+jobs:
+  linux-zip:
+    # an older Ubuntu keeps the servers runnable on older distros (glibc is forward-compatible only)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.release_tag }}" }
+      - name: Tools
+        run: sudo apt-get update && sudo apt-get install -y protobuf-compiler libatomic1 uuid-dev pkg-config zip unzip
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build the servers
+        working-directory: ps4/d1-server
+        env:
+          RUSTFLAGS: "-C link-arg=-latomic"
+        run: cargo build --release
+      - name: Collect server binaries
+        run: |
+          mkdir -p linux-servers
+          for b in d1-activity-host d1-oracle d1-pkg d1-relay d1-responder shadnet-server; do
+            install -m 755 "ps4/d1-server/target/release/$b" linux-servers/
+          done
+      - name: Fetch the AppImage and the Windows base zip
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # the emulator's CI publishes shadps4-d1-linux-appimage.zip (built on Ubuntu 24.04, so it runs on older systems than a rolling distro's build)
+          gh release download "${{ inputs.emulator_tag }}" --repo "${{ inputs.emulator_repo }}" --pattern 'shadps4-d1-linux-appimage.zip' --output emu.zip
+          unzip -q -o emu.zip -d emu
+          app="$(find emu -name '*.AppImage' | head -n 1)"
+          test -n "$app" && cp "$app" shadPS4.AppImage && chmod +x shadPS4.AppImage
+          gh release download "${{ inputs.release_tag }}" --repo "${{ github.repository }}" --pattern 'D1Reimagined-tester-*.zip' --output base.zip
+      - name: Assemble
+        run: |
+          bash linux/make-linux-release.sh --base base.zip --servers linux-servers \
+            --appimage shadPS4.AppImage --linux-src linux --out "D1Reimagined-linux.zip"
+      - name: Smoke test
+        run: |
+          unzip -q D1Reimagined-linux.zip -d out && d=$(ls -d out/*/)
+          bash -n "$d/linux/d1-linux.sh" && python3 -I -m py_compile "$d/linux/d1-launcher.py"
+          test -x "$d/bin/linux/shadPS4.AppImage" && test -x "$d/bin/linux/servers/d1-relay"
+          (cd "$d" && sha256sum -c SHA256SUMS.txt --quiet)
+      - uses: actions/upload-artifact@v4
+        with: { name: D1Reimagined-linux, path: D1Reimagined-linux.zip }
+      - name: Attach to the release
+        if: ${{ inputs.upload }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "${{ inputs.release_tag }}" D1Reimagined-linux.zip --clobber
