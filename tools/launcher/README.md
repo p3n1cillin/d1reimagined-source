@@ -334,8 +334,9 @@ report (or one with a trace) only while the terms are accepted. The lab (a devel
 ## Settings
 
 The Settings screen writes `%APPDATA%/d1reimagined/launcher.env`, next to the lab's `paths.json`: one
-`D1_KEY=VALUE` line per emulator knob (an empty value unsets the knob), and three launcher-only keys,
-`D1_LAUNCHER_WIDTH`, `D1_LAUNCHER_HEIGHT` (the render size), `D1_LAUNCHER_TOWER_NPCS` and `D1_LAUNCHER_FPS60`, which are not passed on.
+`D1_KEY=VALUE` line per emulator knob (an empty value unsets the knob), and these launcher-only keys,
+`D1_LAUNCHER_WIDTH`, `D1_LAUNCHER_HEIGHT` (the render size), `D1_LAUNCHER_TOWER_NPCS`, `D1_LAUNCHER_FPS60` and `D1_LAUNCHER_START_ITEMS`, which are not passed on.
+`D1_LAUNCHER_START_ITEMS=1` ("Start the item manager with the launcher", off by default) starts the item manager when the launcher starts, the way the Items (This PC) button does (bundled Python, no console, stopped when the launcher exits) but without a message box and without opening the page again when it is already up. It only acts where the Items button is on: This PC, with the bundled Python and the item manager present; on our servers it does nothing.
 `D1_LAUNCHER_FPS60=1` ("Frame rate above 30 (experimental)", off by default) swaps the session's client patch for the 60 Hz engine clock one,
 `ps4/patches/CUSA00219-56578-lab-orbit-60hz.xml` (`launch:CLIENT_PATCH` for orbit and tower, `-ClientPatch` for mission1); without it the stock 30 Hz clock runs,
 because above 30 the first mission's Breach to Divide transition crashes (#662). 

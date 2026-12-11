@@ -130,6 +130,7 @@ struct LauncherSettings {
     bool invertY = false;             // D1_MOUSE_INVERT_Y=1
     bool teleport = false;            // D1_TELEPORT=1
     bool fps60 = false;               // D1_LAUNCHER_FPS60=1: the 60 Hz engine clock patch instead of the stock 30 Hz one (experimental, #662)
+    bool startItems = false;          // D1_LAUNCHER_START_ITEMS=1: the item manager starts with the launcher (This PC only; off by default)
 };
 LauncherSettings settingsFromKnobs(const std::map<std::string, std::string>& knobs);
 // Launcher-only keys in the settings file (not emulator knobs; Start-D1Session.ps1 leaves them out).
@@ -137,6 +138,7 @@ constexpr const char* kKnobWidth = "D1_LAUNCHER_WIDTH";
 constexpr const char* kKnobHeight = "D1_LAUNCHER_HEIGHT";
 constexpr const char* kKnobTowerNpcs = "D1_LAUNCHER_TOWER_NPCS";
 constexpr const char* kKnobFps60 = "D1_LAUNCHER_FPS60";
+constexpr const char* kKnobStartItems = "D1_LAUNCHER_START_ITEMS";
 
 // Why a knob's value cannot be used ("" = fine): D1_FPS (0 or 10-1000), D1_FPS_FLOOR (10-60), D1_FPS_FAST_GUARD
 // (1, 2), the sensitivities (above 0, up to 100), D1_FULLSCREEN, and the size keys (width 640-7680, height 360-4320).
