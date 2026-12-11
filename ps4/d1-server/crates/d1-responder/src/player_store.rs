@@ -2110,7 +2110,7 @@ pub fn grant_equipment(grant_peer: &[u8]) -> anyhow::Result<(Vec<u8>, Vec<u8>)> 
         Some(i) => s.chr().roster[i].payload.clone(),
         None => grant_peer.to_vec(),
     };
-    let character = character_or_derived(&s, &oracle)?;
+    let (character, stored) = character_or_derived(&s, &oracle)?;
     let mut peer_obj = decoded(&oracle, PEER_TAG, &peer)?;
     write_peer_level(&mut peer_obj, store_level(&s), store_gear_light(&s));
     peer_obj[PEER_EQUIPMENT_AT..PEER_EQUIPMENT_AT + EQUIPMENT_BYTES].copy_from_slice(&list);
@@ -2130,7 +2130,9 @@ pub fn grant_equipment(grant_peer: &[u8]) -> anyhow::Result<(Vec<u8>, Vec<u8>)> 
     if let Some(i) = peer_at {
         s.chr_mut().roster[i].payload = peer.clone();
     }
-    s.chr_mut().character = Some(character.clone());
+    if stored {
+        s.chr_mut().character = Some(character.clone());
+    }
     s.save("a pickup's equipment")?;
     Ok((peer, character))
 }
@@ -2243,16 +2245,19 @@ fn absorb_art_rows(text: &str, class: Option<u8>, keep: bool) -> anyhow::Result<
 }
 
 /// A table derived once from the game's own item definitions and committed
-/// (`d1-oracle art-arrangement fixtures`, `ps4/fixtures/56578/items/`): `$D1_FIXTURES/56578/items/<name>`
-/// (D1_FIXTURES = the fixtures root), else found above `D1_ROSTER_DIR`, the working folder or the
+/// (`d1-oracle art-arrangement fixtures`, `ps4/fixtures/56578/items/`): `$D1_FIXTURES/items/<name>`
+/// (D1_FIXTURES = `ps4/fixtures/56578`, as D1Paths sets it; its parent is accepted too), else found
+/// above `D1_ROSTER_DIR`, the working folder or the
 /// program's folder. Equips read it first: it holds what the codec lookup reads from the packages,
 /// for servers without them (the VPS) and dumps a lookup fails on (a package it cannot find).
 fn item_table_file(name: &str) -> Option<PathBuf> {
     let rel = Path::new("56578").join("items").join(name);
     if let Some(root) = std::env::var_os("D1_FIXTURES").filter(|v| !v.is_empty()) {
-        let p = PathBuf::from(root).join(&rel);
-        if p.is_file() {
-            return Some(p);
+        let root = PathBuf::from(root);
+        for p in [root.join("items").join(name), root.join(&rel)] {
+            if p.is_file() {
+                return Some(p);
+            }
         }
     }
     let mut starts: Vec<PathBuf> = Vec::new();
@@ -2337,7 +2342,7 @@ fn art_table_loaded() -> bool {
 /// Fill each of the peer view's weapon stat tables that was never written (all zero; a written table
 /// marks its unused entries 0xFF) with the base stats of the weapon its slot holds, from the committed
 /// table. The geared roster's tables were all zero, so the held weapons had no Optics (stat 28) and
-/// aiming did not zoom (Our servers and This PC, 11 Dec). Returns how many it filled.
+/// aiming did not zoom, on hosted and local servers alike. Returns how many it filled.
 fn fill_empty_weapon_tables(peer_obj: &mut [u8]) -> usize {
     let mut n = 0;
     for (slot, &t) in PEER_WEAPON_TABLES.iter().enumerate() {
@@ -2577,15 +2582,20 @@ fn weapon_stats(oracle: &str, peer_obj: &[u8], slot: usize, content: u16) -> any
 }
 
 /// The store character's character object (3/1): the stored one, else the one its own f0t1 roster
-/// card describes ([`select_card_from_cards`], at the store's level). A created Guardian has none
-/// stored, so every equip, grant and talent change stopped at "no stored character object"; the
-/// first one now stores the edited copy.
-fn character_or_derived(s: &Store, oracle: &str) -> anyhow::Result<Vec<u8>> {
+/// card describes ([`select_card_from_cards`], at the store's level), and whether it was stored. A
+/// created Guardian has none stored, so every equip, grant and talent change stopped at "no stored
+/// character object". A derived one is edited and pushed but not stored: the f0t1 card the change
+/// stores is what the next serve derives it from again (`D1_CHARACTER_SELECT`), so it keeps following
+/// the roster card's level and gear.
+fn character_or_derived(s: &Store, oracle: &str) -> anyhow::Result<(Vec<u8>, bool)> {
     if let Some(c) = s.chr().character.clone() {
-        return Ok(c);
+        return Ok((c, true));
     }
+    let soid = s.character_soid();
+    anyhow::ensure!(soid != 0, "no stored character object, and no store character to derive one for");
     let cards: Vec<(String, Vec<u8>)> = s.chr().roster.iter().map(|c| (c.name.clone(), c.payload.clone())).collect();
-    select_card_from_cards(oracle, s.character_soid(), &cards, store_level(s))
+    select_card_from_cards(oracle, soid, &cards, store_level(s))
+        .map(|c| (c, false))
         .ok_or_else(|| anyhow::anyhow!("no stored character object, and none derived from the f0t1 card"))
 }
 
@@ -2626,7 +2636,7 @@ pub fn follow_equip(instance: u64, content: u16, index: usize) -> anyhow::Result
     let m = global().ok_or_else(|| anyhow::anyhow!("the store is off (D1_STORE)"))?;
     let oracle = crate::vendor::oracle_path();
     let class = std::env::var("D1_CHARACTER_CLASS").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0u8);
-    let (element, peer_at, peer, key, character) = {
+    let (element, peer_at, peer, key, (character, stored)) = {
         let s = m.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
         let element = s.chr().items.iter().find(|i| i.soid == instance).map(|i| i.element.clone())
             .ok_or_else(|| anyhow::anyhow!("item {instance:#x} has no stored element"))?;
@@ -2700,7 +2710,9 @@ pub fn follow_equip(instance: u64, content: u16, index: usize) -> anyhow::Result
     {
         let mut s = m.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
         s.chr_mut().roster[peer_at].payload = peer.clone();
-        s.chr_mut().character = Some(character.clone());
+        if stored {
+            s.chr_mut().character = Some(character.clone());
+        }
         s.save(&format!("equip {instance:#x}: the loadout follows"))?;
     }
     *loadout_pushes().lock().map_err(|_| anyhow::anyhow!("poisoned"))? = Some((peer, key, character));
@@ -2752,7 +2764,7 @@ pub fn apply_talent_node(instance: u64, node: u8) -> anyhow::Result<String> {
         let key = card.name.trim_end_matches(".bin").rsplit('-').next()
             .and_then(|k| u64::from_str_radix(k, 16).ok())
             .ok_or_else(|| anyhow::anyhow!("peer card name {:?} has no key", card.name))?;
-        let character = character_or_derived(&s, &crate::vendor::oracle_path())?;
+        let (character, _) = character_or_derived(&s, &crate::vendor::oracle_path())?;
         let profile = s.chr().profile.clone().ok_or_else(|| anyhow::anyhow!("no stored profile payload"))?;
         (element, peer_at, card.payload.clone(), key, character, profile)
     };
@@ -4201,6 +4213,7 @@ pub fn parse_command(line: &str) -> anyhow::Result<Command> {
             anyhow::ensure!(f.len() == 1, "{line:?}: start-over takes no argument");
             Command::StartOver
         }
+        Some("activity") if f.get(1..) == Some(&["-"][..]) => Command::ClearActivity,
         Some("activity") => Command::Activity(num(1)? as u16),
         Some("set-xp") => Command::SetXp(num(1)?),
         Some("subclass-xp") => Command::SubclassXp(num(1)?),
@@ -4485,7 +4498,7 @@ fn run_command_inner(cmd: Command) -> anyhow::Result<String> {
 fn set_card_level(level: u32) -> anyhow::Result<String> {
     let m = global().ok_or_else(|| anyhow::anyhow!("the store is off"))?;
     let oracle = crate::vendor::oracle_path();
-    let (peer_at, peer, key, character) = {
+    let (peer_at, peer, key, (character, stored)) = {
         let s = m.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
         let peer_at = s.chr().roster.iter().position(|c| c.name.starts_with("f0t1-"))
             .ok_or_else(|| anyhow::anyhow!("no stored peer card"))?;
@@ -4507,7 +4520,9 @@ fn set_card_level(level: u32) -> anyhow::Result<String> {
     {
         let mut s = m.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
         s.chr_mut().roster[peer_at].payload = peer.clone();
-        s.chr_mut().character = Some(character.clone());
+        if stored {
+            s.chr_mut().character = Some(character.clone());
+        }
         s.save(&format!("level {level} on the cards"))?;
     }
     *loadout_pushes().lock().map_err(|_| anyhow::anyhow!("poisoned"))? = Some((peer, key, character));
@@ -6979,5 +6994,39 @@ content_index	stats
         assert_eq!(pairs, fixture_weapon_stats(5263).unwrap(), "the special table is the definition's list, in order");
         assert_eq!(&peer[heavy..heavy + WEAPON_TABLE_BYTES], &heavy_before[..]);
         assert_eq!(fill_empty_weapon_tables(&mut peer), 0, "filled once");
+    }
+    #[test]
+    fn the_geared_roster_cards_weapon_tables_are_filled_from_the_committed_table() {
+        if !std::env::var_os("D1_EBOOT").is_some_and(|p| Path::new(&p).exists()) {
+            eprintln!("SKIP: set D1_EBOOT to the owned build 56578 executable (the codec's schemas)");
+            return;
+        }
+        let card = std::fs::read(fixtures().join("characters/rosters-f0-geared/f0t1-d100000000000501.bin")).unwrap();
+        let tag = u32::from_str_radix(&PEER_VIEW_TAG[2..], 16).unwrap();
+        let mut peer = d1_rsat::decode(tag, &card).expect("native decode").object;
+        // Observations of this fixture card, used as test targets: three weapons, three unwritten tables.
+        for (slot, &t) in PEER_WEAPON_TABLES.iter().enumerate() {
+            let e = PEER_EQUIPMENT_AT + 64 * (6 + slot) + 8;
+            let content = u16::from_le_bytes([peer[e], peer[e + 1]]);
+            assert!(content != 0 && content != 0xFFFF, "slot {slot} holds a weapon");
+            assert!(fixture_weapon_stats(content).is_some_and(|s| !s.is_empty()), "content {content} is in the table");
+            assert!(peer[t..t + WEAPON_TABLE_BYTES].iter().all(|b| *b == 0), "slot {slot} table unwritten");
+        }
+        assert_eq!(fill_empty_weapon_tables(&mut peer), 3);
+        let special = PEER_WEAPON_TABLES[1];
+        assert!(
+            peer[special..special + WEAPON_TABLE_BYTES].chunks(8).any(|e| e[0] == 28 && e[4..8] != [0, 0, 0, 0]),
+            "the special weapon carries Optics (28)"
+        );
+        let oracle = "unused: the native codec takes these";
+        let served = card_with_level(oracle, "f0t1-d100000000000501.bin", &card, 1, None).unwrap().expect("re-encoded");
+        let back = d1_rsat::decode(tag, &served).expect("native decode").object;
+        assert_eq!(&back[special..special + WEAPON_TABLE_BYTES], &peer[special..special + WEAPON_TABLE_BYTES], "served filled");
+    }
+
+    #[test]
+    fn activity_dash_clears_the_current_activity() {
+        assert_eq!(parse_command("activity -").unwrap(), Command::ClearActivity);
+        assert_eq!(parse_command("activity 164").unwrap(), Command::Activity(164));
     }
 }
