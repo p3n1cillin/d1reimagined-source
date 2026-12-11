@@ -1159,6 +1159,58 @@ impl Store {
         true
     }
 
+    /// Sign-on (`D1_ITEMS_MATCH_PROFILE`, on unless "0"): every instance the profile's item slots
+    /// hold must have an item element that names the same item. The client takes an item's
+    /// definition (equippable, bucket, class) from its element's content (+0x24), so an element that
+    /// names another item makes the client refuse to equip that instance and it never sends the
+    /// equip; a slot instance with no element at all disappears once swapped out. Both were seen
+    /// on a saved Guardian on Our servers (originals staged in file order against a profile that
+    /// listed them differently; a loot-granted Khvostov never minted). A mismatched element gets
+    /// the slot's content and instance; a missing one is built from the item template, as a
+    /// purchase's is. Returns the number of elements written; failures are logged and the stored
+    /// elements stay.
+    pub fn match_items_to_profile_at_signon(
+        &mut self,
+        decode_profile: impl FnOnce(&[u8]) -> anyhow::Result<Vec<u8>>,
+        decode_item: impl Fn(&[u8]) -> anyhow::Result<Vec<u8>>,
+        encode_item: impl Fn(&[u8]) -> anyhow::Result<Vec<u8>>,
+        template: Option<&[u8]>,
+    ) -> usize {
+        if !items_match_profile_enabled() {
+            return 0;
+        }
+        let object = match self.chr().profile_object.clone() {
+            Some(o) => o,
+            None => {
+                let Some(payload) = self.chr().profile.clone() else { return 0 };
+                match decode_profile(&payload) {
+                    Ok(o) => o,
+                    Err(e) => {
+                        tracing::warn!("      ⛔ player store: the stored profile did not decode to check its items ({e:#})");
+                        return 0;
+                    }
+                }
+            }
+        };
+        if object.len() != layout::OBJECT_BYTES {
+            return 0;
+        }
+        let items: BTreeMap<u64, Vec<u8>> = self.chr().items.iter().map(|i| (i.soid, i.element.clone())).collect();
+        let fixes = items_matching_profile(&object, &items, decode_item, encode_item, template);
+        let mut written = 0;
+        for fix in fixes {
+            match fix {
+                Ok((soid, element, note)) => {
+                    tracing::warn!("      💾 item {soid:#x}: {note}");
+                    self.put_item(soid, &element);
+                    written += 1;
+                }
+                Err(e) => tracing::warn!("      ⛔ item check: {e:#}"),
+            }
+        }
+        written
+    }
+
     /// Sign-on: the store holds only the served bytes (a reputation saved while no profile object
     /// was decoded, p1b/p2), so [`Store::sync_reputation`] has nothing to work on. With reputation
     /// progress or pending grants, decode the stored profile, fold the reputation in and serve the
@@ -1771,6 +1823,13 @@ fn global() -> Option<&'static Mutex<Store>> {
                 }
                 s.equip_held_emblem_at_signon(|p| crate::vendor::decode_object(&oracle, "0x80801743", p, &crate::vendor::unique_name("signon-emblem")));
                 s.clear_light_override_at_signon(|p| crate::vendor::decode_object(&oracle, "0x80801743", p, &crate::vendor::unique_name("signon-light")));
+                let template = std::env::var_os("D1_VENDOR_ITEM_TEMPLATE").and_then(|p| std::fs::read(p).ok());
+                s.match_items_to_profile_at_signon(
+                    |p| crate::vendor::decode_object(&oracle, "0x80801743", p, &crate::vendor::unique_name("signon-items-profile")),
+                    |e| crate::vendor::decode_object(&oracle, "0x80801732", e, &crate::vendor::unique_name("signon-item-in")),
+                    |o| Ok(crate::vendor::encode(&oracle, "0x80801732", o, &crate::vendor::unique_name("signon-item-out"))?.0),
+                    template.as_deref(),
+                );
                 if s.chr().profile_stale {
                     match reencode(&mut s) {
                         Ok(()) => tracing::warn!("      💾 the stored profile was edited since it was encoded: re-encoded"),
@@ -3117,6 +3176,69 @@ pub fn write_completion_record(profile: &mut [u8], flags: &[(u16, u8)]) -> bool 
         record[sub as usize] = value;
     }
     true
+}
+
+/// `D1_ITEMS_MATCH_PROFILE`: unset, empty or anything but "0" is on.
+pub fn items_match_profile_enabled() -> bool {
+    std::env::var("D1_ITEMS_MATCH_PROFILE").map(|v| v.trim() != "0").unwrap_or(true)
+}
+
+/// The item elements that must change so each instance in a decoded profile's item slots
+/// (`layout::ITEM_SLOTS`: content u16 at +0, instance u64 at +8) has an element naming the slot's
+/// content at +0x24 and its own instance at +0. `items` holds the stored (encoded) elements by
+/// instance. Each entry is the instance, its new encoded element and what was done, or an error
+/// for that instance alone.
+pub fn items_matching_profile(
+    object: &[u8],
+    items: &BTreeMap<u64, Vec<u8>>,
+    decode_item: impl Fn(&[u8]) -> anyhow::Result<Vec<u8>>,
+    encode_item: impl Fn(&[u8]) -> anyhow::Result<Vec<u8>>,
+    template: Option<&[u8]>,
+) -> Vec<anyhow::Result<(u64, Vec<u8>, String)>> {
+    let mut out = Vec::new();
+    let mut seen = std::collections::BTreeSet::new();
+    for slot in 0..layout::ITEM_SLOT_COUNT {
+        let e = layout::ITEM_SLOTS + layout::ITEM_SLOT_STRIDE * slot;
+        let Some(entry) = object.get(e..e + 0x10) else { break };
+        let content = u16::from_le_bytes([entry[0], entry[1]]);
+        let soid = u64::from_le_bytes(entry[8..16].try_into().unwrap());
+        if content == 0xFFFF || soid == 0 || !seen.insert(soid) {
+            continue;
+        }
+        let step = (|| -> anyhow::Result<Option<(Vec<u8>, String)>> {
+            match items.get(&soid) {
+                Some(encoded) => {
+                    let mut item = decode_item(encoded)?;
+                    anyhow::ensure!(item.len() >= ITEM_CONTENT + 2, "the decoded element is {} bytes", item.len());
+                    let had = u16::from_le_bytes([item[ITEM_CONTENT], item[ITEM_CONTENT + 1]]);
+                    let id = u64::from_le_bytes(item[0..8].try_into().unwrap());
+                    if had == content && id == soid {
+                        return Ok(None);
+                    }
+                    // The old element's grid and stats belong to the other item (possibly another
+                    // bucket), so with a template the element is built fresh, as a purchase's is.
+                    if let Some(t) = template {
+                        let (_, encoded) = crate::vendor::item_sidecar(t, soid, content, &encode_item)?;
+                        return Ok(Some((encoded, format!("its element named content {had} (instance {id:#x}); profile slot {slot} holds content {content}: built from the item template"))));
+                    }
+                    set_item_content(&mut item, content);
+                    item[0..8].copy_from_slice(&soid.to_le_bytes());
+                    Ok(Some((encode_item(&item)?, format!("its element named content {had} (instance {id:#x}); profile slot {slot} holds content {content}: content rewritten (no item template)"))))
+                }
+                None => {
+                    let t = template.ok_or_else(|| anyhow::anyhow!("no item template (D1_VENDOR_ITEM_TEMPLATE) to build it from"))?;
+                    let (_, encoded) = crate::vendor::item_sidecar(t, soid, content, &encode_item)?;
+                    Ok(Some((encoded, format!("profile slot {slot} holds it (content {content}) but the store had no element: built from the item template"))))
+                }
+            }
+        })();
+        match step {
+            Ok(Some((element, note))) => out.push(Ok((soid, element, note))),
+            Ok(None) => {}
+            Err(e) => out.push(Err(e.context(format!("instance {soid:#x} (profile slot {slot}, content {content}) kept")))),
+        }
+    }
+    out
 }
 
 /// Set a decoded item element's content index. False when the object is too short.
@@ -6242,6 +6364,51 @@ mod tests {
         // An item with no weapon object (armour, the Ghost) writes 0 there, as the starter cards do.
         write_equipment_entry(&mut e, 1, 203, 0xFFFF, 191);
         assert_eq!(&e[10..14], &[0, 0, 0xBF, 0]);
+    }
+
+    /// A saved Guardian's originals: an element naming another item (the client refuses to equip
+    /// it) is rewritten to its profile slot's content, a slot instance with no element at all is
+    /// built from the template, and a matching element is left alone. The slots, instances and
+    /// contents are synthetic test inputs shaped like one saved Guardian's, not constants.
+    #[test]
+    fn items_are_made_to_match_the_profile_slots() {
+        let mut obj = vec![0u8; layout::OBJECT_BYTES];
+        let put = |o: &mut Vec<u8>, slot: usize, content: u16, soid: u64| {
+            let e = layout::ITEM_SLOTS + layout::ITEM_SLOT_STRIDE * slot;
+            o[e..e + 2].copy_from_slice(&content.to_le_bytes());
+            o[e + 8..e + 16].copy_from_slice(&soid.to_le_bytes());
+        };
+        put(&mut obj, 40, 6514, 0xD100_0000_0000_0301); // element says 5263: rewritten
+        put(&mut obj, 44, 204, 0xD100_0000_0000_060C); // element says 204: left
+        put(&mut obj, 93, 3598, 0xD100_0000_0000_0401); // no element: built
+        put(&mut obj, 94, 0xFFFF, 0xD100_0000_0000_0999); // empty slot: skipped
+        let element = |soid: u64, content: u16| {
+            let mut e = vec![0u8; 0x30];
+            e[0..8].copy_from_slice(&soid.to_le_bytes());
+            e[0x24..0x26].copy_from_slice(&content.to_le_bytes());
+            e
+        };
+        let items: BTreeMap<u64, Vec<u8>> = [
+            (0xD100_0000_0000_0301, element(0xD100_0000_0000_0301, 5263)),
+            (0xD100_0000_0000_060C, element(0xD100_0000_0000_060C, 204)),
+        ].into_iter().collect();
+        let template = vec![0xABu8; 0x30];
+        let same = |b: &[u8]| -> anyhow::Result<Vec<u8>> { Ok(b.to_vec()) };
+        let fixes: Vec<_> = items_matching_profile(&obj, &items, same, same, Some(&template)).into_iter().map(Result::unwrap).collect();
+        assert_eq!(fixes.len(), 2);
+        assert_eq!((fixes[0].0, &fixes[0].1[0x24..0x26]), (0xD100_0000_0000_0301, &6514u16.to_le_bytes()[..]));
+        assert_eq!(fixes[0].1[0x30 - 1], 0xAB, "a mismatched element is rebuilt from the template");
+        assert_eq!(fixes[1].0, 0xD100_0000_0000_0401);
+        assert_eq!(&fixes[1].1[0..8], &0xD100_0000_0000_0401u64.to_le_bytes()[..]);
+        assert_eq!(&fixes[1].1[0x24..0x26], &3598u16.to_le_bytes()[..]);
+        assert_eq!(fixes[1].1[0x30 - 1], 0xAB, "the rest of a built element is the template");
+        // Without a template the missing instance is an error for it alone.
+        // Without a template: the mismatched element keeps its body with the slot's content, and
+        // the missing instance is an error for it alone.
+        let r = items_matching_profile(&obj, &items, same, same, None);
+        assert_eq!((r.len(), r.iter().filter(|x| x.is_err()).count()), (2, 1));
+        let kept = r[0].as_ref().unwrap();
+        assert_eq!((&kept.1[0x24..0x26], kept.1[0x30 - 1]), (&6514u16.to_le_bytes()[..], 0));
     }
 
     #[test]
