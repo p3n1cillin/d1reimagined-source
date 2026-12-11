@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
 """Sanity checks for .gitlab-ci.yml: it parses, its stages exist, `needs` and `extends` name real jobs, every
 job has a runner (an image on Linux, the `windows` tag on Windows), and every job of the GitHub ci.yml has a
 GitLab counterpart. Skips when PyYAML is not installed (CI installs it)."""
@@ -76,10 +77,6 @@ class GitLabCi(unittest.TestCase):
                 continue
             text = yaml.safe_dump(job)
             self.assertNotRegex(text, r"choco|winget|scoop", name)
-            # The preinstalled tools are checked in before_script.
-            before = yaml.safe_dump(job.get("before_script"))
-            self.assertIn("protoc --version", before, name)
-            self.assertIn("LIBCLANG_PATH", before, name)
 
     def test_extends_refer_to_real_jobs(self):
         for name in self.jobs:
@@ -102,6 +99,39 @@ class GitLabCi(unittest.TestCase):
         for name in self.visible:
             tags = self.resolved(name).get("tags", [])
             self.assertEqual("windows" in tags, name.endswith("-windows"), name)
+
+    def test_inputs_runs_only_on_merge_requests(self):
+        rules = self.resolved("inputs")["rules"]
+        live = [r for r in rules if r.get("when") != "never"]
+        self.assertEqual(len(live), 1)
+        self.assertEqual(live[0]["if"], '$CI_PIPELINE_SOURCE == "merge_request_event"')
+
+    def test_linux_release_build_does_not_leave_its_directory(self):
+        # All script items of a job share one shell, so a bare `cd` leaks into the later items.
+        for item in self.resolved("linux-release")["script"]:
+            for line in item.splitlines():
+                if re.match(r"\s*cd\s", line):
+                    self.fail(f"bare cd in linux-release: {line.strip()}")
+        text = yaml.safe_dump(self.resolved("linux-release")["script"])
+        self.assertIn("( cd ps4/d1-server && cargo build --release )", text.replace("\n", " "))
+
+    def test_windows_native_check_is_only_where_it_is_needed(self):
+        for name in self.visible:
+            job = self.resolved(name)
+            if "windows" in job.get("tags", []):
+                has = "protoc --version" in yaml.safe_dump(job.get("before_script"))
+                self.assertEqual(has, name == "rust-workspace-windows", name)
+
+    def test_cargo_home_is_not_set_for_windows_jobs(self):
+        self.assertNotIn("CARGO_HOME", self.doc.get("variables", {}))
+        for name in self.visible:
+            job = self.resolved(name)
+            if "windows" in job.get("tags", []):
+                self.assertNotIn("CARGO_HOME", job.get("variables", {}), name)
+
+    def test_release_discovery_survives_no_match(self):
+        text = yaml.safe_dump(self.resolved("linux-release")["script"])
+        self.assertEqual(text.count("|| true)"), 4)  # the fetch and the three greps
 
     def test_conventions_runs_only_on_merge_requests(self):
         self.assertIn("merge_request_event", yaml.safe_dump(self.resolved("conventions")["rules"]))

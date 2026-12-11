@@ -55,6 +55,10 @@ GitHub is the main home. A mirror at [git.d1reimagined.com](https://git.d1reimag
    pipeline to succeed. Open the failed job's log, push a fix, and the pipeline runs again; a new push
    cancels the older pipeline. `lint` only gives hints. To run the checks yourself first, see
    [docs/TESTING.md](docs/TESTING.md#running-the-repositorys-checks-yourself).
+   Editing the merge request's title or description does not start a pipeline: after fixing a title that
+   `conventions` rejected, press "Run pipeline" on the merge request. The "a maintainer merges this by hand"
+   notice is based on who started the pipeline (GitLab has no variable for the merge request's author), so
+   it can name the person who pushed or pressed the button rather than the author.
 4. **Review and merge:** code owners ([.gitlab/CODEOWNERS](.gitlab/CODEOWNERS)) are asked to review. A
    maintainer squash-merges once the pipeline is green. Large or unusual files need the `inputs-reviewed`
    label from a maintainer and a new pipeline.
