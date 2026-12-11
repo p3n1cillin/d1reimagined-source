@@ -52,6 +52,13 @@ int main() {
     EXPECT(std::strstr(itemsButton(false, true, false).tip, "missing") != nullptr);
     EXPECT(itemsButton(true, false, false).enabled == false);  // our servers wins: the tooltip says why first
 
+    // Start with the launcher: needs the setting and a working Items button (so never on our servers, never without Python or script).
+    EXPECT(startItemsWithLauncher(true, itemsButton(false, true, true)));
+    EXPECT(!startItemsWithLauncher(false, itemsButton(false, true, true)));
+    EXPECT(!startItemsWithLauncher(true, itemsButton(true, true, true)));
+    EXPECT(!startItemsWithLauncher(true, itemsButton(false, false, true)));
+    EXPECT(!startItemsWithLauncher(true, itemsButton(false, true, false)));
+
     if (failures) return 1;
     std::puts("items_tests: ok");
     return 0;

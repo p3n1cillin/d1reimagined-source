@@ -89,13 +89,13 @@ void stop() {
     forget();
 }
 
-void open() {
+static void start(bool quiet) {
     if (answering()) {  // already up (started earlier, or by hand): just show it
-        openPage();
+        if (!quiet) openPage();
         return;
     }
     if (alive()) {
-        problem(L"The item manager is still starting. The first start downloads the item names (about 3 MB), "
+        if (!quiet) problem(L"The item manager is still starting. The first start downloads the item names (about 3 MB), "
                 L"so give it a minute: the page opens by itself when it is ready.");
         return;
     }
@@ -108,7 +108,7 @@ void open() {
     // Suspended until it is in the job, so nothing it starts can slip out. No console: pythonw.exe has none.
     if (!CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | CREATE_SUSPENDED, nullptr,
                         root.empty() ? nullptr : root.c_str(), &si, &pi)) {
-        problem(L"The item manager could not be started (the bundled Python did not run).");
+        if (!quiet) problem(L"The item manager could not be started (the bundled Python did not run).");
         return;
     }
     HANDLE job = CreateJobObjectW(nullptr, nullptr);
@@ -129,5 +129,9 @@ void open() {
     static const bool registered = (std::atexit(stop), true);  // the launcher closing ends it, once
     (void)registered;
 }
+
+void open() { start(false); }
+
+void autoStart() { start(true); }
 
 }  // namespace d1items

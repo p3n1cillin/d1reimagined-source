@@ -66,6 +66,7 @@
 #include "diag_win.h"
 #include "home_ui.h"
 #include "hosted_win.h"
+#include "items_launch.h"
 #include "report_upload.h"
 #include "resource.h"
 #include "setup_wizard.h"
@@ -2495,6 +2496,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     logEvent(L"release: " + widen(app.releaseLabel) + (d1l_wizard::testerMode() ? L" (tester release)" : L" (developer checkout)") + L", window ready, " +
              (d1_hosted::servers(d1l_wizard::testerMode()) == d1l::Servers::Hosted ? L"servers: ours" : L"servers: This PC"));
     if (d1_hosted::underWine()) logEvent(L"Wine detected");
+    {  // "Start the item manager with the launcher" (Settings): the Items button's own start, only where that button is on (This PC)
+        const bool ourServers = d1_hosted::servers(d1l_wizard::testerMode()) == d1l::Servers::Hosted;
+        const bool setting = d1l::settingsFromKnobs(d1l::parseKnobs(readFile(settingsFile()))).startItems;
+        if (d1l::startItemsWithLauncher(setting, d1items::button(ourServers))) {
+            logEvent(L"item manager: started with the launcher (Settings)");
+            d1items::autoStart();
+        }
+    }
     loadActivities();
     loadWhatWorks();
     loadTerms();

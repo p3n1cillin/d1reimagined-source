@@ -189,6 +189,12 @@ int main() {
     LauncherSettings f60;
     f60.fps60 = true;
     EXPECT(settingsToKnobs(f60).at("D1_LAUNCHER_FPS60") == "1" && settingsFromKnobs(settingsToKnobs(f60)).fps60);
+    // "Start the item manager with the launcher": off by default, the launcher-only key, read back.
+    EXPECT(!settingsFromKnobs({}).startItems && settingsToKnobs(LauncherSettings{}).at("D1_LAUNCHER_START_ITEMS").empty());
+    LauncherSettings si;
+    si.startItems = true;
+    EXPECT(settingsToKnobs(si).at("D1_LAUNCHER_START_ITEMS") == "1" && settingsFromKnobs(settingsToKnobs(si)).startItems);
+    EXPECT(!settingsFromKnobs({{"D1_LAUNCHER_START_ITEMS", "0"}}).startItems);
     // Defaults: the video controls on at 1920x1080 too, the title's rate, no guard, and the layout on.
     const auto d = settingsToKnobs(LauncherSettings{});
     EXPECT(d.at("D1_VIDEO") == "1" && d.at("D1_FPS").empty() && d.at("D1_FPS_FAST_GUARD").empty());

@@ -276,7 +276,7 @@ bool pathInOneDrive(std::string_view path, const std::vector<std::string>& roots
 std::vector<std::string> knownKnobLines(const std::map<std::string, std::string>& knobs) {
     static const char* const known[] = {"D1_SERVERS", "D1_DISCORD", "D1_FPS", "D1_FPS_FLOOR", "D1_FPS_FAST_GUARD", "D1_FULLSCREEN", "D1_OVERLAY", "D1_PC_LAYOUT",
                                         "D1_KBM_PROMPTS", "D1_MOUSE_LOOK", "D1_MOUSE_LOOK_SENS", "D1_MOUSE_ADS_SENS", "D1_MOUSE_INVERT_Y", "D1_TELEPORT", "D1_MOUSE_CURSOR",
-                                        "D1_MOUSE_BUTTONS", "D1_PAD_KEEP_KEYBOARD", "D1_VIDEO", "D1_LAUNCHER_WIDTH", "D1_LAUNCHER_HEIGHT", "D1_LAUNCHER_TOWER_NPCS", "D1_LAUNCHER_FPS60"};
+                                        "D1_MOUSE_BUTTONS", "D1_PAD_KEEP_KEYBOARD", "D1_VIDEO", "D1_LAUNCHER_WIDTH", "D1_LAUNCHER_HEIGHT", "D1_LAUNCHER_TOWER_NPCS", "D1_LAUNCHER_FPS60", "D1_LAUNCHER_START_ITEMS"};
     std::vector<std::string> out;
     for (const auto& [name, value] : knobs) {
         if (std::none_of(std::begin(known), std::end(known), [&](const char* k) { return name == k; })) continue;
