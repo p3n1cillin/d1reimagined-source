@@ -35,3 +35,8 @@ ps4/** whitespace=-blank-at-eol,-blank-at-eof,-space-before-tab,cr-at-eol
 ps4/fixtures/**/*.bin binary
 ps4/fixtures/**/*.obj binary
 ps4/fixtures/56578/worlds/*.tsv text eol=lf
+
+# Not in tester release zips (git archive): lab history, raw logs and working notes. They stay in the repository.
+lab/history/** export-ignore
+data/logs/** export-ignore
+notes/** export-ignore
