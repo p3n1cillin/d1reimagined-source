@@ -12,7 +12,9 @@
 # capture); the place of the last phase (cosmo_m1_phase_end) is inferred; the flow inside a phase
 # is read from row names and is ours or inferred wherever it says so. It is not Bungie's script
 # (see the README beside the scripts). The bundle lists the phases in no order. The mission's
-# dialogue and music sequences, its cinematics and checkpoints are not written.
+# Ghost lines the reference starts when the party is ready or from its mission file are written
+# (the sequence bundle); its music cues, the lines it starts from point triggers, its cinematics
+# and checkpoints are not.
 #
 #   act_cosmo_m1_dome_a_mission1.esp  cosmo_m1_phase00_dome_a      the dome, the basement (the start)
 #   act_cosmo_m1_dome_a_mission2.esp  cosmo_m1_phase01_dome_a      the upper dome
@@ -21,7 +23,8 @@
 # The encounters are the mission's own bundles. One has a name (the FNV-1 of the file name is the
 # bundle's group id; the name was recovered by hashing candidates against the export's group ids,
 # see the README); the two road bundles have none and are files named for their group id. The
-# sequence bundle (0x8bd80dbe) is not written.
+# sequence bundle (0x8bd80dbe, no name found) is written: the Ghost's lines and the music intro
+# the reference starts when the party is ready.
 
 @activity_bundle("act_cosmo_m1_dome_a")
 # The regions are the slice sets' own (FNV-1 of the names equals the region hashes: delta_n is
