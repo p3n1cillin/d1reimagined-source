@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-or-later
-# d1-mac.sh - D1 Reimagined on macOS (Apple Silicon): the macOS stand-in for the Windows tester flow
+# d1-mac.sh - Project Tiger on macOS (Apple Silicon): the macOS stand-in for the Windows tester flow
 # (d1-tester-setup.ps1 -MakeManifest, d1-lab-net.cmd, Start-D1ContainedBoot.ps1 -LabIp 10.77.0.2).
 #
 #   d1-mac.sh prepare    plain ELF + served manifest from your dump (once)
@@ -24,7 +24,7 @@
 # Settings come from the environment or ~/.config/d1reimagined/mac.env (KEY=VALUE lines):
 #   D1_GAME     the base dump folder (holds eboot.bin, sce_sys, packages)
 #   D1_UPDATE   the update folder (default: $D1_GAME-UPDATE)
-#   D1_SRC      the d1reimagined-source checkout
+#   D1_SRC      the project-tiger-source checkout
 #   D1_EMU      the folder holding the built shadps4 (build-d1)
 #   D1_DATA     where generated files and run folders go (default ~/Library/Application Support/D1Reimagined)
 #

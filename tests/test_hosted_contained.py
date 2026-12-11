@@ -315,7 +315,7 @@ class ReleaseDefault(unittest.TestCase):
         (root / 'ps4' / 'capture-rig').mkdir(parents=True)
         shutil.copy(REPO / 'ps4' / 'capture-rig' / 'builds.json', root / 'ps4' / 'capture-rig' / 'builds.json')
         if release:
-            (root / 'RELEASE.txt').write_text('D1 Reimagined tester release 0.1.5' + chr(10))
+            (root / 'RELEASE.txt').write_text('Project Tiger tester release 0.1.5' + chr(10))
         return root
 
     def env(self, tmp):

@@ -107,7 +107,7 @@ class TesterRelease(unittest.TestCase):
         r = self.run_script()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("WARNING: TEST PIN, NOT A RELEASE", r.stdout)
-        zpath = self.out / "D1Reimagined-tester-0.1.0-TESTPIN.zip"
+        zpath = self.out / "ProjectTiger-tester-0.1.0-TESTPIN.zip"
         self.assertTrue(zpath.is_file())
         with zipfile.ZipFile(zpath) as z:
             lines = z.read("RELEASE.txt").decode().splitlines()
@@ -143,7 +143,7 @@ class TesterRelease(unittest.TestCase):
     def test_builds_the_pinned_layout(self):
         r = self.run_script()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        zpath = self.out / "D1Reimagined-tester-0.1.0-TESTPIN.zip"
+        zpath = self.out / "ProjectTiger-tester-0.1.0-TESTPIN.zip"
         self.assertTrue(zpath.is_file(), r.stdout)
         zip_digest = hashlib.sha256(zpath.read_bytes()).hexdigest()
         self.assertIn(zip_digest, r.stdout)
@@ -173,8 +173,8 @@ class TesterRelease(unittest.TestCase):
         for field in ["Bundled PowerShell 9.9.9 in bin/pwsh/", f"SHA-256 {self.pin}", "Licence: MIT",
                       "https://github.com/PowerShell/PowerShell/releases/tag/v9.9.9"]:
             self.assertIn(field, release)
-        for field in [f"Source commit (d1reimagined-source): {self.sha}", "Emulator commit (d1reimagined-shadps4, branch d1): abc1234def",
-                      "Build date (UTC): 20", "GPL-2.0-or-later", "Bring your own game", "d1reimagined-source", "0.1.0"]:
+        for field in [f"Source commit (project-tiger-source): {self.sha}", "Emulator commit (project-tiger-shadps4, branch d1): abc1234def",
+                      "Build date (UTC): 20", "GPL-2.0-or-later", "Bring your own game", "project-tiger-source", "0.1.0"]:
             self.assertIn(field, release)
         self.assertNotIn("third-party", release)
 
@@ -189,7 +189,7 @@ class TesterRelease(unittest.TestCase):
         self.out = Path(buf.value) / "out"
         r = self.run_script()
         self.assertEqual(r.returncode, 0, said(r))
-        with zipfile.ZipFile(self.out / "D1Reimagined-tester-0.1.0-TESTPIN.zip") as z:
+        with zipfile.ZipFile(self.out / "ProjectTiger-tester-0.1.0-TESTPIN.zip") as z:
             sums = [line.split("  ", 1)[1] for line in z.read("SHA256SUMS.txt").decode().splitlines()]
             self.assertIn("bin/pwsh/pwsh.exe", sums)
             self.assertLessEqual(set(sums), set(z.namelist()))
@@ -213,10 +213,13 @@ class TesterRelease(unittest.TestCase):
         r = self.run_script()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertNotIn("TEST PIN", r.stdout)
-        zpath = self.out / "D1Reimagined-tester-0.1.0.zip"
+        zpath = self.out / "ProjectTiger-tester-0.1.0.zip"
         self.assertTrue(zpath.is_file())
         zip_digest = hashlib.sha256(zpath.read_bytes()).hexdigest()
-        self.assertEqual((self.out / "SHA256SUMS.txt").read_bytes(), f"{zip_digest}  {zpath.name}\n".encode())
+        legacy = self.out / "D1Reimagined-tester-0.1.0.zip"
+        self.assertEqual(legacy.read_bytes(), zpath.read_bytes(), "the legacy-named copy is the same zip")
+        sums = (self.out / "SHA256SUMS.txt").read_text().splitlines()
+        self.assertEqual(sorted(sums), sorted([f"{zip_digest}  {zpath.name}", f"{zip_digest}  {legacy.name}"]))
         with zipfile.ZipFile(zpath) as z:
             self.assertNotIn("TEST PIN", z.read("RELEASE.txt").decode())
 
@@ -236,7 +239,7 @@ class TesterRelease(unittest.TestCase):
     def test_the_python_zip_is_bundled_and_listed(self):
         r = self.run_script()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        with zipfile.ZipFile(self.out / "D1Reimagined-tester-0.1.0-TESTPIN.zip") as z:
+        with zipfile.ZipFile(self.out / "ProjectTiger-tester-0.1.0-TESTPIN.zip") as z:
             names = z.namelist()
             self.assertIn("bin/python/pythonw.exe", names)
             self.assertIn("bin/python/LICENSE.txt", names)
@@ -303,7 +306,7 @@ class TesterRelease(unittest.TestCase):
         self.make_pwsh_zip(self.pwsh_files)
         r = self.run_script()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        with zipfile.ZipFile(self.out / "D1Reimagined-tester-0.1.0-TESTPIN.zip") as z:
+        with zipfile.ZipFile(self.out / "ProjectTiger-tester-0.1.0-TESTPIN.zip") as z:
             self.assertIn("bin/pwsh/Modules/x/cert.pfx", z.namelist())
         # ... while the same name in the emulator folder or the repository is still refused.
         shutil.rmtree(self.out)
@@ -388,9 +391,9 @@ class TesterRelease(unittest.TestCase):
         git(self.repo, "commit", "-q", "-m", "later")
         r = self.run_script("-Commit", self.sha)
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        with zipfile.ZipFile(self.out / "D1Reimagined-tester-0.1.0-TESTPIN.zip") as z:
+        with zipfile.ZipFile(self.out / "ProjectTiger-tester-0.1.0-TESTPIN.zip") as z:
             self.assertNotIn("later.txt", z.namelist())
-            self.assertIn(f"Source commit (d1reimagined-source): {self.sha}", z.read("RELEASE.txt").decode())
+            self.assertIn(f"Source commit (project-tiger-source): {self.sha}", z.read("RELEASE.txt").decode())
 
     def test_refuses_a_bad_fork_commit(self):
         cmd = [PWSH, "-NoProfile", "-File", str(SCRIPT), "-Version", "0.1.0", "-Repo", str(self.repo), "-LauncherExe", str(self.launcher),

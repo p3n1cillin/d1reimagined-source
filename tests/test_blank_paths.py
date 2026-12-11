@@ -30,7 +30,7 @@ def run_pwsh(script, *args, env=None):
 
 @unittest.skipUnless(PWSH, 'pwsh is not on PATH')
 class QuotingHelper(unittest.TestCase):
-    CASES = ['plain', r'X:\Some folder\D1Reimagined-tester', 'trailing blank\\dir\\', 'a "quoted" word',
+    CASES = ['plain', r'X:\Some folder\ProjectTiger-tester', 'trailing blank\\dir\\', 'a "quoted" word',
              'back\\\\"slash quote', 'tab\there', '', 'x,D1_A=X:\\a b\\c', 'ends with quote"']
 
     def test_round_trip_through_a_child_process(self):

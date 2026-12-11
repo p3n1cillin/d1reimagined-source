@@ -11,8 +11,8 @@ command-line tools, or `winget install LLVM.LLVM`). On Windows, if the build sto
 find libclang", set `LIBCLANG_PATH` to LLVM's `bin` folder.
 
 ```sh
-git clone https://github.com/<you>/d1reimagined-source   # your fork
-cd d1reimagined-source
+git clone https://github.com/<you>/project-tiger-source   # your fork
+cd project-tiger-source
 python -m venv .venv && . .venv/bin/activate              # Windows: .venv\Scripts\activate
 python -m pip install -r requirements.txt
 python tools/check.py                                     # the checks CI runs
@@ -23,7 +23,7 @@ PASS, FAIL or SKIP for each. `--python` or `--rust` runs one half. Tests that ne
 
 Then pick something:
 
-- **[Good first issues](https://github.com/p3n1cillin/d1reimagined-source/labels/good%20first%20issue):**
+- **[Good first issues](https://github.com/p3n1cillin/project-tiger-source/labels/good%20first%20issue):**
   small and well scoped, each saying which files it touches and what done looks like.
 - **Tests:** the message encoders in `ps4/d1-server/crates/d1-bap` and the activity host's step
   schedule (`crates/d1-activity-host/src/state.rs`) can all be tested with synthetic input.
@@ -41,7 +41,7 @@ version CUSA00219 01.33 (executable build 56578). Nobody here can share them, an
 from them goes in the repository.
 
 1. **Emulator:** build the project's shadPS4 fork,
-   [d1reimagined-shadps4](https://github.com/p3n1cillin/d1reimagined-shadps4) (branch `d1`).
+   [project-tiger-shadps4](https://github.com/p3n1cillin/project-tiger-shadps4) (branch `d1`).
 2. **Inputs and generators:** follow [`ps4/BOOTSTRAP.md`](../ps4/BOOTSTRAP.md) for the order, and
    [`ps4/README.md`](../ps4/README.md#local-paths) for where the tools look for your files (`D1_ROOT`).
 3. **Play the first mission:** take the pad with `tools/ps4_setup/d1-agr-run.ps1`, or let

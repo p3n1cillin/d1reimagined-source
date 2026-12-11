@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 D1 Reimagined contributors
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// D1 Reimagined launcher - "Send report": the pure parts of sending a bug or crash report to the project's own endpoint
+// Project Tiger launcher - "Send report": the pure parts of sending a bug or crash report to the project's own endpoint
 // (POST https://d1reimagined.com/api/reports, multipart/form-data): the meta JSON, the multipart body, the size trimming of the
 // zip, the outcome of a send and the rules of the pending queue (reports kept for "Send later"). Portable (std only, no Windows
 // calls), unit tested. The WinHTTP call, the Windows facts and the dialog are src/report_upload.cpp.
@@ -70,7 +70,7 @@ std::string formatIsoUtc(int year, int month, int day, int hour, int minute, int
 // A UUIDv4 text (lowercase, 8-4-4-4-12) from 16 random bytes: sets the version and variant bits.
 std::string uuid4FromBytes(const std::array<std::uint8_t, 16>& random);
 bool isUuid4(std::string_view text);
-// What RELEASE.txt says: "D1 Reimagined tester release 0.1.4" and "Emulator commit (...): <rev>". "" for what it does not say.
+// What RELEASE.txt says: "Project Tiger tester release 0.1.4" and "Emulator commit (...): <rev>". "" for what it does not say.
 struct ReleaseFacts {
     std::string version, emulatorRev;
 };

@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        Thanks for testing. Read [docs/TESTING.md](https://github.com/p3n1cillin/d1reimagined-source/blob/main/docs/TESTING.md) first. Please don't attach or paste anything from your game dump, account ids, keys, your IP address or personal paths. Reports that include them are removed.
+        Thanks for testing. Read [docs/TESTING.md](https://github.com/p3n1cillin/project-tiger-source/blob/main/docs/TESTING.md) first. Please don't attach or paste anything from your game dump, account ids, keys, your IP address or personal paths. Reports that include them are removed.
   - type: input
     id: release
     attributes:

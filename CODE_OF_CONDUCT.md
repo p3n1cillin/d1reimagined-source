@@ -1,6 +1,6 @@
 # Code of conduct
 
-D1 Reimagined is a community preservation project. Everyone who takes part, on GitHub, Discord or elsewhere, is expected to:
+Project Tiger is a community preservation project. Everyone who takes part, on GitHub, Discord or elsewhere, is expected to:
 
 - Be respectful and patient, especially with newcomers and people asking questions.
 - Critique work, not people. No harassment, personal attacks, discrimination or sexual content.

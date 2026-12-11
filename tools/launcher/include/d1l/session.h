@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 xpbeats00-sudo (Platinum Banner)
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// D1 Reimagined launcher - portable helpers (no OS calls), unit tested.
+// Project Tiger launcher - portable helpers (no OS calls), unit tested.
 // Adapted from the Platinum Banner launcher (xpbeats00-sudo): the quoting, log-tail and settings-file
 // helpers are theirs; the session commands and the settings-to-knob mapping are written for this repository.
 #pragma once

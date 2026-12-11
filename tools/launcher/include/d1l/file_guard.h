@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: Copyright 2026 xpbeats00-sudo (Platinum Banner)
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
-// D1 Reimagined launcher - a session's change to a file of the emulator, undone at the end.
+// Project Tiger launcher - a session's change to a file of the emulator, undone at the end.
 // The lab keeps the deployed emulator's files byte-exact (user/config.json, user/input_config/*.ini), so the
 // launcher changes them for one session only: it keeps the original bytes beside the file with their length and
 // hash, and puts them back when the session ends (game closed, cancel, error or the job-kill path) or, if the

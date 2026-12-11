@@ -1,10 +1,10 @@
 cff-version: 1.2.0
-message: "If you use D1 Reimagined in research or writing, please cite it as below."
-title: "D1 Reimagined: Destiny 1 preservation source"
+message: "If you use Project Tiger in research or writing, please cite it as below."
+title: "Project Tiger: Destiny 1 preservation source"
 type: software
 authors:
-  - name: "D1 Reimagined contributors"
-repository-code: "https://github.com/p3n1cillin/d1reimagined-source"
+  - name: "Project Tiger contributors"
+repository-code: "https://github.com/p3n1cillin/project-tiger-source"
 url: "https://d1reimagined.com"
 license: GPL-2.0-only
 keywords:
