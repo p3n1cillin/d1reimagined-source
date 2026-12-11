@@ -909,12 +909,18 @@ void launch() {
             const std::string drive = c.growth.drive ? std::string(1, c.growth.drive) + ":" : std::string();
             const d1l::Preflight p = d1l::commitPreflight(d1l::commitNeededMb(d1l::extraMemoryMb(config)), c.availBytes, c.growth.bytes, c.growth.known, drive);
             logEvent(widen(p.log));
-            if (p.verdict == d1l::Verdict::Refuse) {
+            // Refused once per launcher session at most: the Windows reads are untested on a real low-memory PC, so a second press of
+            // Play starts anyway rather than a wrong reading locking the player out.
+            static bool refusedOnce = false;
+            if (p.verdict == d1l::Verdict::Refuse && refusedOnce) {
+                logEvent(L"memory check: refused before; Play pressed again, starting anyway");
+            } else if (p.verdict == d1l::Verdict::Refuse) {
+                refusedOnce = true;
                 app.phase = Phase::Choose;
                 showChoice(true);
                 setStatus(L"Choose where to start");
                 setOutcome(L"the start was stopped before the script ran (not enough memory for the emulator)");
-                fail(widen(p.message), false, "commit-low", "Not enough free memory to start");
+                fail(widen(p.message + " (To try anyway, press Play again.)"), false, "commit-low", "Not enough free memory to start");
                 return;
             }
         }
