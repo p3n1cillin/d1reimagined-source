@@ -26,3 +26,38 @@ Run order:
 2. `./macos/d1-mac.sh net-up` — adds `10.77.0.2` loopback alias and hosts redirects (`sudo`, once per boot).
 3. `./macos/d1-mac.sh config` — backs up and configures `config.json` and `users.json` for local `shadNet`.
 4. `./macos/d1-mac.sh run [orbit|mission1|PROFILE]` — resolves the profile (`d1-profile.py`), starts servers/relays, and launches `shadps4`. (`mission1.env` mirrors `tools/launcher/Start-D1Session.ps1` + `tools/ps4_setup/d1-agr-run.ps1`.)
+
+## Play on Our servers
+
+The game plays on our servers (the VPS) through `d1-relay` and your tester key. Nothing runs locally except `d1-relay` and the emulator, and nothing talks to any service except our servers. It needs only `d1-relay` from the server programs (`cd $D1_SRC/ps4/d1-server && cargo build --release`, natively on the Mac) and the emulator.
+
+```sh
+./macos/d1-mac.sh prepare hosted   # once: writes only the client patch (no ELF or manifest: our servers have their own)
+./macos/d1-mac.sh net-up           # sudo, once per boot of the Mac
+./macos/d1-mac.sh config           # once: backs up and sets config.json / users.json
+./macos/d1-mac.sh hosted           # Orbit; or: hosted mission1 [ACTIVITY], hosted tower
+```
+
+`hosted tower` plays a short Mission 1, then Activity Rewards, hold CONTINUE, Tower North, as on Linux and in the Windows launcher. `hosted mission1 ACTIVITY` asks for a 56578 activity index (1 to 65535, `tools/launcher/activities.tsv`).
+
+Put these in `~/.config/d1reimagined/`:
+
+- `tester-key`: your key on one line, `chmod 600` (get one with `/tester-key` in our Discord). The script only checks that the file is not empty; it never prints or copies the key and hands `d1-relay` the file's path (`--key-file`).
+- `launcher.env` (optional): a line `D1_RELAY_URL=...`. Without one the script asks the project's API for the address with your key, as the Windows launcher does (`GET https://d1reimagined.com/api/tester/relay`, the key in a mode 600 header file, never on a command line). It also looks for a `launcher.env` in `D1_SRC` and in the folder above `macos/`. `D1_LAUNCHER_RELAY_URL` sets it for one run. The script never prints, logs or writes the address, switches xtrace off, and takes it, the key and any `D1_RELAY_*` setting out of the environment before the emulator starts. `d1-relay`'s own logs in the run folder can name our servers: do not post `relay.log` or `relay.err.log` as they are.
+- `D1_PLAYER_NAME` (in `mac.env` or the environment): the Guardian name the emulator signs in as (3 to 16 letters, digits, `_` or `-`; default `D1Guardian`), set in `users.json` at `config` and at every hosted start.
+
+On macOS `lo0` carries only `127.0.0.1`; Linux routes all of `127.0.0.0/8`. `net-up` therefore adds two aliases: `10.77.0.2` (what the game sees) and `127.77.0.2` (the host side of the emulator's contained network), and `hosted` stops with a message naming `d1-mac.sh net-up` when the one it needs is missing (binding an address that is not on `lo0` fails with `EADDRNOTAVAIL`).
+
+Which network `hosted` uses is `D1_MAC_NET` (`auto`, `contained`, `lab`):
+
+| Emulator | Network | Ports 80 and 443 |
+|---|---|---|
+| has `D1_NET_CONTAINED` and `D1_NET_LOW_PORT_OFFSET` | contained (`127.77.0.2`) | the emulator uses 20080 / 20443: no root |
+| has `D1_NET_CONTAINED` only | contained | root `socat` relays (`brew install socat`; asks for `sudo` at the start) |
+| neither (an older build) | the lab network (`10.77.0.2` and the hosts redirects of `net-up`) | root `socat` relays |
+
+`d1-relay` always listens for the guest's ports 80 and 443 at 20080 and 20443 (`--low-port-offset 20000`: macOS lets only root bind a specific address below 1024) and for the loopback only on the shadNet ports 31313 and 31315 (`--loop-ports`). `status` shows the network, the key and whether the relay is built, never the address.
+
+On a full set `hosted` exits with 75 (wait and start again); an unknown key exits with 76. Press X at the title. Closing the game or Ctrl-C stops the relay and the root relays.
+
+Not yet proven on a Mac: all of the above was written from the Linux runner and the relay's own sources and checked offline only (`tests/test_macos_tools.py`). The contained network on macOS and the `socat` path have not been run.
