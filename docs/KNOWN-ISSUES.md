@@ -11,7 +11,7 @@
 **Our servers**
 - No network setup or game data needed. Orbit ~2 min, Mission 1 ~5 min.
 - Key required (`/tester-key` in Discord); 30 players max. Error **weasel**: connection lost.
-- Mission 1 and Missions & strikes keep your Guardian (new); orbit and Tower reset.
+- Your Guardian is **saved** in Orbit and Mission 1 (new the first time), **shared** in the Tower and Missions & strikes.
 - **Linux**: use the **Linux zip** (native). The Windows zip under Proton can close ~5 s after start (`sku_manager`); not fixed yet.
 - **This PC** servers need network setup once per folder.
 - Updates install when `Destiny.exe` starts.
