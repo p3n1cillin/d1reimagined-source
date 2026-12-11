@@ -88,7 +88,8 @@ pf_objective_goto.finish()`,
       objectives: ["pf_trigger_wall", "pf_gen_obj_ambush", "pf_objective_button_door"],
       instances: [[`${W}_interact`, "pf_placement_button_door"]],
       encs: [GATE],
-      body: `pf_trigger_wall.announce()
+      body: `${GATE}.place_doors()
+pf_trigger_wall.announce()
 sleep_until(pf_trigger_wall.reached())
 pf_trigger_wall.finish()
 pf_gen_obj_ambush.announce()
@@ -98,6 +99,8 @@ pf_gen_obj_ambush.finish()
 pf_objective_button_door.announce()
 pf_placement_button_door.arm()
 sleep_until(pf_placement_button_door.used())
+${GATE}.begin_ambush_door()
+sleep_until(${GATE}.ambush_door_opened())
 pf_objective_button_door.finish()`,
     },
     {
@@ -177,20 +180,57 @@ script sc_rubicon():
     },
     {
       bundle: GATE,
-      header: `The gatehouse: the bundle ${GATE} (slice set 72). Written: the three waves and the mini-boss with its backup, the squads one run of the live capture shows activate on the entry to 72, in that order, and the bubble trigger (declared and not waited on). The exit squads, the doors, the dynamics, the wave announcement sequences and nav points are not written. Each group is placed once the one before is dead (ours).`,
+      header: `The gatehouse: the bundle ${GATE} (slice set 72). Written: the three waves and the mini-boss with its backup, the squads one run of the live capture shows activate on the entry to 72, in that order, and the bubble trigger (declared and not waited on). The exit squads, the doors, the dynamics, the wave announcement sequences and nav points are not written. Each group is placed once the one before is dead (ours). Written besides (the 56578 reference script's values and order): the side doors (mc_door_left and mc_door_right) and the invisible ambush device start at device position 0; the side doors and the device go to 1 and two more doors (mc_door_a, mc_door_b) are created as the first wave is placed; the side doors go back to 0 as the second is placed; the ambush door goes to 1 0.7 s after the door button is used (the reference does it as the mini-boss is placed after the button) and the two extra doors are deleted. The mini-boss's eye cage (o_minoeye_cage) and the warbase's cable, laser and eye key animation are cosmetic and not written.`,
       body(e) {
-        e.bools.push("waves_done = false");
+        e.bools.push("waves_done = false", "ambush_door_done = false");
+        e.obj("o_device_invis_ambush", "ambush_door", "mc_door_left", "mc_door_right", "mc_door_a", "mc_door_b");
         e.trig("pt_bubble");
         const all = WAVES.flat();
-        const steps = WAVES.map((w) => `    ${e.F(...w)}`).join("\n");
-        return `def begin_waves():
-    sc_waves.wake()
+        // what the 56578 reference script does as each wave is placed (its values and order; the waits between the waves are not written)
+        const ON_PLACE = [
+          `    mc_door_left.set_device_position(1)
+    mc_door_right.set_device_position(1)
+    mc_door_a.create()
+    mc_door_b.create()
+    o_device_invis_ambush.set_device_position(1)`,
+          `    mc_door_left.set_device_position(0)
+    mc_door_right.set_device_position(0)`,
+        ];
+        const steps = WAVES.map((w, i) => `    ${e.P(...w)}${ON_PLACE[i] ? "\n" + ON_PLACE[i] : ""}\n    sleep_until(${e.D(...w)})`).join("\n");
+        return `# the doors stand at device position 0 from the start (the 56578 reference script creates them at startup)
+def place_doors():
+    mc_door_left.create()
+    mc_door_left.set_device_position(0)
+    mc_door_right.create()
+    mc_door_right.set_device_position(0)
+    ambush_door.create()
+    ambush_door.set_device_position(0)
+    o_device_invis_ambush.create()
+    o_device_invis_ambush.set_device_position(0)
 
-# The groups in the order one run of the live capture shows them activate; each is placed once the one before is dead (ours).
-script sc_waves():
+def begin_waves():
+    sc_gatehouse_waves.wake()
+
+# The groups in the order one run of the live capture shows them activate; each is placed once the one before is dead (ours). The side doors go to 1
+# as the first wave is placed and back to 0 as the second is placed (the 56578 reference script's values).
+script sc_gatehouse_waves():
 ${steps}
-    sleep_until(${e.D(...all)})
     waves_done = true
+
+# the ambush door opens 0.7 s after the door button has been used, and the two doors the first wave created go (the 56578 reference script's timing;
+# the reference places the mini-boss then, ours has it with the waves)
+def begin_ambush_door():
+    sc_ambush_door.wake()
+
+script sc_ambush_door():
+    sleep(0.7)
+    ambush_door.set_device_position(1)
+    mc_door_a.delete_object()
+    mc_door_b.delete_object()
+    ambush_door_done = true
+
+def ambush_door_opened():
+    return ambush_door_done
 
 def waves_cleared():
     return waves_done`;
@@ -204,10 +244,10 @@ def waves_cleared():
         e.trig("pt_hardpoint", "pt_bridge_spawn", "pt_bridge_spawn_close", "pt_preboss", "pt_boss", "pt_bridge_approach", "pt_legionary_sq2", "pt_phalanx_trench");
         const bridge = [...BRIDGE_FIRST, ...BRIDGE_LATER];
         return `def begin_bridge():
-    sc_bridge.wake()
+    sc_bridge_approach.wake()
 
 # The squads in the order one run of the live capture shows them activate; the triggers are read from the names (ours).
-script sc_bridge():
+script sc_bridge_approach():
     sleep_until(pt_bridge_spawn.is_triggered())
     ${e.P(...BRIDGE_FIRST)}
     sleep_until(pt_bridge_approach.is_triggered())

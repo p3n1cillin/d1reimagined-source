@@ -12,6 +12,7 @@
 
 @activity_bundle("enc_checkpoint_m01")
 bool boss_done = false
+object o_checkpoint_ghost_cage
 trigger_volume tv_road
 player_trigger pt_road bind(tv_road)
 trigger_volume tv_front
@@ -80,10 +81,10 @@ def wait_fall(boss):
     sleep_until(not boss.is_alive())
 
 def begin_road():
-    sc_road.wake()
+    sc_checkpoint_road.wake()
 
 # The groups in the order one run of the live capture shows them activate; the triggers are read from the names (ours).
-script sc_road():
+script sc_checkpoint_road():
     sleep_until(pt_road.is_triggered())
     place_squads([sq_road_front_legionary, sq_road_front_phalanx], [])
     sleep_until(pt_front.is_triggered())
@@ -100,7 +101,16 @@ def console_used():
     return sp_placement_console.used()
 
 def begin_boss():
+    sc_ghost_cage.wake()
     sc_boss.wake()
+
+# the Ghost's cage (ours: after the console is used; the reference times it from startup): created 11 s after the console is used, device position 1 4 s after that (the 56578 reference script's timing; the reference
+# then waits for the cage to be destroyed, which nothing here does)
+script sc_ghost_cage():
+    sleep(11)
+    o_checkpoint_ghost_cage.create()
+    sleep(4)
+    o_checkpoint_ghost_cage.set_device_position(1)
 
 script sc_boss():
     place_squads([sq_dropship_boss], [])
