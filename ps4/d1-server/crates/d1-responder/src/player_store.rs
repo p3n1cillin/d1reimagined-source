@@ -3612,14 +3612,27 @@ pub fn note_account_delivered(payload: &[u8]) {
     });
 }
 
-/// Store `element` as item `soid` and save: for an element the responder changed as it served it
-/// (`D1_ITEM_GRIDS_ON_SERVE`), so the 801/802 handlers read what the client was given.
-pub fn note_served_item(soid: u64, element: &[u8], why: &str) {
+/// Store each `(soid, element)` the responder changed as it served it (`D1_ITEM_GRIDS_ON_SERVE`),
+/// so the 801/802 handlers read what the client was given, then save once. One save for the whole
+/// sign-on serve: a save per item (one fsync each) took 34 s on a busy disk in lab run lg1, past
+/// the client's investment timeout. Nothing to store: no save.
+pub fn note_served_items(items: &[(u64, Vec<u8>)], why: &str) {
+    if items.is_empty() {
+        return;
+    }
     with(why, |s| {
-        s.put_item(soid, element);
-        s.save(&format!("{why} {soid:#x}"))?;
+        put_served_items(s, items, why)?;
         Ok(Vec::new())
     });
+}
+
+/// [`note_served_items`] on a given store.
+fn put_served_items(s: &mut Store, items: &[(u64, Vec<u8>)], why: &str) -> anyhow::Result<()> {
+    for (soid, element) in items {
+        s.put_item(*soid, element);
+    }
+    let keys: Vec<String> = items.iter().map(|(k, _)| format!("{k:#x}")).collect();
+    s.save(&format!("{why}: {} item(s) {}", items.len(), keys.join(" ")))
 }
 
 /// A loot grant the client received: the item, the profile after it, and the peer cards pushed
@@ -5766,6 +5779,28 @@ mod tests {
         std::fs::write(sidecar(&path, "prev"), b"y").unwrap();
         assert!(Store::open(&d.0, ACCT, CHR, PROF, &lab_sources()).is_err());
         assert_eq!(std::fs::read(&path).unwrap(), b"x");
+    }
+
+    #[test]
+    fn served_items_are_stored_with_one_save() {
+        let d = tempdir("served-items");
+        let mut s = open(&d.0, &lab_sources());
+        let before = s.record.revision;
+        let mut items = stored_items(&s);
+        items.truncate(3);
+        for (_, e) in &mut items {
+            e[0] ^= 0xFF;
+        }
+        put_served_items(&mut s, &items, "item grid on serve").unwrap();
+        assert_eq!(s.record.revision, before + 1, "one save for all three items");
+        let stored = stored_items(&s);
+        for (k, e) in &items {
+            assert_eq!(stored.iter().find(|(sk, _)| sk == k).map(|(_, se)| se), Some(e));
+        }
+        let last = s.record.history.last().unwrap();
+        assert!(last.what.starts_with("item grid on serve: 3 item(s)"), "{}", last.what);
+        let saved: serde_json::Value = serde_json::from_slice(&std::fs::read(s.path.as_ref().unwrap()).unwrap()).unwrap();
+        assert_eq!(saved["revision"], serde_json::json!(before + 1), "the file on disk has the change");
     }
 
     #[test]

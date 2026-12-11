@@ -2335,18 +2335,23 @@ fn build_family_body_inner(family: u32, acct: u64, chr: u64, probe: &str) -> Vec
                                                                                 None => warn!("      ⛔ D1_LOOT_GRANT_AT_SIGNIN {nonce:#x}: no D1_LOOT_GRANT entry"),
                                                                             }
                                                                         }
+                                                                        // Filled store items, saved together after the loop: one store write
+                                                                        // (one fsync) instead of one per item, which on a slow disk held the
+                                                                        // sign-in past the client's investment timeout (lab run lg1: 34 s).
+                                                                        let mut filled = Vec::new();
                                                                         for (i, (key, raw, name)) in items.into_iter().enumerate() {
                                                                             // A store item filled here is stored filled too, so the 801/802
                                                                             // handlers read the grid the client was served.
                                                                             let before = (name == "player store" && rewards::item_instance::grids_on_serve()).then(|| raw.clone());
                                                                             let raw = rewards::item_instance::served_with_grid(raw);
                                                                             if before.is_some_and(|b| b != raw) {
-                                                                                player_store::note_served_item(key, &raw, "item grid on serve");
+                                                                                filled.push((key, raw.clone()));
                                                                             }
                                                                             warn!("      ⭐ inventory item {i}: {name} ({} B, instance {:#010x}, key {key:#018x})",
                                                                                   raw.len(), d1_bap::INVENTORY_INSTANCE_TYPE);
                                                                             extras.push((d1_bap::INVENTORY_INSTANCE_TYPE, key, raw));
                                                                         }
+                                                                        player_store::note_served_items(&filled, "item grid on serve");
                                                                         // ⚠ BOTH branches must receive `unlocks`. The live boot
                                                                         // route goes through D1_PROFILE_FILE; wiring only the
                                                                         // other branch would silently do nothing on the path
