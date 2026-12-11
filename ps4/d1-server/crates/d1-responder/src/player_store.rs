@@ -2015,6 +2015,7 @@ pub fn grant_equipment(grant_peer: &[u8]) -> anyhow::Result<(Vec<u8>, Vec<u8>)> 
     };
     let character = s.chr().character.clone().ok_or_else(|| anyhow::anyhow!("no stored character object"))?;
     let mut peer_obj = decoded(&oracle, PEER_TAG, &peer)?;
+    write_peer_level(&mut peer_obj, store_level(&s));
     peer_obj[PEER_EQUIPMENT_AT..PEER_EQUIPMENT_AT + EQUIPMENT_BYTES].copy_from_slice(&list);
     let mut char_obj = decoded(&oracle, CARD_TAG, &character)?;
     char_obj
@@ -2384,6 +2385,7 @@ pub fn follow_equip(instance: u64, content: u16, index: usize) -> anyhow::Result
     };
     let (arrangement, weapon_object) = art_numbers(&oracle, &element, content, class)?;
     let mut peer_obj = decoded(&oracle, PEER_TAG, &peer)?;
+    write_peer_level(&mut peer_obj, m.lock().ok().and_then(|s| store_level(&s)));
     let mut char_obj = decoded(&oracle, CARD_TAG, &character)?;
     let p = PEER_EQUIPMENT_AT + 64 * index;
     let c = CHARACTER_EQUIPMENT_AT + 64 * index;
@@ -3331,6 +3333,15 @@ fn store_level(s: &Store) -> Option<u32> {
         .or_else(|| s.curves.by_name(progression::CHARACTER_LEVEL).map(|c| c.level(0)))
 }
 
+/// Write `level` into a decoded peer view (u32 at +0x30, f32 at +0x38), so a peer card re-encoded
+/// for a push carries the store character's level even before [`cards_following_level`] ran.
+fn write_peer_level(obj: &mut [u8], level: Option<u32>) {
+    if let (Some(l), Some(w)) = (level, obj.get_mut(0x30..0x3C)) {
+        w[..4].copy_from_slice(&l.to_le_bytes());
+        w[8..12].copy_from_slice(&(l as f32).to_le_bytes());
+    }
+}
+
 /// Cards already checked for a level: (name, payload hash, level).
 fn level_settled() -> &'static Mutex<std::collections::HashSet<(String, u64, u32)>> {
     static S: OnceLock<Mutex<std::collections::HashSet<(String, u64, u32)>>> = OnceLock::new();
@@ -3387,10 +3398,8 @@ fn cards_following_level(s: &mut Store, mut cards: Vec<(String, Vec<u8>)>) -> Ve
                 changed.push((name.clone(), encoded));
             }
             Ok(None) => {}
-            Err(e) => {
-                tracing::warn!("      ⛔ roster level: {name} kept as it was ({e:#})");
-                continue;
-            }
+            // Settled too: a card that does not decode is not retried on every serve.
+            Err(e) => tracing::warn!("      ⛔ roster level: {name} kept as it was ({e:#})"),
         }
         if let Ok(mut g) = level_settled().lock() {
             g.insert((name.clone(), payload_hash(payload), level));
