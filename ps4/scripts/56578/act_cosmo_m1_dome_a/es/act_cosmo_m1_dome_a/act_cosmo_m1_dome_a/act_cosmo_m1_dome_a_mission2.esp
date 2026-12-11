@@ -6,10 +6,10 @@
 # Phase 2, cosmo_m1_phase01_dome_a: the upper dome. One objective, obj_m1_o2 (no trigger of its
 # own; the phase's volume tv_obj_m1_o2 and its action point ap_o2_fallback are not written): the
 # upper Hive squads of the encounter bundle are placed, in the order one run of the live capture
-# serves them, and the objective is done a moment after the Hive wizard (sq_hive_upper_wizard01)
-# has appeared and then died, not once every upper squad is dead. That is the 56578 reference
+# serves them, and the objective is done shortly after the Hive wizard (sq_hive_upper_wizard01)
+# has appeared and then died, not once every upper squad is dead. That is the original mission
 # script's flow, as order and value: the wait for the wizard to stand and then fall, 0.8 s, then
-# the objective ends. The reference's ending also stops three of the mission's lines and music
+# the objective ends. The original's ending also stops three of the mission's lines and music
 # cues; this script does not.
 
 act_cosmo_m1_dome_a_objective obj_m1_o2
@@ -24,5 +24,5 @@ script main():
     enc_dome_a_m1.begin_upper()
     sleep_until(enc_dome_a_m1.wizard_seen())
     sleep_until(enc_dome_a_m1.wizard_dead())
-    sleep(0.8)  # from the original mission script (56578 reference): 0.8 s after the wizard dies
+    sleep(0.8)  # from the original mission script: 0.8 s after the wizard dies
     obj_m1_o2.finish()

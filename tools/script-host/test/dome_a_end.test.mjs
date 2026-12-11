@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 //
 // The Dark Within (act_cosmo_m1_dome_a): the upper-dome objective ends 0.8 s after the Hive wizard has appeared and died (not on every upper squad),
-// and the activity completes 1.7 s after a player reaches the far end of the upper floor, as the 56578 reference script does (order and values only).
+// and the activity completes 1.7 s after a player is in the trigger volume on the upper floor's far side, as the original mission script does (order and values only).
 // Script text only: offline, nothing here says the mission ends in game.
 
 import assert from "node:assert/strict";
@@ -32,9 +32,9 @@ describe("The Dark Within's ending", () => {
     ]);
     assert.doesNotMatch(p, /upper_cleared/);
   });
-  it("phase 3 waits for the far-end trigger, then 1.7 s, then completes the activity", () => {
+  it("phase 3 waits for the far-side trigger, then 1.7 s, then completes the activity", () => {
     const p = text(`${world}_mission3.esp`);
-    inOrder(p, ["sleep_until(enc_dome_a_m1.far_end_reached())", "sleep(1.7)", "set_activity_complete()"]);
+    inOrder(p, ["sleep_until(enc_dome_a_m1.far_side_reached())", "sleep(1.7)", "set_activity_complete()"]);
     assert.doesNotMatch(p, /sleep\(3\)/);
   });
   it("the encounter declares the trigger with its volume and places the last rush squads after the wizard dies", () => {

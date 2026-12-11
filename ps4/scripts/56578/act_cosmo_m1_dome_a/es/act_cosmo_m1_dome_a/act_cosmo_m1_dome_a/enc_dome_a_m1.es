@@ -18,9 +18,10 @@
 # troopers are placed once the basement is dead (ours; the reference places them from a player
 # trigger, which is never on the wire). Not written: the first scare squad (sq_hive_scare01) and
 # the tier-2 squads (sq_t2_*), which that run does not serve, the other spawn triggers and
-# monitors (pt_*, pm_*; pt_upper_rush02_spawn, the far end of the upper floor, is written and ends
-# the mission, as the reference does), the wave announce sequence and action point, the squad
-# groups, the firing areas and what places any of them (trigger firing is never on the wire).
+# monitors (pt_*, pm_*; pt_upper_rush02_spawn, the trigger on the upper floor's far side, is
+# written and ends the mission, as the original does), the wave announce sequence and action
+# point, the squad groups, the firing areas and what places any of them (trigger firing is never
+# on the wire).
 
 @activity_bundle("enc_dome_a_m1")
 bool basement_done = false
@@ -122,13 +123,13 @@ script sc_upper():
     sleep_until(squads_dead([sq_hive_upper_wizard01], []))
     place_squads([sq_hive_upper_rush02, sq_hive_upper_back02], [])
 
-# the wizard has appeared, then is dead (the reference's order: it waits for one alive, then for none)
+# the wizard has appeared, then is dead (the original's order: it waits for one alive, then for none)
 def wizard_seen():
     return sq_hive_upper_wizard01.alive_count() > 0
 
 def wizard_dead():
     return sq_hive_upper_wizard01.alive_count() == 0
 
-# a player has reached the far end of the upper floor
-def far_end_reached():
+# a player is in the trigger volume on the upper floor's far side
+def far_side_reached():
     return pt_upper_rush02_spawn.is_triggered()
