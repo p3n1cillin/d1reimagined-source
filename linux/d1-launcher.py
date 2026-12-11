@@ -12,6 +12,7 @@ Diagnostics tab that makes a bug report with keys and addresses removed. Adminis
 in a dialog (sudo --askpass). The tester key is never shown or logged.
 """
 import glob
+import html
 import json
 import os
 import platform
@@ -23,6 +24,9 @@ import subprocess
 import sys
 import tempfile
 import time
+import unicodedata
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 VERSION = "0.2"
@@ -62,13 +66,13 @@ def askpass_main():
 if len(sys.argv) > 1 and sys.argv[1] == "--askpass":
     askpass_main()
 
-from PyQt6.QtCore import QProcess, QProcessEnvironment, QSettings, QTimer, QUrl, Qt  # noqa: E402
+from PyQt6.QtCore import QProcess, QProcessEnvironment, QSettings, QThread, QTimer, QUrl, Qt, pyqtSignal  # noqa: E402
 from PyQt6.QtGui import QDesktopServices, QFont, QGuiApplication  # noqa: E402
 from PyQt6.QtNetwork import QLocalServer  # noqa: E402
 from PyQt6.QtWidgets import (  # noqa: E402
-    QApplication, QCheckBox, QComboBox, QFileDialog, QFormLayout, QFrame, QGridLayout, QGroupBox, QHBoxLayout,
+    QApplication, QCheckBox, QComboBox, QDialog, QFileDialog, QFormLayout, QFrame, QGridLayout, QGroupBox, QHBoxLayout,
     QInputDialog, QLabel, QLineEdit, QListWidget, QMainWindow, QMessageBox, QPlainTextEdit, QProgressBar,
-    QPushButton, QRadioButton, QScrollArea, QSplitter, QTabWidget, QVBoxLayout, QWidget,
+    QPushButton, QRadioButton, QScrollArea, QSplitter, QTabWidget, QTextBrowser, QVBoxLayout, QWidget,
 )
 
 
@@ -342,6 +346,228 @@ def key_saved():
     return KEYFILE.is_file() and KEYFILE.stat().st_size > 0
 
 
+# ---------------------------------------------------------------- the account on our servers: the Guardian name
+# On the project's servers a tester has an account: a Guardian name (the one other players see, like a PSN name) and how the Guardian
+# starts. GET/PUT https://d1reimagined.com/api/tester/account with the tester key; the answers are read as the Windows launcher reads them
+# (tools/launcher/src/account.cpp). The name goes to the game as D1_PLAYER_NAME (d1-linux.sh signs in to the shadNet as it); the key goes
+# only in the Authorization header of this one address (no redirect is followed) and never into a log. The name is never logged and is
+# hidden in a bug report; the log says "account set (a0123456789ab)" with the account id only.
+ACCOUNT_URL = "https://d1reimagined.com/api/tester/account"
+ACCOUNT_FILE = CONF_DIR / "account.json"        # display only: refreshed at every Play on the project's servers
+NAME_HINT = "3 to 16 letters, digits, _ or -"
+BODY_MAX = 65536
+
+
+def name_ok(name):
+    return isinstance(name, str) and re.fullmatch(r"[A-Za-z0-9_-]{3,16}", name) is not None
+
+
+def account_id_ok(i):
+    return isinstance(i, str) and re.fullmatch(r"a[0-9a-f]{12}", i) is not None
+
+
+def read_key():
+    try:
+        return valid_key_text(KEYFILE.read_text()) or ""
+    except OSError:
+        return ""
+
+
+def clean_server_message(raw):
+    s = "".join(" " if c in "\t\n\r\xa0" else c for c in str(raw))
+    s = "".join(c for c in s if unicodedata.category(c) not in ("Cc", "Cf", "Cs", "Co", "Cn"))
+    return " ".join(s.split())[:300]
+
+
+def parse_account(status, body, retry_after, is_put):
+    """The Windows launcher's parseAccountAnswer: result is ok, no_account, key_refused, rejected, too_many, paused, unreachable or unknown."""
+    ans = {"result": "unreachable", "status": status, "account": None, "message": "", "retry": 0}
+    if status <= 0:
+        return ans
+    data = None
+    if len(body) <= BODY_MAX:
+        try:
+            data = json.loads(body.decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            data = None
+    if not isinstance(data, dict):
+        data = None
+    ans["result"] = "unknown"
+    if status == 200:
+        if data and name_ok(data.get("name")) and account_id_ok(data.get("account")) and data.get("start") in (None, "fresh", "geared"):
+            ans.update(result="ok", account={"name": data["name"], "account": data["account"], "start": data.get("start") or ""})
+    elif status == 404:
+        if not is_put and data and data.get("error") == "no_account":     # a website without accounts answers not_found
+            ans["result"] = "no_account"
+    elif status in (401, 403):
+        ans["result"] = "key_refused"
+    elif status in (400, 409):
+        if is_put:
+            ans["result"] = "rejected"
+            msg = data.get("message") if data else ""
+            ans["message"] = clean_server_message(msg) if isinstance(msg, str) else ""
+            if not ans["message"]:
+                ans["message"] = "That name is taken." if status == 409 else "That name or start choice was not accepted. Try another."
+    elif status == 429:
+        ans["result"] = "too_many"
+        h = (retry_after or "").strip()
+        ans["retry"] = max(1, (int(h) + 59) // 60) if re.fullmatch(r"[0-9]{1,7}", h) else 0
+    elif status == 503:
+        ans["result"] = "paused"
+    return ans
+
+
+def failed_text(ans):
+    r, m = ans["result"], ans.get("retry", 0)
+    if r == "too_many":
+        if m > 0:
+            return f"You have asked too many times in a row. Try again in {m} minute{'s' if m != 1 else ''}."
+        return "You have asked too many times in a row. Try again in a little while."
+    if r == "paused":
+        return "The servers are not taking changes at the moment. Please try again later."
+    if r == "unreachable":
+        return "Can't reach d1reimagined.com. Check your internet connection and try again."
+    return f"The servers gave an answer Destiny does not understand (status {ans['status']}). Try again in a little while."
+
+
+KEY_REFUSED_TEXT = ("The servers did not accept your tester key. Check that you pasted all of it, or get a new key: "
+                    "type /tester-key in our Discord.")
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None                                # the key goes to this one address only
+
+
+def account_request(method, key, name="", start=""):
+    headers = {"Authorization": "Bearer " + key, "Accept": "application/json", "User-Agent": f"D1ReimaginedLinuxLauncher/{VERSION}"}
+    body = None
+    if method == "PUT":
+        payload = {"name": name}
+        if start:
+            payload["start"] = start
+        body = json.dumps(payload).encode()
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(ACCOUNT_URL, data=body, method=method, headers=headers)
+    try:
+        with urllib.request.build_opener(_NoRedirect).open(req, timeout=15) as r:
+            status, raw, ra = r.status, r.read(BODY_MAX + 1), r.headers.get("Retry-After", "")
+    except urllib.error.HTTPError as e:
+        status, raw, ra = e.code, e.read(BODY_MAX + 1), e.headers.get("Retry-After", "")
+    except (urllib.error.URLError, OSError, ValueError):
+        return parse_account(0, b"", "", method == "PUT")
+    return parse_account(status, raw, ra, method == "PUT")
+
+
+def read_account_cache():
+    try:
+        d = json.loads(ACCOUNT_FILE.read_text())
+    except (OSError, ValueError):
+        return None
+    return d if isinstance(d, dict) and name_ok(d.get("name")) and account_id_ok(d.get("account")) else None
+
+
+def write_account_cache(acct):
+    CONF_DIR.mkdir(parents=True, exist_ok=True)
+    fd = os.open(ACCOUNT_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as fh:
+        json.dump({"name": acct["name"], "account": acct["account"], "start": acct.get("start") or None}, fh, indent=2)
+        fh.write("\n")
+
+
+# ---------------------------------------------------------------- the first story (the Windows launcher's one Play button, release 0.1.13)
+# Until the player has been through A Guardian Rises and reached the Tower, Play starts that (the Mission 1 session); after that every
+# Play signs in to Orbit and the player uses the Director, as in the original game. "Been through" is a marker file with one ISO date,
+# written while the game runs as soon as the emulator's log shows the Tower (the rule of d1l::TowerMatcher in tools/launcher).
+FIRST_MARK = CONF_DIR / "first-playthrough.txt"
+AGR_MARK = b"activity_index=164"
+TOWER_MARKS = (b"requesting activity host startup [activity HASH(0xdf283afb) (activity_index=1,",
+               b"requesting activity host startup [activity HASH(0x6eaf0959) (activity_index=165,")
+INWORLD_MARK = b"Entering state 'activity:in_world'"
+CARD_FIRST = "Your first time: A Guardian Rises, then the Tower."
+CARD_AFTER = "Sign in to Orbit and choose where to go from the Director."
+KNOWN_ISSUES_URL = "https://github.com/p3n1cillin/d1reimagined-source/blob/main/docs/KNOWN-ISSUES.md"
+
+
+def first_done():
+    """True when the marker's first non-blank line is a plausible ISO date; a missing or damaged marker offers the first story again."""
+    try:
+        text = FIRST_MARK.read_text(errors="replace")
+    except OSError:
+        return False
+    text = text.lstrip("\ufeff \t\r\n")
+    line = (text.splitlines() or [""])[0].rstrip(" \t")
+    m = re.fullmatch(r"([0-9]{4})-([0-9]{2})-([0-9]{2})", line)
+    return bool(m) and 2000 <= int(m[1]) <= 2999 and 1 <= int(m[2]) <= 12 and 1 <= int(m[3]) <= 31
+
+
+def write_first_marker():
+    CONF_DIR.mkdir(parents=True, exist_ok=True)
+    FIRST_MARK.write_text(time.strftime("%Y-%m-%d") + "\n")
+
+
+def clear_first_marker():
+    try:
+        FIRST_MARK.unlink()
+    except OSError:
+        pass
+
+
+class TowerMatcher:
+    """In ONE emulator log, in this order and on separate lines: A Guardian Rises asked for, then the Tower (or on our servers the
+    reveal, which they serve the Tower under) asked for, then the next 'activity:in_world'. Counting in_world lines is not the rule."""
+
+    def __init__(self):
+        self.carry = b""
+        self.stage = 0          # 0 waiting for the first story, 1 for the Tower, 2 for in_world, 3 reached
+
+    def reset(self):
+        self.__init__()
+
+    @property
+    def reached(self):
+        return self.stage >= 3
+
+    def _line(self, text):
+        if self.stage >= 3:
+            return
+        marks = (AGR_MARK,) if self.stage == 0 else TOWER_MARKS if self.stage == 1 else (INWORLD_MARK,)
+        if any(m in text for m in marks):
+            self.stage += 1     # one stage per line: the next mark must be on a later line
+
+    def feed(self, piece):
+        while piece and self.stage < 3:
+            nl = piece.find(b"\n")
+            if nl < 0:
+                self.carry = self.carry + piece if len(self.carry) + len(piece) <= (1 << 20) else b""
+                return
+            self._line(self.carry + piece[:nl])
+            self.carry = b""
+            piece = piece[nl + 1:]
+
+    def finish(self):
+        if self.carry:
+            self._line(self.carry)
+        self.carry = b""
+
+
+def read_what_works(src):
+    """The 'What works now' panel's text, from tools/launcher/what-works.txt of the release: [(heading, [line, ...]), ...].
+    A missing file leaves the panel out without a message."""
+    try:
+        lines = (Path(src) / "tools" / "launcher" / "what-works.txt").read_text(errors="replace").splitlines()
+    except (OSError, TypeError):
+        return []
+    sections = []
+    for raw in lines:
+        s = raw.strip()
+        if s.startswith("##"):
+            sections.append((s[2:].strip(), []))
+        elif s.startswith("- ") and sections:
+            sections[-1][1].append(s[2:].strip())
+    return [(h, items) for h, items in sections if items]
+
+
 # ---------------------------------------------------------------- plain-language errors
 FRIENDLY = [
     (r"relay lookup said HTTP 40[13]", "The tester key was rejected.",
@@ -415,6 +641,9 @@ def scrub(text):
     text = text.replace(home, "~")
     for pat, rep in SECRET_PATTERNS:
         text = pat.sub(rep, text)
+    acct = read_account_cache()
+    if acct:                                  # the Guardian name is shown to the tester, never put in a report
+        text = text.replace(acct["name"], "(hidden)")
     return text
 
 
@@ -476,6 +705,104 @@ def build_report(run, env):
     return scrub("\n".join(lines)) + "\n"
 
 
+# ---------------------------------------------------------------- the account dialog
+class AccountThread(QThread):
+    done = pyqtSignal(object)
+
+    def __init__(self, parent, method, key, name="", start=""):
+        super().__init__(parent)
+        self.args = (method, key, name, start)
+
+    def run(self):
+        self.done.emit(account_request(*self.args))
+
+
+class AccountDialog(QDialog):
+    """Create your Guardian (name and start), or change the name. self.account is the server's answer once it was accepted."""
+
+    def __init__(self, parent, create, current=""):
+        super().__init__(parent)
+        self.create, self.current, self.account, self.busy = create, current, None, False
+        self.setWindowTitle("Create your Guardian" if create else "Change your Guardian name")
+        v = QVBoxLayout(self)
+        v.addWidget(QLabel("This is the name other players see, like your PSN name." if create else "Choose a new name for your Guardian."))
+        self.name = QLineEdit(current)
+        self.name.setMaxLength(16)
+        self.name.setPlaceholderText("Guardian name")
+        self.name.returnPressed.connect(self.submit)
+        v.addWidget(self.name)
+        v.addWidget(QLabel(NAME_HINT))
+        self.fresh = QRadioButton("Start fresh: level 1, the prologue and real progression.")
+        self.geared = QRadioButton("Jump in: level 40 gear, everything open.")
+        self.fresh.setChecked(True)
+        if create:
+            v.addWidget(self.fresh)
+            v.addWidget(self.geared)
+            v.addWidget(QLabel("You'll create your Guardian (class, race, look) in the game."))
+        self.err = QLabel("")
+        self.err.setWordWrap(True)
+        self.err.setStyleSheet("color: #b3261e;")
+        v.addWidget(self.err)
+        row = QHBoxLayout()
+        row.addStretch()
+        self.cancel_btn = QPushButton("Cancel")
+        self.cancel_btn.clicked.connect(self.reject)
+        self.ok_btn = QPushButton("Create" if create else "Save name")
+        self.ok_btn.setDefault(True)
+        self.ok_btn.clicked.connect(self.submit)
+        row.addWidget(self.cancel_btn)
+        row.addWidget(self.ok_btn)
+        v.addLayout(row)
+        self.setMinimumWidth(420)
+
+    def submit(self):
+        if self.busy:
+            return
+        name = self.name.text().strip()
+        if not name_ok(name):
+            self.err.setText("Use " + NAME_HINT + ".")
+            return
+        if not self.create and name == self.current:
+            self.err.setText("That is already your name.")
+            return
+        key = read_key()
+        if not key:
+            self.err.setText("Add your tester key first (Settings, Tester key).")
+            return
+        self.busy = True
+        self.err.setText("Asking the servers...")
+        self.ok_btn.setEnabled(False)
+        self.cancel_btn.setEnabled(False)
+        start = ("fresh" if self.fresh.isChecked() else "geared") if self.create else ""
+        self.th = AccountThread(self, "PUT", key, name, start)
+        self.th.done.connect(self.on_done)
+        self.th.start()
+
+    def on_done(self, ans):
+        self.busy = False
+        self.ok_btn.setEnabled(True)
+        self.cancel_btn.setEnabled(True)
+        r = ans["result"]
+        if r == "ok":
+            self.account = ans["account"]
+            self.th.wait()
+            self.accept()
+        elif r == "rejected":
+            self.err.setText(ans["message"])
+        elif r == "key_refused":
+            self.err.setText(KEY_REFUSED_TEXT)
+        else:
+            self.err.setText(failed_text(ans))
+
+    def reject(self):
+        if not self.busy:                      # the answer is still on its way: wait for it
+            super().reject()
+
+    def done(self, code):
+        if not self.busy:
+            super().done(code)
+
+
 # ---------------------------------------------------------------- the window
 class Launcher(QMainWindow):
     def __init__(self):
@@ -494,6 +821,9 @@ class Launcher(QMainWindow):
         self.queue = []
         self.on_done = None
         self.last_run_folder = None
+        self.watch = None          # the first-story watch of a running Mission 1 session
+        self.player_name = ""      # this Play's Guardian name on the project's servers ("" = D1Guardian)
+        self.acct_thread = None
         self.current_label = ""
         self.problem = None
         self.stopping = False
@@ -572,6 +902,11 @@ class Launcher(QMainWindow):
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.refresh_all)
         self.timer.start(5000)
+        self.watch_timer = QTimer(self)
+        self.watch_timer.timeout.connect(self.poll_first_story)
+        self.watch_timer.start(3000)
+        self.load_what_works()
+        self.update_guardian_label()
         geo = self.qs.value("geometry")
         if geo:
             self.restoreGeometry(geo)
@@ -646,6 +981,7 @@ class Launcher(QMainWindow):
         row = QHBoxLayout()
         row.addWidget(QLabel("Start at:"))
         self.session = QComboBox()
+        self.session.addItem("Automatic (recommended)", "auto")
         self.session.addItem("Orbit", "orbit")
         self.session.addItem("Mission 1 (A Guardian Rises)", "mission1")
         self.session.addItem("Tower (project's servers: Mission 1, then the Tower)", "tower")
@@ -655,6 +991,11 @@ class Launcher(QMainWindow):
         self.todo_label = QLabel("")
         self.todo_label.setWordWrap(True)
         v.addWidget(self.todo_label)
+        self.card_label = QLabel("")
+        self.card_label.setWordWrap(True)
+        self.card_label.setStyleSheet("font-weight: bold;")
+        v.addWidget(self.card_label)
+        self.session.currentIndexChanged.connect(lambda _i: self.update_card())
         row = QHBoxLayout()
         self.play_btn = QPushButton("Play")
         self.play_btn.setMinimumHeight(52)
@@ -670,7 +1011,19 @@ class Launcher(QMainWindow):
                       "Close the game window or press Stop to shut everything down.")
         hint.setWordWrap(True)
         v.addWidget(hint)
-        v.addStretch()
+        self.works_box = QGroupBox("What works now")
+        wl = QVBoxLayout(self.works_box)
+        self.works_view = QTextBrowser()
+        self.works_view.setMinimumHeight(110)
+        wl.addWidget(self.works_view)
+        v.addWidget(self.works_box, 1)
+        row = QHBoxLayout()
+        b = QPushButton("Known issues")
+        b.setToolTip("The project's list of known problems, in your browser")
+        b.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(KNOWN_ISSUES_URL)))
+        row.addWidget(b)
+        row.addStretch()
+        v.addLayout(row)
         return w
 
     def build_setup_tab(self):
@@ -795,6 +1148,10 @@ class Launcher(QMainWindow):
         self.f["D1_FPS"].setEditable(True)
         self.f["D1_FPS"].addItems(["", "30", "60", "0"])
         form.addRow("Frame rate (blank = default, 0 = uncapped)", self.f["D1_FPS"])
+        self.f["D1_FPS60"] = QCheckBox("Frame rate above 30 (experimental)")
+        self.f["D1_FPS60"].setToolTip("Uses the 60 Hz engine clock patch. Off by default: above 30 the first mission's Breach to Divide "
+                                      "transition can crash (project issue 662).")
+        form.addRow("", self.f["D1_FPS60"])
         self.f["D1_FPS_FAST_GUARD"] = QLineEdit()
         form.addRow("Fast guard (1 or 2 if it feels like slow motion)", self.f["D1_FPS_FAST_GUARD"])
         self.f["D1_FULLSCREEN"] = QComboBox()
@@ -818,6 +1175,23 @@ class Launcher(QMainWindow):
         self.f["D1_MOUSE_ADS_SENS"] = QLineEdit()
         self.f["D1_MOUSE_ADS_SENS"].setPlaceholderText("1.0")
         form.addRow("Mouse aim-down-sights sensitivity", self.f["D1_MOUSE_ADS_SENS"])
+        v.addWidget(g)
+
+        g = QGroupBox("Story")
+        gl = QHBoxLayout(g)
+        b = QPushButton("Start over as a new Guardian...")
+        b.clicked.connect(self.on_start_over)
+        gl.addWidget(b)
+        gl.addWidget(QLabel("The next Play starts A Guardian Rises again."), 1)
+        v.addWidget(g)
+
+        g = QGroupBox("Guardian name on the project's servers")
+        gl = QHBoxLayout(g)
+        self.guardian_label = QLabel("")
+        gl.addWidget(self.guardian_label, 1)
+        b = QPushButton("Change name...")
+        b.clicked.connect(self.on_rename)
+        gl.addWidget(b)
         v.addWidget(g)
 
         g = QGroupBox("Tester key (from /tester-key in the project's Discord)")
@@ -965,6 +1339,7 @@ class Launcher(QMainWindow):
                     QMessageBox.warning(self, "Settings", "Sensitivity must be a number such as 1.0.")
                     return
         write_env(upd)
+        self.load_what_works()
         self.say(f"settings saved to {CONF}")
         self.set_banner("Settings saved.", "ok")
         self.refresh_all()
@@ -1016,15 +1391,16 @@ class Launcher(QMainWindow):
     def restore_choices(self):
         if self.qs.value("servers", "hosted") == "local":
             self.rb_local.setChecked(True)
-        i = self.session.findData(self.qs.value("session", "orbit"))
+        i = self.session.findData(self.qs.value("play_start", "auto"))
         if i >= 0:
             self.session.setCurrentIndex(i)
         self.on_mode()
 
     def on_mode(self):
         local = self.rb_local.isChecked()
-        self.session.model().item(2).setEnabled(not local)
-        if local and self.session.currentIndex() == 2:
+        t = self.session.findData("tower")
+        self.session.model().item(t).setEnabled(not local)
+        if local and self.session.currentIndex() == t:
             self.session.setCurrentIndex(0)
         self.refresh_all()
 
@@ -1081,6 +1457,7 @@ class Launcher(QMainWindow):
         names = {"tools": "system tools", "folders": "folders", "build": "build the servers", "prepare": "prepare the game files",
                  "network": "network", "config": "emulator settings", "caps": "relay permission", "key": "tester key"}
         self.todo_label.setText("Still to do before Play: " + ", ".join(names[k] for k in todo) + "." if todo else "Everything is set up.")
+        self.update_card()
         self.play_btn.setEnabled(not busy and self.script is not None)
         self.stop_btn.setEnabled(busy)
         self.bar.setRange(0, 0 if busy else 1)
@@ -1119,6 +1496,9 @@ class Launcher(QMainWindow):
         env = QProcessEnvironment.systemEnvironment()
         env.insert("SUDO_ASKPASS", self.helper)
         env.insert("D1_ASKPASS_SOCK", self.sock_path)
+        env.remove("D1_PLAYER_NAME")          # a name of the tester's own shell never names the player
+        if self.player_name and label.startswith("Play: project's servers"):
+            env.insert("D1_PLAYER_NAME", self.player_name)
         env.insert("PATH", f"{Path.home()}/.cargo/bin:" + env.value("PATH") + ":/usr/sbin:/sbin")
         p.setProcessEnvironment(env)
         p.setWorkingDirectory(str(self.script.parent))
@@ -1137,6 +1517,10 @@ class Launcher(QMainWindow):
         for line in text.splitlines():
             if line.startswith("run folder:"):
                 self.last_run_folder = line.split(":", 1)[1].strip()
+                if self.watch is not None and self.current_label.startswith("Play"):
+                    # a new run (a retry after "servers full" makes one): its own emulator log, read from the start
+                    self.watch.update(path=Path(self.last_run_folder) / "emulator.log", pos=0)
+                    self.watch["matcher"].reset()
                 self.refresh_runs()
             fm = friendly(line)
             if fm:
@@ -1151,6 +1535,10 @@ class Launcher(QMainWindow):
     def on_finished(self, code, _status):
         self.say(f"--- finished (exit {code})")
         label = self.current_label
+        if label.startswith("Play"):
+            self.poll_first_story(ended=True)
+            if not self.queue or self.stopping:
+                self.watch = None
         self.proc = None
         if self.stopping:
             self.queue = []
@@ -1178,6 +1566,145 @@ class Launcher(QMainWindow):
             cb, self.on_done = self.on_done, None
             cb()
         self.next_step()
+
+    # ---------------------------------------------------------------- the first story, the Play card, the What works panel
+    def update_card(self):
+        if self.session.currentData() == "auto":
+            self.card_label.setText(CARD_AFTER if first_done() else CARD_FIRST)
+            self.card_label.setVisible(True)
+        else:
+            self.card_label.setVisible(False)
+
+    def load_what_works(self):
+        sections = read_what_works(read_env().get("D1_SRC", ""))
+        self.works_box.setVisible(bool(sections))
+        self.works_view.setHtml("".join(
+            f"<p><b>{html.escape(h)}</b></p><ul>" + "".join(f"<li>{html.escape(t)}</li>" for t in items) + "</ul>"
+            for h, items in sections))
+
+    def poll_first_story(self, ended=False):
+        w = self.watch
+        if w is None or w["path"] is None or w["written"]:
+            return
+        try:
+            size = w["path"].stat().st_size
+        except OSError:
+            return
+        if size < w["pos"]:                       # the log started again
+            w["matcher"].reset()
+            w["pos"] = 0
+        if size > w["pos"]:
+            try:
+                with open(w["path"], "rb") as f:
+                    f.seek(w["pos"])
+                    data = f.read(min(size - w["pos"], 16 << 20))
+            except OSError:
+                return
+            w["pos"] += len(data)
+            w["matcher"].feed(data)
+        if ended:
+            w["matcher"].finish()
+        if not w["matcher"].reached:
+            return
+        w["written"] = True
+        if w["start_over"]:
+            self.say("first story: the Tower was reached, but Start over was chosen during this session: the marker is not written")
+        elif not first_done():
+            write_first_marker()
+            self.say("first story: the client reached the Tower; Play goes to Orbit from now on")
+            self.update_card()
+
+    # ---------------------------------------------------------------- the Guardian name
+    def update_guardian_label(self):
+        a = read_account_cache()
+        self.guardian_label.setText(f"Guardian name: {a['name']}" if a else
+                                    "Not set yet: you are asked at your next Play on the project's servers.")
+
+    def set_account(self, acct):
+        self.player_name = acct["name"]
+        write_account_cache(acct)
+        self.say(f"account set ({acct['account']})")          # the id only, never the name
+        self.update_guardian_label()
+
+    def check_account(self, session):
+        """Before a Play on the project's servers: ask for the account (a worker thread), then start_play."""
+        key = read_key()
+        self.set_banner("Checking your Guardian name...", "info")
+        self.play_btn.setEnabled(False)
+        th = AccountThread(self, "GET", key)
+        th.done.connect(lambda ans, s=session: self.on_account(ans, s))
+        self.acct_thread = th
+        th.start()
+
+    def on_account(self, ans, session):
+        self.play_btn.setEnabled(self.proc is None and self.script is not None)
+        r = ans["result"]
+        if r == "ok":
+            self.set_account(ans["account"])
+            self.start_play(True, session)
+        elif r == "no_account":
+            dlg = AccountDialog(self, True)
+            if dlg.exec() == QDialog.DialogCode.Accepted and dlg.account:
+                self.set_account(dlg.account)
+                self.start_play(True, session)
+            else:
+                self.set_banner("No Play: your Guardian has no name yet.", "warn")
+        elif r == "key_refused":
+            self.set_banner("The servers did not accept your tester key.", "bad")
+            QMessageBox.warning(self, "Your key was not accepted", KEY_REFUSED_TEXT)
+            self.tabs.setCurrentIndex(2)
+        elif not first_done() and not read_account_cache():
+            # the first Play needs the name the servers have for you: no name, no game. Retry asks again.
+            self.say("account not known on a first run: the Play stops here")
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Icon.Warning)
+            box.setWindowTitle("Can't check your Guardian name")
+            box.setText(failed_text(ans) + "\n\nYour first Play needs the name our servers have for you, so the game does not start without it.")
+            box.setStandardButtons(QMessageBox.StandardButton.Retry | QMessageBox.StandardButton.Cancel)
+            if box.exec() == QMessageBox.StandardButton.Retry:
+                self.check_account(session)
+            else:
+                self.set_banner("No Play: your Guardian name could not be checked.", "warn")
+        else:
+            self.say("account could not be checked: playing as D1Guardian this time")
+            self.start_play(True, session)
+
+    def on_rename(self):
+        key = read_key()
+        if not key:
+            QMessageBox.information(self, "Guardian name", "Add your tester key first (Settings, Tester key).")
+            return
+        self.set_banner("Asking the servers...", "info")
+        th = AccountThread(self, "GET", key)
+        th.done.connect(self.on_rename_answer)
+        self.acct_thread = th
+        th.start()
+
+    def on_rename_answer(self, ans):
+        r = ans["result"]
+        if r in ("ok", "no_account"):
+            dlg = AccountDialog(self, r == "no_account", ans["account"]["name"] if r == "ok" else "")
+            if dlg.exec() == QDialog.DialogCode.Accepted and dlg.account:
+                self.set_account(dlg.account)
+                self.set_banner("Guardian name saved.", "ok")
+                return
+        elif r == "key_refused":
+            QMessageBox.warning(self, "Your key was not accepted", KEY_REFUSED_TEXT)
+        else:
+            QMessageBox.warning(self, "Guardian name", failed_text(ans))
+        self.set_banner("Ready.", "ok")
+
+    def on_start_over(self):
+        if QMessageBox.question(self, "Start over as a new Guardian?",
+                                "Play will start A Guardian Rises again on this PC. Your Guardian and progress on our servers are kept.") \
+                != QMessageBox.StandardButton.Yes:
+            return
+        clear_first_marker()
+        if self.watch is not None:
+            self.watch["start_over"] = True       # a first-story session that is running must not write the marker again
+        self.say("first story: marker cleared (Start over as a new Guardian)")
+        self.set_banner("The next Play starts A Guardian Rises again.", "ok")
+        self.update_card()
 
     def retry_play(self, item):
         if self.proc is None and not self.stopping and self.full_retries and not self.queue:
@@ -1299,12 +1826,21 @@ class Launcher(QMainWindow):
         hosted = self.rb_hosted.isChecked()
         session = self.session.currentData()
         self.qs.setValue("servers", "hosted" if hosted else "local")
-        self.qs.setValue("session", session)
+        self.qs.setValue("play_start", session)
+        if session == "auto":
+            session = "orbit" if first_done() else "mission1"
         bl = self.blockers(hosted)
         if bl:
             QMessageBox.information(self, "Before we start", "\n".join(bl))
             self.tabs.setCurrentIndex(0)
             return
+        self.player_name = ""
+        if hosted and read_key():
+            self.check_account(session)           # who is this? then start_play
+        else:
+            self.start_play(hosted, session)
+
+    def start_play(self, hosted, session):
         self.full_retries = 0
         items = self.plan(hosted)
         if items:
@@ -1312,6 +1848,9 @@ class Launcher(QMainWindow):
                                     + "\n  ".join(l for l, _ in items) + "\n\nDo it now, then start the game? "
                                     "You may be asked for your password.") != QMessageBox.StandardButton.Yes:
                 return
+        # a Mission 1 start before the first story is done is watched for the Tower (the marker is written when the log shows it)
+        self.watch = {"matcher": TowerMatcher(), "path": None, "pos": 0, "start_over": False, "written": False} \
+            if session == "mission1" and not first_done() else None
         if hosted:
             items.append((f"Play: project's servers, {session}", self.script_cmd("hosted", session)))
         else:
@@ -1410,6 +1949,8 @@ class Launcher(QMainWindow):
             self.stopping = True
             self.proc.terminate()
             self.proc.waitForFinished(15000)
+        if self.acct_thread is not None:
+            self.acct_thread.wait(3000)
         self.qs.setValue("geometry", self.saveGeometry())
         self.ask_cache = None
         try:
