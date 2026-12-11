@@ -1,0 +1,4 @@
+# Review requests for every merge request.
+# GitLab CE shows code owners on a merge request; requiring their approval is a Premium feature.
+[Review requests]
+* @p3n1cillin
