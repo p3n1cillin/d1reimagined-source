@@ -42,6 +42,29 @@ class WinePortChecks(unittest.TestCase):
         f = self.tmp / 'boot-progress.log'
         return f.read_text(encoding='utf-8') if f.exists() else ''
 
+    def test_listeners_fall_back_when_the_cmdlets_exist_but_cim_is_broken(self):
+        # One Windows PC has no working WMI/CIM: the cmdlets exist and throw "Cannot connect to CIM server. Not found".
+        with socket.socket() as s:
+            s.bind(('127.0.0.1', 0))
+            s.listen(1)
+            port = s.getsockname()[1]
+            out = self.run_driver(r'''
+$ErrorActionPreference = 'Stop'
+function Test-D1Cmdlet([string]$Name) { $true }
+function Get-NetTCPConnection { throw 'Cannot connect to CIM server. Not found' }
+function Get-NetUDPEndpoint { throw 'Cannot connect to CIM server. Not found' }
+$out = $env:D1_TEST_OUT
+function Write-D1BootProgress([string]$step) { Add-Content -LiteralPath (Join-Path $out 'boot-progress.log') -Value $step }
+''' + f'''
+$l = @(Get-D1TcpListen)
+$mine = @($l | Where-Object {{ $_.LocalPort -eq {port} -and $_.LocalAddress -eq '127.0.0.1' }})
+"found=$($mine.Count) owner=[$($mine[0].OwningProcess)]"
+"udp=$(@(Get-D1UdpEndpoint @(4242)).Count)"
+''')
+        self.assertIn('found=1 owner=[]', out)
+        self.assertIn('udp=0', out)
+        self.assertEqual(self.progress().count('CIM unavailable: TCP/UDP listeners read without their owning process'), 1, self.progress())
+
     def test_listeners_are_read_without_an_owner_when_the_cmdlets_are_missing(self):
         with socket.socket() as s:
             s.bind(('127.0.0.1', 0))
