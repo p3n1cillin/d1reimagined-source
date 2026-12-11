@@ -196,6 +196,11 @@ pub struct Character {
     pub next_activity: Option<HandOff>,
     #[serde(default)]
     pub attributes: BTreeMap<String, Value>,
+    /// D1 `D1_CHARACTER_USER_DATA`: the client's character user data as it last saved it with
+    /// investment message 702 (the 2,592-byte image of `0x8080193c`, profile +11,328), written into
+    /// the profile at the next sign-on. Opaque: the server reads none of it.
+    #[serde(default, with = "b64::opt")]
+    pub character_user_data: Option<Vec<u8>>,
     /// True once this character was made by the player through character creation (a 501 was answered for it).
     #[serde(default)]
     pub created: bool,
@@ -1118,6 +1123,78 @@ impl Store {
         Ok(changed)
     }
 
+    /// D1 `D1_CHARACTER_USER_DATA`: the kept 702 image into the profile object before it is served
+    /// (decoded from the payload when no object is held); flags a re-encode when it changed.
+    pub fn apply_character_user_data_at_signon(&mut self, decode: impl FnOnce(&[u8]) -> anyhow::Result<Vec<u8>>) -> bool {
+        if !crate::character_user_data::enabled() {
+            return false;
+        }
+        let Some(image) = self.chr().character_user_data.clone() else { return false };
+        let mut object = match self.chr().profile_object.clone() {
+            Some(o) => o,
+            None => {
+                let Some(payload) = self.chr().profile.clone() else { return false };
+                match decode(&payload) {
+                    Ok(o) => o,
+                    Err(e) => {
+                        tracing::warn!("      ⛔ player store: the stored profile did not decode for the character user data ({e:#})");
+                        return false;
+                    }
+                }
+            }
+        };
+        if object.len() != layout::OBJECT_BYTES || !crate::character_user_data::apply(&mut object, &image) {
+            return false;
+        }
+        let c = self.chr_mut();
+        c.profile_object = Some(object);
+        c.profile_stale = true;
+        tracing::warn!("      💾 D1_CHARACTER_USER_DATA: the kept character user data goes out with the profile");
+        true
+    }
+
+    /// D1 `D1_UNLOCK_SLOTS=1` (off otherwise): the game's own rule, a weapon slot opens the first time
+    /// the character holds a weapon for it ([`crate::vendors::purchase::open_weapon_slot`], #776). A
+    /// store saved before the pickup rule existed can hold a special or heavy weapon behind a padlock.
+    /// At sign-on the stored inventory is read: a slot whose weapon bucket (0x02 primary, 0x03 special,
+    /// 0x04 heavy) holds an item gets its completion sub set to 2 ([`unlock_slots`]); an empty bucket
+    /// stays padlocked. Flags a re-encode when one changed.
+    pub fn unlock_slots_at_signon(&mut self, decode: impl FnOnce(&[u8]) -> anyhow::Result<Vec<u8>>) -> bool {
+        if !unlock_slots_enabled() {
+            return false;
+        }
+        if let Some(m) = self.chr().summary.as_ref() {
+            let held = |bucket: u8| weapon_bucket_slots(bucket).is_some_and(|r| m.inventory.iter().any(|(slot, ..)| r.contains(slot)));
+            let open = |bucket: u8| {
+                crate::vendors::purchase::weapon_slot_sub(bucket).is_some_and(|(sub, _)| m.completion_subs.get(&sub) == Some(&2))
+            };
+            if WEAPON_BUCKETS.iter().all(|&b| open(b) || !held(b)) {
+                return false;
+            }
+        }
+        let mut object = match self.chr().profile_object.clone() {
+            Some(o) => o,
+            None => {
+                let Some(payload) = self.chr().profile.clone() else { return false };
+                match decode(&payload) {
+                    Ok(o) => o,
+                    Err(e) => {
+                        tracing::warn!("      ⛔ player store: the stored profile did not decode for the weapon slots ({e:#})");
+                        return false;
+                    }
+                }
+            }
+        };
+        if !unlock_slots(&mut object) {
+            return false;
+        }
+        let c = self.chr_mut();
+        c.profile_object = Some(object);
+        c.profile_stale = true;
+        tracing::warn!("      🔓 D1_UNLOCK_SLOTS: the weapon slots the inventory holds an item for are open");
+        true
+    }
+
     /// Sign-on: an emblem the character holds but has not equipped (equipped[12] empty: an emblem
     /// given before emblems could be equipped) is equipped, the first one the emblem bucket holds.
     /// The profile is decoded for it only when the summary shows no emblem equipped and no object is
@@ -1830,6 +1907,8 @@ fn global() -> Option<&'static Mutex<Store>> {
                     |o| Ok(crate::vendor::encode(&oracle, "0x80801732", o, &crate::vendor::unique_name("signon-item-out"))?.0),
                     template.as_deref(),
                 );
+                s.unlock_slots_at_signon(|p| crate::vendor::decode_object(&oracle, "0x80801743", p, &crate::vendor::unique_name("signon-slots")));
+                s.apply_character_user_data_at_signon(|p| crate::vendor::decode_object(&oracle, "0x80801743", p, &crate::vendor::unique_name("signon-user-data")));
                 if s.chr().profile_stale {
                     match reencode(&mut s) {
                         Ok(()) => tracing::warn!("      💾 the stored profile was edited since it was encoded: re-encoded"),
@@ -2691,9 +2770,40 @@ pub fn push_waiting() -> bool {
         || loadout_pushes().lock().is_ok_and(|p| p.is_some())
 }
 
-/// The loadout an equip changed, for the connection to push (taken once).
+/// The loadout an equip changed, for the connection to push (taken once). With
+/// `D1_ROSTER_CARDS_PROFILE_SOID=1` the peer card goes under the profile SOID, the key the sign-in
+/// served the roster cards with ([`cards_keyed_to_profile`]); pushed under the stored link key it named
+/// an object the client did not hold, and the client dropped the connection (error code PONY on an
+/// emblem swap, 10 Dec; one observation, unverified in game). The rekey is computed from the profile
+/// being pushed (its own profile SOID and the card's link key), not from what was last served. A card
+/// that does not rekey, or the knob off, is pushed as before.
 pub fn take_loadout_push() -> Option<(Vec<u8>, u64, Vec<u8>)> {
-    loadout_pushes().lock().ok()?.take()
+    let (peer, key, character) = loadout_pushes().lock().ok()?.take()?;
+    if !roster_cards_profile_soid_enabled() {
+        return Some((peer, key, character));
+    }
+    let profile = view(|s| s.chr().profile_soid).unwrap_or(0);
+    if profile == 0 || key == profile {
+        return Some((peer, key, character));
+    }
+    match rekey_peer_card(&peer, key, profile) {
+        Ok(p) => Some((p, profile, character)),
+        Err(e) => {
+            tracing::warn!("      ⛔ loadout push: the peer card was not rekeyed to {profile:#x} ({e:#}); pushed under {key:#x}");
+            Some((peer, key, character))
+        }
+    }
+}
+
+/// The peer card (`0x808017FD`) with its key (`+0x00`) changed from `key` to `profile`, read back.
+fn rekey_peer_card(peer: &[u8], key: u64, profile: u64) -> anyhow::Result<Vec<u8>> {
+    let oracle = crate::vendor::oracle_path();
+    let mut obj = crate::vendor::decode_object(&oracle, PEER_VIEW_TAG, peer, "rekey-push")?;
+    anyhow::ensure!(obj.len() >= 8 && obj[..8] == key.to_le_bytes(), "the peer card is not keyed {key:#x}");
+    obj[..8].copy_from_slice(&profile.to_le_bytes());
+    let encoded = crate::vendor::encode(&oracle, PEER_VIEW_TAG, &obj, &crate::vendor::unique_name("rekey-push"))?.0;
+    anyhow::ensure!(crate::vendor::decode_object(&oracle, PEER_VIEW_TAG, &encoded, "rekey-push-check")? == obj, "does not read back");
+    Ok(encoded)
 }
 
 /// An equip in the game: the in-world loadout follows. The character screen reads the profile (the
@@ -2977,6 +3087,31 @@ pub(super) fn set_account_user_data_in(s: &mut Store, image: &[u8]) -> bool {
             false
         }
     }
+}
+
+/// D1 `D1_CHARACTER_USER_DATA`: keep the client's character user data (investment 702) on the
+/// current character, and write it into the held profile object (flagged for re-encoding) so a push
+/// carries it. None: the store is off. Some(true): it changed and was saved. Some(false): unchanged,
+/// or the save failed (logged; the record is put back).
+pub fn set_character_user_data(image: &[u8]) -> Option<bool> {
+    let m = current_store()?;
+    let mut s = m.lock().ok()?;
+    if s.chr().character_user_data.as_deref() == Some(image) {
+        return Some(false);
+    }
+    let old = s.chr_mut().character_user_data.replace(image.to_vec());
+    if let Err(e) = s.save(&format!("character user data ({} B)", image.len())) {
+        tracing::warn!("      ⛔ player store: character user data not saved: {e:#}");
+        s.chr_mut().character_user_data = old;
+        return Some(false);
+    }
+    let c = s.chr_mut();
+    if let Some(o) = c.profile_object.as_mut() {
+        if crate::character_user_data::apply(o, image) {
+            c.profile_stale = true;
+        }
+    }
+    Some(true)
 }
 
 /// The account user data the current player's record keeps (None: the store is off, or none yet).
@@ -3911,9 +4046,28 @@ fn cards_following_level(s: &mut Store, mut cards: Vec<(String, Vec<u8>)>) -> Ve
     cards
 }
 
+/// `D1_ROSTER_CARDS_PROFILE_SOID`: on only when the value is `1`.
+fn roster_cards_profile_soid_enabled() -> bool {
+    std::env::var("D1_ROSTER_CARDS_PROFILE_SOID").is_ok_and(|v| v.trim() == "1")
+}
+
 /// The roster cards: the store's (carrying the equipped emblem), or `D1_ROSTER_DIR`'s. Without
-/// `D1_STORE=1` there is no store and the directory is read untouched.
+/// `D1_STORE=1` there is no store and the directory is read untouched. With
+/// `D1_ROSTER_CARDS_PROFILE_SOID=1` the store's cards are served under the profile SOID
+/// ([`cards_keyed_to_profile`]).
 pub fn roster_cards() -> Option<Vec<(String, Vec<u8>)>> {
+    if let Some((cards, profile)) = current_store().and_then(|m| m.lock().ok().map(|mut s| {
+        let cards = cards_following_emblem(&mut s);
+        (cards_following_level(&mut s, cards), s.chr().profile_soid)
+    })) {
+        return Some(if roster_cards_profile_soid_enabled() { cards_keyed_to_profile(profile, cards) } else { cards });
+    }
+    read_roster_dir(&std::env::var("D1_ROSTER_DIR").ok().filter(|d| !d.is_empty())?)
+}
+
+/// [`roster_cards`] under their stored names and keys (not rekeyed to the profile SOID), for readers that
+/// find a card by the character it is stored for.
+fn roster_cards_as_stored() -> Option<Vec<(String, Vec<u8>)>> {
     if let Some(cards) = current_store().and_then(|m| m.lock().ok().map(|mut s| {
         let cards = cards_following_emblem(&mut s);
         cards_following_level(&mut s, cards)
@@ -3921,6 +4075,104 @@ pub fn roster_cards() -> Option<Vec<(String, Vec<u8>)>> {
         return Some(cards);
     }
     read_roster_dir(&std::env::var("D1_ROSTER_DIR").ok().filter(|d| !d.is_empty())?)
+}
+
+/// The weapon buckets whose first item opens a slot: primary, special, heavy.
+const WEAPON_BUCKETS: [u8; 3] = [0x02, 0x03, 0x04];
+
+/// `D1_UNLOCK_SLOTS`: on only when the value is `1`.
+fn unlock_slots_enabled() -> bool {
+    std::env::var("D1_UNLOCK_SLOTS").is_ok_and(|v| v.trim() == "1")
+}
+
+/// The profile slots of a character weapon bucket.
+fn weapon_bucket_slots(bucket: u8) -> Option<std::ops::Range<u16>> {
+    let info = crate::store::bucket(bucket).filter(|i| i.scope == 0)?;
+    Some(info.first..info.first + info.count)
+}
+
+/// Open the weapon slots a decoded profile object holds an item for: the completion sub of a weapon
+/// bucket ([`crate::vendors::purchase::weapon_slot_sub`]) becomes 2 when the bucket holds an item
+/// (content not `0xFFFF`). An empty bucket and a sub already 2 are left alone. True when one changed.
+pub fn unlock_slots(object: &mut [u8]) -> bool {
+    if object.len() != layout::OBJECT_BYTES {
+        return false;
+    }
+    let mut changed = false;
+    for bucket in WEAPON_BUCKETS {
+        let (Some(slots), Some((sub, _))) = (weapon_bucket_slots(bucket), crate::vendors::purchase::weapon_slot_sub(bucket)) else { continue };
+        let held = slots.into_iter().any(|s| {
+            let e = layout::ITEM_SLOTS + layout::ITEM_SLOT_STRIDE * usize::from(s);
+            u16::from_le_bytes([object[e], object[e + 1]]) != 0xFFFF
+        });
+        let at = crate::store::PROFILE_COMPLETIONS + usize::from(sub);
+        if held && object[at] != 2 {
+            object[at] = 2;
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// The contact cards' (family 2/0 and 0/0, `0x808018B7`) link key at `+0x08`.
+const CONTACT_TAG: &str = "0x808018B7";
+const CONTACT_LINK_AT: usize = 0x08;
+
+/// D1: the cards served under the character's profile SOID. The character screen's top nameplate (build
+/// 56578, `0x9A61E3`..`0x9A6202`) looks the peer view (family 0/1) up by the profile SOID (`…0201`, seen live
+/// 10 Dec); the stored cards use the fixtures' link key `…0501`, so it found nothing and took its no-data
+/// branch (`0x9A6451`): no emblem on the plate, while the roster rows (contact -> link key) drew it. Here the
+/// peer view and roster card (0/1, 2/1) take the profile SOID as their key and the contacts link to it, at
+/// serve time only (the store keeps its cards). All or nothing: a card that does not decode or encode leaves
+/// every card as stored. Each result is kept per (cards, profile SOID), so the codec runs once per change.
+/// Behind `D1_ROSTER_CARDS_PROFILE_SOID=1`: one observation (10 Dec), unverified in game.
+fn cards_keyed_to_profile(profile: u64, cards: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
+    let old = cards.iter().find_map(|(n, _)| {
+        n.strip_prefix("f0t1-").or_else(|| n.strip_prefix("f2t1-"))
+            .and_then(|k| u64::from_str_radix(k.trim_end_matches(".bin"), 16).ok())
+    });
+    let Some(old) = old.filter(|o| profile != 0 && *o != profile) else { return cards };
+    let sig = (cards.iter().map(|(n, p)| (n.clone(), payload_hash(p))).collect::<Vec<_>>(), profile);
+    static DONE: OnceLock<Mutex<std::collections::HashMap<(Vec<(String, u64)>, u64), Vec<(String, Vec<u8>)>>>> = OnceLock::new();
+    let done = DONE.get_or_init(Default::default);
+    if let Some(hit) = done.lock().ok().and_then(|d| d.get(&sig).cloned()) {
+        return hit;
+    }
+    let oracle = crate::vendor::oracle_path();
+    let rekey = |name: &str, payload: &[u8]| -> anyhow::Result<(String, Vec<u8>)> {
+        let (tag, at, new_name) = if name.starts_with("f0t0-") || name.starts_with("f2t0-") {
+            (CONTACT_TAG, CONTACT_LINK_AT, name.to_string())
+        } else if name.starts_with("f0t1-") || name.starts_with("f2t1-") {
+            let tag = if name.starts_with("f0t1-") { PEER_VIEW_TAG } else { ROSTER_CARD_TAG };
+            (tag, 0, format!("{}{profile:016x}.bin", &name[..5]))
+        } else {
+            return Ok((name.to_string(), payload.to_vec()));
+        };
+        let mut obj = crate::vendor::decode_object(&oracle, tag, payload, "rekey-card")?;
+        let key = obj.get(at..at + 8).map(|b| u64::from_le_bytes(b.try_into().unwrap())).ok_or_else(|| anyhow::anyhow!("{name}: too short"))?;
+        if key != old {
+            return Ok((name.to_string(), payload.to_vec()));
+        }
+        obj[at..at + 8].copy_from_slice(&profile.to_le_bytes());
+        let encoded = crate::vendor::encode(&oracle, tag, &obj, &crate::vendor::unique_name("rekey-card"))?.0;
+        let back = crate::vendor::decode_object(&oracle, tag, &encoded, "rekey-card-check")?;
+        anyhow::ensure!(back == obj, "{name}: the re-encoded card does not read back");
+        Ok((new_name, encoded))
+    };
+    let out: anyhow::Result<Vec<_>> = cards.iter().map(|(n, p)| rekey(n, p)).collect();
+    match out {
+        Ok(out) => {
+            tracing::warn!("      ⭐ roster cards: served under the profile SOID {profile:#x} (stored link key {old:#x})");
+            if let Ok(mut d) = done.lock() {
+                d.insert(sig, out.clone());
+            }
+            out
+        }
+        Err(e) => {
+            tracing::warn!("      ⛔ roster cards: not rekeyed to the profile SOID ({e:#}); served as stored");
+            cards
+        }
+    }
 }
 
 /// The select tile's object: family 3 / type 1, `0x80801954`, 2,688 B.
@@ -4021,7 +4273,7 @@ pub fn select_card_from_roster(serving: u64) -> Option<Vec<u8>> {
     }
     let level = view(|s| s.chr().summary.as_ref().map(|m| m.level)
         .or_else(|| s.curves.by_name(progression::CHARACTER_LEVEL).map(|c| c.level(0)))).flatten();
-    let cards = roster_cards()?;
+    let cards = roster_cards_as_stored()?;
     select_card_from_cards(&crate::vendor::oracle_path(), soid, &cards, level)
 }
 
@@ -5623,6 +5875,63 @@ mod tests {
         assert!(!s.equip_held_emblem_at_signon(|_| panic!("an empty emblem bucket needs no decode")));
     }
 
+    /// D1_UNLOCK_SLOTS=1: a weapon slot opens only for a bucket that holds an item; knob off or unset
+    /// changes nothing.
+    #[test]
+    fn the_weapon_slots_open_at_signon_only_for_held_buckets() {
+        use super::*;
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let sub_at = |sub: usize| crate::store::PROFILE_COMPLETIONS + sub;
+        let mut object = vec![0u8; layout::OBJECT_BYTES];
+        // Every slot empty, then one item in the special bucket (0x03) only.
+        for s in 0..layout::ITEM_SLOT_COUNT {
+            let e = layout::ITEM_SLOTS + layout::ITEM_SLOT_STRIDE * s;
+            object[e..e + 2].copy_from_slice(&0xFFFFu16.to_le_bytes());
+        }
+        let special = weapon_bucket_slots(0x03).expect("special bucket").start;
+        let e = layout::ITEM_SLOTS + layout::ITEM_SLOT_STRIDE * usize::from(special);
+        object[e..e + 2].copy_from_slice(&100u16.to_le_bytes());
+        assert!(unlock_slots(&mut object));
+        assert_eq!(object[sub_at(616)], 2, "special holds an item: open");
+        assert_eq!(object[sub_at(615)], 0, "primary is empty: stays padlocked");
+        assert_eq!(object[sub_at(614)], 0, "heavy is empty: stays padlocked");
+        for sub in [1182usize, 609, 610, 613] {
+            assert_eq!(object[sub_at(sub)], 0, "sub {sub} has no game-data citation: untouched");
+        }
+        assert!(!unlock_slots(&mut object), "a second pass changes nothing");
+        assert!(!unlock_slots(&mut vec![0u8; 100]), "a short object is left alone");
+
+        // The sign-on method: off (unset, 0, anything but 1) changes nothing; 1 opens the held bucket.
+        let d = tempdir("unlock-signon");
+        let mut s = open(&d.0, &lab_sources());
+        let mut fresh = object.clone();
+        fresh[sub_at(616)] = 0;
+        for knob in [None, Some("0"), Some("true")] {
+            match knob {
+                Some(v) => std::env::set_var("D1_UNLOCK_SLOTS", v),
+                None => std::env::remove_var("D1_UNLOCK_SLOTS"),
+            }
+            s.chr_mut().profile_object = Some(fresh.clone());
+            s.chr_mut().summary = None;
+            s.chr_mut().profile_stale = false;
+            assert!(!s.unlock_slots_at_signon(|_| panic!("knob off: no decode")), "knob {knob:?}");
+            assert_eq!(s.chr().profile_object.as_deref(), Some(&fresh[..]));
+            assert!(!s.chr().profile_stale);
+        }
+        std::env::set_var("D1_UNLOCK_SLOTS", "1");
+        assert!(s.unlock_slots_at_signon(|_| panic!("an object needs no decode")));
+        assert_eq!(s.chr().profile_object.as_ref().unwrap()[sub_at(616)], 2);
+        assert!(s.chr().profile_stale);
+        // A summary showing no weapon in any bucket: nothing to open, no decode.
+        let mut empty = fresh.clone();
+        empty[e..e + 2].copy_from_slice(&0xFFFFu16.to_le_bytes());
+        s.chr_mut().profile_object = None;
+        s.chr_mut().profile = Some(vec![1]);
+        s.chr_mut().summary = Some(summarize(&empty, &s.curves));
+        assert!(!s.unlock_slots_at_signon(|_| panic!("no held weapon: no decode")));
+        std::env::remove_var("D1_UNLOCK_SLOTS");
+    }
+
     /// D1_LIGHT_FROM_GEAR at sign-on: a stored profile with the override is cleared and left stale
     /// for the re-encode; knob off, already clear, or a failed decode: unchanged.
     #[test]
@@ -5709,6 +6018,39 @@ mod tests {
         assert_eq!(after2, want2, "roster card: only the level word changes");
         assert!(card_with_level(oracle, "f0t1-d100000000000501.bin", &new0, 1, None).unwrap().is_none(), "already at the level");
         assert!(card_with_level(oracle, "f2t1-d100000000000501.bin", &new2, 1, None).unwrap().is_none(), "already at the level");
+    }
+
+    /// D1_ROSTER_CARDS_PROFILE_SOID: the knob is on only for `1`; the queued loadout push is returned
+    /// unchanged with it off; with a codec, the peer card's 8-byte key is patched and reads back.
+    #[test]
+    fn the_peer_card_rekey_is_behind_its_knob() {
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        for (v, on) in [(None, false), (Some("0"), false), (Some("true"), false), (Some("1"), true)] {
+            match v {
+                Some(v) => std::env::set_var("D1_ROSTER_CARDS_PROFILE_SOID", v),
+                None => std::env::remove_var("D1_ROSTER_CARDS_PROFILE_SOID"),
+            }
+            assert_eq!(roster_cards_profile_soid_enabled(), on, "{v:?}");
+        }
+        std::env::remove_var("D1_ROSTER_CARDS_PROFILE_SOID");
+        *loadout_pushes().lock().unwrap() = Some((vec![1, 2, 3], 0x501, vec![4]));
+        assert_eq!(take_loadout_push(), Some((vec![1, 2, 3], 0x501, vec![4])), "knob off: pushed as queued");
+        assert!(take_loadout_push().is_none(), "taken once");
+
+        if !std::env::var_os("D1_EBOOT").is_some_and(|p| Path::new(&p).exists()) {
+            eprintln!("SKIP: set D1_EBOOT to the owned build 56578 executable (the codec's schemas); the rekey itself needs it");
+            return;
+        }
+        let peer = std::fs::read(fixtures().join("characters/rosters-f0-tutorial/f0t1-d100000000000501.bin")).unwrap();
+        let before = d1_rsat::decode(0x8080_17FD, &peer).expect("native decode").object;
+        let key = u64::from_le_bytes(before[..8].try_into().unwrap());
+        let profile = 0xD100_0000_0000_0201u64;
+        assert_ne!(key, profile);
+        let pushed = rekey_peer_card(&peer, key, profile).unwrap();
+        let after = d1_rsat::decode(0x8080_17FD, &pushed).expect("native decode").object;
+        assert_eq!(&after[..8], &profile.to_le_bytes(), "the key is the profile SOID");
+        assert_eq!(&after[8..], &before[8..], "nothing else changed");
+        assert!(rekey_peer_card(&peer, key ^ 1, profile).is_err(), "a card keyed otherwise is refused");
     }
 
     /// The stat override cleared: present 0, every entry `{0xFF, 0}`, every other byte unchanged.

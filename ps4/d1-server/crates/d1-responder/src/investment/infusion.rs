@@ -105,6 +105,9 @@ pub fn infuse(s: &mut Snapshot, target: u64, node: i8, source: u64) -> Result<St
     let before = el::i32_at(&e, el::LEVEL);
     let after = before.saturating_add(gain.floor() as i32);
     el::set_i32(&mut e, el::LEVEL, after);
+    // D1_ITEM_LEVEL_CAP (off by default): infusion does not lift an item past the cap.
+    el::cap_item_level(&mut e);
+    let after = el::i32_at(&e, el::LEVEL);
     s.remove_instance(source).map_err(|why| Refusal::new(Status::NotFound, why))?;
     s.set_element(target, e);
     Ok(format!("{source:#x} into {target:#x} (node {node}): level {before} -> {after} (gain {gain:.3}, infusion.level reading)"))
@@ -151,6 +154,49 @@ mod tests {
         assert_eq!(el::i32_at(&s.elements[&0x401], el::LEVEL), 40);
         assert_eq!(s.locate(0x402), None);
         assert_eq!(s.log, vec![Touch::Deleted(0x402), Touch::Profile, Touch::Item(0x401)]);
+    }
+
+    #[test]
+    fn infusion_stops_at_the_opt_in_cap() {
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        // With D1_ITEM_LEVEL_CAP=60, a level-55 target fed a level-75 source would reach 75 (500); it
+        // stops at 60 (400). Unset, the infusion is the game's own: it reaches 75.
+        std::env::set_var("D1_ITEM_LEVEL_CAP", "60");
+        let mut s = two(55, 75);
+        infuse(&mut s, 0x401, 0, 0x402).unwrap();
+        assert_eq!(el::i32_at(&s.elements[&0x401], el::LEVEL), 60);
+        std::env::remove_var("D1_ITEM_LEVEL_CAP");
+        let mut s = two(55, 75);
+        infuse(&mut s, 0x401, 0, 0x402).unwrap();
+        assert_eq!(el::i32_at(&s.elements[&0x401], el::LEVEL), 75, "knob unset: no cap");
+    }
+
+    #[test]
+    fn the_cap_counts_the_quality_bonus_and_leaves_400_alone() {
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        std::env::set_var("D1_ITEM_LEVEL_CAP", "60");
+        // Level 60 with curve offset 70 (+7) would be 67 (470): it becomes exactly 60, offset 0.
+        let mut e = element(60);
+        e[el::CURVE_OFFSET..el::CURVE_OFFSET + 2].copy_from_slice(&70i16.to_le_bytes());
+        assert!(el::cap_item_level(&mut e));
+        assert_eq!((el::i32_at(&e, el::LEVEL), el::i16_at(&e, el::CURVE_OFFSET)), (60, 0));
+        // Level 60 with no bonus (400) and level 47 with +7 (54) are kept as they are.
+        assert!(!el::cap_item_level(&mut element(60)));
+        let mut e = element(47);
+        e[el::CURVE_OFFSET..el::CURVE_OFFSET + 2].copy_from_slice(&70i16.to_le_bytes());
+        assert!(!el::cap_item_level(&mut e));
+        // Unset, 0 and a negative value: no cap, a level-75 item is left as it is.
+        for off in [None, Some("0"), Some("-5"), Some("x")] {
+            match off {
+                Some(v) => std::env::set_var("D1_ITEM_LEVEL_CAP", v),
+                None => std::env::remove_var("D1_ITEM_LEVEL_CAP"),
+            }
+            assert_eq!(el::item_level_cap(), None, "{off:?}");
+            let mut e = element(75);
+            assert!(!el::cap_item_level(&mut e));
+            assert_eq!(el::i32_at(&e, el::LEVEL), 75);
+        }
+        std::env::remove_var("D1_ITEM_LEVEL_CAP");
     }
 
     #[test]

@@ -121,6 +121,8 @@ pub fn write_element(template: &[u8], inst: &ItemInstance, index: &dyn ClientInd
         None if inst.primary > 0 => open.push("level (+0x18)"),
         None => {}
     }
+    // D1_ITEM_LEVEL_CAP (off by default): a dropped item is held to the cap.
+    crate::investment::snapshot::element::cap_item_level(&mut e);
     let (xp, ordinal, grid) = match &inst.grid {
         None => (0, Some(NONE16), Some(NONE16)),
         Some(g) => {
@@ -299,6 +301,40 @@ mod tests {
             .collect();
         v.sort();
         v[0]
+    }
+
+    /// D1_ITEM_LEVEL_CAP: unset, `write_element` keeps the level the index gives (75 here, above 60);
+    /// with the knob at 60 it is held to 60.
+    #[test]
+    fn a_written_element_is_capped_only_with_the_knob() {
+        struct High;
+        impl ClientIndex for High {
+            fn content_index(&self, _: u32) -> Option<u16> {
+                Some(3598)
+            }
+            fn progression_ordinal(&self, _: u32) -> Option<u16> {
+                None
+            }
+            fn grid_index(&self, _: u32) -> Option<u16> {
+                None
+            }
+            fn level_for_primary(&self, _: u32, _: u32) -> Option<i32> {
+                Some(75)
+            }
+            fn stat_position(&self, _: u32, _: u32) -> Option<usize> {
+                None
+            }
+        }
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let inst = ItemInstance::roll(7, legendary_armour(), 420, &mut Rng::new(1)).unwrap();
+        let level = |e: &[u8]| i32::from_le_bytes(e[0x18..0x1C].try_into().unwrap());
+        std::env::remove_var("D1_ITEM_LEVEL_CAP");
+        let (e, _) = write_element(&vec![0u8; ELEMENT_BYTES], &inst, &High).unwrap();
+        assert_eq!(level(&e), 75, "knob unset: left untouched");
+        std::env::set_var("D1_ITEM_LEVEL_CAP", "60");
+        let (e, _) = write_element(&vec![0u8; ELEMENT_BYTES], &inst, &High).unwrap();
+        assert_eq!(level(&e), 60);
+        std::env::remove_var("D1_ITEM_LEVEL_CAP");
     }
 
     #[test]
