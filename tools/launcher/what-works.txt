@@ -11,6 +11,7 @@
 - Orbit on our servers: you sign in, reach Orbit and can launch patrols from the Director. Some public loads can still hang going A to B and straight back to A.
 - Missions & strikes (our servers): story missions, strikes and raids on the project's own scripts. Enemies appear in private areas; in public areas they and other objects are often missing, and some doors don't open.
 - Vault of Glass (our servers): the plates appear but don't activate yet.
+- Saved Guardians (our servers): Mission 1 and Missions & strikes keep your Guardian between sessions.
 ## Not yet
 - Crucible, public events, Prison of Elders.
 - Reef vendors (the Reef loads, its vendors are empty).
