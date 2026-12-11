@@ -61,7 +61,7 @@ class LauncherFiles(unittest.TestCase):
         self.assertGreater(len(written), 10)
         readme = (LAUNCHER / "README.md").read_text(encoding="utf-8")
         self.assertEqual([k for k in sorted(written) if k not in readme], [])
-        for key in ("D1_LAUNCHER_WIDTH", "D1_LAUNCHER_HEIGHT", "D1_LAUNCHER_TOWER_NPCS"):
+        for key in ("D1_LAUNCHER_WIDTH", "D1_LAUNCHER_HEIGHT", "D1_LAUNCHER_TOWER_NPCS", "D1_LAUNCHER_FPS60"):
             self.assertIn(key, readme)
 
     def test_nothing_changes_the_system(self):
@@ -242,6 +242,17 @@ class SessionScript(unittest.TestCase):
         self.assertIn("sensor-clients-city_tower_all-areas.txt", text)
         if not (ROOT / "tools" / "ps4_setup" / "d1-tower-npcs.py").is_file():
             self.assertIn("MISSING tools/ps4_setup/d1-tower-npcs.py", text)  # said clearly when the tool is not in the checkout
+
+    @unittest.skipUnless(os.name == "nt", "the lab scripts' dry runs are Windows paths")
+    def test_frame_rate_above_30_switch_picks_the_60hz_client_patch(self):
+        # Default: no client patch is named (the lab scripts' own default, the stock 30 Hz clock). On: the 60 Hz patch, by a repo-relative path.
+        self.assertNotIn("60hz", self._dry("mission1", "D1_FPS=120\n"))
+        on = self._dry("mission1", "D1_LAUNCHER_FPS60=1\n")
+        self.assertRegex(on, r"-ClientPatch\s+\S*CUSA00219-56578-lab-orbit-60hz\.xml")
+        self.assertNotIn("D1_LAUNCHER", on)
+        self.assertTrue((ROOT / "ps4" / "patches" / "CUSA00219-56578-lab-orbit-60hz.xml").is_file())
+        self.assertIn("-lab-orbit-60hz.xml", self._dry("tower", "D1_LAUNCHER_FPS60=1\n"))
+        self.assertNotIn("-lab-orbit-60hz.xml", self._dry("tower", "D1_FPS=120\n"))
 
     def test_the_tower_rows_the_variant_swaps_exist_twice(self):
         table = (ROOT / "ps4" / "fixtures" / "56578" / "mission" / "world-table-cine-live.txt").read_text(encoding="utf-8")
