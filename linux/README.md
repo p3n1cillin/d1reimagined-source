@@ -96,6 +96,10 @@ Environment variables or `${XDG_CONFIG_HOME:-~/.config}/d1reimagined/linux.env` 
 | `D1_EMU` | the folder holding the built `shadps4` |
 | `D1_DATA` | generated files and run folders (default `${XDG_DATA_HOME:-~/.local/share}/D1Reimagined`) |
 | `D1_SERVER_BIN` | the server programs, if not `$D1_SRC/ps4/d1-server/target/release` |
+| `D1_EMU_BIN` | the emulator program, if not `$D1_EMU/shadps4`: a program or a `.AppImage` (unpacked once into `$D1_DATA/appimage/`) |
+| `D1_USE_OWN` | `1`: inside the Linux release zip, keep your own `D1_SRC`, `D1_EMU`, `D1_SERVER_BIN` and `D1_EMU_BIN` (see below) |
+| `D1_WIDTH`, `D1_HEIGHT` | render size for `config` (blank is 1920x1080) |
+| `D1_FPS`, `D1_FULLSCREEN`, `D1_OVERLAY`, `D1_FPS_FAST_GUARD`, `D1_FPS_FLOOR`, `D1_MOUSE_*`, `D1_KBM_PROMPTS`, `D1_PC_LAYOUT`, `D1_PAD_KEEP_KEYBOARD` | passed on to the emulator when set (what `d1-launcher.py` writes; `D1_LINUX_EMU_ENV` does the same by hand) |
 | `D1_LINUX_EMU_ENV` | extra emulator knobs for one run, e.g. `"D1_FPS=30"` |
 | `D1_LINUX_NET` | `auto` (default: lab for `run`, contained for `hosted` when the emulator has it), `contained` or `lab`; see below |
 | `D1_PLAYER_NAME` | your Guardian's name for `config` (3 to 16 letters, digits, `_` or `-`; default `D1Guardian`) |
@@ -132,8 +136,9 @@ Put these in `${XDG_CONFIG_HOME:-~/.config}/d1reimagined/`:
 
 - `tester-key`: your key on one line, `chmod 600`. The script only checks that the file is not empty; it never prints or copies
   the key and hands it to `d1-relay` as the file's path (`--key-file`).
-- `launcher.env`: a line `D1_RELAY_URL=...`. The tester release does not ship one (the Windows launcher passes the address to
-  its session itself), so ask for the address with your key. The script also looks for a `launcher.env` in `D1_SRC` and in the
+- `launcher.env` (optional): a line `D1_RELAY_URL=...`. Without one, the script asks the project's API for the address with
+  your key, as the Windows launcher does (`GET https://d1reimagined.com/api/tester/relay`, the key in a mode 600 header file,
+  never on a command line). The script also looks for a `launcher.env` in `D1_SRC` and in the
   folder above `linux/`. You can instead set `D1_LAUNCHER_RELAY_URL` for one run. The script never prints, logs or writes this address. Only `d1-relay`'s own command line
   carries it (as on Windows), and the script takes it, the key and any `D1_RELAY_*` setting out of the environment before the
   emulator starts. `d1-relay`'s own logs in the run folder can name our servers: do not post `relay.log` or `relay.err.log` as
@@ -197,6 +202,17 @@ would rather not change it, build the emulator from the `d1` branch and use the 
   `sudo sysctl kernel.perf_event_paranoid=1`.
 - `D1_LINUX_EMU_ENV="D1_FPS=30"` sets emulator knobs for a run. Your own Vulkan driver choice (`VK_DRIVER_FILES`) is yours to
   set in the environment.
+
+## The Linux release zip
+
+A Linux release zip is the normal release with the Windows-only parts swapped for Linux ones (`linux/LINUX-RELEASE.md`): the
+emulator is `bin/linux/shadPS4.AppImage` and the servers are in `bin/linux/servers/`. When `linux/` sits next to a
+`RELEASE.txt` and a `bin/linux/` folder, `d1-linux.sh` uses those and needs only `D1_GAME`; `D1_USE_OWN=1` keeps your own settings
+instead. `d1-launcher.py`, a small Qt window, runs the same commands (game folder, tester key, Play and Stop).
+
+An AppImage is unpacked once and started through its own `AppRun`, which execs the emulator, so closing the game or pressing
+Ctrl-C ends the emulator itself. A Linux emulator is built against the glibc of the machine that built it: use the AppImage
+from the project's CI, not one built on a rolling distribution, or it may refuse to start on older systems.
 
 ## What is not proven yet
 
