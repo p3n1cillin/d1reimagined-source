@@ -55,6 +55,7 @@ use serde_json::json;
 use tracing::{info, warn};
 
 mod discord_status; // D1_DISCORD_STATUS_FILE: sign-on / orbit for the emulator's Discord presence
+mod character_user_data; // D1_CHARACTER_USER_DATA: investment 702's character data (seen items), kept and served in the profile
 mod account_user_data; // D1_ACCOUNT_USER_DATA: investment 701's account data, kept and served back
 mod oracle_proc; // D1_ORACLE_SERVE: one long-running d1-oracle instead of a process per call
 mod player_store;
@@ -2888,6 +2889,7 @@ const KNOBS: &[(&str, &str, &str)] = &[
     ("D1_WEAPON_OBJECT_OVERRIDES", "<unset>", "content=object,...: weapon object records used instead of the art table's on a live equip"),
 
     ("D1_DISCORD_STATUS_FILE", "<unset>", "Path of the Discord presence status file (JSON: details, state, image keys, start, updated). The responder writes it at sign-on (orbit); the activity host writes the activity it serves. Unset = off"),
+    ("D1_CHARACTER_USER_DATA", "<unset>", "1 = keep the character user data the client saves with investment 702 (what the inventory remembers, such as the items already looked at; player store) and write it into the profile's field [7] at sign-in. Needs D1_EBOOT and the player store. Unset/0 = off, as before"),
     ("D1_ACCOUNT_USER_DATA", "<unset>", "1 = keep the account user data the client saves with investment 701 (the Settings choices; player store, else session memory per account) and serve it back in the account's field [5] at sign-in and on account pushes. Needs D1_EBOOT. Unset/0 = off, as before"),
     ("D1_ORBIT_DESTINATION", "2468353467", "last_orbited_destination; 0 = unset"),
     ("D1_PUSH_CHARACTER", "1", "push the character family at the trigger"),
@@ -4505,6 +4507,9 @@ async fn main() -> Result<()> {
                                                                         warn!("      -> native-oracle 205 response body ({}B) [schema 0x80801827, 952-byte object]", b.len());
                                                                         Some(b)
                                                                     } else if id == 702 {
+                                                                        // D1_CHARACTER_USER_DATA: keep the character user data this
+                                                                        // request carries; the response below is unchanged.
+                                                                        character_user_data::note_702(plain.get(6..).unwrap_or(&[]));
                                                                         // 702 appeared for the FIRST TIME once the account
                                                                         // began naming a profile in field 3 (§26.76) - the
                                                                         // client takes a different branch in
