@@ -48,6 +48,10 @@ std::string hideSecretsIn(std::string_view text, const std::vector<std::string>&
 // True when `child` is below `parent` (not equal), after making both absolute and removing . and .. , ignoring case.
 bool pathInside(const std::filesystem::path& child, const std::filesystem::path& parent);
 
+// A name too generic to hide as a word (localhost, root, tmp, home, user, wine, public, default, admin ...), case-insensitive. The host name
+// and the Unix home folder name are never registered when they are one of these.
+bool isGenericName(std::string_view name);
+
 // Whether a file of the last run folder (a path relative to it, '/' or '\') may be put in a report. Only log files
 // (.log, .err, .console) and a fixed list of the small files a run leaves (plan.txt, receipt.json, listeners.txt, servers-stopped.txt,
 // boot-refused.txt, emulator.env, server.env, server-environment.txt, relay-session.txt, crash_info.txt, settings-<name>.env) are, and

@@ -220,7 +220,7 @@ std::string redactUserPaths(std::string_view text, const Redaction& what) {
             for (const auto& [name, r] : shortNames) {
                 const size_t e = matchAt(text, i, name);
                 if (e == std::string_view::npos) continue;
-                const bool segment = segmentBefore(text, i) && (e == text.size() || slashLen(text, e) != 0 || text[e] == '"' || text[e] == '\'');
+                const bool segment = segmentBefore(text, i) && (e == text.size() || slashLen(text, e) != 0 || text[e] == '"' || text[e] == '\'' || text[e] == '\r' || text[e] == '\n' || text[e] == ' ' || text[e] == ',' || text[e] == ')' || text[e] == ']');
                 const bool token = r == "%COMPUTERNAME%" && text.compare(i, name.size(), name) == 0 && (i == 0 || encodedBefore || !isWord(text[i - 1])) &&
                                    (e >= text.size() || !isWord(text[e]));
                 if (!segment && !token) continue;
@@ -253,6 +253,15 @@ std::string redactUserPaths(std::string_view text, const Redaction& what) {
         }
     }
     return hideSecrets(out, what.secrets);
+}
+
+bool isGenericName(std::string_view name) {
+    std::string n;
+    for (const char c : name) n.push_back(lower(c));
+    for (const char* g : {"localhost", "localhost.localdomain", "root", "tmp", "temp", "home", "user", "users", "wine", "public", "default", "admin"}) {
+        if (n == g) return true;
+    }
+    return false;
 }
 
 bool pathInside(const std::filesystem::path& child, const std::filesystem::path& parent) {

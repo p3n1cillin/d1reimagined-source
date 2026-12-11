@@ -111,6 +111,13 @@ int main(int argc, char** argv) {
         EXPECT(redactUserPaths("Z%3A%5Chome%5Cqq%5Cf", none) == "Z%3A%5Chome%5C%USERNAME%%5Cf");
         EXPECT(redactUserPaths("homesick /homework/x home/ not-a-home/x", none) == "homesick /homework/x home/ not-a-home/x");
         EXPECT(redactUserPaths("/home/%USERNAME%/x", none) == "/home/%USERNAME%/x");
+        // a short user name ends at a line end, a blank, a comma or a closing bracket too
+        EXPECT(redactUserPaths("D:\\Games\\ab\r\nx D:\\Games\\ab\nD:\\Games\\ab, (D:\\Games\\ab) [D:\\Games\\ab] D:\\Games\\ab z", r) ==
+               "D:\\Games\\%USERNAME%\r\nx D:\\Games\\%USERNAME%\nD:\\Games\\%USERNAME%, (D:\\Games\\%USERNAME%) [D:\\Games\\%USERNAME%] D:\\Games\\%USERNAME% z");
+        // generic host and home names are never registered (bug_report.cpp skips them), so "localhost" and "root" stay readable
+        for (const char* g : {"localhost", "LocalHost.LocalDomain", "root", "TMP", "temp", "home", "user", "Users", "wine", "Public", "default", "admin"}) EXPECT(isGenericName(g));
+        EXPECT(!isGenericName("my-long-hostname-01") && !isGenericName("ab") && !isGenericName("roots"));
+        EXPECT(redactUserPaths("http://localhost:8080 as root", none) == "http://localhost:8080 as root");
         // login tickets are never collected
         EXPECT(!reportFileAllowed("uploads/ticket_drop-0001.bin") && !reportFileAllowed("uploads\\ticket_drop-0001.log") && !reportFileAllowed("run/ticket_drop.log"));
         EXPECT(!reportFileAllowed("run/uploads/ticket-abc.log") && !reportFileAllowed("run\\boot\\uploads\\Ticket.err"));
