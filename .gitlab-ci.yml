@@ -84,9 +84,21 @@ default:
     paths:
       - ps4/d1-server/target/
 
-# Windows jobs run on the Windows shell runner, where the tools are preinstalled.
+# Windows jobs run on the Windows shell runner, where the tools are preinstalled. That runner takes protected
+# refs only (the repositories are public and it is a shell runner), so the jobs exist only on protected refs:
+# the default branch. A merge request runs the Linux half and the Windows half runs once it lands; without this
+# a merge request's Windows jobs would wait forever and block the merge. Otherwise the same rules as .on_ci
+# (listed again because the jobs extend .windows last, and its rules replace .on_ci's).
 .windows:
   tags: [windows]
+  rules:
+    - if: $CI_COMMIT_REF_PROTECTED != "true"
+      when: never
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: $CI_COMMIT_TAG
+      when: never
+    - when: on_success
 
 # Only the job whose GitHub counterpart needed them (shadnet-proto's protoc, d1-oracle's libclang) checks for
 # them; it fails clearly when they are missing. d1-pkg and d1-trace need neither.
@@ -126,11 +138,11 @@ python-windows:
   # The pwsh-driven tests/ suite alone takes about 14 minutes on a desktop.
   timeout: 30m
   script:
-    - python -m pip install -r requirements.txt pyyaml
+    - py -3.14 -m pip install -r requirements.txt pyyaml
     - |
       foreach ($dir in @('server', 'scripts', 'tests', 'tools/content_capture')) {
         Write-Host "--- $dir"
-        python -m unittest discover -s $dir -p 'test_*.py'
+        py -3.14 -m unittest discover -s $dir -p 'test_*.py'
         if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       }
 
@@ -193,7 +205,7 @@ rust-workspace-windows:
   needs: []
   timeout: 30m
   script:
-    - python tools/check.py --rust
+    - py -3.14 tools/check.py --rust
     - |
       Set-Location ps4/d1-server
       cargo test --locked -p d1-live --lib
