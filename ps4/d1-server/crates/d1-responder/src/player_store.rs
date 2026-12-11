@@ -2770,32 +2770,40 @@ pub fn push_waiting() -> bool {
         || loadout_pushes().lock().is_ok_and(|p| p.is_some())
 }
 
-/// The loadout an equip changed, for the connection to push (taken once). D1: the peer card goes under the
-/// key the sign-in served it with ([`cards_keyed_to_profile`]: the profile SOID). Pushed under the stored
-/// link key it named an object the client did not hold, and the client dropped the connection (error code
-/// PONY on an emblem swap, 10 Dec). A card that does not rekey is pushed as before.
+/// The loadout an equip changed, for the connection to push (taken once). With
+/// `D1_ROSTER_CARDS_PROFILE_SOID=1` the peer card goes under the profile SOID, the key the sign-in
+/// served the roster cards with ([`cards_keyed_to_profile`]); pushed under the stored link key it named
+/// an object the client did not hold, and the client dropped the connection (error code PONY on an
+/// emblem swap, 10 Dec; one observation, unverified in game). The rekey is computed from the profile
+/// being pushed (its own profile SOID and the card's link key), not from what was last served. A card
+/// that does not rekey, or the knob off, is pushed as before.
 pub fn take_loadout_push() -> Option<(Vec<u8>, u64, Vec<u8>)> {
     let (peer, key, character) = loadout_pushes().lock().ok()?.take()?;
-    let profile = view(|s| s.chr().profile_soid).unwrap_or(0);
-    if profile == 0 || key == profile || SERVED_PEER_KEY.load(std::sync::atomic::Ordering::Relaxed) != profile {
+    if !roster_cards_profile_soid_enabled() {
         return Some((peer, key, character));
     }
-    let oracle = crate::vendor::oracle_path();
-    let rekeyed = (|| -> anyhow::Result<Vec<u8>> {
-        let mut obj = crate::vendor::decode_object(&oracle, PEER_VIEW_TAG, &peer, "rekey-push")?;
-        anyhow::ensure!(obj.len() >= 8 && obj[..8] == key.to_le_bytes(), "the peer card is not keyed {key:#x}");
-        obj[..8].copy_from_slice(&profile.to_le_bytes());
-        let encoded = crate::vendor::encode(&oracle, PEER_VIEW_TAG, &obj, &crate::vendor::unique_name("rekey-push"))?.0;
-        anyhow::ensure!(crate::vendor::decode_object(&oracle, PEER_VIEW_TAG, &encoded, "rekey-push-check")? == obj, "does not read back");
-        Ok(encoded)
-    })();
-    match rekeyed {
+    let profile = view(|s| s.chr().profile_soid).unwrap_or(0);
+    if profile == 0 || key == profile {
+        return Some((peer, key, character));
+    }
+    match rekey_peer_card(&peer, key, profile) {
         Ok(p) => Some((p, profile, character)),
         Err(e) => {
             tracing::warn!("      ⛔ loadout push: the peer card was not rekeyed to {profile:#x} ({e:#}); pushed under {key:#x}");
             Some((peer, key, character))
         }
     }
+}
+
+/// The peer card (`0x808017FD`) with its key (`+0x00`) changed from `key` to `profile`, read back.
+fn rekey_peer_card(peer: &[u8], key: u64, profile: u64) -> anyhow::Result<Vec<u8>> {
+    let oracle = crate::vendor::oracle_path();
+    let mut obj = crate::vendor::decode_object(&oracle, PEER_VIEW_TAG, peer, "rekey-push")?;
+    anyhow::ensure!(obj.len() >= 8 && obj[..8] == key.to_le_bytes(), "the peer card is not keyed {key:#x}");
+    obj[..8].copy_from_slice(&profile.to_le_bytes());
+    let encoded = crate::vendor::encode(&oracle, PEER_VIEW_TAG, &obj, &crate::vendor::unique_name("rekey-push"))?.0;
+    anyhow::ensure!(crate::vendor::decode_object(&oracle, PEER_VIEW_TAG, &encoded, "rekey-push-check")? == obj, "does not read back");
+    Ok(encoded)
 }
 
 /// An equip in the game: the in-world loadout follows. The character screen reads the profile (the
@@ -4038,14 +4046,21 @@ fn cards_following_level(s: &mut Store, mut cards: Vec<(String, Vec<u8>)>) -> Ve
     cards
 }
 
+/// `D1_ROSTER_CARDS_PROFILE_SOID`: on only when the value is `1`.
+fn roster_cards_profile_soid_enabled() -> bool {
+    std::env::var("D1_ROSTER_CARDS_PROFILE_SOID").is_ok_and(|v| v.trim() == "1")
+}
+
 /// The roster cards: the store's (carrying the equipped emblem), or `D1_ROSTER_DIR`'s. Without
-/// `D1_STORE=1` there is no store and the directory is read untouched.
+/// `D1_STORE=1` there is no store and the directory is read untouched. With
+/// `D1_ROSTER_CARDS_PROFILE_SOID=1` the store's cards are served under the profile SOID
+/// ([`cards_keyed_to_profile`]).
 pub fn roster_cards() -> Option<Vec<(String, Vec<u8>)>> {
     if let Some((cards, profile)) = current_store().and_then(|m| m.lock().ok().map(|mut s| {
         let cards = cards_following_emblem(&mut s);
         (cards_following_level(&mut s, cards), s.chr().profile_soid)
     })) {
-        return Some(cards_keyed_to_profile(profile, cards));
+        return Some(if roster_cards_profile_soid_enabled() { cards_keyed_to_profile(profile, cards) } else { cards });
     }
     read_roster_dir(&std::env::var("D1_ROSTER_DIR").ok().filter(|d| !d.is_empty())?)
 }
@@ -4110,17 +4125,8 @@ const CONTACT_LINK_AT: usize = 0x08;
 /// peer view and roster card (0/1, 2/1) take the profile SOID as their key and the contacts link to it, at
 /// serve time only (the store keeps its cards). All or nothing: a card that does not decode or encode leaves
 /// every card as stored. Each result is kept per (cards, profile SOID), so the codec runs once per change.
-/// The profile SOID the roster cards were last served under by [`cards_keyed_to_profile`] (0: as stored).
-static SERVED_PEER_KEY: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
+/// Behind `D1_ROSTER_CARDS_PROFILE_SOID=1`: one observation (10 Dec), unverified in game.
 fn cards_keyed_to_profile(profile: u64, cards: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
-    let served = cards_keyed_to_profile_inner(profile, cards);
-    let rekeyed = served.iter().any(|(n, _)| n == &format!("f0t1-{profile:016x}.bin"));
-    SERVED_PEER_KEY.store(if rekeyed { profile } else { 0 }, std::sync::atomic::Ordering::Relaxed);
-    served
-}
-
-fn cards_keyed_to_profile_inner(profile: u64, cards: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
     let old = cards.iter().find_map(|(n, _)| {
         n.strip_prefix("f0t1-").or_else(|| n.strip_prefix("f2t1-"))
             .and_then(|k| u64::from_str_radix(k.trim_end_matches(".bin"), 16).ok())
@@ -6012,6 +6018,39 @@ mod tests {
         assert_eq!(after2, want2, "roster card: only the level word changes");
         assert!(card_with_level(oracle, "f0t1-d100000000000501.bin", &new0, 1, None).unwrap().is_none(), "already at the level");
         assert!(card_with_level(oracle, "f2t1-d100000000000501.bin", &new2, 1, None).unwrap().is_none(), "already at the level");
+    }
+
+    /// D1_ROSTER_CARDS_PROFILE_SOID: the knob is on only for `1`; the queued loadout push is returned
+    /// unchanged with it off; with a codec, the peer card's 8-byte key is patched and reads back.
+    #[test]
+    fn the_peer_card_rekey_is_behind_its_knob() {
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        for (v, on) in [(None, false), (Some("0"), false), (Some("true"), false), (Some("1"), true)] {
+            match v {
+                Some(v) => std::env::set_var("D1_ROSTER_CARDS_PROFILE_SOID", v),
+                None => std::env::remove_var("D1_ROSTER_CARDS_PROFILE_SOID"),
+            }
+            assert_eq!(roster_cards_profile_soid_enabled(), on, "{v:?}");
+        }
+        std::env::remove_var("D1_ROSTER_CARDS_PROFILE_SOID");
+        *loadout_pushes().lock().unwrap() = Some((vec![1, 2, 3], 0x501, vec![4]));
+        assert_eq!(take_loadout_push(), Some((vec![1, 2, 3], 0x501, vec![4])), "knob off: pushed as queued");
+        assert!(take_loadout_push().is_none(), "taken once");
+
+        if !std::env::var_os("D1_EBOOT").is_some_and(|p| Path::new(&p).exists()) {
+            eprintln!("SKIP: set D1_EBOOT to the owned build 56578 executable (the codec's schemas); the rekey itself needs it");
+            return;
+        }
+        let peer = std::fs::read(fixtures().join("characters/rosters-f0-tutorial/f0t1-d100000000000501.bin")).unwrap();
+        let before = d1_rsat::decode(0x8080_17FD, &peer).expect("native decode").object;
+        let key = u64::from_le_bytes(before[..8].try_into().unwrap());
+        let profile = 0xD100_0000_0000_0201u64;
+        assert_ne!(key, profile);
+        let pushed = rekey_peer_card(&peer, key, profile).unwrap();
+        let after = d1_rsat::decode(0x8080_17FD, &pushed).expect("native decode").object;
+        assert_eq!(&after[..8], &profile.to_le_bytes(), "the key is the profile SOID");
+        assert_eq!(&after[8..], &before[8..], "nothing else changed");
+        assert!(rekey_peer_card(&peer, key ^ 1, profile).is_err(), "a card keyed otherwise is refused");
     }
 
     /// The stat override cleared: present 0, every entry `{0xFF, 0}`, every other byte unchanged.
