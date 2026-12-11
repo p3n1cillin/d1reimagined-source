@@ -1,4 +1,4 @@
-# Known issues: tester build 0.1.13
+# Known issues: tester build 0.1.14
 <!-- Shown in Discord's #known-issues as it is: keep it under 1,900 characters, plain bullets, first line "# Known issues: tester build <version>". Update it with every tester release. -->
 
 **What runs**
@@ -17,16 +17,13 @@
 - Updates install when `Destiny.exe` starts.
 
 **Your dump**
-- Closes right after start: re-copy `sku_config.txt` in FTP **Binary** mode.
+- Closes right after start every time: re-copy `sku_config.txt` in FTP **Binary** mode.
 - In OneDrive: choose *Always keep on this device* or move it out (error -93, crashes on load).
 - 30 FPS by default; **Settings > Frame rate above 30** for 60 (experimental: the Breach to Divide load can crash, #662, and recoil rises).
 
-**Fixed in 0.1.13**
-- Missions & strikes button back; first story not offered again after the Tower (#736).
-- Items in Mission 1 crashed the game; Items now work from orbit (#737).
-- Keyboard: press any key, then **Backspace** or **Left Ctrl** skips a cutscene (emulator #60).
-- Discord presence is on.
-- Returning to a private area no longer hangs (#731).
+**Fixed in 0.1.14**
+- Linux (Proton): starts that sometimes closed after ~5 s (`sku_manager`) should now load; if one still does, the log names the file (emulator #61).
+- A new Guardian on our servers has its level data from creation (#741).
 
 **Reporting**
 Redacted logs submit automatically on crashes and failed starts. Use **Send report...** to add notes.
