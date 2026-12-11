@@ -214,6 +214,10 @@ pub type InteractionQueue = Arc<Mutex<VecDeque<u32>>>;
 /// bridge its join named (`D1_AH_SCRIPTS_PUBLIC_INCIDENTS`).
 pub type IncidentQueue = Arc<Mutex<VecDeque<Vec<u8>>>>;
 
+/// The udt 6 squad and player-monitor counts a public instance's connection reported, waiting for
+/// the mission bridge its join named (`D1_AH_SCRIPTS_PUBLIC_SENSE`).
+pub type SenseQueue = Arc<Mutex<VecDeque<(Vec<crate::sense::SquadCount>, Vec<SquadSense>)>>>;
+
 /// Players a public instance saw ready (`D1_AH_SCRIPTS_READY_ON_SENSE`), waiting for one mission
 /// bridge: the player key and the id of the public instance that saw it.
 pub type ReadyQueue = Arc<Mutex<VecDeque<(String, u64)>>>;
@@ -258,6 +262,14 @@ pub fn public_incidents_knob() -> bool {
     std::env::var("D1_AH_SCRIPTS_PUBLIC_INCIDENTS").is_ok_and(|v| v.trim() == "1")
 }
 
+/// `D1_AH_SCRIPTS_PUBLIC_SENSE=1` (default off): the squad and player-monitor counts a public
+/// instance's connection reports go to the mission bridge its join named. The client senses a row
+/// on the connection whose list holds it, so a mission's rows served from a public region (the
+/// Vault of Glass plates in 224) are counted there, where no script runs.
+pub fn public_sense_knob() -> bool {
+    std::env::var("D1_AH_SCRIPTS_PUBLIC_SENSE").is_ok_and(|v| v.trim() == "1")
+}
+
 /// `D1_AH_SCRIPTS_INTERACTABLE` (only `1` is on), read as the row encoders read it.
 pub fn interactable_knob() -> bool {
     std::env::var("D1_AH_SCRIPTS_INTERACTABLE").is_ok_and(|v| v.trim() == "1")
@@ -273,6 +285,8 @@ pub struct InteractionLinks {
     ready: Mutex<HashMap<u64, std::sync::Weak<Mutex<VecDeque<(String, u64)>>>>>,
     /// `D1_AH_SCRIPTS_PUBLIC_INCIDENTS`: the same link for whole incident images.
     incidents: Mutex<HashMap<u64, std::sync::Weak<Mutex<VecDeque<Vec<u8>>>>>>,
+    /// `D1_AH_SCRIPTS_PUBLIC_SENSE`: the same link for udt 6 counts.
+    senses: Mutex<HashMap<u64, std::sync::Weak<Mutex<VecDeque<(Vec<crate::sense::SquadCount>, Vec<SquadSense>)>>>>>,
 }
 
 impl InteractionLinks {
@@ -312,6 +326,36 @@ impl InteractionLinks {
         match m.get(&mission_host).and_then(std::sync::Weak::upgrade) {
             Some(q) => {
                 q.lock().unwrap_or_else(|e| e.into_inner()).push_back((key.to_string(), via));
+                true
+            }
+            None => {
+                m.remove(&mission_host);
+                false
+            }
+        }
+    }
+
+    pub fn insert_senses(&self, mission_host: u64, queue: &SenseQueue) {
+        let mut m = self.senses.lock().unwrap_or_else(|e| e.into_inner());
+        m.retain(|_, w| w.strong_count() > 0);
+        m.insert(mission_host, Arc::downgrade(queue));
+    }
+
+    /// As [`Self::remove_if_same`], for the sense queue.
+    pub fn remove_senses_if_same(&self, mission_host: u64, queue: &SenseQueue) {
+        let mut m = self.senses.lock().unwrap_or_else(|e| e.into_inner());
+        if m.get(&mission_host).is_some_and(|w| std::ptr::eq(w.as_ptr(), Arc::as_ptr(queue))) {
+            m.remove(&mission_host);
+        }
+    }
+
+    /// Queue one udt 6 update's counts a public instance received for `mission_host`'s bridge;
+    /// false if no live bridge is registered under it.
+    pub fn deliver_senses(&self, mission_host: u64, counts: &[crate::sense::SquadCount], squads: &[SquadSense]) -> bool {
+        let mut m = self.senses.lock().unwrap_or_else(|e| e.into_inner());
+        match m.get(&mission_host).and_then(std::sync::Weak::upgrade) {
+            Some(q) => {
+                q.lock().unwrap_or_else(|e| e.into_inner()).push_back((counts.to_vec(), squads.to_vec()));
                 true
             }
             None => {
@@ -498,6 +542,9 @@ impl Drop for ScriptBridge {
         }
         if let Some((id, q)) = self.incident_link.take() {
             interaction_links().remove_incidents_if_same(id, &q);
+        }
+        if let Some((id, q)) = self.sense_link.take() {
+            interaction_links().remove_senses_if_same(id, &q);
         }
         if let Some((id, q)) = self.interaction_link.take() {
             public_row_links().forget_if(id, Arc::as_ptr(&q) as usize);
@@ -2046,6 +2093,9 @@ pub struct ScriptBridge {
     /// `D1_AH_SCRIPTS_SKIP_STOP`: see [`skip_stop_knob`].
     skip_stop: bool,
     incident_link: Option<(u64, IncidentQueue)>,
+    /// `D1_AH_SCRIPTS_PUBLIC_SENSE`: counts public instances report reach this bridge.
+    public_sense: bool,
+    sense_link: Option<(u64, SenseQueue)>,
     pub frames_sent: u64,
     /// `D1_AH_HARD_WIPE=1` (default off): the live host's timed wipe sequence ([`Wipe`]).
     hard_wipe: bool,
@@ -2233,6 +2283,8 @@ impl ScriptBridge {
             relist_private_slices: relist_private_slices_knob(),
             skip_stop: skip_stop_knob(),
             incident_link: None,
+            public_sense: public_sense_knob(),
+            sense_link: None,
             frames_sent: 0,
             hard_wipe: hard_wipe_knob(),
             wipe: None,
@@ -2405,6 +2457,10 @@ impl ScriptBridge {
     /// Lab/tests: replaces the knob (`D1_AH_SCRIPTS_PUBLIC_INCIDENTS`).
     pub fn set_public_incidents(&mut self, on: bool) {
         self.public_incidents = on;
+    }
+
+    pub fn set_public_sense(&mut self, on: bool) {
+        self.public_sense = on;
     }
 
     /// Lab/tests: replaces the knob (`D1_AH_SCRIPTS_INTERACTABLE`).
@@ -2582,6 +2638,7 @@ impl ScriptBridge {
         self.link_interactions();
         self.link_ready();
         self.link_incidents(now);
+        self.link_senses();
         match msg {
             ClientMessage::JoinRequest { struct_image } => {
                 use d1_oracle::activity_host::replicate_membership::{IDENTITY_SIZE, JOIN_REQUEST_IDENTITY};
@@ -3100,6 +3157,30 @@ impl ScriptBridge {
         };
         for image in images {
             self.on_incidents(&image, true, now);
+        }
+    }
+
+    /// `D1_AH_SCRIPTS_PUBLIC_SENSE`: register this bridge's sense queue under its host id
+    /// (re-registering if the id changed) and take what public instances delivered as this
+    /// connection's own counts.
+    fn link_senses(&mut self) {
+        if !self.public_sense || self.host_id == 0 {
+            return;
+        }
+        if self.sense_link.as_ref().is_none_or(|(id, _)| *id != self.host_id) {
+            let queue = SenseQueue::default();
+            if let Some((old, q)) = self.sense_link.take() {
+                interaction_links().remove_senses_if_same(old, &q);
+            }
+            interaction_links().insert_senses(self.host_id, &queue);
+            self.sense_link = Some((self.host_id, queue));
+        }
+        let updates: Vec<(Vec<crate::sense::SquadCount>, Vec<SquadSense>)> = match self.sense_link.as_ref() {
+            Some((_, q)) => q.lock().unwrap_or_else(|e| e.into_inner()).drain(..).collect(),
+            None => return,
+        };
+        for (counts, squads) in updates {
+            self.on_sense(&counts, &squads);
         }
     }
 
@@ -4319,6 +4400,7 @@ impl ScriptBridge {
         self.link_interactions();
         self.link_ready();
         self.link_incidents(now);
+        self.link_senses();
         self.skip_due(now);
         self.devices_due(now);
         self.list_retry_due(now);
@@ -7466,6 +7548,43 @@ mod tests {
         let t = Instant::now();
         b.on_client_message(&join(1), 165, MISSION, t);
         assert!(!interaction_links().deliver_incidents(MISSION, &image_of(incident(566, None))));
+    }
+
+    /// A public instance's squad count through the sense link reaches the scripts like the
+    /// bridge's own connection's.
+    #[test]
+    fn a_squad_count_delivered_through_the_sense_link_reaches_the_scripts() {
+        const MISSION: u64 = 0xD1A0_0000_0000_7EB6; // synthetic id
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let mut b = bridge(&shared, false);
+        b.set_public_sense(true);
+        let mut t = Instant::now();
+        b.on_client_message(&join(1), 165, MISSION, t);
+        run_for(&mut b, &mut t, 1.0, &mut Vec::new());
+        shared.lock().unwrap().sent.clear();
+        // The same synthetic values as squad_counts_go_to_the_sidecar_by_bundle.
+        let counts = [crate::sense::SquadCount { group: 0x9243_DFFB, kind: 1, index: 17, live: 0 }];
+        assert!(interaction_links().deliver_senses(MISSION, &counts, &[]));
+        run_for(&mut b, &mut t, 0.5, &mut Vec::new());
+        assert!(
+            shared.lock().unwrap().sent.contains(&HostMsg::SquadAlive { bundle: 0x9243_DFFB, type_index: 17, count: 0 }),
+            "the count reached the scripts"
+        );
+        drop(b);
+        assert!(!interaction_links().deliver_senses(MISSION, &counts, &[]), "a stopped bridge is gone from the link");
+    }
+
+    /// Knob off: the bridge registers no sense queue.
+    #[test]
+    fn with_the_knob_off_no_sense_link_is_registered() {
+        const MISSION: u64 = 0xD1A0_0000_0000_7EB7; // synthetic id
+        let shared = Arc::new(Mutex::new(Shared::default()));
+        let mut b = bridge(&shared, false);
+        b.set_public_sense(false);
+        let t = Instant::now();
+        b.on_client_message(&join(1), 165, MISSION, t);
+        let counts = [crate::sense::SquadCount { group: 0x9243_DFFB, kind: 1, index: 17, live: 0 }];
+        assert!(!interaction_links().deliver_senses(MISSION, &counts, &[]));
     }
 
     // ── D1_AH_SCRIPTS_READY_ON_SENSE: ready on the client's second, changed sense of its player row ──
