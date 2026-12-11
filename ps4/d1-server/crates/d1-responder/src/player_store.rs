@@ -1888,6 +1888,13 @@ fn open_other(dir: &Path, id: &Identity) -> Option<&'static Mutex<Store>> {
     };
     match Store::open(dir, id.account, id.character, id.profile, &Sources::from_env()) {
         Ok(mut s) => {
+            // D1_LIGHT_FROM_GEAR: another player's first serve is cleared too (as global() does).
+            let oracle = crate::vendor::oracle_path();
+            if s.clear_light_override_at_signon(|p| crate::vendor::decode_object(&oracle, "0x80801743", p, &crate::vendor::unique_name("signon-light-other"))) {
+                if let Err(e) = reencode(&mut s) {
+                    tracing::warn!("      ⛔ player store: re-encoding '{player}' without the Light override failed ({e:#}); serving the last encoding");
+                }
+            }
             if s.record.player != player {
                 s.record.player = player.clone();
                 let _ = s.save(&format!("player {player}"));
@@ -2009,7 +2016,7 @@ const STAT_OVERRIDE_ABSENT: u8 = 0xFF;
 
 /// `D1_LIGHT_FROM_GEAR=1`: the served profile carries no Light/stat override, so the client derives
 /// Light from the equipped gear.
-fn light_from_gear() -> bool {
+pub(crate) fn light_from_gear() -> bool {
     std::env::var("D1_LIGHT_FROM_GEAR").is_ok_and(|v| v == "1")
 }
 
@@ -3761,6 +3768,35 @@ pub fn apply_pickup(current: &[u8], base: &[u8], after: &[u8]) -> (Vec<u8>, usiz
 /// profile (the pending record cleared, the item in its slot and bucket, the slot's completion),
 /// applied to the store's current profile object and re-encoded. None when the store is off or an
 /// object is unavailable: the grant then sends its fixture profile as before.
+/// `D1_LIGHT_FROM_GEAR`: an encoded profile about to be served, without its stat override (decode,
+/// clear, encode). Off, already clear, or a decode/encode failure: the payload as it is.
+pub fn profile_without_override(payload: Vec<u8>) -> Vec<u8> {
+    if !light_from_gear() {
+        return payload;
+    }
+    let oracle = crate::vendor::oracle_path();
+    let mut obj = match crate::vendor::decode_object(&oracle, "0x80801743", &payload, &crate::vendor::unique_name("light-out-in")) {
+        Ok(o) => o,
+        Err(e) => {
+            tracing::warn!("      ⛔ profile: did not decode ({e:#}); served with its Light override");
+            return payload;
+        }
+    };
+    if !clear_stat_override(&mut obj) {
+        return payload;
+    }
+    match crate::vendor::encode(&oracle, "0x80801743", &obj, &crate::vendor::unique_name("light-out")) {
+        Ok((encoded, _)) => {
+            log_light_override_off();
+            encoded
+        }
+        Err(e) => {
+            tracing::warn!("      ⛔ profile: re-encoding without the Light override failed ({e:#}); served as it was");
+            payload
+        }
+    }
+}
+
 pub fn loot_grant_profile(grant: &[u8]) -> Option<Vec<u8>> {
     let m = current_store()?;
     let seed_path = std::env::var("D1_PROFILE_FILE").ok().filter(|p| !p.trim().is_empty())?;
@@ -4162,6 +4198,9 @@ fn run_command_inner(cmd: Command) -> anyhow::Result<String> {
         let s = m.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
         edit_profile(&mut obj, &cmd, &s)?
     };
+    if light_from_gear() && clear_stat_override(&mut obj) {
+        log_light_override_off();
+    }
     let (encoded, _) = crate::vendor::encode(&oracle, "0x80801743", &obj, &crate::vendor::unique_name("store-control-out"))?;
     let events = {
         let mut s = m.lock().map_err(|_| anyhow::anyhow!("poisoned"))?;
@@ -5131,6 +5170,42 @@ mod tests {
         let none = profile_object();
         s.chr_mut().summary = Some(summarize(&none, &s.curves));
         assert!(!s.equip_held_emblem_at_signon(|_| panic!("an empty emblem bucket needs no decode")));
+    }
+
+    /// D1_LIGHT_FROM_GEAR at sign-on: a stored profile with the override is cleared and left stale
+    /// for the re-encode; knob off, already clear, or a failed decode: unchanged.
+    #[test]
+    fn the_light_override_is_cleared_at_signon_only_with_the_knob() {
+        let _env = crate::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let d = tempdir("light-signon");
+        let mut s = open(&d.0, &lab_sources());
+        let mut with = profile_object();
+        with[STAT_OVERRIDE_PRESENT_AT] = 1;
+        for i in 0..STAT_OVERRIDE_ENTRIES {
+            with[STAT_OVERRIDE_ENTRIES_AT + i * STAT_OVERRIDE_STRIDE] = STAT_OVERRIDE_ABSENT;
+        }
+        with[STAT_OVERRIDE_ENTRIES_AT..STAT_OVERRIDE_ENTRIES_AT + 8].copy_from_slice(&[0, 0, 0, 0, 0x81, 0x01, 0, 0]);
+        std::env::remove_var("D1_LIGHT_FROM_GEAR");
+        s.chr_mut().profile_object = Some(with.clone());
+        s.chr_mut().profile_stale = false;
+        assert!(!s.clear_light_override_at_signon(|_| panic!("knob off: no decode")));
+        assert_eq!(s.chr().profile_object.as_deref(), Some(&with[..]), "knob off: unchanged");
+        assert!(!s.chr().profile_stale);
+        std::env::set_var("D1_LIGHT_FROM_GEAR", "1");
+        assert!(s.clear_light_override_at_signon(|_| panic!("an object needs no decode")));
+        let cleared = s.chr().profile_object.clone().unwrap();
+        assert_eq!(cleared[STAT_OVERRIDE_PRESENT_AT], 0);
+        assert!(s.chr().profile_stale);
+        assert!(!s.clear_light_override_at_signon(|_| panic!("no decode")), "already clear");
+        // Only a payload: decoded first; a decode failure leaves it alone.
+        s.chr_mut().profile_object = None;
+        s.chr_mut().profile = Some(vec![1, 2, 3]);
+        assert!(s.clear_light_override_at_signon(|_| Ok(with.clone())));
+        assert_eq!(s.chr().profile_object.as_deref(), Some(&cleared[..]));
+        s.chr_mut().profile_object = None;
+        assert!(!s.clear_light_override_at_signon(|_| anyhow::bail!("no codec")));
+        assert!(s.chr().profile_object.is_none());
+        std::env::remove_var("D1_LIGHT_FROM_GEAR");
     }
 
     /// The card writers set what the client reads: the roster card's u16 at +0x20, the peer view's
