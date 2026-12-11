@@ -34,11 +34,15 @@ AppImage ever lacks it, set `D1_EMU_CONTAINED=0`; the older lab-network path the
 
 ```
 ./make-linux-release.sh --base D1Reimagined-tester-X.zip --servers <dir with the 6 linux servers> \
-    --appimage shadPS4.AppImage --out D1Reimagined-linux.zip
+    --appimage shadPS4.AppImage --emulator-commit <fork commit> --out D1Reimagined-linux-X.zip
 ```
-`--allow-missing` builds a layout-only skeleton (never publish it). CI: `.github/workflows/linux-release.yml`
-(manual run; it builds the servers with `RUSTFLAGS="-C link-arg=-latomic"`, takes the AppImage from the emulator release,
-assembles, smoke-tests and can attach the zip to the release).
+`--emulator-commit` must be the commit the base's `RELEASE.txt` names ("Emulator commit ..."): the script refuses
+another, and writes it into the "Linux build" line. `--allow-missing` builds a layout-only skeleton (never publish it).
+CI: `.github/workflows/linux-release.yml` (manual run). It builds the servers with `RUSTFLAGS="-C link-arg=-latomic"`, reads
+the version and emulator commit from the base zip, takes the AppImage from the emulator release of that commit (`d1-<sha7>`
+if it exists, else `d1-latest` only while it is still that commit; any other fails the run), assembles
+`D1Reimagined-linux-<version>.zip` with `SHA256SUMS-linux.txt` beside it, smoke-tests, and can attach both to the release.
+Only the attach job can write to the repository.
 
 ## Keeping it updated (for maintainers and agents)
 
@@ -66,7 +70,7 @@ author of this layout in CI; hosted Mission 1 can crash at the tunnel after the 
 
 ## The emulator and the system it runs on
 
-The AppImage in the zip must come from the emulator's CI (`d1-latest`, built on Ubuntu 24.04), not from a local build on a rolling
+The AppImage in the zip must come from the emulator's CI (built on Ubuntu 24.04, of the release's own emulator commit), not from a local build on a rolling
 distribution: an emulator built on Fedora 45 needs glibc 2.44 and refuses to start on most other systems. The servers are built
 on Ubuntu 22.04 by the workflow for the same reason. `d1-linux.sh` unpacks the AppImage once into `$D1_DATA/appimage/` and starts
 its `AppRun`, so stopping the game really stops it.

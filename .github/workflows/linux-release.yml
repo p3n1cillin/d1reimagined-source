@@ -1,24 +1,34 @@
 # Builds the Linux release zip from a published (Windows) tester release.
 # Run it by hand (Actions > linux-release > Run workflow) after a release is published.
 #   release_tag:   tag of the d1reimagined-source release whose zip is the base, e.g. v0.1.12
-#   emulator_repo/emulator_tag: where the shadPS4 AppImage was published (its release asset)
-# The result is uploaded as a workflow artifact and, if upload=true, attached to the same release.
+#   emulator_repo: where the shadPS4 AppImage was published (its release asset)
+#   emulator_tag:  the emulator release to take the AppImage from. Empty: d1-<commit> if it exists, else d1-latest.
+#                  Either way the release must be of the emulator commit the base zip's RELEASE.txt names, or the run fails.
+# The result (D1Reimagined-linux-<version>.zip + SHA256SUMS-linux.txt) is uploaded as a workflow artifact and,
+# if upload=true, attached to the same release by a second job (the only one that can write).
 name: linux-release
 on:
   workflow_dispatch:
     inputs:
       release_tag:   { description: "Source release tag (base zip)", required: true }
       emulator_repo: { description: "Emulator repo", required: true, default: "p3n1cillin/d1reimagined-shadps4" }
-      emulator_tag:  { description: "Emulator release tag with the Linux AppImage zip", required: true, default: "d1-latest" }
+      emulator_tag:  { description: "Emulator release tag with the Linux AppImage zip (empty: d1-<commit>, else d1-latest)", required: false, default: "" }
       upload:        { description: "Attach the Linux zip to the source release", type: boolean, default: false }
 permissions:
-  contents: write
+  contents: read
 jobs:
   linux-zip:
     # an older Ubuntu keeps the servers runnable on older distros (glibc is forward-compatible only)
     runs-on: ubuntu-22.04
+    env:
+      # inputs reach the scripts only through the environment, never pasted into them
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      EMULATOR_REPO: ${{ inputs.emulator_repo }}
+      EMULATOR_TAG: ${{ inputs.emulator_tag }}
+    outputs:
+      version: ${{ steps.base.outputs.version }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { ref: "${{ inputs.release_tag }}" }
       - name: Tools
         run: sudo apt-get update && sudo apt-get install -y protobuf-compiler libatomic1 uuid-dev pkg-config zip unzip
@@ -34,30 +44,90 @@ jobs:
           for b in d1-activity-host d1-oracle d1-pkg d1-relay d1-responder shadnet-server; do
             install -m 755 "ps4/d1-server/target/release/$b" linux-servers/
           done
-      - name: Fetch the AppImage and the Windows base zip
+      - name: Fetch the Windows base zip; read its version and emulator commit
+        id: base
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern 'D1Reimagined-tester-*.zip' --output base.zip
+          rel="$(unzip -Z1 base.zip | grep -E '(^|/)RELEASE\.txt$' | head -n 1)"
+          test -n "$rel" || { echo "::error::the base zip has no RELEASE.txt"; exit 1; }
+          unzip -p base.zip "$rel" > base-RELEASE.txt
+          version="$(head -n 1 base-RELEASE.txt | sed 's/^D1 Reimagined tester release //')"
+          commit="$(sed -n 's/^Emulator commit ([^)]*): *\([0-9a-f]\{7,40\}\).*/\1/p' base-RELEASE.txt | head -n 1)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::no release version in RELEASE.txt line 1"; exit 1; }
+          test -n "$commit" || { echo "::error::RELEASE.txt names no emulator commit"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "base: $version, emulator commit $commit"
+      - name: Fetch the AppImage of that emulator commit
+        id: emu
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ steps.base.outputs.commit }}
+        run: |
+          short="${COMMIT:0:7}"
+          tag="$EMULATOR_TAG"
+          if [[ -z "$tag" ]]; then
+            if gh release view "d1-$short" --repo "$EMULATOR_REPO" > /dev/null 2>&1; then tag="d1-$short"; else tag="d1-latest"; fi
+          fi
+          # the release must be of the base's emulator commit: its target commit, or its name (d1-latest's is "d1 latest (<sha7>, <date>)")
+          target="$(gh release view "$tag" --repo "$EMULATOR_REPO" --json targetCommitish --jq .targetCommitish)"
+          title="$(gh release view "$tag" --repo "$EMULATOR_REPO" --json name --jq .name)"
+          if [[ "$target" != "$COMMIT"* && "$title" != *"$short"* ]]; then
+            echo "::error::emulator release $tag is $title (target $target), not the release's emulator commit $COMMIT. Publish a d1-$short release of that commit's Linux AppImage, or pass its tag."
+            exit 1
+          fi
           # the emulator's CI publishes shadps4-d1-linux-appimage.zip (built on Ubuntu 24.04, so it runs on older systems than a rolling distro's build)
-          gh release download "${{ inputs.emulator_tag }}" --repo "${{ inputs.emulator_repo }}" --pattern 'shadps4-d1-linux-appimage.zip' --output emu.zip
+          gh release download "$tag" --repo "$EMULATOR_REPO" --pattern 'shadps4-d1-linux-appimage.zip' --output emu.zip
           unzip -q -o emu.zip -d emu
           app="$(find emu -name '*.AppImage' | head -n 1)"
           test -n "$app" && cp "$app" shadPS4.AppImage && chmod +x shadPS4.AppImage
-          gh release download "${{ inputs.release_tag }}" --repo "${{ github.repository }}" --pattern 'D1Reimagined-tester-*.zip' --output base.zip
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - name: Assemble
+        env:
+          VERSION: ${{ steps.base.outputs.version }}
+          COMMIT: ${{ steps.base.outputs.commit }}
+          EMU_TAG: ${{ steps.emu.outputs.tag }}
         run: |
           bash linux/make-linux-release.sh --base base.zip --servers linux-servers \
-            --appimage shadPS4.AppImage --linux-src linux --out "D1Reimagined-linux.zip"
+            --appimage shadPS4.AppImage --linux-src linux --emulator-commit "$COMMIT" \
+            --emulator-note "AppImage from $EMULATOR_REPO release $EMU_TAG" --out "D1Reimagined-linux-$VERSION.zip"
+          sha256sum "D1Reimagined-linux-$VERSION.zip" > SHA256SUMS-linux.txt
+          cat SHA256SUMS-linux.txt
       - name: Smoke test
+        env:
+          VERSION: ${{ steps.base.outputs.version }}
         run: |
-          unzip -q D1Reimagined-linux.zip -d out && d=$(ls -d out/*/)
+          sha256sum -c SHA256SUMS-linux.txt
+          unzip -q "D1Reimagined-linux-$VERSION.zip" -d out && d=$(ls -d out/*/)
           bash -n "$d/linux/d1-linux.sh" && python3 -I -m py_compile "$d/linux/d1-launcher.py"
           test -x "$d/bin/linux/shadPS4.AppImage" && test -x "$d/bin/linux/servers/d1-relay"
+          grep -q "^Linux build: .*emulator commit $(sed -n 's/^Emulator commit ([^)]*): *\([0-9a-f]*\).*/\1/p' base-RELEASE.txt)" "$d/RELEASE.txt"
           (cd "$d" && sha256sum -c SHA256SUMS.txt --quiet)
       - uses: actions/upload-artifact@v4
-        with: { name: D1Reimagined-linux, path: D1Reimagined-linux.zip }
+        with:
+          name: D1Reimagined-linux
+          path: |
+            D1Reimagined-linux-${{ steps.base.outputs.version }}.zip
+            SHA256SUMS-linux.txt
+
+  attach:
+    # the only job that can write: it attaches what linux-zip built to the source release
+    if: ${{ inputs.upload }}
+    needs: linux-zip
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      VERSION: ${{ needs.linux-zip.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: D1Reimagined-linux }
       - name: Attach to the release
-        if: ${{ inputs.upload }}
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "${{ inputs.release_tag }}" D1Reimagined-linux.zip --clobber
+        run: |
+          sha256sum -c SHA256SUMS-linux.txt
+          gh release upload "$RELEASE_TAG" "D1Reimagined-linux-$VERSION.zip" SHA256SUMS-linux.txt --clobber --repo "$GITHUB_REPOSITORY"
