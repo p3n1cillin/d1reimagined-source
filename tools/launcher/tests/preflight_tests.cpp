@@ -40,7 +40,7 @@ int main() {
 
     // --- the page-file list.
     {
-        const auto f = parsePagingFiles({"C:\pagefile.sys 1024 4096", "?:\pagefile.sys", "d:\pagefile.sys 0 0", "\\?\Volume{x}\pagefile.sys 100 200", ""});
+        const auto f = parsePagingFiles({"C:\\pagefile.sys 1024 4096", "?:\\pagefile.sys", "d:\\pagefile.sys 0 0", "\\\\?\\Volume{x}\\pagefile.sys 100 200", ""});
         EXPECT(f.size() == 4);
         EXPECT(f[0].drive == 'C' && !f[0].systemManaged && f[0].initialMb == 1024 && f[0].maxMb == 4096 && f[0].onLetterDrive);
         EXPECT(f[1].drive == 0 && f[1].systemManaged && f[1].onLetterDrive);
@@ -59,26 +59,26 @@ int main() {
             return true;
         };
         // system managed on the system drive: up to the drive's free space
-        Growth g = pageFileGrowth(true, parsePagingFiles({"?:\pagefile.sys"}), 'c', freeOf);
+        Growth g = pageFileGrowth(true, parsePagingFiles({"?:\\pagefile.sys"}), 'c', freeOf);
         EXPECT(g.known && g.bytes == 50 * GB && g.drive == 'C');
         // a range: up to its maximum, never beyond the free space
-        g = pageFileGrowth(true, parsePagingFiles({"C:\pagefile.sys 1024 4096"}), 'C', freeOf);
+        g = pageFileGrowth(true, parsePagingFiles({"C:\\pagefile.sys 1024 4096"}), 'C', freeOf);
         EXPECT(g.known && g.bytes == 3072 * MB);
-        g = pageFileGrowth(true, parsePagingFiles({"D:\pagefile.sys 1024 40960"}), 'C', freeOf);
+        g = pageFileGrowth(true, parsePagingFiles({"D:\\pagefile.sys 1024 40960"}), 'C', freeOf);
         EXPECT(g.known && g.bytes == 3 * GB && g.drive == 'D');
         // a fixed size cannot grow
-        g = pageFileGrowth(true, parsePagingFiles({"C:\pagefile.sys 4096 4096"}), 'C', freeOf);
+        g = pageFileGrowth(true, parsePagingFiles({"C:\\pagefile.sys 4096 4096"}), 'C', freeOf);
         EXPECT(g.known && g.bytes == 0 && g.drive == 'C');
         // two files on one drive: the drive's space is counted once
-        g = pageFileGrowth(true, parsePagingFiles({"?:\pagefile.sys", "C:\pagefile.sys 0 0"}), 'C', freeOf);
+        g = pageFileGrowth(true, parsePagingFiles({"?:\\pagefile.sys", "C:\\pagefile.sys 0 0"}), 'C', freeOf);
         EXPECT(g.known && g.bytes == 50 * GB);
         // no page file at all: known, nothing to grow
         g = pageFileGrowth(true, {}, 'C', freeOf);
         EXPECT(g.known && g.bytes == 0 && g.drive == 0);
         // not known: list unreadable, an entry that cannot be followed, a drive that cannot be read
-        EXPECT(!pageFileGrowth(false, parsePagingFiles({"?:\pagefile.sys"}), 'C', freeOf).known);
-        EXPECT(!pageFileGrowth(true, parsePagingFiles({"\\?\Volume{x}\pagefile.sys 1 2"}), 'C', freeOf).known);
-        EXPECT(!pageFileGrowth(true, parsePagingFiles({"Z:\pagefile.sys 0 0"}), 'C', freeOf).known);
+        EXPECT(!pageFileGrowth(false, parsePagingFiles({"?:\\pagefile.sys"}), 'C', freeOf).known);
+        EXPECT(!pageFileGrowth(true, parsePagingFiles({"\\\\?\\Volume{x}\\pagefile.sys 1 2"}), 'C', freeOf).known);
+        EXPECT(!pageFileGrowth(true, parsePagingFiles({"Z:\\pagefile.sys 0 0"}), 'C', freeOf).known);
     }
 
     // --- the decision.
