@@ -115,6 +115,102 @@ pub const SOURCE_56578: Source = Source {
 /// [`SOURCE_56578`]'s generated table; used when that table has not been generated.
 pub const FIXTURE_56578_PATH: &str = "ps4/fixtures/56578/items/item-content-index.tsv";
 
+/// The committed derived tables for build 56578, under `<fixtures root>/56578/items/`.
+pub const FIXTURE_ART_NAME: &str = "item-art-arrangement.tsv";
+pub const FIXTURE_DYES_NAME: &str = "item-default-dyes.tsv";
+pub const FIXTURE_WEAPON_STATS_NAME: &str = "weapon-base-stats.tsv";
+
+/// Where a committed 56578 item fixture lives: `$D1_FIXTURES` (the fixtures root, i.e. the folder
+/// holding `56578/`), else the first `ps4/fixtures` found walking up from the current directory,
+/// then from the executable's. `None` when the file is nowhere.
+pub fn fixture_file(name: &str) -> Option<PathBuf> {
+    let rel = Path::new("56578").join("items").join(name);
+    // D1_FIXTURES is `ps4/fixtures/56578` (D1Paths); its parent is accepted too.
+    if let Some(root) = std::env::var_os("D1_FIXTURES").filter(|v| !v.is_empty()) {
+        let root = Path::new(&root);
+        for p in [root.join("items").join(name), root.join(&rel)] {
+            if p.is_file() {
+                return Some(p);
+            }
+        }
+    }
+    let starts = [
+        std::env::current_dir().ok(),
+        std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)),
+    ];
+    for start in starts.into_iter().flatten() {
+        let mut dir = start;
+        loop {
+            let p = dir.join("ps4").join("fixtures").join(&rel);
+            if p.is_file() {
+                return Some(p);
+            }
+            if !dir.pop() {
+                break;
+            }
+        }
+    }
+    None
+}
+
+/// Parse `content_index<TAB>list` rows where list is `a:b,a:b` or `-` (measured none).
+fn parse_pair_table(text: &str) -> BTreeMap<u16, Vec<(u32, u32)>> {
+    let mut out = BTreeMap::new();
+    for line in text.lines() {
+        if line.starts_with('#') || line.starts_with("content_index") || line.trim().is_empty() {
+            continue;
+        }
+        let Some((ci, list)) = line.split_once('\t') else { continue };
+        let Some(ci) = ci.trim().parse::<u16>().ok() else { continue };
+        let mut v = Vec::new();
+        if list.trim() != "-" {
+            for pair in list.split(',') {
+                let Some((a, b)) = pair.split_once(':') else { continue };
+                if let (Ok(a), Ok(b)) = (a.trim().parse(), b.trim().parse()) {
+                    v.push((a, b));
+                }
+            }
+        }
+        out.insert(ci, v);
+    }
+    out
+}
+
+fn fixture_pairs(
+    cell: &'static std::sync::OnceLock<BTreeMap<u16, Vec<(u32, u32)>>>,
+    name: &str,
+) -> &'static BTreeMap<u16, Vec<(u32, u32)>> {
+    cell.get_or_init(|| {
+        fixture_file(name)
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .map(|t| parse_pair_table(&t))
+            .unwrap_or_default()
+    })
+}
+
+/// An item's default dyes `(channel, dye)` from the committed fixture (`None` = item not in it;
+/// `Some(vec![])` = its definition lists none). Same values as the responder reads from the
+/// definition's `0x8080101C` list.
+pub fn default_dyes_from_fixture(content: u16) -> Option<Vec<(u8, u16)>> {
+    static C: std::sync::OnceLock<BTreeMap<u16, Vec<(u32, u32)>>> = std::sync::OnceLock::new();
+    let v = fixture_pairs(&C, FIXTURE_DYES_NAME).get(&content)?;
+    Some(v.iter().filter_map(|&(c, d)| Some((u8::try_from(c).ok()?, u16::try_from(d).ok()?))).collect())
+}
+
+/// A weapon's base stats `(stat hash, value)` from the committed fixture (`def+0x50` list); `None`
+/// when the item is not in it. Keys that do not fit a `u8` are dropped, as the responder does.
+pub fn weapon_base_stats_from_fixture(content: u16) -> Option<Vec<(u8, u32)>> {
+    static C: std::sync::OnceLock<BTreeMap<u16, Vec<(u32, u32)>>> = std::sync::OnceLock::new();
+    let v = fixture_pairs(&C, FIXTURE_WEAPON_STATS_NAME).get(&content)?;
+    Some(v.iter().filter_map(|&(k, s)| Some((u8::try_from(k).ok()?, s))).collect())
+}
+
+/// Whether the selected build is 56578. Compared by package name: `&SOURCE_56578` of a `const` is not a
+/// stable address, so a pointer comparison against it is not a reliable test.
+pub fn is_56578() -> bool {
+    source().package == SOURCE_56578.package
+}
+
 /// The selected build's source (`$D1_BUILD`, else the registry default).
 pub fn source() -> &'static Source {
     match d1_build::selected().id.as_str() {
@@ -273,7 +369,7 @@ impl IndexTable {
             }
             // D1: a fresh checkout has no generated capture-rig table; build 56578's committed
             // fixture holds the same rows (generated from the same package entry).
-            if std::ptr::eq(source(), &SOURCE_56578) {
+            if is_56578() {
                 let f = dir.join(FIXTURE_56578_PATH);
                 if f.exists() {
                     return IndexTable::load(&f);
@@ -323,6 +419,13 @@ impl IndexTable {
     /// needs, since a definition is found by **world tag** and identity-checked by **hash**.
     pub fn by_index(&self, index: u16) -> Option<(u32, u32)> {
         self.by_hash.iter().find(|(_, (i, _))| *i == index).map(|(h, (_, t))| (*h, *t))
+    }
+
+    /// Every row as `(content index, item hash, world tag)`, in content-index order.
+    pub fn rows_by_index(&self) -> Vec<(u16, u32, u32)> {
+        let mut v: Vec<_> = self.by_hash.iter().map(|(h, (i, t))| (*i, *h, *t)).collect();
+        v.sort();
+        v
     }
 
     /// The index, or a refusal that names the hash. **Never a fabricated number**: a wrong index
@@ -700,7 +803,8 @@ impl ArtTable {
         Ok(t)
     }
 
-    /// Load from the selected build's art path, searched upward from the current directory.
+    /// Load from the selected build's art path, searched upward from the current directory; when no
+    /// generated table is found, build 56578's committed fixture ([`fixture_file`]).
     pub fn load_default() -> Result<ArtTable> {
         let mut dir = std::env::current_dir()
             .map_err(|e| OracleError::Shape(format!("cwd: {e}")))?;
@@ -710,8 +814,14 @@ impl ArtTable {
                 return ArtTable::load(&p);
             }
             if !dir.pop() {
+                if is_56578() {
+                    if let Some(f) = fixture_file(FIXTURE_ART_NAME) {
+                        return ArtTable::load(&f);
+                    }
+                }
                 return Err(OracleError::Shape(format!(
-                    "{} not found in this directory or any parent. Generate it from the \
+                    "{} not found in this directory or any parent, nor the committed fixture \
+                     ($D1_FIXTURES or ps4/fixtures). Generate it from the \
                      packages: `d1-oracle art-arrangement write` (the selected build's packages, \
                      or $D1_PKGDIR)", source().art_path)));
             }

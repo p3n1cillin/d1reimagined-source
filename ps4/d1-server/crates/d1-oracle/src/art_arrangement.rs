@@ -363,6 +363,13 @@ pub fn resolve(content: &mut Content, ci: u16, table: &IndexTable) -> Result<Ite
         OracleError::Shape(format!("content index {ci} is not in {}", table.path.display()))
     })?;
     let (_pkg, _idx, _class, d) = content.entry_bytes_for_tag(world_tag)?;
+    resolve_bytes(ci, item_hash, world_tag, &d)
+}
+
+/// [`resolve`] over definition bytes the caller already has, so a full-catalogue walk reads each
+/// entry once and can also take its dyes and base stats. Same identity check.
+pub fn resolve_bytes(ci: u16, item_hash: u32, world_tag: u32, d: &[u8]) -> Result<ItemDefinition> {
+    let d = d.to_vec();
     let got = u32_at(&d, DEF_IDENTITY_HASH)?;
     if got != item_hash {
         return Err(OracleError::Shape(format!(
