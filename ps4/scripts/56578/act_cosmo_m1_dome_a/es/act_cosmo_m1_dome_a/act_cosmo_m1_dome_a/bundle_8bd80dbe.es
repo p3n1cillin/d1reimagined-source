@@ -72,9 +72,9 @@ def begin_lines():
     seq_m_intro.start()
 
 def first_line():
-    sc_first_line.wake()
+    sc_ghost_opening.wake()
 
-script sc_first_line():
+script sc_ghost_opening():
     sleep(1.3)  # the 56578 reference script's timing
     seq_d_o1_s015.start()
 
@@ -82,9 +82,9 @@ script sc_first_line():
 # (the 56578 reference script's timeout)
 def door_line():
     seq_d_o2_s02.start()
-    sc_scan_line.wake()
+    sc_door_followup.wake()
 
-script sc_scan_line():
+script sc_door_followup():
     sleep_until_timeout(seq_d_o2_s02.is_done(), 30)
     seq_d_o2_s03.start()
 
