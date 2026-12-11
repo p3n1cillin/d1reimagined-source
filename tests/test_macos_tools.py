@@ -124,6 +124,21 @@ MAC_SH = REPO / "macos" / "d1-mac.sh"
 LINUX_SH = REPO / "linux" / "d1-linux.sh"
 
 
+def find_bash():
+    """A bash that runs these scripts. On Windows a bare `bash` on PATH can be System32's WSL launcher (the hosted
+    runner has no distribution behind it, so nothing reaches stderr), so use Git for Windows' bash there."""
+    if os.name != "nt":
+        return shutil.which("bash")
+    git = shutil.which("git")
+    roots = [Path(git).resolve().parent.parent] if git else []
+    roots.append(Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Git")
+    for root in roots:
+        for rel in ("bin/bash.exe", "usr/bin/bash.exe"):
+            if (root / rel).is_file():
+                return str(root / rel)
+    return None
+
+
 def _func(text: str, name: str) -> str:
     """The body of a top-level shell function: from 'name() {' to the first line that is a lone '}'."""
     start = text.index(f"\n{name}() {{") + 1
@@ -263,7 +278,7 @@ class MacOsHostedScriptTests(unittest.TestCase):
         for bad in ("homelab", "Tailscale", "Funnel"):
             self.assertNotIn(bad, readme + self.sh)
 
-    @unittest.skipUnless(shutil.which("bash"), "needs bash")
+    @unittest.skipUnless(find_bash(), "needs bash")
     def test_hosted_refuses_bad_arguments_without_leaking_the_address(self):
         secret = "wss://sentinel-relay-host.invalid/x"
         with tempfile.TemporaryDirectory() as tmp:
@@ -279,7 +294,7 @@ class MacOsHostedScriptTests(unittest.TestCase):
                                  (["hosted", "orbit", "5"], "goes only with: hosted mission1 INDEX"),
                                  (["hosted", "mission1", "0"], "goes only with: hosted mission1 INDEX"),
                                  (["hosted", "tower", "7"], "goes only with: hosted mission1 INDEX")):
-                r = subprocess.run(["bash", str(MAC_SH), *args], env=env, capture_output=True, text=True,
+                r = subprocess.run([find_bash(), str(MAC_SH), *args], env=env, capture_output=True, text=True,
                                    stdin=subprocess.DEVNULL, timeout=60)
                 self.assertNotEqual(r.returncode, 0, args)
                 self.assertIn(expect, r.stderr, (args, r.stderr))
