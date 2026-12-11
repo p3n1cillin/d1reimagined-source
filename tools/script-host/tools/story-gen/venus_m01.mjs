@@ -45,13 +45,13 @@ sleep_until(pf_112_vnr.done())`,
       name: "phase_shattered_coast_sensors",
       region: "0x8E80D8BE",
       short: "the two sensors",
-      comment: `the shattered coast. Two objectives in the order one run of the live capture shows them: the first sensor (active in slice 24) and the second (active in slice 160). Neither has a trigger of its own and each has an encounter binding row of its own (not written). Neither scan needs a player: the first sensor completes after a 54 s wait and the second after a 40 s wait (the 56578 reference timing); each wait starts once the objective's incoming line has finished (up to 15 s, so a little later than the reference, whose wait is not held by that line); each completion plays the objective's completion line and the phase waits for it, as the reference waits for its Ghost line. An optional reminder line before the second sensor and a closing line are not rows of this bundle and are not written.`,
+      comment: `the shattered coast. Two objectives in the order one run of the live capture shows them: the first sensor (active in slice 24) and the second (active in slice 160). Neither has a trigger of its own and each has an encounter binding row of its own (not written). Each sensor completes after a wait, 54 s for the first and 40 s for the second (the 56578 reference script's timing, one reference; nothing in it ends a scan earlier, and whether a player could is not observed); each wait starts once the objective's incoming line has finished (up to 15 s, so a little later than the reference, whose wait is not held by that line); each completion plays the objective's completion line and the phase waits for it, as the reference waits for its Ghost line. An optional reminder line before the second sensor and a closing line are not rows of this bundle and are not written.`,
       objectives: ["pf_sensor01", "pf_sensor02"],
       body: `pf_sensor01.announce()
-sleep(54)  # the 56578 reference timing: the first scan takes 54 s with no player input
+sleep(54)  # the 56578 reference script's wait for the first scan
 pf_sensor01.finish()
 pf_sensor02.announce()
-sleep(40)  # the 56578 reference timing: the second scan takes 40 s with no player input
+sleep(40)  # the 56578 reference script's wait for the second scan
 pf_sensor02.finish()`,
     },
     {
@@ -69,7 +69,7 @@ pf_enter_academy.finish()`,
       name: "phase_entrance_vex_conflux",
       region: "entrance",
       short: "the Vex block, kill the Vex",
-      comment: `the academy entrance, slice 64. Two objectives in the order one run of the live capture shows them: the Vex block and kill the Vex. The block's object, filter and interactable (pf_vex_block of ${ENT}; one run of the live capture shows its object change with the objective) are armed as the objective starts, and the objective is done when a player uses the conflux, as the 56578 reference completes it on the block's interactable (the activity-flag filter form). The target dummies, the first cloud and the three marching squads (the order one run of the live capture shows them activate, with the block) are placed with it and march on (ours: that the dummies need not die, and what the squads do, are not observed). Kill the Vex places the middle snipers and goblins, the fifth cloud, the anchor, the centre squad and the second cloud (the same order) and is done once they are dead (ours). The phase's kill volume and action point are not written.`,
+      comment: `the academy entrance, slice 64. Two objectives in the order one run of the live capture shows them: the Vex block and kill the Vex. The block's object, filter and interactable (pf_vex_block of ${ENT}; one run of the live capture shows its object change with the objective) are armed as the objective starts, and the objective is done when a player uses the conflux, as the 56578 reference completes it on the block's interactable; the activity-flag filter form is ours (the form the activity host can encode). The target dummies, the first cloud and the three marching squads (the order one run of the live capture shows them activate, with the block) are placed with it and march on (ours: that the dummies need not die, and what the squads do, are not observed). Kill the Vex places the middle snipers and goblins, the fifth cloud, the anchor, the centre squad and the second cloud (the same order) and is done once they are dead (ours). The phase's kill volume and action point are not written.`,
       objectives: ["pf_vex_block", "pf_kill_vex"],
       encs: [ENT],
       body: `pf_vex_block.announce()

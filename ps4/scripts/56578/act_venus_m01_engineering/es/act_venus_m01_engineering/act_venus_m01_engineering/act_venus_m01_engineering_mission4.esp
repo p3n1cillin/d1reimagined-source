@@ -7,13 +7,13 @@
 # one run of the live capture shows them: the Vex block and kill the Vex. The block's object,
 # filter and interactable (pf_vex_block of enc_entrance_m01; one run of the live capture shows its
 # object change with the objective) are armed as the objective starts, and the objective is done
-# when a player uses the conflux, as the 56578 reference completes it on the block's interactable
-# (the activity-flag filter form). The target dummies, the first cloud and the three marching
-# squads (the order one run of the live capture shows them activate, with the block) are placed
-# with it and march on (ours: that the dummies need not die, and what the squads do, are not
-# observed). Kill the Vex places the middle snipers and goblins, the fifth cloud, the anchor, the
-# centre squad and the second cloud (the same order) and is done once they are dead (ours). The
-# phase's kill volume and action point are not written.
+# when a player uses the conflux, as the 56578 reference completes it on the block's interactable;
+# the activity-flag filter form is ours (the form the activity host can encode). The target
+# dummies, the first cloud and the three marching squads (the order one run of the live capture
+# shows them activate, with the block) are placed with it and march on (ours: that the dummies
+# need not die, and what the squads do, are not observed). Kill the Vex places the middle snipers
+# and goblins, the fifth cloud, the anchor, the centre squad and the second cloud (the same order)
+# and is done once they are dead (ours). The phase's kill volume and action point are not written.
 
 act_venus_m01_engineering_objective pf_vex_block
 act_venus_m01_engineering_objective pf_kill_vex
