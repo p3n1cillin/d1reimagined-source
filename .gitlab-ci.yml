@@ -31,7 +31,6 @@ workflow:
 
 variables:
   # Caches must live inside the project directory.
-  CARGO_HOME: $CI_PROJECT_DIR/.cargo
   PIP_CACHE_DIR: $CI_PROJECT_DIR/.cache/pip
   npm_config_cache: $CI_PROJECT_DIR/.cache/npm
   PIP_DISABLE_PIP_VERSION_CHECK: "1"
@@ -63,7 +62,11 @@ default:
       prefix: pip
     paths: [.cache/pip/]
 
+# Linux Docker jobs keep cargo's registry in the project folder so it can be cached. The Windows shell runner
+# keeps the machine's own cargo home and config.
 .cargo_cache:
+  variables:
+    CARGO_HOME: $CI_PROJECT_DIR/.cargo
   cache:
     key:
       files: [ps4/d1-server/Cargo.lock]
@@ -79,13 +82,16 @@ default:
       files: [ps4/d1-server/Cargo.lock]
       prefix: rust-workspace-windows
     paths:
-      - .cargo/registry/
-      - .cargo/git/
       - ps4/d1-server/target/
 
-# Windows jobs: tools are preinstalled on the runner. Fail clearly when they are not.
+# Windows jobs run on the Windows shell runner, where the tools are preinstalled.
 .windows:
   tags: [windows]
+
+# Only the job whose GitHub counterpart needed them (shadnet-proto's protoc, d1-oracle's libclang) checks for
+# them; it fails clearly when they are missing. d1-pkg and d1-trace need neither.
+.windows_native:
+  extends: [.windows]
   before_script:
     - |
       protoc --version
@@ -139,11 +145,12 @@ rust-package-tools:
   image: rust:1-bookworm
   timeout: 30m
   script:
-    - cd ps4/d1-server
-    - cargo test --locked -p d1-pkg --bin d1-byte-scan --bin d1-platform --bin d1-pkg-header-audit
-    - cargo run --locked -p d1-pkg --bin d1-byte-scan -- controls
-    - cargo run --locked -p d1-pkg --bin d1-platform -- controls
-    - cargo test --locked --manifest-path ../d1-trace/Cargo.toml --no-default-features
+    - |
+      cd ps4/d1-server
+      cargo test --locked -p d1-pkg --bin d1-byte-scan --bin d1-platform --bin d1-pkg-header-audit
+      cargo run --locked -p d1-pkg --bin d1-byte-scan -- controls
+      cargo run --locked -p d1-pkg --bin d1-platform -- controls
+      cargo test --locked --manifest-path ../d1-trace/Cargo.toml --no-default-features
 
 rust-package-tools-windows:
   extends: [.on_ci, .cargo_cache_windows, .windows]
@@ -173,14 +180,15 @@ rust-workspace:
   script:
     # Native build dependencies for shadnet-proto and d1-oracle.
     - apt-get update -q && apt-get install -y -q protobuf-compiler libclang-dev ninja-build
-    - cd ps4/d1-server
-    - cargo test --locked --no-fail-fast --workspace --exclude d1-activity-host --exclude d1-pkg --exclude d1-live
-    # Explain d1-oracle tests skipped without private inputs.
-    - cargo test --locked -p d1-oracle -- --show-output
-    - cargo test --locked -p d1-live --lib
+    - |
+      cd ps4/d1-server
+      cargo test --locked --no-fail-fast --workspace --exclude d1-activity-host --exclude d1-pkg --exclude d1-live
+      # Explain d1-oracle tests skipped without private inputs.
+      cargo test --locked -p d1-oracle -- --show-output
+      cargo test --locked -p d1-live --lib
 
 rust-workspace-windows:
-  extends: [.on_ci, .cargo_cache_windows, .windows]
+  extends: [.on_ci, .cargo_cache_windows, .windows_native]
   stage: test
   needs: []
   timeout: 30m
@@ -221,6 +229,7 @@ script-host:
         exit 0
       fi
       (
+        set -e
         cd "$tiger"
         git sparse-checkout set --cone packages/bullshcript packages/gibbon packages/poodle packages/rsat packages/datamine packages/tiger-packets scripts
         git checkout --quiet "$TIGER_COMMIT"
@@ -242,18 +251,19 @@ launcher-ui:
       prefix: npm
     paths: [.cache/npm/]
   script:
-    - cd tools/launcher/ui
-    - npm ci --no-audit --no-fund
-    - npm run typecheck
-    - npm test
-    - npm run build
+    - |
+      cd tools/launcher/ui
+      npm ci --no-audit --no-fund
+      npm run typecheck
+      npm test
+      npm run build
 
 # ---------------------------------------------------------------------------------------------------------
 # ci.yml: inputs and lint
 
 # No game files, firmware, keys or large binaries. After reviewing an exception, a maintainer adds the label
 # "inputs-reviewed" to the merge request and starts a new pipeline (labels are read when a pipeline is made).
-# Pushes to the default branch compare against the commit before the push.
+# Merge requests only, as on GitHub: a push to the default branch was reviewed in its merge request.
 inputs:
   stage: test
   needs: []
@@ -262,18 +272,12 @@ inputs:
   variables:
     GIT_DEPTH: "0"
   rules:
-    - if: $CI_PIPELINE_SOURCE == "schedule" || $CI_COMMIT_TAG
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event" && $CI_MERGE_REQUEST_LABELS =~ /(^|,)inputs-reviewed(,|$)/
       when: never
-    - if: $CI_MERGE_REQUEST_LABELS =~ /(^|,)inputs-reviewed(,|$)/
-      when: never
-    - when: on_success
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
   script:
     - |
-      BASE="${CI_MERGE_REQUEST_DIFF_BASE_SHA:-$CI_COMMIT_BEFORE_SHA}"
-      case "$BASE" in ""|0000000000000000000000000000000000000000)
-        echo "No base commit to compare against (first push of a branch); nothing to check."
-        exit 0;;
-      esac
+      BASE="$CI_MERGE_REQUEST_DIFF_BASE_SHA"
       git cat-file -e "$BASE^{commit}" || git fetch --quiet origin "$BASE" || { echo "base $BASE is not available"; exit 1; }
       git diff --name-only --diff-filter=A "$BASE"...HEAD > added-files.txt
       status=0
@@ -325,6 +329,7 @@ lint:
     - |
       BASE="$(cat .lint-base)"; FILES="$(cat .lint-rs)"
       if [ -n "$FILES" ]; then
+        apt-get update -q && apt-get install -y -q python3
         rustup component add rustfmt clippy
         read -ra changed <<< "$FILES"
         rustfmt --check --edition 2021 "${changed[@]}" 2>&1 | python3 .github/scripts/new_findings.py --base "$BASE" --tool rustfmt || true
@@ -404,7 +409,7 @@ linux-release:
       curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain stable
     - |
       . "$HOME/.cargo/env"
-      cd ps4/d1-server && cargo build --release
+      ( cd ps4/d1-server && cargo build --release )
     - |
       mkdir -p linux-servers
       for b in d1-activity-host d1-oracle d1-pkg d1-relay d1-responder shadnet-server; do
@@ -429,9 +434,9 @@ linux-release:
           [ "$got" = 1 ] || { curl -fsSL -o base.zip "${RELEASE_BASE_URL%/}/D1Reimagined-tester-$TAG_VERSION.zip" && got=1; }
         else
           json="$(curl -fsSL "${RELEASE_API_URL:-https://d1reimagined.com/api/releases/latest}" || true)"
-          links="$(printf '%s' "$json" | grep -oE 'https://[^" \\]+(ProjectTiger|D1Reimagined)-tester-[^" \\]+\.zip' | sort -u)"
-          pick="$(printf '%s\n' "$links" | grep -F "tester-$TAG_VERSION.zip" | grep -F ProjectTiger- | head -n 1)"
-          [ -n "$pick" ] || pick="$(printf '%s\n' "$links" | grep -F "tester-$TAG_VERSION.zip" | head -n 1)"
+          links="$(printf '%s' "$json" | grep -oE 'https://[^" \\]+(ProjectTiger|D1Reimagined)-tester-[^" \\]+\.zip' | sort -u || true)"
+          pick="$(printf '%s\n' "$links" | grep -F "tester-$TAG_VERSION.zip" | grep -F ProjectTiger- | head -n 1 || true)"
+          [ -n "$pick" ] || pick="$(printf '%s\n' "$links" | grep -F "tester-$TAG_VERSION.zip" | head -n 1 || true)"
           [ -z "$pick" ] || { curl -fsSL -o base.zip "$pick" && got=1; }
         fi
         [ "$got" = 1 ] && break

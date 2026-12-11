@@ -57,3 +57,4 @@ aqtinstall.log
 
 # Generated base scripts are derived from the private content exports: generate locally, never commit (tools/ps4_setup/d1-script-base.md).
 ps4/scripts/56578/generated/
+/.cargo/
