@@ -303,8 +303,24 @@ function Write-D1BootProgress([string]$step) {
     try { Add-Content -LiteralPath (Join-Path $out 'boot-progress.log') -Value "$([DateTime]::UtcNow.ToString('o')) $step" -ErrorAction Stop } catch { }
 }
 
-# Wine or Proton on Linux: its registry has a Software\Wine key, which Windows never has.
-function Test-D1Wine { (Test-Path -LiteralPath 'HKCU:\Software\Wine') -or (Test-Path -LiteralPath 'HKLM:\Software\Wine') }
+# Wine or Proton on Linux: Wine's ntdll.dll exports wine_get_version, and Windows' own ntdll.dll does not. A Software\Wine
+# registry key alone is not proof: a real Windows PC can have one, left by another program (a tester on Windows 11 was refused
+# This PC because of it, 11 Dec 2026). If the export can't be checked, Wine's own environment variables decide. Asked once per run.
+function Test-D1Wine {
+    if ($null -ne $script:D1IsWine) { return $script:D1IsWine }
+    $script:D1IsWine = [bool]($env:WINEPREFIX -or $env:WINELOADER)
+    try {
+        if (-not ('D1Probe.Wine' -as [type])) {
+            Add-Type -Namespace D1Probe -Name Wine -MemberDefinition @'
+[DllImport("kernel32.dll", CharSet = CharSet.Ansi)] public static extern IntPtr GetModuleHandleA(string name);
+[DllImport("kernel32.dll", CharSet = CharSet.Ansi)] public static extern IntPtr GetProcAddress(IntPtr module, string name);
+'@
+        }
+        $ntdll = [D1Probe.Wine]::GetModuleHandleA('ntdll.dll')
+        if ($ntdll -ne [IntPtr]::Zero) { $script:D1IsWine = [D1Probe.Wine]::GetProcAddress($ntdll, 'wine_get_version') -ne [IntPtr]::Zero }
+    } catch { }
+    $script:D1IsWine
+}
 # -- containment ----------------------------------------------------------------------------------
 $exe = (Get-Item -LiteralPath $Emulator).FullName
 # Hosted servers and an emulator that carries its own contained network (the ASCII string D1_NET_CONTAINED is in the exe): the
