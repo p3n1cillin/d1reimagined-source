@@ -37,6 +37,11 @@
 #   D1_WIDTH / D1_HEIGHT   render size for config (e.g. 2560 / 1440; blank = 1920x1080)
 #   D1_FPS, D1_FULLSCREEN, D1_OVERLAY, D1_FPS_FAST_GUARD, D1_FPS_FLOOR, D1_MOUSE_*, D1_KBM_PROMPTS, D1_PC_LAYOUT, D1_PAD_KEEP_KEYBOARD
 #                  passed on to the emulator when set (the launcher's Settings; D1_LINUX_EMU_ENV does the same by hand)
+#   D1_PLAYER_NAME the Guardian name a run signs in as (3 to 16 letters, digits, _ or -; default D1Guardian): users.json user 1000's
+#                  shadnet_npid is set to it at every start. The launcher passes the account's name for a hosted run
+#   D1_FPS60=1     the 60 Hz engine clock client patch (ps4/patches/CUSA00219-56578-lab-orbit-60hz.xml) instead of the stock 30 Hz one: the
+#                  launcher's "Frame rate above 30 (experimental)". Off by default: above 30 the first mission's Breach -> Divide
+#                  transition has a confirmed crash (project issue 662)
 #
 # Hosted play also needs, in ${XDG_CONFIG_HOME:-~/.config}/d1reimagined/:
 #   tester-key     your tester key, one line (mode 600; /tester-key in our Discord). It is only ever handed to d1-relay as a file.
@@ -325,9 +330,38 @@ stop_leftovers() { # $1 = the servers' folder
     rm -f "$PIDFILE"
 }
 
+# The Guardian name this run signs in as: D1_PLAYER_NAME when it is 3 to 16 letters, digits, _ or -, else D1Guardian (what D1Paths.ps1
+# -Npid does on Windows). It goes into the emulator's users.json (user 1000) at every start; the name is never printed.
+set_npid() {
+    local npid=D1Guardian
+    [[ "${D1_PLAYER_NAME:-}" =~ ^[A-Za-z0-9_-]{3,16}$ ]] && npid="$D1_PLAYER_NAME"
+    [[ -f "$EMU_USER/users.json" ]] || return 0
+    python3 -I - "$EMU_USER/users.json" "$npid" <<'PY' || say "note: the Guardian name could not be set in users.json"
+import json, pathlib, sys
+p, npid = pathlib.Path(sys.argv[1]), sys.argv[2]
+u = json.loads(p.read_text()); changed = False
+for e in u.get("Users", {}).get("user", []):
+    if e.get("user_id") == 1000 and e.get("shadnet_npid") != npid:
+        e["shadnet_npid"] = npid; changed = True
+if changed: p.write_text(json.dumps(u, indent=4) + "\n")
+PY
+}
+
+# The client patch to start with: $PATCH, or with D1_FPS60=1 the 60 Hz one made the same way (AppVer matched to the base+update dump).
+client_patch() {
+    if [[ "${D1_FPS60:-}" == 1 ]]; then
+        local src="$D1_SRC/ps4/patches/CUSA00219-56578-lab-orbit-60hz.xml" dst="$D1_DATA/d1-lab-orbit-60hz-0133.xml"
+        if [[ -f "$src" ]] && sed 's/AppVer="01.00"/AppVer="01.33"/g' "$src" > "$dst"; then echo "$dst"; return 0; fi
+        echo "no 60 Hz client patch in this release: playing at the stock 30 Hz clock" >&2
+    fi
+    echo "$PATCH"
+}
+
 # Starts the emulator (background; its pid is $EMU_PID) with the profile's knobs. $1 = run folder, $2 = a file of KEY=VALUE lines.
 start_emulator() {
-    local run="$1" envfile="$2"
+    local run="$1" envfile="$2" patch
+    patch="$(client_patch)"
+    set_npid
     touch "$run/emu-started"
     ( cd "$D1_EMU"
       local kv k v
@@ -353,8 +387,8 @@ start_emulator() {
       else
           unset D1_NET_CONTAINED D1_NET_HOSTS D1_NET_LOW_PORT_OFFSET
       fi
-      env | grep -E '^(D1_|VK_|SDL_)' | sort > "$run/emulator-environment.txt"
-      exec "$EMU_EXE" --show-fps -p "$PATCH" -g "$D1_GAME/eboot.bin" ) \
+      env | grep -E '^(D1_|VK_|SDL_)' | grep -v '^D1_PLAYER_NAME=' | sort > "$run/emulator-environment.txt"
+      exec "$EMU_EXE" --show-fps -p "$patch" -g "$D1_GAME/eboot.bin" ) \
         >"$run/emulator.log" 2>&1 &
     EMU_PID=$!
     pids+=("$EMU_PID")
