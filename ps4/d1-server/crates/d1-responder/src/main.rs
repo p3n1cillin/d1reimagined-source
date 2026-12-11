@@ -2917,6 +2917,7 @@ const KNOBS: &[(&str, &str, &str)] = &[
     ("D1_ORACLE", "d1-server/target/release/d1-oracle", "native encoder used to stage loadouts"),
     ("D1_RSAT_NATIVE", "1", "the client's codec in process (d1-rsat) for profile and item objects; 0 = a d1-oracle start per call (2.2 s each)"),
     ("D1_LOOT_GRANT", "<unset>", "NONCE=SOID:FILE[|PROFILE][;…] - the item a claimed world drop delivers"),
+    ("D1_ITEMS_MATCH_PROFILE", "on", "0 = off - at sign-on, each profile-slot instance's item element names the slot's item (else the client won't equip it); missing ones are built from D1_VENDOR_ITEM_TEMPLATE"),
     ("D1_LOOT_GRANT_AT_SIGNIN", "<unset>", "🧪 NONCE - that D1_LOOT_GRANT entry's item is in the inventory from sign-in (lab, F53)"),
     ("D1_LOOT_GRANT_ROSTER", "<unset>", "roster fixtures served after a loot grant"),
     ("D1_PROFILE_PUSH_FILE", "<unset>", "on-demand family-4 profile delta: write this file (plus optional .item/.soid) to push it"),
