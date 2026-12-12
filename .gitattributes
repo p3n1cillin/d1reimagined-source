@@ -40,3 +40,4 @@ ps4/fixtures/56578/worlds/*.tsv text eol=lf
 lab/history/** export-ignore
 data/logs/** export-ignore
 notes/** export-ignore
+macos/*.command text eol=lf
