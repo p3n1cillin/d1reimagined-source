@@ -209,11 +209,27 @@ would rather not change it, build the emulator from the `d1` branch and use the 
 A Linux release zip is the normal release with the Windows-only parts swapped for Linux ones (`linux/LINUX-RELEASE.md`): the
 emulator is `bin/linux/shadPS4.AppImage` and the servers are in `bin/linux/servers/`. When `linux/` sits next to a
 `RELEASE.txt` and a `bin/linux/` folder, `d1-linux.sh` uses those and needs only `D1_GAME`; `D1_USE_OWN=1` keeps your own settings
-instead. `d1-launcher.py`, a small Qt window, runs the same commands (game folder, tester key, Play and Stop). Like the Windows launcher's one Play
-button, Play ("Automatic") starts A Guardian Rises then the Tower until the first story has been through, then signs in to Orbit: the marker is
-`~/.config/d1reimagined/first-playthrough.txt` (an ISO date, written when the emulator log shows the Tower; Settings > Story > Start over as a new
-Guardian removes it). On the project's servers Play first asks for your account: the Guardian name other players see (and "Start fresh" or "Jump in" the first time),
-as the Windows launcher does; Settings > Guardian name changes it. The Play tab also shows "What works now" (`tools/launcher/what-works.txt` of the release) and a Known issues button.
+instead. `d1-launcher.py`, a Qt window laid out like the Windows launcher, runs the same commands. The home screen has the Play card ("Automatic": A Guardian Rises
+then the Tower until the first story has been through, then Orbit; the marker is `~/.config/d1reimagined/first-playthrough.txt`, an ISO date written when
+the emulator log shows the Tower), the "What works now" card (`tools/launcher/what-works.txt` of the release) and a row of buttons: **Options**, **Setup**
+(with how many checks pass), **Save bug report** (keys and addresses removed), **Items (This PC)**, **Missions & strikes**, **Known issues** and
+**Diagnostics** (pick a run, open its folder, clean up). The gear opens Options too. Enter plays from the home screen.
+
+- **Options** (Display, Controls, Servers, Advanced) writes `~/.config/d1reimagined/linux.env`. Display: render size, window mode, frame rate target,
+  Keep game speed with its lowest frame rate, the frame counter, the 60 Hz option and the **F10 test teleport** (testing only: a Teleport forward
+  button in the game's F10 panel, for getting past stuck doors while testing missions; it sets `D1_TELEPORT=1`). Controls: the PC layout, keyboard prompts, invert Y and the mouse
+  sensitivities. Servers: Our servers or This PC, where Play starts (Automatic, Orbit, Mission 1, Tower), the tester key, your Guardian name and
+  **Start over as a new Guardian** (removes the marker). Advanced: the game and update folders and the developer options. There is no key-binding page on
+  Linux yet.
+- **Setup** has the game folder, the tester key and the checks (tools, folders, servers, game files, network, emulator settings, ports, key), each
+  with a Run button, and **Set up everything**.
+- On the project's servers Play first asks for your account: the Guardian name other players see (and "Start fresh" or "Jump in" the first time), as the
+  Windows launcher does; Options > Servers > Change name... changes it.
+- **Missions & strikes** (our servers only; experimental) lists the story missions, strikes and raids of `tools/launcher/activities.tsv` and plays the
+  chosen one: `d1-linux.sh hosted mission1 INDEX`. It does not touch the first-story marker.
+- **Items (This PC)** (This PC servers only) starts `tools/item_manager/item_manager.py` with the launcher's own `python3` (the tool needs nothing else)
+  and opens its page, `http://127.0.0.1:8777`, in your browser: look at and change what your Guardian carries while the game runs (`d1-linux.sh
+  items-env` tells it where this script's runs and the game's data are). The first start downloads the item names. It ends when the launcher closes.
 
 An AppImage is unpacked once and started through its own `AppRun`, which execs the emulator, so closing the game or pressing
 Ctrl-C ends the emulator itself. A Linux emulator is built against the glibc of the machine that built it: use the AppImage

@@ -766,6 +766,21 @@ class ClanUnitTests(unittest.TestCase):
         with self.assertRaises(im.Refused):
             im.patch_clan_card(bytearray(im.CLAN_CARD_BYTES + 1), {"name": "x"})
 
+    def test_linux_responder_is_found_in_proc(self):
+        im = self.im
+        with tempfile.TemporaryDirectory() as tmp:
+            proc = Path(tmp)
+            self.assertFalse(im._proc_responder(str(proc)))
+            for pid, name in (("101", "bash"), ("102", "d1-responder-x"), ("self", "d1-responder")):
+                (proc / pid).mkdir()
+                (proc / pid / "comm").write_text(name + "\n", encoding="utf-8")
+            (proc / "103").mkdir()  # a process that ended: no comm file
+            self.assertFalse(im._proc_responder(str(proc)))  # "self" is not a pid; only a whole name counts
+            (proc / "104").mkdir()
+            (proc / "104" / "comm").write_text("d1-responder\n", encoding="utf-8")
+            self.assertTrue(im._proc_responder(str(proc)))
+            self.assertIsNone(im._proc_responder(str(proc / "missing")))  # /proc not readable: not an answer
+
     def test_tasklist_failure_counts_as_running_and_nothing_is_written(self):
         import json
         from unittest import mock

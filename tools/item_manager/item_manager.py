@@ -1136,12 +1136,32 @@ def check_equip(obj, slot, mine=None):
     return index, inst, d
 
 
-TASKLIST_FAILED = [False]  # the last tasklist call failed, so "not running" was not known
+TASKLIST_FAILED = [False]  # the last tasklist call (Linux: the /proc read) failed, so "not running" was not known
+
+
+def _proc_responder(proc="/proc"):
+    """True when a process called d1-responder runs (/proc/<pid>/comm, Linux); None when /proc cannot be read, which is not an answer."""
+    try:
+        pids = [n for n in os.listdir(proc) if n.isdigit()]
+    except OSError:
+        return None
+    for pid in pids:
+        try:
+            with open(os.path.join(proc, pid, "comm"), encoding="utf-8", errors="replace") as f:
+                if f.read().strip() == "d1-responder":
+                    return True
+        except OSError:
+            continue  # the process ended meanwhile
+    return False
 
 
 def responder_running():
     if os.name != "nt":
-        return False
+        if not sys.platform.startswith("linux"):
+            return False
+        found = _proc_responder()
+        TASKLIST_FAILED[0] = found is None  # the same rule as a failed tasklist: not knowing counts as running
+        return bool(found)
     try:
         r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq d1-responder.exe", "/NH"], capture_output=True, text=True,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -1153,7 +1173,7 @@ def responder_running():
 
 
 def servers_may_run():
-    """True when the responder runs or tasklist could not say: a store write then waits."""
+    """True when the responder runs or tasklist (Linux: /proc) could not say: a store write then waits."""
     return responder_running() or TASKLIST_FAILED[0]
 
 
