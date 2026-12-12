@@ -6,11 +6,17 @@
 # Phase 4, moon_m7_phase_selection_boss: the boss. One objective, kill (no trigger of its own),
 # active in slice 80 (capture). The phase's Crota trigger (pt_crota, volume tv_crota) is declared
 # and is what the script waits on: the objective is done a short time after the party has entered
-# it. The 10 s wait is an open value, a placeholder of ours: the boss is not a squad of the bundle
-# one run of the live capture serves and nothing in the rows or the capture says what kills it.
-# The arena volume and its nav point are not written.
+# it. Once the party has entered it the arena squads of the bundle enc_selection_m7 (the wizards,
+# knights, thralls and troopers and the two minion troopers; placed together, ours: the capture
+# does not serve them and their order and timing are not in the rows) are placed and the objective
+# is done once they are dead, then the oversoul squad (sp_specops_oversoul.sq_oversoul) is placed
+# and waited on too. Stand-in (ours): which actor is Crota and what kills him is not in our data,
+# so no boss is placed and the fight is these squads. The AI objective of the bundle
+# (obj_selection_m7_boss) is not written: the generator has no way to point squads at an AI
+# objective. The arena volume and its nav point are not written.
 
 act_moon_m7_selection_objective sp_objective_kill
+encounter_handle enc_selection_m7
 trigger_volume tv_crota
 player_trigger pt_crota bind(tv_crota)
 
@@ -21,5 +27,6 @@ script complete(): pass
 script main():
     sp_objective_kill.announce()
     sleep_until(pt_crota.is_triggered())
-    sleep(10)  # open value: ours, nothing observed says what kills the boss
+    enc_selection_m7.begin_arena()
+    sleep_until(enc_selection_m7.arena_cleared())
     sp_objective_kill.finish()

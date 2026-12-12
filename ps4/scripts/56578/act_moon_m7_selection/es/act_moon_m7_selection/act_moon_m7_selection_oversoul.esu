@@ -1,0 +1,16 @@
+# SPDX-FileCopyrightText: Copyright 2026 Destiny 1 Preservation Project
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# es${world}${name}.esu
+#
+# The oversoul prefab as the bundle keeps it (row <name>.sq_oversoul). The script places the squad
+# and waits for it; the prefab's soul actor, crystal and darkness objects and the wizard cast
+# object are not written. Our name for the class.
+
+squad sq_oversoul
+
+def place_oversoul():
+    sq_oversoul.place()
+
+def oversoul_dead():
+    return sq_oversoul.alive_count() == 0
