@@ -154,7 +154,7 @@ jobs:
       - name: Unpack and run what a runner can run
         run: |
           shasum -a 256 -c SHA256SUMS-macos.txt
-          unzip -q "ProjectTiger-macos-$VERSION.zip" -d out && d="$(ls -d out/*/ | head -n 1)"
+          unzip -q "ProjectTiger-macos-$VERSION.zip" -d out && d="$(find out -mindepth 1 -maxdepth 1 -type d | head -n 1)"
           bash -n "$d/Play-macOS.command" && bash -n "$d/macos/d1-mac.sh"
           python3 -I -m py_compile "$d/macos/d1-profile.py" "$d/macos/d1-self-to-elf.py"
           # the servers are native arm64 programs: start each one far enough to print its usage
