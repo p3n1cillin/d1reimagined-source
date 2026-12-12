@@ -62,15 +62,25 @@ trait SenseCodec {
 struct NativeCodec {
     name: ObjectOracle,
     bodies: HashMap<u32, ObjectOracle>,
+    /// `D1_AH_SENSE_ALL_TYPES=1`: resolve every descriptor, not just the narrow typed-value list.
+    all_types: bool,
+}
+
+/// The knob's reading: only `1` turns it on.
+fn all_types_knob(value: Option<&str>) -> bool {
+    value.is_some_and(|v| v.trim() == "1")
 }
 
 impl NativeCodec {
     fn oracle(&mut self, tag: u32) -> Result<&mut ObjectOracle> {
         if let std::collections::hash_map::Entry::Vacant(entry) = self.bodies.entry(tag) {
-            entry.insert(ObjectOracle::with_types(
-                tag,
-                crate::sensor::TYPED_VALUE_TYPES,
-            )?);
+            // #804: typed-value types are chosen by the data. With the knob every descriptor
+            // resolves; without it only `TYPED_VALUE_TYPES` do, exactly as before.
+            entry.insert(if self.all_types {
+                ObjectOracle::with_all_types(tag)?
+            } else {
+                ObjectOracle::with_types(tag, crate::sensor::TYPED_VALUE_TYPES)?
+            });
         }
         Ok(self.bodies.get_mut(&tag).unwrap())
     }
@@ -113,6 +123,7 @@ impl SenseDecoder {
             codec: NativeCodec {
                 name: ObjectOracle::new(crate::sensor::TAG_NAME_REF)?,
                 bodies: HashMap::new(),
+                all_types: all_types_knob(std::env::var("D1_AH_SENSE_ALL_TYPES").ok().as_deref()),
             },
             observations: Observations::default(),
         })
@@ -415,6 +426,63 @@ mod tests {
         assert!(m.contains("0x80800357"), "{m}");
         assert!(m.contains("memset with length 0xffffffffffffff5c"), "{m}");
     }
+    /// The kind -> B tag map of `D1_AH_SENSE_SCHEMAS` in lab-base.env.
+    const LAB_SCHEMAS: [u32; 8] = [
+        0x8080_0357, 0x8080_05D9, 0x8080_0830, 0x8080_0387, 0x8080_2C30, 0x8080_048A, 0x8080_05C3,
+        0x8080_2B18,
+    ];
+
+    /// #804: the all-types registry places (nearly) every descriptor, and a body decodes exactly
+    /// as with the narrow registry when no unregistered type is involved. Needs the owned 56578
+    /// executable (D1_EBOOT); skips without it.
+    #[test]
+    fn native_all_types_registry_matches_the_narrow_one() {
+        if !crate::test_inputs::selected_eboot() || d1_build::selected().id != "later-56578" {
+            return;
+        }
+        // Deterministic pseudo-random bytes: most decode as a refusal, some as a body. Both
+        // oracles must agree on every one of them.
+        let mut x = 0x1234_5678_u32;
+        let mut next = || {
+            x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (x >> 24) as u8
+        };
+        let payloads: Vec<Vec<u8>> = (0..24)
+            .map(|i| (0..8 + i * 3).map(|_| next()).collect())
+            .chain([vec![0; 32]])
+            .collect();
+        for tag in LAB_SCHEMAS {
+            let mut narrow =
+                ObjectOracle::with_types(tag, crate::sensor::TYPED_VALUE_TYPES).unwrap();
+            let mut wide = ObjectOracle::with_all_types(tag).unwrap();
+            let total = d1_eboot::descriptors::index(&d1_eboot::image::Image::open_default().unwrap())
+                .unwrap()
+                .len();
+            // Every type a typed value is known to carry must resolve; the skipped remainder is
+            // the descriptors whose registry object is ambiguous (reported, never guessed).
+            for want in crate::sensor::TYPED_VALUE_TYPES {
+                assert!(wide.registry_tags().contains(want), "{tag:#x}: {want:#x} not placed");
+            }
+            assert!(wide.registry_tags().len() + wide.registry_skipped() >= total - 1);
+            for p in &payloads {
+                let seed = vec![0; narrow.struct_size()];
+                let a = narrow.decode_replicated(p, &seed).map(|d| (d.bits, d.object));
+                let b = wide.decode_replicated(p, &seed).map(|d| (d.bits, d.object));
+                if a.is_ok() {
+                    assert_eq!(a, b, "{tag:#x}: the wider registry changed a decode");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn all_types_knob_is_off_unless_one() {
+        assert!(!all_types_knob(None));
+        assert!(!all_types_knob(Some("")));
+        assert!(!all_types_knob(Some("0")));
+        assert!(all_types_knob(Some("1")));
+    }
+
     #[test]
     fn rejects_every_truncated_prefix() {
         let packet = frame(0, &[(8, Some(12), 1)]);

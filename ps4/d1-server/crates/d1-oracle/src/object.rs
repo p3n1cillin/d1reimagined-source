@@ -220,13 +220,33 @@ impl ObjectOracle {
         Self::new_unchecked_with(tag, value_types)
     }
 
+    /// [`Self::new`] with every descriptor in the image resolvable (see
+    /// [`SchemaHarness::new_with_all_types`]).
+    pub fn with_all_types(tag: u32) -> Result<Self> {
+        control::require_object_control()?;
+        Self::finish(SchemaHarness::new_with_all_types(tag, 1, 0)?)
+    }
+
+    /// The tags the all-types registry placed (empty otherwise).
+    pub fn registry_tags(&self) -> &std::collections::BTreeSet<u32> {
+        &self.s.registry_tags
+    }
+
+    /// Descriptor tags the all-types registry could not place (0 otherwise).
+    pub fn registry_skipped(&self) -> usize {
+        self.s.registry_skipped
+    }
+
     /// Construct without running the control. **Only** the control itself may call this.
     pub(crate) fn new_unchecked(tag: u32) -> Result<Self> {
         Self::new_unchecked_with(tag, &[])
     }
 
     fn new_unchecked_with(tag: u32, value_types: &[u32]) -> Result<Self> {
-        let mut s = SchemaHarness::new_with_types(tag, 1, 0, value_types)?;
+        Self::finish(SchemaHarness::new_with_types(tag, 1, 0, value_types)?)
+    }
+
+    fn finish(mut s: SchemaHarness) -> Result<Self> {
         let memset = harness::addrs_for(&s.image.sha256())
             .ok_or_else(|| OracleError::Eboot("no harness address set for this image".into()))?
             .memset;
