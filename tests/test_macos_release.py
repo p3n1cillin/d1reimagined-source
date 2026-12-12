@@ -74,7 +74,7 @@ class StaticTests(unittest.TestCase):
         on = wf.get("on", wf.get(True))
         self.assertEqual(set(on["workflow_dispatch"]["inputs"]), {"release_tag", "emulator_repo", "emulator_tag", "upload"})
         jobs = wf["jobs"]
-        self.assertEqual(jobs["macos-servers"]["runs-on"], "macos-14")
+        self.assertEqual(jobs["macos-servers"]["runs-on"], "macos-26")
         self.assertEqual(wf["permissions"], {"contents": "read"})
         self.assertEqual(jobs["attach"]["permissions"], {"contents": "write"})
         for name, job in jobs.items():
