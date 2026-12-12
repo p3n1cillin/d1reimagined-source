@@ -24,6 +24,7 @@ WINDOWS = sys.platform == 'win32'
 SECRET = 'TESTER-KEY-DO-NOT-PRINT-0123456789'
 HOSTED = 'D1_SERVERS=hosted\nD1_RELAY_URL=wss://relay.example/ws\n'
 KINDS = ('story', 'strike', 'raid')
+LABS = ('whole-assisted', 'untested', 'untested-stand-in-start')
 
 
 def rows():
@@ -52,7 +53,8 @@ class ActivitiesFile(unittest.TestCase):
 
     def test_rows_are_valid_and_unique(self):
         table = rows()[1:]
-        self.assertEqual(len(table), 28)   # 28 is the current table's row count: change it with the table
+        self.assertEqual(len(table), 57)   # 57 is the current table's row count: change it with the table
+        self.assertEqual(len([r for r in table if r[1] == 'story']), 45)   # every story mission
         seen = set()
         for index, kind, name, identifier, unlock, lab in table:
             self.assertTrue(index.isdigit() and 1 <= int(index) <= 65535, index)
@@ -61,7 +63,9 @@ class ActivitiesFile(unittest.TestCase):
             self.assertIn(kind, KINDS)
             self.assertTrue(name and identifier)
             self.assertTrue(unlock == '-' or re.fullmatch(r'\d+(,\d+)*', unlock), unlock)
-            self.assertEqual(lab, 'whole-assisted')
+            self.assertIn(lab, LABS)
+            if lab != 'whole-assisted':
+                self.assertEqual((kind, unlock), ('story', '-'), r'only story rows are untested, and their flags are not known yet')
         for kind in KINDS:
             self.assertTrue([r for r in table if r[1] == kind], kind)
 
@@ -161,6 +165,24 @@ class BootActivity(unittest.TestCase):
         self.assertIn("if ($Activity -gt 0) { $agr += @('-RelayActivity', \"$Activity\") }", text)
 
 
+class LinuxLauncher(unittest.TestCase):
+    """linux/d1-launcher.py reads the same table and marks the untested rows (read as text and by running read_activities' rules)."""
+
+    def test_the_marker_words_and_the_lab_check(self):
+        text = (REPO / 'linux' / 'd1-launcher.py').read_text(encoding='utf-8')
+        self.assertIn('LAB_VALUES = ("whole-assisted", "untested", "untested-stand-in-start")', text)
+        self.assertIn('"untested": "(untested)"', text)
+        self.assertIn('"untested-stand-in-start": "(untested, placeholder start)"', text)
+        self.assertIn('col[5] not in LAB_VALUES', text)
+
+    def test_the_untested_rows_are_in_the_table_with_their_markers(self):
+        table = {r[0]: r for r in rows()[1:]}
+        self.assertEqual(table['164'][5], 'untested')
+        self.assertEqual(table['387'][5], 'untested-stand-in-start')
+        self.assertEqual(len([r for r in table.values() if r[5] == 'untested']), 23)
+        self.assertEqual(len([r for r in table.values() if r[5] == 'untested-stand-in-start']), 6)
+
+
 class LauncherSource(unittest.TestCase):
     """The launcher's C++, read as text: the flag, the home screen's Play rule, the picker's start and the report words."""
 
@@ -175,6 +197,7 @@ class LauncherSource(unittest.TestCase):
         self.assertIn('d1l::sessionForPlay(', home)
         picker = (LAUNCHER / 'src' / 'activity_picker.cpp').read_text(encoding='utf-8')
         self.assertIn('if ((play || enter) && canPlay)', picker)   # Enter and a double-click are gated like the Play button
+        self.assertIn('d1l::labMarker(', picker)                     # an untested row says so beside its name
         self.assertNotIn('_wtoi', main)                              # --activity is parsed by parseActivityIndex (digits only)
         self.assertIn('d1l::parseActivityIndex(', main)
         sess = (LAUNCHER / 'src' / 'session.cpp').read_text(encoding='utf-8')

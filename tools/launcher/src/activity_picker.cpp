@@ -110,6 +110,10 @@ PickerAct drawActivityPicker(PickerState& st, const std::vector<d1l::Activity>& 
         dl->AddRectFilled(mn, mx, selected ? colour::surfaceHover : hover ? rgba(255, 255, 255, 0.07f) : colour::surface, S(ds::rInput));
         dl->AddRect(mn, mx, selected ? colour::cream : colour::border, S(ds::rInput), 0, S(selected ? 2.0f : 1.0f));
         drawTextMid(dl, fonts.inter500, ds::body, mn.x + S(18), mn.y + h * 0.5f, selected ? colour::text : colour::secondary, r.activity->name.c_str());
+        if (const char* marker = d1l::labMarker(*r.activity); *marker) {   // an untested row says so, in the warning colour, right after its name
+            const float nameW = textWidth(fonts.inter500, ds::body, r.activity->name.c_str());
+            drawTextMid(dl, fonts.inter400, ds::caption, mn.x + S(18) + nameW + S(10), mn.y + h * 0.5f, colour::warnText, marker);
+        }
         drawTextMidRight(dl, fonts.inter400, ds::caption, mx.x - S(18), mn.y + h * 0.5f, colour::muted2, r.activity->identifier.c_str());
     }
     dl->PopClipRect();

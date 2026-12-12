@@ -9,7 +9,12 @@
 # identifier  the game's own name for it
 # unlock      the Taken King flags the hosted set must seed, comma-separated, or - (for the operator; the launcher does not send it)
 # lab         whole-assisted = played to the end with the lab-only fight helper
+#             untested = offered on our servers, not yet played to the end in the lab (the launcher marks it "untested")
+#             untested-stand-in-start = as untested, and the mission's start position is a placeholder, not from a capture
+#             (unlock is - on untested rows because their flags are not yet known)
 index	kind	name	identifier	unlock	lab
+164	story	A Guardian Rises	act_cosmo_m0_highway	-	untested
+166	story	Restoration	act_cosmo_m0_5_hangar	-	untested
 168	story	The Dark Within	act_cosmo_m1_dome_a	-	whole-assisted
 170	story	The Warmind	act_cosmo_m2_dome_c	-	whole-assisted
 172	story	The Last Array	act_cosmo_m4_dome_c	-	whole-assisted
@@ -17,15 +22,42 @@ index	kind	name	identifier	unlock	lab
 176	story	The World's Grave	act_moon_m3_lowercitadel	-	whole-assisted
 178	story	The Sword of Crota	act_moon_m4_uppercitadel	-	whole-assisted
 180	story	Chamber of Night	act_moon_m5_strength	435,128	whole-assisted
+182	story	Shrine of Oryx	act_moon_m6_reactor	-	untested
 184	story	A Stranger's Call	act_venus_m01_engineering	-	whole-assisted
 187	story	Ishtar Collective	act_venus_m02_southern_tides	-	whole-assisted
+189	story	The Archive	act_venus_m05_vault	-	untested
 191	story	Scourge of Winter	act_venus_m06_ketch	-	whole-assisted
 193	story	Eye of a Gate Lord	act_venus_m07_northern_tides	-	whole-assisted
+196	story	Exclusion Zone	act_mars_m01_valley	-	untested
 198	story	The Buried City	act_mars_m03_penthouse	-	whole-assisted
+200	story	The Garden's Spire	act_mars_m05_warbase	-	untested
+202	story	A Rising Tide	act_mars_m06_subway	-	untested
+204	story	The Black Garden	act_mars_m07_lowergarden	-	untested
+207	story	Fist of Crota	quest_bonzo_dlc01	-	untested
 209	story	Siege of the Warmind	act_cosmo_m6_rasputin	-	whole-assisted
 211	story	The Wakening	act_moon_m7_selection	-	whole-assisted
+214	story	A Kell Rising	mission_pursuit	-	untested
+216	story	The Ruling House	mission_pact	-	untested
+218	story	Queen's Ransom	mission_traitor	-	untested
+220	story	The Silent Fang	quest_infidel	-	untested
+223	story	Wolves' Gambit	quest_safari	-	untested
+235	story	The Coming War	mission_darksnow	-	untested
+238	story	Lost to Light	mission_deja	-	untested
+240	story	Summoner's Circle	mission_destroyer	-	untested
+241	story	Cayde's Stash	mission_elevator	-	untested
+254	story	Enemy of My Enemy	mission_omen	-	untested
+259	story	Paradox	mission_paradox	-	untested
+268	story	Last Rites	mission_souvenir	-	untested
+270	story	Outbound Signal	mission_toaster	-	untested
+273	story	Regicide	mission_topknot	-	untested
 275	story	The Dreadnaught	mission_touchdown	-	whole-assisted
 277	story	The Promethean Code	mission_turing	-	whole-assisted
+387	story	King of the Mountain	mission_pug	-	untested-stand-in-start
+389	story	The Walls Come Down	mission_beagle	-	untested-stand-in-start
+391	story	The Plaguelands	mission_hound	-	untested-stand-in-start
+393	story	Download Complete	mission_pitbull	-	untested-stand-in-start
+395	story	The Iron Tomb	mission_mutt	-	untested-stand-in-start
+612	story	Ritual of Sacrifice	quest_screw_dlc01	-	untested-stand-in-start
 79	strike	Cosmodrome strike (cosmo_portal_2)	cosmo_portal_2	-	whole-assisted
 80	strike	Dust Palace	mars_portal_1	-	whole-assisted
 81	strike	Cerberus Vae III	mars_portal_2	-	whole-assisted
