@@ -151,6 +151,7 @@ struct App {
     bool gfxReported = false;  // the "lost the graphics device" box was shown
     bool crashOffered = false; // the failed-start dialog on screen offers "Send a crash report"
     bool saveReportAsked = false;  // "Save bug report" on the Starting screen was pressed: written after the frame
+    bool endSessionAsked = false;  // "End session" on the Playing screen of a Missions & strikes session was pressed: done after the frame
     bool openCrashReport = false;  // that button was pressed: open the dialog after the frame
     // The hosted servers. The address lives in memory only: never shown, logged, stored, put in a report or in this process' environment.
     bool hosted = false;           // this start plays on the hosted servers
@@ -1317,6 +1318,9 @@ void clearRelay() {
 }
 
 // Back to the home screen, whatever was going on (a request, a countdown); an answer still on its way counts for nothing.
+// A story mission, strike or raid picked in Missions & strikes (activity 0 is the first story's own route, which ends in the Tower).
+bool missionRoute() { return app.session == d1l::Session::Mission1 && app.activity != 0; }
+
 void cancelToHome() {
     logEvent(L"cancelled: back to the home screen");
     ++app.relayGen;
@@ -1545,7 +1549,17 @@ void tick() {
             d1_report::sessionFacts().windowSeen = 1;
             setOutcome(L"the game is running");
             app.phase = Phase::Playing;
-            ShowWindow(app.window, SW_HIDE);
+            if (missionRoute()) {
+                // A mission started from Missions & strikes has no way to Orbit: holding triangle on the Activity Rewards screen goes
+                // nowhere. The launcher stays reachable (minimised: the taskbar and Alt+Tab) with "End session", which ends this
+                // session's processes like Cancel and returns to the menu.
+                ShowWindow(app.window, SW_SHOWMINNOACTIVE);
+                setStatus(L"Your mission is running",
+                          L"Finished, or stuck on the Activity Rewards screen? Missions & strikes has no Orbit to hold triangle for. Press Alt+Tab to "
+                          L"this window and choose End session: the game stops and you are back at the menu.");
+            } else {
+                ShowWindow(app.window, SW_HIDE);
+            }
             SetForegroundWindow(game);
         }
         wchar_t title[64] = L"";
@@ -1652,7 +1666,7 @@ void tick() {
         const std::string emulatorLog = d1_report::emulatorLogForFailure(runFolder, app.root, (GetTickCount64() - app.startedAt) / 1000 + 5);
         const std::string text = d1l::windowFailureText(refused, bootErr, tail, narrow(app.logPath), tester, app.hosted, d1_hosted::secretsForRedaction(), emulatorLog);
         if (!d1l::fatalExplanation(emulatorLog).empty()) logEvent(L"the emulator's log has a known fatal line: its explanation is shown");
-        ShowWindow(app.window, SW_SHOW);
+        d1ui::gfxShowWindow(app.window);
         app.exitCode = 1;
         app.gameSeen = false;
         app.phase = Phase::Choose;  // let the player fix the cause and try again
@@ -1680,7 +1694,7 @@ void tick() {
             clearRelay();  // the next Play asks for a fresh address
             app.gameSeen = false;
             app.phase = Phase::Choose;  // as after a failed start: Play works at once; the exit code stays 0
-            ShowWindow(app.window, SW_SHOW);
+            d1ui::gfxShowWindow(app.window);
             showChoice(true);
             setStatus(kChoosePrompt);
             showKeyOrInfoDialog("Your session ended", d1l::sessionEndedText(ended), false);
@@ -1703,7 +1717,7 @@ void tick() {
                 app.exitCode = 1;
                 app.gameSeen = false;
                 app.phase = Phase::Choose;
-                ShowWindow(app.window, SW_SHOW);
+                d1ui::gfxShowWindow(app.window);
                 showChoice(true);
                 setStatus(kChoosePrompt);
                 fail(widen(unexpected), true, "game-closed-unexpectedly", "The game closed unexpectedly");
@@ -1717,7 +1731,7 @@ void tick() {
             app.exitCode = 1;
             app.gameSeen = false;
             app.phase = Phase::Choose;
-            ShowWindow(app.window, SW_SHOW);
+            d1ui::gfxShowWindow(app.window);
             showChoice(true);
             setStatus(kChoosePrompt);
             fail(widen(why), true, "game-closed-itself", "The game closed");
@@ -1952,12 +1966,17 @@ void renderFrame() {
         // Tester mode, while a session runs: "Save bug report" next to Cancel. It only writes the zip (the session goes on).
         bool saveReport = false;
         const bool offerReport = d1l_wizard::testerMode() && app.phase == Phase::Starting;
-        if (d1ui::drawProgress(narrow(app.statusLine), narrow(app.detailLine), size, offerReport ? &saveReport : nullptr)) {
-            // Cancel: while the address is asked for or a countdown runs it goes back to Home at once; otherwise it is the same stop as closing.
-            logEvent(std::wstring(L"Cancel pressed (screen: ") + phaseName(app.phase) + L")");
-            setOutcome(L"cancelled by the player");
-            if (app.phase == Phase::Waiting || (app.phase == Phase::Checking && (app.relayStage || app.accountStage))) cancelToHome();
-            else PostMessageW(app.window, WM_CLOSE, 0, 0);
+        const bool endable = app.phase == Phase::Playing && missionRoute();
+        if (d1ui::drawProgress(narrow(app.statusLine), narrow(app.detailLine), size, offerReport ? &saveReport : nullptr, endable ? "End session" : "Cancel")) {
+            if (endable) {
+                app.endSessionAsked = true;  // done after the frame: it stops processes and changes the screen
+            } else {
+                // Cancel: while the address is asked for or a countdown runs it goes back to Home at once; otherwise it is the same stop as closing.
+                logEvent(std::wstring(L"Cancel pressed (screen: ") + phaseName(app.phase) + L")");
+                setOutcome(L"cancelled by the player");
+                if (app.phase == Phase::Waiting || (app.phase == Phase::Checking && (app.relayStage || app.accountStage))) cancelToHome();
+                else PostMessageW(app.window, WM_CLOSE, 0, 0);
+            }
         }
         if (saveReport) app.saveReportAsked = true;
         animating = true;  // the spinner
@@ -1999,6 +2018,17 @@ void runPending() {
     if (app.retryUpdateAsked) {
         app.retryUpdateAsked = false;
         d1_update::retry();
+        invalidate();
+    }
+    if (app.endSessionAsked) {  // "End session": the mission session's own processes stop (by the job and the tracked ids), then the menu
+        app.endSessionAsked = false;
+        logEvent(L"End session pressed (Missions & strikes, activity " + std::to_wstring(app.activity) + L")");
+        setOutcome(L"the player ended the mission session from the launcher");
+        app.gameSeen = false;
+        app.gameHwnd = nullptr;
+        app.gameGoneWaitSince = 0;
+        cancelToHome();  // KillTimer, stopEverything (job, tracked processes, adopted emulator, config files restored), the home screen
+        d1ui::gfxShowWindow(app.window);
         invalidate();
     }
     if (app.saveReportAsked) {  // "Save bug report" on the Starting screen

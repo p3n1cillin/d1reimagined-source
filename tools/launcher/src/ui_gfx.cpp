@@ -311,8 +311,25 @@ bool gfxEndCapture(std::vector<unsigned char>& rgba, UINT& width, UINT& height) 
     return ok;
 }
 
+void gfxShowWindow(HWND window) {
+    ShowWindow(window, IsIconic(window) ? SW_RESTORE : SW_SHOW);  // a window kept minimised during a mission session comes back restored
+    SetForegroundWindow(window);  // refused while another program holds the foreground: the taskbar button flashes instead
+    if (!g_imguiUp) return;
+    POINT p{};
+    RECT rc{};
+    if (GetCursorPos(&p) && ScreenToClient(window, &p) && GetClientRect(window, &rc) && PtInRect(&rc, p)) {
+        ImGui::GetIO().AddMousePosEvent(static_cast<float>(p.x), static_cast<float>(p.y));
+    }
+}
+
 bool gfxWndProc(HWND window, UINT msg, WPARAM wparam, LPARAM lparam, LRESULT& result) {
     if (!g_imguiUp) return false;
+    // A button message carries the cursor position, which ImGui's Win32 backend ignores: it takes the position from WM_MOUSEMOVE alone
+    // (or from GetCursorPos while the window is the foreground window). After WM_MOUSELEAVE it holds "no position" until the mouse
+    // moves, so a press without a move first (a window shown under a resting cursor) hit nothing; only repeated presses with a twitch got through.
+    if ((msg >= WM_LBUTTONDOWN && msg <= WM_MBUTTONDBLCLK) || msg == WM_XBUTTONDOWN || msg == WM_XBUTTONUP || msg == WM_XBUTTONDBLCLK) {
+        ImGui::GetIO().AddMousePosEvent(static_cast<float>(static_cast<short>(LOWORD(lparam))), static_cast<float>(static_cast<short>(HIWORD(lparam))));
+    }
     result = ImGui_ImplWin32_WndProcHandler(window, msg, wparam, lparam);
     return result != 0;
 }
