@@ -9,6 +9,8 @@ namespace {
 
 bool knownKind(std::string_view k) { return k == "story" || k == "strike" || k == "raid"; }
 
+bool knownLab(std::string_view l) { return l == "whole-assisted" || l == "untested" || l == "untested-stand-in-start"; }
+
 std::string_view stripped(std::string_view s) {
     while (!s.empty() && (s.front() == ' ' || s.front() == '\r')) s.remove_prefix(1);
     while (!s.empty() && (s.back() == ' ' || s.back() == '\r')) s.remove_suffix(1);
@@ -53,6 +55,8 @@ std::vector<Activity> parseActivities(std::string_view text, std::vector<std::st
                     warn(lineNo, "ignored (the index must be 1-65535)");
                 } else if (!knownKind(col[1])) {
                     warn(lineNo, "ignored (kind must be story, strike or raid)");
+                } else if (!knownLab(col[5])) {
+                    warn(lineNo, "ignored (lab must be whole-assisted, untested or untested-stand-in-start)");
                 } else if (col[2].empty()) {
                     warn(lineNo, "ignored (no name)");
                 } else if (findActivity(out, static_cast<int>(n))) {
@@ -65,6 +69,12 @@ std::vector<Activity> parseActivities(std::string_view text, std::vector<std::st
         if (end == text.size()) break;
     }
     return out;
+}
+
+const char* labMarker(const Activity& a) {
+    if (a.lab == "untested") return "(untested)";
+    if (a.lab == "untested-stand-in-start") return "(untested, placeholder start)";
+    return "";
 }
 
 const Activity* findActivity(const std::vector<Activity>& list, int index) {

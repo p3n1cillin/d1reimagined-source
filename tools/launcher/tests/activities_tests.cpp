@@ -39,12 +39,14 @@ int main() {
             "70000\tstory\tToo big\tid\t-\twhole-assisted\n"
             "5\tpvp\tBad kind\tid\t-\twhole-assisted\n"
             "6\tstory\tToo few\tid\n"
+            "7\tstory\tBad lab\tid\t-\tplayed\n"
             "168\tstory\tRepeat\tid\t-\twhole-assisted\n";
         const std::vector<Activity> list = parseActivities(text, &warnings);
         EXPECT(list.size() == 3);
-        EXPECT(warnings.size() == 6);
+        EXPECT(warnings.size() == 7);
         EXPECT(list[0].index == 168 && list[0].kind == "story" && list[0].name == "The Dark Within" && list[0].identifier == "act_cosmo_m1_dome_a");
         EXPECT(list[0].unlock == "-" && list[0].lab == "whole-assisted");
+        EXPECT(std::string(labMarker(list[0])).empty());
         EXPECT(list[1].index == 79 && list[1].name == "Cosmodrome strike (cosmo_portal_2)");
         EXPECT(list[2].index == 12 && list[2].unlock == "128");
         EXPECT(findActivity(list, 79) && !findActivity(list, 80));
@@ -63,7 +65,17 @@ int main() {
         EXPECT(warnings.empty());
         EXPECT(!activitiesOfKind(list, "story").empty() && !activitiesOfKind(list, "strike").empty() && !activitiesOfKind(list, "raid").empty());
         EXPECT(activitiesOfKind(list, "story").size() + activitiesOfKind(list, "strike").size() + activitiesOfKind(list, "raid").size() == list.size());
-        for (const Activity& a : list) EXPECT(a.lab == "whole-assisted" && !a.identifier.empty());
+        for (const Activity& a : list) EXPECT((a.lab == "whole-assisted" || a.lab == "untested" || a.lab == "untested-stand-in-start") && !a.identifier.empty());
+        EXPECT(activitiesOfKind(list, "story").size() == 45);
+        const Activity* u = findActivity(list, 164);
+        const Activity* s = findActivity(list, 387);
+        const Activity* w = findActivity(list, 168);
+        EXPECT(u && s && w);
+        if (u && s && w) {
+            EXPECT(std::string(labMarker(*u)) == "(untested)");
+            EXPECT(std::string(labMarker(*s)) == "(untested, placeholder start)");
+            EXPECT(std::string(labMarker(*w)).empty());
+        }
         EXPECT(std::string(kindHeading("story")) == "Story" && std::string(kindHeading("strike")) == "Strikes" && std::string(kindHeading("raid")) == "Raids");
     }
 

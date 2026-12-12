@@ -1040,11 +1040,13 @@ def label_row(form, title, widget, hint=None):
 # index, kind, name, identifier, unlock, lab (tab separated); the launcher needs the first four. d1-linux.sh hosted mission1 INDEX starts one.
 ACTIVITY_KINDS = (("story", "Story"), ("strike", "Strikes"), ("raid", "Raids"))
 ACTIVITY_NOTE = ("Experimental. In our lab these were played to the end with a helper that does the fights for it; nobody has played them "
-                 "through by hand yet. Tell us how far you get.")
+                 "through by hand yet. Rows marked untested have not been played to the end in the lab at all. Tell us how far you get.")
+LAB_VALUES = ("whole-assisted", "untested", "untested-stand-in-start")
+LAB_MARKERS = {"untested": "(untested)", "untested-stand-in-start": "(untested, placeholder start)"}   # whole-assisted shows nothing
 
 
 def read_activities(src):
-    """The release's activities.tsv as [(index, kind, name, identifier), ...]; a bad or repeated row is skipped, a missing file gives []."""
+    """The release's activities.tsv as [(index, kind, name, identifier, lab), ...]; a bad (incl. unknown lab) or repeated row is skipped, a missing file gives []."""
     try:
         text = (Path(src) / "tools" / "launcher" / "activities.tsv").read_text(encoding="utf-8-sig", errors="replace")
     except (OSError, TypeError):
@@ -1057,10 +1059,10 @@ def read_activities(src):
         if col[0] == "index" or len(col) < 6 or not re.fullmatch(r"[0-9]{1,5}", col[0]):
             continue
         n = int(col[0])
-        if not 1 <= n <= 65535 or col[1] not in ("story", "strike", "raid") or not col[2] or n in seen:
+        if not 1 <= n <= 65535 or col[1] not in ("story", "strike", "raid") or not col[2] or col[5] not in LAB_VALUES or n in seen:
             continue
         seen.add(n)
-        out.append((n, col[1], col[2], col[3]))
+        out.append((n, col[1], col[2], col[3], col[5]))
     return out
 
 
@@ -1796,7 +1798,7 @@ class Launcher(QMainWindow):
             head.setSizeHint(QSize(0, 34))
             self.act_list.addItem(head)
             self.act_list.setItemWidget(head, kicker(heading))
-            for index, _kind, name, ident in of:
+            for index, _kind, name, ident, lab in of:
                 it = QListWidgetItem()
                 it.setData(Qt.ItemDataRole.UserRole, index)
                 it.setSizeHint(QSize(0, 46))
@@ -1806,7 +1808,14 @@ class Launcher(QMainWindow):
                 rl.setContentsMargins(18, 0, 18, 0)
                 n = QLabel(name)
                 n.setObjectName("rowtitle")
-                rl.addWidget(n, 1)
+                rl.addWidget(n)
+                marker = LAB_MARKERS.get(lab, "")
+                if marker:
+                    m = QLabel(marker)       # an untested row says so right after its name, in the warning style
+                    m.setObjectName("warn")
+                    rl.addSpacing(10)
+                    rl.addWidget(m)
+                rl.addStretch(1)
                 i = QLabel(ident)
                 i.setObjectName("hint")
                 rl.addWidget(i)
