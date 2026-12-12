@@ -4,13 +4,13 @@
 
 A small local web page for looking at and changing what your Guardian carries while the game runs on
 the private server. It runs on this PC only (it answers `127.0.0.1` / `localhost` and nothing else,
-and live responder detection via `tasklist` is Windows-only for now), uses only the Python standard
+and live responder detection uses `tasklist` on Windows and `/proc` on Linux; elsewhere it assumes the servers are stopped), uses only the Python standard
 library, and reads the game's own item data through `d1-oracle`.
 
 In a tester release nothing needs installing: the home screen's **Items (This PC)** button starts it with the
 release's own Python (`bin/python`: the official python.org embeddable package, which has the standard library this
 tool needs), hidden, opens the page, and ends it when the launcher exits. The button is greyed out on Our servers,
-where the Guardian is stored on the VPS and editing it from here is not supported. In a checkout:
+where the Guardian is stored on the VPS and editing it from here is not supported. On Linux the launcher's **Items (This PC)** button starts it with the launcher's own `python3` (see `linux/README.md`). In a checkout:
 
 ```
 python tools/item_manager/item_manager.py            # serves http://127.0.0.1:8777
