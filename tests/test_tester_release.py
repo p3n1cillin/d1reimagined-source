@@ -216,10 +216,9 @@ class TesterRelease(unittest.TestCase):
         zpath = self.out / "ProjectTiger-tester-0.1.0.zip"
         self.assertTrue(zpath.is_file())
         zip_digest = hashlib.sha256(zpath.read_bytes()).hexdigest()
-        legacy = self.out / "D1Reimagined-tester-0.1.0.zip"
-        self.assertEqual(legacy.read_bytes(), zpath.read_bytes(), "the legacy-named copy is the same zip")
+        self.assertFalse((self.out / "D1Reimagined-tester-0.1.0.zip").exists(), "the legacy-named copy is retired (0.1.16)")
         sums = (self.out / "SHA256SUMS.txt").read_text().splitlines()
-        self.assertEqual(sorted(sums), sorted([f"{zip_digest}  {zpath.name}", f"{zip_digest}  {legacy.name}"]))
+        self.assertEqual(sums, [f"{zip_digest}  {zpath.name}"])
         with zipfile.ZipFile(zpath) as z:
             self.assertNotIn("TEST PIN", z.read("RELEASE.txt").decode())
 
