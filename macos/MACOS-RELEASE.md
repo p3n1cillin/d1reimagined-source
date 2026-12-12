@@ -34,8 +34,8 @@ builds it with `-DCMAKE_OSX_ARCHITECTURES=x86_64`); the servers are arm64. The Q
    - `upload`: true to attach `ProjectTiger-macos-<version>.zip` and `SHA256SUMS-macos.txt` to the source release (only the last job can write)
 3. The run fails if the emulator release is not of the commit the base's `RELEASE.txt` names.
 
-Jobs: `macos-servers` (macos-14, cargo, the six server crates), `macos-zip` (Linux, assembles with `make-macos-release.sh` from
-the commit the run started on, so an older base still gets the current `macos/` files), `macos-smoke` (macos-14, unpacks the zip,
+Jobs: `macos-servers` (macos-26, cargo, the six server crates), `macos-zip` (Linux, assembles with `make-macos-release.sh` from
+the commit the run started on, so an older base still gets the current `macos/` files), `macos-smoke` (macos-26, unpacks the zip,
 checks checksums, architectures and `--help` of the servers), `attach`.
 
 By hand: `macos/make-macos-release.sh --base ProjectTiger-tester-X.zip --servers <dir with the 6 arm64 servers> --emulator <unpacked emulator zip> --emulator-commit <fork commit> --out ProjectTiger-macos-X.zip`

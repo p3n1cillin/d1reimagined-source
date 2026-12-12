@@ -20,7 +20,7 @@ permissions:
   contents: read
 jobs:
   macos-servers:
-    runs-on: macos-14   # Apple Silicon (arm64)
+    runs-on: macos-26   # Apple Silicon (arm64); macos-14 is retired
     env:
       RELEASE_TAG: ${{ inputs.release_tag }}
     steps:
@@ -145,7 +145,7 @@ jobs:
 
   macos-smoke:
     needs: macos-zip
-    runs-on: macos-14
+    runs-on: macos-26
     env:
       VERSION: ${{ needs.macos-zip.outputs.version }}
     steps:
