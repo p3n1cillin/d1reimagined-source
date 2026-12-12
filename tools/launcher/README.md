@@ -266,6 +266,9 @@ The sessions, and the scripts behind each (all in `tools/launcher/Start-D1Sessio
   stops with a message. It passes `-RelayActivity <index>` down to `Start-D1ContainedBoot.ps1`, which gives the relay client
   `--activity <index>`; the Discord status is the activity's name; a bug report's session line reads `mission1 activity <index>`.
   With This PC servers it is refused (a tester release lacks the content export and scripts table).
+  A mission picked here has no Orbit to go on to (the Activity Rewards screen's hold-triangle wants it), so the launcher stays reachable while it runs:
+  it is minimised, not hidden (taskbar, Alt+Tab), and its Playing screen shows a hint and an **End session** button. That stops the session's
+  processes like Cancel does (the job and the tracked process ids, the config files put back) and returns to the menu (#808).
 - **tower** (This PC servers, the lab): the route lab run ec1 proved (build 56578, emulator fork d1 b5088541): A Guardian Rises started at its
   last phase, its real scripted completion, the rewards screen, CONTINUE, the reveal (165), Tower North. It is
   `tools/ps4_setup/d1-full-game.ps1` on `ps4/profiles/full-game.env` (the script bridge), with

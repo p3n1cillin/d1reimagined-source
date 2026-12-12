@@ -312,7 +312,7 @@ bool gfxEndCapture(std::vector<unsigned char>& rgba, UINT& width, UINT& height) 
 }
 
 void gfxShowWindow(HWND window) {
-    ShowWindow(window, SW_SHOW);
+    ShowWindow(window, IsIconic(window) ? SW_RESTORE : SW_SHOW);  // a window kept minimised during a mission session comes back restored
     SetForegroundWindow(window);  // refused while another program holds the foreground: the taskbar button flashes instead
     if (!g_imguiUp) return;
     POINT p{};
