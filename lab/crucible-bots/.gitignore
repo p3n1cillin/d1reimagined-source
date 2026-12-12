@@ -1,0 +1,11 @@
+# Written by the scripts while they run: logs, learned state, screenshots.
+*.txt
+*.json
+!mod.json
+*.bmp
+*.csv
+*.log
+__pycache__/
+*.bin
+variants/
+backups/

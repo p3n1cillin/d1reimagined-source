@@ -1,0 +1,17 @@
+{
+ "name": "crucible-bots",
+ "about": "Lab copy of the crucible-bots mod. Off unless you run it by hand: nothing here is part of a profile or the launcher.",
+ "d1reimagined_app": "../..",
+ "record": false,
+ "unlock_crucible": false,
+ "enemies": true,
+ "auto_taps": true,
+ "director": true,
+ "director_count": 2,
+ "director_respawn_seconds": 12,
+ "director_match_seconds": 600,
+ "director_score_limit": 50,
+ "director_rematch_seconds": 25,
+ "overlay": false,
+ "fps": 30
+}
