@@ -20,6 +20,10 @@ const CITADEL_STEPS = [
   ["sq_drop_wisdom_cutter"], ["sq_strength_trans"], ["sq_drop_wisdom"], ["sq_drop_strength"], ["sq_arena", "sq_arena_minions"],
   ["sq_wisdom_trans"], ["sq_arena_minions_2"], ["sq_strength_wave2"],
 ];
+// The transports and the cutter leave on dropship control-point paths we do not script, so they never reach 0 live members;
+// the clear waits only on the six combat squads (a stand-in until the paths are written; ours).
+const CITADEL_UNWAITED = ["sq_drop_wisdom_cutter", "sq_strength_trans", "sq_wisdom_trans"];
+const CITADEL_WAITED = CITADEL_STEPS.flat().filter((n) => !CITADEL_UNWAITED.includes(n));
 
 export const spec = {
   world: W,
@@ -51,7 +55,7 @@ pf_objective_goto.finish()`,
       name: "phase_lowercitadel",
       region: "lowercitadel",
       short: "the ultra trigger, the loot",
-      comment: `the Lower Citadel. Two objectives in the order one run of the live capture shows them, both active in slice 40: the ultra trigger (a volume with its own trigger) and the loot. The loot's own rows (its loot row, its squad binding) are not written and what completes the objective is not observed: ours, it is done once the encounter's squads (${LOW}: the cutter's pilot, the drops, the transport and wave squads and the arena, placed in the order one run of the live capture shows them activate) are dead.`,
+      comment: `the Lower Citadel. Two objectives in the order one run of the live capture shows them, both active in slice 40: the ultra trigger (a volume with its own trigger) and the loot. The loot's own rows (its loot row, its squad binding) are not written and what completes the objective is not observed: ours, it is done once the encounter's combat squads (${LOW}: the drops, the wave squads and the arena, placed in the order one run of the live capture shows them activate) are dead; the cutter and the transports are placed too but not waited on (they leave on dropship paths we do not script).`,
       objectives: ["pf_obj_ultra_trigger", "pf_objective_loot"],
       encs: [LOW],
       body: `pf_obj_ultra_trigger.announce()
@@ -120,17 +124,19 @@ set_activity_complete()`,
     },
     {
       bundle: LOW,
-      header: `The Lower Citadel: the bundle ${LOW} (slice set 40). Written: the eight steps one run of the live capture shows activate, in order: the Wisdom drop's cutter (sq_drop_wisdom_cutter, with its pilot), the Strength transport, the Wisdom drop, the Strength drop, the arena with its minions, the Wisdom transport, the second arena minions and the second Strength wave. Not written: the wormway, the halls, the first waves, the Strength cutter's drop, the loot, the triggers and monitors, the dynamic objects, the control point paths of the drops and the kill volumes: one run of the live capture does not show them change and what places them is not in the rows.`,
+      header: `The Lower Citadel: the bundle ${LOW} (slice set 40). Written: the eight steps one run of the live capture shows activate, in order: the Wisdom drop's cutter (sq_drop_wisdom_cutter, with its pilot), the Strength transport, the Wisdom drop, the Strength drop, the arena with its minions, the Wisdom transport, the second arena minions and the second Strength wave. Not written: the wormway, the halls, the first waves, the Strength cutter's drop, the loot, the triggers and monitors, the dynamic objects, the control point paths of the dropships (so the cutter and the two transports are placed but the clear does not wait on them: a stand-in of ours until the paths are written) and the kill volumes: one run of the live capture does not show them change and what places them is not in the rows.`,
       body(e) {
         e.bools.push("citadel_done = false");
         const steps = CITADEL_STEPS.map((s) => `    ${e.P(...s)}`).join("\n");
-        const all = e.D(...CITADEL_STEPS.flat());
+        const all = e.D(...CITADEL_WAITED);
         return `def begin_citadel():
     sc_citadel.wake()
 
 # The squads in the order one run of the live capture shows them activate; the placement is ours, the order is capture.
 script sc_citadel():
 ${steps}
+    # Stand-in (ours): the cutter and the two transports (${CITADEL_UNWAITED.join(", ")}) are placed but not waited on, as
+    # they leave on dropship control-point paths that are not scripted and would never reach 0 live members.
     sleep_until(${all})
     citadel_done = true
 
