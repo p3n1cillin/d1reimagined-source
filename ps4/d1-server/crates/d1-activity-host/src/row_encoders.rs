@@ -562,6 +562,10 @@ pub struct RowEncoders {
     objective_incoming_mode: u8,
     /// `D1_AH_SCRIPTS_INTERACTABLE=1`: interactable placements and their filters are encoded.
     interactable: bool,
+    /// `D1_AH_OBJECTIVE_NO_NAV=1`: objectives go out without their nav point (the null reference, as an objective with no
+    /// navPoints does). An objective naming a nav point is followed within about a second by the client's crash at
+    /// eboot+0x3458d3 (a slice-set registry slot with handle -1) on three Venus missions (#805); with no nav point it is not.
+    objective_no_nav: bool,
     /// The flag hashes each object filter row last held, and the filter each placement reads.
     filter_flags: HashMap<RowKey, Vec<u32>>,
     placements: HashMap<RowKey, RowKey>,
@@ -582,6 +586,7 @@ impl RowEncoders {
             scoreboard_columns: Vec::new(),
             objective_incoming_mode: objective_incoming_mode_from(std::env::var("D1_AH_OBJECTIVE_INCOMING_MODE").ok().as_deref()),
             interactable: std::env::var("D1_AH_SCRIPTS_INTERACTABLE").is_ok_and(|v| v.trim() == "1"),
+            objective_no_nav: std::env::var("D1_AH_OBJECTIVE_NO_NAV").is_ok_and(|v| v.trim() == "1"),
             filter_flags: HashMap::new(),
             placements: HashMap::new(),
             placements_logged: HashSet::new(),
@@ -597,6 +602,11 @@ impl RowEncoders {
     /// `D1_AH_SCRIPTS_INTERACTABLE`: the env knob is read once in `new`; this replaces it.
     pub fn set_interactable(&mut self, on: bool) {
         self.interactable = on;
+    }
+
+    /// `D1_AH_OBJECTIVE_NO_NAV`: the env knob is read once in `new`; this replaces it.
+    pub fn set_objective_no_nav(&mut self, on: bool) {
+        self.objective_no_nav = on;
     }
 
     pub fn interactable(&self) -> bool {
@@ -828,6 +838,7 @@ impl RowEncoders {
                     .and_then(|a| a.first())
                     .and_then(|p| p.get("ref"))
                     .and_then(map);
+                let nav = if self.objective_no_nav { None } else { nav };
                 let image = match nav {
                     Some(n) if n.index >= 0 => {
                         let mut image =
@@ -1397,6 +1408,26 @@ mod tests {
         assert_eq!((image(&incoming)[0], image(&incoming)[0x40], u32_at(image(&incoming), 0x4C)), (1, 1, Some(14)));
         let done = e.encode(k, "playerObjective", &json!({"state": 3, "navPoints": []}), None, CTX, &map);
         assert_eq!(image(&done), d1_oracle::sensor_objective::cleared());
+    }
+
+    #[test]
+    fn the_no_nav_knob_sends_the_objective_without_its_nav_point() {
+        // #805: with D1_AH_OBJECTIVE_NO_NAV=1 an objective naming a nav point goes out as one with no navPoints.
+        let k = RowKey { group: 0x992B_B471, kind: 32, index: 7 };
+        let with_nav = json!({"state": 2, "navPoints": [{"ref": {"bundle": 0x992B, "typeId": 0x2C, "typeIndex": 52}, "x": 0, "y": 0, "z": 0}]});
+        let without = json!({"state": 2, "navPoints": []});
+        let mut off = RowEncoders::new();
+        off.set_objective_no_nav(false);
+        let mut on = RowEncoders::new();
+        on.set_objective_no_nav(true);
+        let sent_off = image(&off.encode(k, "playerObjective", &with_nav, None, CTX, &map)).to_vec();
+        let sent_on = image(&on.encode(k, "playerObjective", &with_nav, None, CTX, &map)).to_vec();
+        let plain = image(&off.encode(k, "playerObjective", &without, None, CTX, &map)).to_vec();
+        assert_ne!(sent_off, plain, "off: the nav point is sent");
+        assert_eq!(sent_on, plain, "on: exactly the image of an objective with no nav point");
+        assert_eq!(sent_on[0], 3, "on: Active is still mode 3");
+        let done = json!({"state": 3, "navPoints": []});
+        assert_eq!(image(&on.encode(k, "playerObjective", &done, None, CTX, &map)), d1_oracle::sensor_objective::cleared());
     }
 
     #[test]
