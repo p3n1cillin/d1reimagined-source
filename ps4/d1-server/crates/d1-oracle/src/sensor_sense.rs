@@ -173,6 +173,21 @@ impl Bits<'_> {
     }
 }
 
+/// Say which entry a codec failure belongs to. A guest fault alone ("memset with length
+/// 0xffffffffffffff5c") does not name the kind or tag whose body the client's codec could not walk,
+/// and that is the one fact needed to register the missing type (`sensor::TYPED_VALUE_TYPES`).
+fn with_entry_context(e: OracleError, name: SenseName, tag: u32, bit: usize) -> OracleError {
+    let ctx = format!(
+        "udt 6 entry {:#x}/{}/{} (kind {:#x}, B tag {tag:#010x}, body at bit {bit})",
+        name.group, name.kind, name.index, name.kind
+    );
+    match e {
+        OracleError::Fault(m) => OracleError::Fault(format!("{ctx}: {m}")),
+        OracleError::Shape(m) => OracleError::Shape(format!("{ctx}: {m}")),
+        other => OracleError::Shape(format!("{ctx}: {other}")),
+    }
+}
+
 fn decode_frame<C: SenseCodec>(
     payload: &[u8],
     schemas: &HashMap<u8, u32>,
@@ -217,14 +232,16 @@ fn decode_frame<C: SenseCodec>(
                 name.kind, name.group, name.index
             ))
         })?;
-        let size = codec.size(tag)?;
+        let at = bits.position;
+        let context = |e: OracleError| with_entry_context(e, name, tag, at);
+        let size = codec.size(tag).map_err(context)?;
         let reused_observation = pending.images.contains_key(&name);
         let seed = pending
             .images
             .get(&name)
             .cloned()
             .unwrap_or_else(|| vec![0; size]);
-        let decoded = codec.body(tag, &bits.remainder(), &seed)?;
+        let decoded = codec.body(tag, &bits.remainder(), &seed).map_err(context)?;
         if decoded.bits == 0 || decoded.object.len() != size {
             return Err(OracleError::Shape(
                 "invalid udt 6 replicated body shape".into(),
@@ -372,6 +389,31 @@ mod tests {
         let mut dirty = valid;
         *dirty.last_mut().unwrap() |= 1;
         assert!(decode(&dirty, &mut state).is_err());
+    }
+    #[test]
+    fn codec_failure_names_the_entry_kind_and_tag() {
+        struct Faulting;
+        impl SenseCodec for Faulting {
+            fn name(&mut self, p: &[u8]) -> Result<Decoded> {
+                FakeCodec.name(p)
+            }
+            fn size(&mut self, _: u32) -> Result<usize> {
+                Ok(2)
+            }
+            fn body(&mut self, _: u32, _: &[u8], _: &[u8]) -> Result<Decoded> {
+                Err(OracleError::Fault("memset with length 0xffffffffffffff5c".into()))
+            }
+        }
+        let mut state = Observations::default();
+        let bytes = frame(0, &[(8, Some(12), 1)]);
+        let e = decode_frame(&bytes, &HashMap::from([(1, 0x8080_0357)]), &mut Faulting, &mut state)
+            .unwrap_err();
+        assert!(matches!(e, OracleError::Fault(_)), "stays a guest fault: {e:?}");
+        let m = e.to_string();
+        assert!(m.contains("0x8/1/0"), "{m}");
+        assert!(m.contains("kind 0x1"), "{m}");
+        assert!(m.contains("0x80800357"), "{m}");
+        assert!(m.contains("memset with length 0xffffffffffffff5c"), "{m}");
     }
     #[test]
     fn rejects_every_truncated_prefix() {

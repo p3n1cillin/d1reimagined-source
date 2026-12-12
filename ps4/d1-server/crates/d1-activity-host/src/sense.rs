@@ -152,6 +152,15 @@ impl SquadObservations {
     }
 }
 
+/// The refusal text plus the raw payload that caused it, so one hosted occurrence is enough to
+/// replay the fault offline (issue #804 logged only the register dump). Bounded to 1 KiB of hex.
+pub fn failure_report(error: &str, payload: &[u8]) -> String {
+    const SHOWN: usize = 512;
+    let hex: String = payload.iter().take(SHOWN).map(|b| format!("{b:02x}")).collect();
+    let more = if payload.len() > SHOWN { "..." } else { "" };
+    format!("{error} [udt 6 payload, {} bytes: {hex}{more}]", payload.len())
+}
+
 /// Bounded, connection-owned decoder. No global baselines or result receiver.
 /// On a lost/refused delta, fail closed until the next connection/world epoch. Reconstructing
 /// a decoder from later deltas would invent a baseline. Dropping this object closes its queues.
@@ -182,7 +191,7 @@ impl SenseWorker {
                     epoch, generation: frame.generation, counts: squad_counts(&frame).into_iter().chain(player_monitor_counts(&frame)).collect(),
                     squads: crate::script_bridge::squad_sense(&frame),
                     player_rows: crate::script_bridge::player_row_senses(&frame),
-                }).map_err(|e| e.to_string());
+                }).map_err(|e| failure_report(&e.to_string(), &payload));
                 let failed = update.is_err();
                 if otx.send(update).is_err() || failed { return; }
             }
@@ -310,6 +319,15 @@ mod tests {
         drop(otx);
         w.drain();
         assert!(!w.ready(), "dead worker cannot look caught up");
+    }
+
+    #[test]
+    fn failure_report_carries_the_payload_bytes_bounded() {
+        let r = failure_report("guest fault: boom", &[0x80, 0x0a, 0xff]);
+        assert_eq!(r, "guest fault: boom [udt 6 payload, 3 bytes: 800aff]");
+        let long = failure_report("x", &vec![0xab; 600]);
+        assert!(long.contains("600 bytes") && long.ends_with("...]"));
+        assert_eq!(long.matches("ab").count(), 512);
     }
 
     #[test]
