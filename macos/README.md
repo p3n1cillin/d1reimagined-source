@@ -2,6 +2,26 @@
 <!-- SPDX-License-Identifier: GPL-2.0-or-later -->
 # Project Tiger on macOS (Apple Silicon)
 
+## Tester release zip (start here)
+
+`ProjectTiger-macos-<version>.zip` carries the emulator, the servers and this runner, so nothing needs building.
+
+- A Mac with **Apple Silicon** (M1 or later) and **macOS 14 or later**. The emulator is an x86_64 program that runs through Rosetta 2
+  (the starter offers to install it; or `softwareupdate --install-rosetta --agree-to-license`).
+- Your own decrypted PS4 dump of Destiny build **56578** (package `01.33`). No game files ship in the zip.
+- For hosted play: your tester key (`/tester-key` in our Discord).
+
+1. Unzip it, open Terminal and clear macOS's download mark once: `xattr -dr com.apple.quarantine <the unzipped folder>`.
+   The programs are not signed, so without this Gatekeeper refuses to open them. (Or right-click `Play-macOS.command` > Open, then confirm.)
+2. Double-click `Play-macOS.command`. Choose **4) First-time setup** once: it asks for the game folder and the tester key, writes the client
+   patch and sets the emulator up. It uses `sudo` for the network aliases (once per boot of the Mac).
+3. Choose **1) Play on our servers** (hosted play on the VPS). The key stays in `~/.config/d1reimagined/tester-key`, mode 600; it is never printed.
+
+Local play (the servers run on your Mac, no VPS) is `macos/d1-mac.sh prepare`, `net-up`, `config`, then `run`, as described below; the
+release already points `d1-mac.sh` at `bin/macos/` (set `D1_USE_OWN=1` to use your own build instead). Maintainers: [MACOS-RELEASE.md](MACOS-RELEASE.md).
+
+The rest of this file is the runner's own reference.
+
 Local/contained runner and setup helper (`d1-mac.sh`) for macOS Apple Silicon running the x86_64 `shadPS4` fork build under Rosetta alongside native macOS builds of the D1 servers.
 
 ## Prerequisites

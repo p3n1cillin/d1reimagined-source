@@ -1,0 +1,188 @@
+# Builds the macOS release zip from a published (Windows) tester release, the way linux-release builds the Linux one.
+# It runs by hand: Actions > macos-release > Run workflow.
+#   release_tag:   tag of the project-tiger-source release whose zip is the base, e.g. v0.1.12
+#   emulator_repo: where the shadPS4 macOS build was published (its release asset)
+#   emulator_tag:  the emulator release to take shadps4-d1-macos.zip from. Empty: d1-<commit> if it exists, else d1-latest.
+#                  Either way the release must be of the emulator commit the base zip's RELEASE.txt names, or the run fails.
+# Jobs: the six servers are built natively on an Apple Silicon runner (macos-servers); the zip is assembled on Linux with GNU
+# tools (macos-zip, using macos/make-macos-release.sh from the commit the run was started on); an Apple Silicon runner then
+# unpacks it and runs what can be run (macos-smoke). The result (ProjectTiger-macos-<version>.zip + SHA256SUMS-macos.txt) is a
+# workflow artifact and, if upload=true, is attached to the same release by the last job (the only one that can write).
+name: macos-release
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:   { description: "Source release tag (base zip)", required: true }
+      emulator_repo: { description: "Emulator repo", required: true, default: "p3n1cillin/project-tiger-shadps4" }
+      emulator_tag:  { description: "Emulator release tag with shadps4-d1-macos.zip (empty: d1-<commit>, else d1-latest)", required: false, default: "" }
+      upload:        { description: "Attach the macOS zip to the source release", type: boolean, default: false }
+permissions:
+  contents: read
+jobs:
+  macos-servers:
+    runs-on: macos-14   # Apple Silicon (arm64)
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { ref: "${{ inputs.release_tag }}" }
+      - name: Tools
+        # protoc for shadnet-proto; cmake, ninja, pkg-config and libclang for d1-oracle's unicorn-engine (bindgen + QEMU)
+        run: |
+          brew install protobuf cmake ninja pkg-config llvm
+          echo "LIBCLANG_PATH=$(brew --prefix llvm)/lib" >> "$GITHUB_ENV"
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build the servers
+        working-directory: ps4/d1-server
+        run: |
+          cargo build --release -p d1-activity-host -p d1-oracle -p d1-pkg -p d1-relay -p d1-responder -p shadnet-server
+      - name: Collect server binaries
+        run: |
+          mkdir -p macos-servers
+          for b in d1-activity-host d1-oracle d1-pkg d1-relay d1-responder shadnet-server; do
+            install -m 755 "ps4/d1-server/target/release/$b" macos-servers/
+            file "macos-servers/$b" | grep -q 'Mach-O 64-bit executable arm64' || { echo "::error::$b is not an arm64 Mach-O program"; exit 1; }
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-servers
+          path: macos-servers/
+          retention-days: 3
+
+  macos-zip:
+    needs: macos-servers
+    runs-on: ubuntu-22.04
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      EMULATOR_REPO: ${{ inputs.emulator_repo }}
+      EMULATOR_TAG: ${{ inputs.emulator_tag }}
+    outputs:
+      version: ${{ steps.base.outputs.version }}
+    steps:
+      # the commit the run was started on: its macos/ folder is the runner the zip gets (an older base brings its own, which is replaced)
+      - uses: actions/checkout@v7
+      - name: Tools
+        run: sudo apt-get update && sudo apt-get install -y zip unzip
+      - uses: actions/download-artifact@v4
+        with: { name: macos-servers, path: macos-servers }
+      - name: Fetch the Windows base zip; read its version and emulator commit
+        id: base
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            # Releases before the rename carry only the D1Reimagined-tester zip; newer ones carry both names (identical bytes).
+            gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern 'ProjectTiger-tester-*.zip' --output base.zip --clobber && break
+            gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern 'D1Reimagined-tester-*.zip' --output base.zip --clobber && break
+            [ "$i" = 10 ] && { echo "::error::no ProjectTiger-tester zip on release $RELEASE_TAG"; exit 1; }
+            echo "base zip not there yet, retrying in 60 s"; sleep 60
+          done
+          rel="$(unzip -Z1 base.zip | grep -E '(^|/)RELEASE\.txt$' | head -n 1)"
+          test -n "$rel" || { echo "::error::the base zip has no RELEASE.txt"; exit 1; }
+          unzip -p base.zip "$rel" > base-RELEASE.txt
+          version="$(head -n 1 base-RELEASE.txt | sed -E 's/^(Project Tiger|D1 Reimagined) tester release //')"
+          commit="$(sed -n 's/^Emulator commit ([^)]*): *\([0-9a-f]\{7,40\}\).*/\1/p' base-RELEASE.txt | head -n 1)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::no release version in RELEASE.txt line 1"; exit 1; }
+          test -n "$commit" || { echo "::error::RELEASE.txt names no emulator commit"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "base: $version, emulator commit $commit"
+      - name: Fetch the macOS emulator of that commit
+        id: emu
+        env:
+          GH_TOKEN: ${{ github.token }}
+          COMMIT: ${{ steps.base.outputs.commit }}
+        run: |
+          short="${COMMIT:0:7}"
+          tag="$EMULATOR_TAG"
+          if [[ -z "$tag" ]]; then
+            if gh release view "d1-$short" --repo "$EMULATOR_REPO" > /dev/null 2>&1; then tag="d1-$short"; else tag="d1-latest"; fi
+          fi
+          # the release must be of the base's emulator commit: its target commit, or its name (d1-latest's is "d1 latest (<sha7>, <date>)")
+          target="$(gh release view "$tag" --repo "$EMULATOR_REPO" --json targetCommitish --jq .targetCommitish)"
+          title="$(gh release view "$tag" --repo "$EMULATOR_REPO" --json name --jq .name)"
+          if [[ "$target" != "$COMMIT"* && "$title" != *"$short"* ]]; then
+            echo "::error::emulator release $tag is $title (target $target), not the release's emulator commit $COMMIT. Publish a d1-$short release with that commit's shadps4-d1-macos.zip, or pass its tag."
+            exit 1
+          fi
+          # the emulator's CI publishes shadps4-d1-macos.zip: the x86_64 shadps4 program (it runs through Rosetta 2) and its Vulkan files
+          gh release download "$tag" --repo "$EMULATOR_REPO" --pattern 'shadps4-d1-macos.zip' --output emu.zip
+          unzip -q -o emu.zip -d emu
+          prog="$(find emu -type f -name shadps4 | head -n 1)"
+          test -n "$prog" || { echo "::error::shadps4-d1-macos.zip holds no shadps4 program"; exit 1; }
+          echo "emulator folder: $(dirname "$prog")"; ls -l "$(dirname "$prog")"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+      - name: Assemble
+        env:
+          VERSION: ${{ steps.base.outputs.version }}
+          COMMIT: ${{ steps.base.outputs.commit }}
+          EMU_TAG: ${{ steps.emu.outputs.tag }}
+        run: |
+          # an artifact zip does not keep execute bits
+          chmod 755 macos-servers/*
+          bash macos/make-macos-release.sh --base base.zip --servers macos-servers \
+            --emulator emu --macos-src macos --emulator-commit "$COMMIT" \
+            --emulator-note "from $EMULATOR_REPO release $EMU_TAG" --out "ProjectTiger-macos-$VERSION.zip"
+          sha256sum "ProjectTiger-macos-$VERSION.zip" > SHA256SUMS-macos.txt
+          cat SHA256SUMS-macos.txt
+      - name: Check the zip layout
+        env:
+          VERSION: ${{ steps.base.outputs.version }}
+        run: |
+          sha256sum -c SHA256SUMS-macos.txt
+          unzip -q "ProjectTiger-macos-$VERSION.zip" -d out && d=$(ls -d out/*/)
+          bash -n "$d/Play-macOS.command" && bash -n "$d/macos/d1-mac.sh"
+          for f in "$d/Play-macOS.command" "$d/bin/macos/shadps4" "$d/bin/macos/servers/d1-relay"; do test -x "$f" || { echo "::error::$f is missing or not executable"; exit 1; }; done
+          test ! -e "$d/Destiny.exe" && test ! -e "$d/bin/pwsh" && test ! -e "$d/bin/servers"
+          grep -q "^macOS build: .*emulator commit $(sed -n 's/^Emulator commit ([^)]*): *\([0-9a-f]*\).*/\1/p' base-RELEASE.txt)" "$d/RELEASE.txt"
+          (cd "$d" && sha256sum -c SHA256SUMS.txt --quiet)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ProjectTiger-macos
+          path: |
+            ProjectTiger-macos-${{ steps.base.outputs.version }}.zip
+            SHA256SUMS-macos.txt
+
+  macos-smoke:
+    needs: macos-zip
+    runs-on: macos-14
+    env:
+      VERSION: ${{ needs.macos-zip.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: ProjectTiger-macos }
+      - name: Unpack and run what a runner can run
+        run: |
+          shasum -a 256 -c SHA256SUMS-macos.txt
+          unzip -q "ProjectTiger-macos-$VERSION.zip" -d out && d="$(ls -d out/*/ | head -n 1)"
+          bash -n "$d/Play-macOS.command" && bash -n "$d/macos/d1-mac.sh"
+          python3 -I -m py_compile "$d/macos/d1-profile.py" "$d/macos/d1-self-to-elf.py"
+          # the servers are native arm64 programs: start each one far enough to print its usage
+          for b in d1-activity-host d1-oracle d1-pkg d1-relay d1-responder shadnet-server; do
+            file "$d/bin/macos/servers/$b" | grep -q 'arm64' || { echo "::error::$b is not arm64"; exit 1; }
+            "$d/bin/macos/servers/$b" --help > /dev/null 2>&1 || echo "::warning::$b --help did not exit 0"
+          done
+          # the emulator is x86_64 (Rosetta 2 on a Mac); a runner only checks the file
+          file "$d/bin/macos/shadps4" | grep -q 'x86_64' || { echo "::error::shadps4 is not an x86_64 program"; exit 1; }
+          # the runner script prints its usage (no game or network needed)
+          bash "$d/macos/d1-mac.sh" 2>&1 | head -n 5 || true
+
+  attach:
+    # the only job that can write: it attaches what macos-zip built to the source release
+    if: ${{ inputs.upload }}
+    needs: [macos-zip, macos-smoke]
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      VERSION: ${{ needs.macos-zip.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { name: ProjectTiger-macos }
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum -c SHA256SUMS-macos.txt
+          gh release upload "$RELEASE_TAG" "ProjectTiger-macos-$VERSION.zip" SHA256SUMS-macos.txt --clobber --repo "$GITHUB_REPOSITORY"

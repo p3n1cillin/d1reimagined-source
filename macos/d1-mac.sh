@@ -67,6 +67,11 @@ D1_DATA="${D1_DATA:-$HOME/Library/Application Support/D1Reimagined}"
 D1_UPDATE="${D1_UPDATE:-${D1_GAME:-}-UPDATE}"
 EMU_USER="$HOME/Library/Application Support/shadPS4"
 HERE="$(cd "$(dirname "$0")" && pwd)"
+# The macOS release zip: this file is <root>/macos/d1-mac.sh and <root>/bin/macos/ holds the emulator (shadps4 and its Vulkan
+# files) and bin/macos/servers/ the six servers. They are used unless D1_USE_OWN=1 (a developer testing their own build).
+if [[ -f "$HERE/../RELEASE.txt" && -d "$HERE/../bin/macos" && "${D1_USE_OWN:-}" != 1 ]]; then
+    D1_SRC="$(cd "$HERE/.." && pwd)"; D1_EMU="$D1_SRC/bin/macos"; D1_SERVER_BIN="$D1_EMU/servers"
+fi
 ELF="$D1_DATA/eboot-56578.elf"
 MANIFEST="$D1_DATA/manifest-56578.bin"
 PATCH="$D1_DATA/d1-lab-orbit-0133.xml"
@@ -87,7 +92,7 @@ port_up() { nc -z -G 2 "$1" "$2" >/dev/null 2>&1; }
 say() { printf '%s\n' "$*"; }
 die() { printf 'd1-mac: %s\n' "$*" >&2; exit 1; }
 need() { [[ -n "${!1:-}" ]] || die "set $1 (environment or $CONF)"; }
-bin_dir() { echo "$D1_SRC/ps4/d1-server/target/release"; }
+bin_dir() { echo "${D1_SERVER_BIN:-$D1_SRC/ps4/d1-server/target/release}"; }
 
 cmd_prepare() { # $1 = hosted: only the client patch
     need D1_GAME; need D1_SRC
