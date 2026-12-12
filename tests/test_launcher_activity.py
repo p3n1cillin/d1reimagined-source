@@ -53,8 +53,8 @@ class ActivitiesFile(unittest.TestCase):
 
     def test_rows_are_valid_and_unique(self):
         table = rows()[1:]
-        self.assertEqual(len(table), 57)   # 57 is the current table's row count: change it with the table
-        self.assertEqual(len([r for r in table if r[1] == 'story']), 45)   # every story mission
+        self.assertEqual(len(table), 56)   # 56 is the current table's row count: change it with the table (612 Ritual of Sacrifice dropped: cut content)
+        self.assertEqual(len([r for r in table if r[1] == 'story']), 44)   # every story mission players had (45 story worlds minus 612, cut content)
         seen = set()
         for index, kind, name, identifier, unlock, lab in table:
             self.assertTrue(index.isdigit() and 1 <= int(index) <= 65535, index)
@@ -180,7 +180,8 @@ class LinuxLauncher(unittest.TestCase):
         self.assertEqual(table['164'][5], 'untested')
         self.assertEqual(table['387'][5], 'untested-stand-in-start')
         self.assertEqual(len([r for r in table.values() if r[5] == 'untested']), 23)
-        self.assertEqual(len([r for r in table.values() if r[5] == 'untested-stand-in-start']), 6)
+        self.assertEqual(len([r for r in table.values() if r[5] == 'untested-stand-in-start']), 5)
+        self.assertNotIn('612', table)   # Ritual of Sacrifice: cut from the game, stand-in start only
 
 
 class LauncherSource(unittest.TestCase):

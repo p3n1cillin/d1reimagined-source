@@ -57,7 +57,6 @@ index	kind	name	identifier	unlock	lab
 391	story	The Plaguelands	mission_hound	-	untested-stand-in-start
 393	story	Download Complete	mission_pitbull	-	untested-stand-in-start
 395	story	The Iron Tomb	mission_mutt	-	untested-stand-in-start
-612	story	Ritual of Sacrifice	quest_screw_dlc01	-	untested-stand-in-start
 79	strike	Cosmodrome strike (cosmo_portal_2)	cosmo_portal_2	-	whole-assisted
 80	strike	Dust Palace	mars_portal_1	-	whole-assisted
 81	strike	Cerberus Vae III	mars_portal_2	-	whole-assisted
