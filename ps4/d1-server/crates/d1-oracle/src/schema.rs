@@ -49,6 +49,10 @@ pub struct SchemaHarness {
     transient_mark: u64,
     /// ⛔ Always `true` outside [`SchemaHarness::set_rewind_enabled`]'s one caller. See there.
     rewind_enabled: bool,
+    /// Tags [`registry::build_all`] could not place (0 unless built with all types).
+    pub registry_skipped: usize,
+    /// The tags [`registry::build_all`] placed (empty unless built with all types).
+    pub registry_tags: std::collections::BTreeSet<u32>,
 }
 
 impl SchemaHarness {
@@ -65,6 +69,22 @@ impl SchemaHarness {
         msgid: u16,
         request_tag: u32,
         value_types: &[u32],
+    ) -> Result<Self> {
+        Self::new_inner(tag, msgid, request_tag, value_types, false)
+    }
+
+    /// [`Self::new`] with **every** descriptor in the image resolvable ([`registry::build_all`]),
+    /// for bodies whose typed-value types are chosen by the data (udt 6, #804).
+    pub fn new_with_all_types(tag: u32, msgid: u16, request_tag: u32) -> Result<Self> {
+        Self::new_inner(tag, msgid, request_tag, &[], true)
+    }
+
+    fn new_inner(
+        tag: u32,
+        msgid: u16,
+        request_tag: u32,
+        value_types: &[u32],
+        all_types: bool,
     ) -> Result<Self> {
         let image = Image::open_default().map_err(|e| OracleError::Eboot(e.to_string()))?;
         let index = descriptors::index(&image).map_err(|e| OracleError::Eboot(e.to_string()))?;
@@ -110,7 +130,14 @@ impl SchemaHarness {
             }
             h.write(guard, &[1])?;
         }
-        registry::build(&mut h, &image, &index, tag, c.registry_global, &extra)?;
+        let mut registry_skipped = 0;
+        let mut registry_tags = Default::default();
+        if all_types {
+            (registry_tags, registry_skipped) =
+                registry::build_all(&mut h, &image, &index, tag, c.registry_global)?;
+        } else {
+            registry::build(&mut h, &image, &index, tag, c.registry_global, &extra)?;
+        }
         h.correct_rsat_scalar_float(c.rsat_scalar_float)?;
 
         // ⭐ Everything allocated from here on is one call's scratch. Nothing after this line may
@@ -128,6 +155,8 @@ impl SchemaHarness {
             manager,
             transient_mark,
             rewind_enabled: true,
+            registry_skipped,
+            registry_tags,
         })
     }
 

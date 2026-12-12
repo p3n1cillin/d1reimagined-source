@@ -98,15 +98,72 @@ pub fn build(
     registry_global: u64,
     extra_roots: &[u32],
 ) -> Result<BTreeSet<u32>> {
-    let mut tags = closure(image, idx, root);
+    build_with(h, image, idx, root, registry_global, extra_roots, false)
+}
+
+/// [`build`], but **every descriptor in the image** is registered, not just what `root` reaches.
+///
+/// For the udt 6 sense codec: a typed-value or box field names its type *in the data*, so the set
+/// of types a body can carry is not in the schema (#804: an unregistered type resolves to NULL and
+/// the codec's `memset` length goes to `-0xA4`). The `root` closure must still resolve (an error
+/// as in [`build`]); any other tag whose registry-object start is not uniquely recoverable is
+/// skipped, and counted in the returned `skipped`.
+pub fn build_all(
+    h: &mut Harness,
+    image: &Image,
+    idx: &Index,
+    root: u32,
+    registry_global: u64,
+) -> Result<(BTreeSet<u32>, usize)> {
+    let mut skipped = 0;
+    let tags = build_inner(h, image, idx, root, registry_global, &[], true, &mut skipped)?;
+    Ok((tags, skipped))
+}
+
+fn build_with(
+    h: &mut Harness,
+    image: &Image,
+    idx: &Index,
+    root: u32,
+    registry_global: u64,
+    extra_roots: &[u32],
+    all: bool,
+) -> Result<BTreeSet<u32>> {
+    build_inner(h, image, idx, root, registry_global, extra_roots, all, &mut 0)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn build_inner(
+    h: &mut Harness,
+    image: &Image,
+    idx: &Index,
+    root: u32,
+    registry_global: u64,
+    extra_roots: &[u32],
+    all: bool,
+    skipped: &mut usize,
+) -> Result<BTreeSet<u32>> {
+    let required = closure(image, idx, root);
+    let mut tags = required.clone();
     for &r in extra_roots {
         tags.extend(closure(image, idx, r));
+    }
+    if all {
+        tags.extend(idx.tags());
     }
     if tags.is_empty() {
         return Err(OracleError::UnknownTag(root));
     }
     let mut slots: BTreeMap<u32, BTreeMap<u32, u64>> = BTreeMap::new();
-    for &t in &tags {
+    let mut kept = BTreeSet::new();
+    // Required tags first, so an optional one can never displace what the schema actually reaches.
+    let ordered: Vec<u32> = tags
+        .iter()
+        .copied()
+        .filter(|t| required.contains(t))
+        .chain(tags.iter().copied().filter(|t| !required.contains(t)))
+        .collect();
+    for &t in &ordered {
         let (slot, index) = tag_slot(t);
         let anchor = idx.get(t).expect("in closure ⇒ in index").anchor;
         // Some small atom payloads contain a second, accidental relative-link
@@ -127,16 +184,25 @@ pub fn build(
                     .collect();
             (candidates.len() == 1).then(|| *candidates.first().unwrap())
         });
-        let o = object_start(image, anchor, 0x300)
-            .or(measured)
-            .ok_or_else(|| {
-                OracleError::Eboot(format!(
-                    "tag {t:#010x}: registry-object start not uniquely recoverable from anchor \
+        let Some(o) = object_start(image, anchor, 0x300).or(measured) else {
+            if all && !required.contains(&t) {
+                *skipped += 1;
+                continue;
+            }
+            return Err(OracleError::Eboot(format!(
+                "tag {t:#010x}: registry-object start not uniquely recoverable from anchor \
                  {anchor:#x}"
-                ))
-            })?;
-        slots.entry(slot).or_default().insert(index, o);
+            )));
+        };
+        let entries = slots.entry(slot).or_default();
+        if all && !required.contains(&t) && entries.contains_key(&index) {
+            *skipped += 1;
+            continue;
+        }
+        entries.insert(index, o);
+        kept.insert(t);
     }
+    let tags = kept;
 
     let max_slot = *slots.keys().next_back().unwrap() as u64;
     let registry = h.alloc(0x40 * (max_slot + 1))?;
