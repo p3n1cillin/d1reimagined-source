@@ -11,8 +11,11 @@ missing, Play / Stop, Settings (edits ~/.config/d1reimagined/linux.env and the t
 Diagnostics tab that makes a bug report with keys and addresses removed. Administrator passwords are asked
 in a dialog (sudo --askpass). The tester key is never shown or logged.
 """
+import getpass
 import glob
+import hashlib
 import html
+import io
 import json
 import os
 import platform
@@ -20,13 +23,17 @@ import re
 import shlex
 import shutil
 import socket
+import stat
 import subprocess
 import sys
 import tempfile
 import time
 import unicodedata
 import urllib.error
+import urllib.parse
 import urllib.request
+import uuid
+import zipfile
 from pathlib import Path
 
 VERSION = "0.2"
@@ -876,6 +883,973 @@ QGroupBox::title { subcontrol-origin: margin; left: 14px; color: #dbb768; }
 """
 
 
+
+
+# ---------------------------------------------------------------- updating the release (a newer Linux zip of the project)
+# The same rules as the Windows launcher (tools/launcher/src/update.cpp): the newest release comes from the project's own address,
+# only a vX.Y.Z tag counts, the zip must match the SHA-256 in SHA256SUMS-linux.txt (and the digest the release lists, when it lists
+# one), nothing outside the release folder is written, and the user's own data (settings, tester key, the emulator's user/ folder)
+# is never replaced. The files are swapped in one by one, each old file kept in a backup that puts them back if a step fails.
+UPDATE_URL = "https://d1reimagined.com/api/releases/latest"
+UPDATE_ENV = "D1_UPDATE_API"                      # a test server; plain http is allowed only to 127.0.0.1 or localhost
+UPDATE_SUMS = "SHA256SUMS-linux.txt"
+ZIP_MAX = 8 * 1024 ** 3
+USER_FILE_NAMES = ("config.json", "paths.json", "launcher.env", "tester-key.txt", "linux.env")
+
+
+class UpdateError(Exception):
+    """A plain-words reason the update cannot go on."""
+
+
+def parse_version(text):
+    m = re.fullmatch(r"(\d{1,9})\.(\d{1,9})\.(\d{1,9})", text or "")
+    return tuple(int(x) for x in m.groups()) if m else None
+
+
+def parse_release_tag(tag):
+    return parse_version(tag[1:]) if isinstance(tag, str) and tag.startswith("v") else None
+
+
+def version_text(v):
+    return ".".join(str(x) for x in v)
+
+
+def installed_version(root=None):
+    root = root or REL
+    try:
+        first = (Path(root) / "RELEASE.txt").read_text().splitlines()[0]
+    except (OSError, IndexError, TypeError):
+        return None
+    m = re.search(r"tester release\s+(\S+)", first, re.I)
+    return parse_version(m[1]) if m else None
+
+
+def url_allowed(url):
+    try:
+        u = urllib.parse.urlsplit(url)
+    except ValueError:
+        return False
+    if u.username or u.password or not u.hostname:
+        return False
+    return u.scheme == "https" or (u.scheme == "http" and u.hostname.lower() in ("127.0.0.1", "localhost"))
+
+
+def linux_zip_names(v):
+    t = version_text(v)
+    return [f"ProjectTiger-linux-{t}.zip", f"D1Reimagined-linux-{t}.zip"]
+
+
+def parse_latest_release(text):
+    """The release answer (GitHub's shape) -> {version, tag, zip_name, zip_url, zip_size, zip_digest, sums_url}."""
+    try:
+        root = json.loads(text)
+    except ValueError:
+        raise UpdateError("the release answer is not valid JSON")
+    if not isinstance(root, dict):
+        raise UpdateError("the release answer is not valid JSON")
+    if root.get("draft"):
+        raise UpdateError("the latest release is a draft")
+    if root.get("prerelease"):
+        raise UpdateError("the latest release is a pre-release")
+    version = parse_release_tag(root.get("tag_name"))
+    if version is None:
+        raise UpdateError("the latest release's tag is not of the form vX.Y.Z")
+    assets = root.get("assets")
+    if not isinstance(assets, list):
+        raise UpdateError("the latest release lists no files")
+    by_name = {}
+    for a in assets:
+        if isinstance(a, dict) and isinstance(a.get("name"), str) and isinstance(a.get("browser_download_url"), str):
+            if a["name"] in by_name:
+                raise UpdateError(f"the latest release lists {a['name']} twice")
+            by_name[a["name"]] = a
+    zip_name = next((n for n in linux_zip_names(version) if n in by_name), None)
+    if zip_name is None:
+        raise UpdateError(f"the latest release has no {linux_zip_names(version)[0]}")
+    if UPDATE_SUMS not in by_name:
+        raise UpdateError(f"the latest release has no {UPDATE_SUMS}")
+    a = by_name[zip_name]
+    size = a.get("size")
+    size = size if isinstance(size, int) and not isinstance(size, bool) else 0
+    if size < 0 or size > ZIP_MAX:
+        raise UpdateError(f"the size of {zip_name} is not plausible")
+    digest = ""
+    raw = a.get("digest")
+    if isinstance(raw, str) and raw.lower().startswith("sha256:"):
+        digest = raw[7:].lower()
+        if not re.fullmatch(r"[0-9a-f]{64}", digest):
+            raise UpdateError(f"the SHA-256 digest of {zip_name} in the release answer is invalid")
+    info = {"version": version, "tag": root["tag_name"], "zip_name": zip_name, "zip_url": a["browser_download_url"], "zip_size": size,
+            "zip_digest": digest, "sums_url": by_name[UPDATE_SUMS]["browser_download_url"]}
+    if not url_allowed(info["zip_url"]) or not url_allowed(info["sums_url"]):
+        raise UpdateError("a download address of the latest release is not allowed (https only)")
+    return info
+
+
+def find_sha256(sums, name):
+    """The lower-case hash of the line '<64 hex> <space or *><name>' for exactly `name`; None when there is none or two lines disagree."""
+    found = set()
+    for line in sums.splitlines():
+        m = re.fullmatch(r"([0-9a-fA-F]{64}) [ *](.+)", line.rstrip("\r"))
+        if m and m[2] == name:
+            found.add(m[1].lower())
+    return found.pop() if len(found) == 1 else None
+
+
+def rel_path_ok(rel):
+    """The normalized relative path, or None for one an update must never write."""
+    if not rel or rel.startswith(("/", "\\")) or ":" in rel or any(ord(c) < 32 or ord(c) == 127 for c in rel):
+        return None
+    parts = rel.replace("\\", "/").split("/")
+    if any(p in ("", ".", "..") or p != p.rstrip(" .") for p in parts):
+        return None
+    low = [p.lower() for p in parts]
+    if low[0] == ".update" or low[:3] == ["bin", "linux", "user"] or low[-1] in USER_FILE_NAMES:
+        return None
+    return "/".join(parts)
+
+
+def plan_swap(rels, exists):
+    """The moves that install `rels`: for each, its old file to the backup first (when there is one), then the new file in."""
+    moves, seen = [], set()
+    for rel in sorted(rels):
+        if rel.lower() in seen:
+            raise UpdateError(f"two files of the release differ only by letter case: {rel}")
+        seen.add(rel.lower())
+        kind = exists(rel)
+        if kind == "dir":
+            raise UpdateError(f"{rel} is a folder in this install but a file in the release")
+        if kind == "file":
+            moves.append(["backup", rel])
+        moves.append(["install", rel])
+    return moves
+
+
+def _move(kind, rel, root, new, backup):
+    src, dst = {"backup": (root, backup), "install": (new, root), "unbackup": (backup, root), "uninstall": (root, new)}[kind]
+    dst = Path(dst) / rel
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    os.replace(Path(src) / rel, dst)
+
+
+_UNDO = {"backup": "unbackup", "install": "uninstall"}
+
+
+def rollback(moves, done, root, new, backup):
+    for kind, rel in reversed(moves[:done]):
+        try:
+            if kind == "install" and not (Path(root) / rel).exists():
+                continue
+            _move(_UNDO[kind], rel, root, new, backup)
+        except OSError:
+            pass
+
+
+def recover_interrupted(root):
+    """A swap that was cut off (power, crash): put the files back. Returns the version text of the interrupted update, or ''."""
+    upd = Path(root) / ".update"
+    journal = upd / "swap-journal.json"
+    if not journal.is_file():
+        return ""
+    try:
+        j = json.loads(journal.read_text())
+        moves, done = [list(m) for m in j["moves"]], int(j["done"])
+        newdir, backup = Path(j.get("new", "")), Path(j.get("backup", ""))
+    except (OSError, ValueError, KeyError, TypeError):
+        journal.unlink(missing_ok=True)
+        return ""
+    rollback(moves, min(done + 1, len(moves)), root, newdir, backup)   # the move that was running may or may not have happened
+    journal.unlink(missing_ok=True)
+    return j.get("version", "")
+
+
+def clean_update_folder(root, installed):
+    """Delete the downloads and backups of updates up to the installed version (and leftovers that are neither)."""
+    upd = Path(root) / ".update"
+    if not upd.is_dir() or (upd / "swap-journal.json").exists():
+        return
+    for p in upd.iterdir():
+        name = p.name[7:] if p.name.startswith("backup-") else p.name
+        v = parse_version(name)
+        if p.is_dir() and v is not None and installed is not None and v <= installed:
+            shutil.rmtree(p, ignore_errors=True)
+    try:
+        upd.rmdir()
+    except OSError:
+        pass
+
+
+class _SafeRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not url_allowed(newurl):
+            raise UpdateError("the server sent the launcher to an address that is not allowed")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def http_open(url, accept="*/*", timeout=20):
+    if not url_allowed(url):
+        raise UpdateError("that address is not allowed (https only)")
+    req = urllib.request.Request(url, headers={"Accept": accept, "User-Agent": f"D1ReimaginedLinuxLauncher/{VERSION}"})
+    return urllib.request.build_opener(_SafeRedirect).open(req, timeout=timeout)
+
+
+def fetch_latest_text():
+    try:
+        with http_open(os.environ.get(UPDATE_ENV) or UPDATE_URL, "application/vnd.github+json", 15) as r:
+            return r.read(2_000_000).decode("utf-8", "replace")
+    except UpdateError:
+        raise
+    except (OSError, ValueError) as e:                  # urllib.error.URLError is an OSError
+        raise UpdateError(f"the project's server could not be reached ({e.__class__.__name__})")
+
+
+def fetch_latest():
+    """Ask for the newest release; returns the release info (see parse_latest_release)."""
+    return parse_latest_release(fetch_latest_text())
+
+
+def newer_release(root=None):
+    """(info, installed) when the newest release is newer than the installed one, else (None, installed)."""
+    installed = installed_version(root)
+    if installed is None:
+        raise UpdateError("this folder's RELEASE.txt does not say which release it is")
+    text = fetch_latest_text()
+    try:
+        tag = json.loads(text).get("tag_name")
+    except (ValueError, AttributeError):
+        tag = None
+    latest = parse_release_tag(tag)
+    if latest is not None and latest <= installed:      # nothing newer: no need for the Linux zip to be attached yet
+        return None, installed
+    info = parse_latest_release(text)
+    return (info if info["version"] > installed else None), installed
+
+
+def download_file(url, dest, size_hint, progress, cancelled):
+    """Stream `url` into `dest`; returns its SHA-256. progress(done_bytes, total_bytes)."""
+    h, done = hashlib.sha256(), 0
+    try:
+        with http_open(url, timeout=30) as r, open(dest, "wb") as out:
+            total = int(r.headers.get("Content-Length") or 0) or size_hint
+            while True:
+                if cancelled():
+                    raise UpdateError("cancelled")
+                chunk = r.read(262144)
+                if not chunk:
+                    break
+                done += len(chunk)
+                if done > ZIP_MAX or (size_hint and done > size_hint):
+                    raise UpdateError("the download is larger than the release says")
+                h.update(chunk)
+                out.write(chunk)
+                progress(done, total)
+    except UpdateError:
+        raise
+    except OSError as e:
+        raise UpdateError(f"the download failed ({e.__class__.__name__}: {e})")
+    if size_hint and done != size_hint:
+        raise UpdateError("the download is shorter than the release says")
+    return h.hexdigest()
+
+
+def extract_release(zip_path, dest, expect_version, cancelled=lambda: False):
+    """Unpack the release zip (one top folder) into `dest`; every path is checked first. Returns the relative paths."""
+    try:
+        zf = zipfile.ZipFile(zip_path)
+    except (OSError, zipfile.BadZipFile):
+        raise UpdateError("the download is not a zip file")
+    with zf:
+        infos = zf.infolist()
+        tops = {i.filename.replace("\\", "/").split("/", 1)[0] for i in infos}
+        strip = len(tops) == 1 and all("/" in i.filename.replace("\\", "/").rstrip("/") or i.is_dir() for i in infos)
+        entries, total = [], 0
+        for i in infos:
+            name = i.filename.replace("\\", "/")
+            if strip:
+                name = name.split("/", 1)[1] if "/" in name else ""
+            if not name:
+                continue
+            if i.is_dir():
+                if name.rstrip("/") and rel_path_ok(name.rstrip("/")) is None:
+                    raise UpdateError(f"the release has a path an update must not write: {i.filename}")
+                continue
+            mode = i.external_attr >> 16
+            if mode and not stat.S_ISREG(mode):
+                raise UpdateError(f"the release holds something that is not a plain file: {i.filename}")
+            rel = rel_path_ok(name)
+            if rel is None:
+                raise UpdateError(f"the release has a path an update must not write: {i.filename}")
+            entries.append((i, rel, mode))
+            total += i.file_size
+        names = [r for _, r, _ in entries]
+        if "RELEASE.txt" not in names or "linux/d1-launcher.py" not in names or "linux/d1-linux.sh" not in names:
+            raise UpdateError("the download is not a Linux release of the project")
+        free = shutil.disk_usage(dest.parent if dest.parent.exists() else Path("/")).free
+        if free < total + 200 * 1024 * 1024:
+            raise UpdateError(f"not enough free space ({total // 1_000_000} MB are needed to unpack the release)")
+        Path(dest).mkdir(parents=True, exist_ok=True)
+        for i, rel, mode in entries:
+            if cancelled():
+                raise UpdateError("cancelled")
+            target = Path(dest) / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with zf.open(i) as src, open(target, "wb") as out:
+                shutil.copyfileobj(src, out, 1 << 20)
+            os.chmod(target, ((mode & 0o777) if mode else 0o644) | 0o600)
+            try:
+                if i.date_time[0] >= 1980:
+                    ts = time.mktime(i.date_time + (0, 0, -1))
+                    os.utime(target, (ts, ts))        # the AppImage's unpack folder is keyed by size and time: keep the zip's time
+            except (OverflowError, ValueError, OSError):
+                pass
+    text = (Path(dest) / "RELEASE.txt").read_text(errors="replace")
+    m = re.search(r"tester release\s+(\S+)", text.splitlines()[0] if text else "", re.I)
+    if not m or parse_version(m[1]) != expect_version:
+        raise UpdateError("the release inside the zip is not the one that was announced")
+    return names
+
+
+def verify_tree(root, rels, cancelled=lambda: False):
+    """The release's own SHA256SUMS.txt must hold for the unpacked files (the CI check, done on this PC)."""
+    try:
+        lines = (Path(root) / "SHA256SUMS.txt").read_text(errors="replace").splitlines()
+    except OSError:
+        raise UpdateError("the release has no SHA256SUMS.txt")
+    want = {}
+    for line in lines:
+        m = re.fullmatch(r"([0-9a-fA-F]{64}) [ *](.+)", line.rstrip("\r"))
+        if m:
+            want[m[2][2:] if m[2].startswith("./") else m[2]] = m[1].lower()
+    if not want:
+        raise UpdateError("the release's SHA256SUMS.txt lists no files")
+    for rel, digest in want.items():
+        if cancelled():
+            raise UpdateError("cancelled")
+        if rel_path_ok(rel) is None or rel not in rels:
+            raise UpdateError(f"SHA256SUMS.txt names a file that is not in the release: {rel}")
+        h = hashlib.sha256()
+        with open(Path(root) / rel, "rb") as fh:
+            for block in iter(lambda: fh.read(1 << 20), b""):
+                h.update(block)
+        if h.hexdigest() != digest:
+            raise UpdateError(f"{rel} does not match the release's SHA256SUMS.txt")
+
+
+def forget_old_unpacks(keep_appimage):
+    """The emulator's AppImage is unpacked once into a folder named size-time; drop the folders of older AppImages."""
+    base = Path(os.environ.get("D1_DATA") or (Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "D1Reimagined")) / "appimage"
+    try:
+        st = Path(keep_appimage).stat()
+        keep = f"{st.st_size}-{int(st.st_mtime)}"
+        for p in base.iterdir():
+            if p.is_dir() and re.fullmatch(r"\d+-\d+", p.name) and p.name != keep:
+                shutil.rmtree(p, ignore_errors=True)
+    except OSError:
+        pass
+
+
+def do_update(info, root, progress, cancelled):
+    """Download, check, unpack and swap in the release `info`. progress(text, percent or -1). Raises UpdateError."""
+    root = Path(root)
+    vt = version_text(info["version"])
+    upd = root / ".update"
+    work, backup = upd / vt, upd / ("backup-" + vt)
+    shutil.rmtree(work, ignore_errors=True)
+    shutil.rmtree(backup, ignore_errors=True)
+    work.mkdir(parents=True, exist_ok=True)
+    try:
+        progress("Checking the release's checksum list...", -1)
+        try:
+            with http_open(info["sums_url"], timeout=30) as r:
+                sums = r.read(1_000_000).decode("utf-8", "replace")
+        except OSError as e:
+            raise UpdateError(f"the project's server could not be reached ({e.__class__.__name__})")
+        want = find_sha256(sums, info["zip_name"])
+        if want is None:
+            raise UpdateError(f"{UPDATE_SUMS} has no single line for {info['zip_name']}")
+        if info["zip_digest"] and info["zip_digest"] != want:
+            raise UpdateError("the release's two checksums for the zip disagree")
+        zpath = work / info["zip_name"]
+        mb = info["zip_size"] / 1e6 if info["zip_size"] else 0
+
+        def prog(done, total):
+            progress(f"Downloading {info['zip_name']}  ({done / 1e6:.0f} of {total / 1e6:.0f} MB)" if total else f"Downloading... {done / 1e6:.0f} MB",
+                     int(done * 100 / total) if total else -1)
+
+        got = download_file(info["zip_url"], zpath, info["zip_size"], prog, cancelled)
+        if got != want:
+            raise UpdateError("the download does not match its SHA-256; it was not installed")
+        progress("Unpacking...", -1)
+        tree = work / "tree"
+        rels = extract_release(zpath, tree, info["version"], cancelled)
+        zpath.unlink(missing_ok=True)
+        progress("Checking every file...", -1)
+        verify_tree(tree, set(rels), cancelled)
+        if cancelled():
+            raise UpdateError("cancelled")
+        progress("Installing...", -1)
+        moves = plan_swap(rels, lambda rel: "dir" if (root / rel).is_dir() else "file" if (root / rel).exists() else "no")
+        for rel in rels:                                    # a parent that is a file in the install would break the move
+            p = (root / rel).parent
+            while p != root:
+                if p.exists() and not p.is_dir():
+                    raise UpdateError(f"{p.relative_to(root)} is a file in this install but a folder in the release")
+                p = p.parent
+        journal = upd / "swap-journal.json"
+        backup.mkdir(parents=True, exist_ok=True)
+        run_swap(moves, root, tree, backup, journal, vt)
+    except UpdateError:
+        shutil.rmtree(work, ignore_errors=True)
+        shutil.rmtree(backup, ignore_errors=True)
+        raise
+    except OSError as e:
+        shutil.rmtree(work, ignore_errors=True)
+        shutil.rmtree(backup, ignore_errors=True)
+        raise UpdateError(f"{e.__class__.__name__}: {e}")
+    appimage = root / "bin" / "linux" / "shadPS4.AppImage"
+    if appimage.is_file():
+        forget_old_unpacks(appimage)
+    shutil.rmtree(work, ignore_errors=True)               # the backup stays until the next start (clean_update_folder)
+
+
+def run_swap(moves, root, new, backup, journal, vt):
+    """Do the moves in order; on a failure put back what was done. The journal says how far it got (and where the folders are), so a
+    start after a crash can put the files back too."""
+    done = 0
+
+    def note():
+        tmp = Path(str(journal) + ".tmp")
+        tmp.write_text(json.dumps({"moves": moves, "done": done, "version": vt, "new": str(new), "backup": str(backup)}))
+        os.replace(tmp, journal)
+
+    note()
+    try:
+        for kind, rel in moves:
+            _move(kind, rel, root, new, backup)
+            done += 1
+            note()
+    except Exception as e:
+        rollback(moves, done, root, new, backup)
+        Path(journal).unlink(missing_ok=True)
+        raise UpdateError(f"a file could not be replaced ({e}); nothing was changed")
+    Path(journal).unlink(missing_ok=True)
+
+
+class UpdateCheckThread(QThread):
+    done = pyqtSignal(object, object, str)        # info or None, installed or None, error text
+
+    def run(self):
+        try:
+            info, inst = newer_release()
+            self.done.emit(info, inst, "")
+        except UpdateError as e:
+            self.done.emit(None, None, str(e))
+        except Exception as e:                      # never let a check take the launcher down
+            self.done.emit(None, None, f"{e.__class__.__name__}: {e}")
+
+
+class UpdateThread(QThread):
+    progress = pyqtSignal(str, int)
+    done = pyqtSignal(str)                        # "" on success, else the reason
+
+    def __init__(self, parent, info, root):
+        super().__init__(parent)
+        self.info, self.root, self.stop = info, root, False
+
+    def run(self):
+        try:
+            do_update(self.info, self.root, lambda t, p: self.progress.emit(t, p), lambda: self.stop)
+            self.done.emit("")
+        except UpdateError as e:
+            self.done.emit(str(e))
+        except Exception as e:
+            self.done.emit(f"{e.__class__.__name__}: {e}")
+
+
+
+# ---------------------------------------------------------------- sending a bug report to the project
+# The same request as the Windows launcher's "Send report" (tools/launcher/src/upload.cpp): POST multipart/form-data to the project's
+# report address, a JSON `meta` part and one zip, only after the tester presses Send. The zip holds an allow-list of files from one run,
+# with keys, server addresses, the home folder, the user name and the PC name removed.
+REPORT_URL = "https://d1reimagined.com/api/reports"
+REPORT_ENV = "D1_REPORT_API"                      # a test server; plain http is allowed only to 127.0.0.1 or localhost
+REPORT_MAX = 25 * 1024 * 1024                     # the whole request
+REPORT_RESERVE = 64 * 1024                        # room kept for the meta part and the part headers
+DESCRIPTION_MAX = 4000
+PENDING_MAX_ATTEMPTS = 3
+DATA_DIR = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share") / "d1reimagined"
+PENDING_DIR = DATA_DIR / "pending-reports"
+INSTALL_ID_FILE = DATA_DIR / "install-id.txt"
+REPORT_LOGS = ("emulator.log", "relay.log", "relay.err.log", "responder.log", "responder.err.log", "responder-loopback.log",
+               "responder-loopback.err.log", "shadnet.log", "shadnet.err.log", "activity-host.log", "activity-host.err.log")
+REPORT_NOTICE = ("Logs can contain details about your PC. User folders and the PC name are replaced before sending. "
+                 "Reports are kept for 180 days; quote the report id to have one deleted.")
+UUID4_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
+
+
+def scrub_report(text):
+    """scrub() (keys, addresses, home folder, install ids, the Guardian name) and the user name and PC name as well."""
+    text = scrub(text)
+    names = []
+    try:
+        names.append((getpass.getuser(), "<user>"))
+    except (KeyError, OSError):
+        pass
+    names.append((socket.gethostname().split(".")[0], "<pc>"))
+    for word, rep in names:
+        if len(word) >= 3 and word.lower() not in ("root", "user", "localhost"):
+            text = re.sub(r"(?<![A-Za-z0-9_])" + re.escape(word) + r"(?![A-Za-z0-9_])", rep, text)
+    return text
+
+
+def install_id():
+    """A random UUID made once and kept (not from any hardware or account); it says that two reports came from one install."""
+    try:
+        v = INSTALL_ID_FILE.read_text().strip()
+        if UUID4_RE.fullmatch(v):
+            return v
+    except OSError:
+        pass
+    v = str(uuid.uuid4())
+    try:
+        DATA_DIR.mkdir(parents=True, exist_ok=True)
+        fd = os.open(INSTALL_ID_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as fh:
+            fh.write(v + "\n")
+    except OSError:
+        pass
+    return v
+
+
+def pc_facts():
+    """The release, the emulator commit, the OS, the CPU and the RAM for the report's meta."""
+    facts = {"release": "", "emulator_rev": "", "os": "", "cpu": "", "ram_gb": 0}
+    try:
+        text = (REL / "RELEASE.txt").read_text(errors="replace") if REL else ""
+        m = re.search(r"tester release\s+(\S+)", text.splitlines()[0] if text else "", re.I)
+        facts["release"] = m[1] if m else ""
+        m = re.search(r"^Emulator commit \([^)]*\):\s*([0-9a-f]+)", text, re.M)
+        facts["emulator_rev"] = m[1] if m else ""
+    except OSError:
+        pass
+    pretty = ""
+    try:
+        for l in Path("/etc/os-release").read_text().splitlines():
+            if l.startswith("PRETTY_NAME="):
+                pretty = l.split("=", 1)[1].strip('"')
+    except OSError:
+        pass
+    facts["os"] = f"{pretty or 'Linux'} (kernel {platform.release()})"
+    try:
+        for l in Path("/proc/cpuinfo").read_text().splitlines():
+            if l.startswith("model name"):
+                facts["cpu"] = l.split(":", 1)[1].strip()
+                break
+    except OSError:
+        pass
+    try:
+        for l in Path("/proc/meminfo").read_text().splitlines():
+            if l.startswith("MemTotal:"):
+                facts["ram_gb"] = round(int(l.split()[1]) / 1024 / 1024)
+                break
+    except (OSError, ValueError, IndexError):
+        pass
+    return facts
+
+
+def gpu_from_log(text):
+    m = re.search(r"GPU_Model:\s*([^\r\n]+)", text)
+    return m[1].strip() if m else ""
+
+
+def read_text_tail(path, limit):
+    """The text of a file; when it is larger than `limit` bytes, its last `limit` bytes (cut at a line)."""
+    try:
+        size = path.stat().st_size
+        with open(path, "rb") as fh:
+            if size > limit:
+                fh.seek(size - limit)
+                fh.readline()
+            data = fh.read()
+    except OSError:
+        return None
+    return data.decode("utf-8", "replace"), size > limit
+
+
+def report_files(run, env):
+    """[(name, text)] of a report for one run folder (or none): every text goes through scrub_report."""
+    facts = pc_facts()
+    out = []
+    emu_text = ""
+    if run:
+        run = Path(run)
+        for name in REPORT_LOGS:
+            p = run / name
+            if p.is_symlink() or not p.is_file():
+                continue
+            got = read_text_tail(p, 12 * 1024 * 1024 if name == "emulator.log" else 1024 * 1024)
+            if got is None:
+                continue
+            text, cut = got
+            if name == "emulator.log":
+                emu_text = text
+            out.append((name, scrub_report(("[the first part of this log is left out: it is longer than the report allows]\n" if cut else "") + text)))
+    sysl = [f"release: {facts['release'] or 'unknown'}", f"emulator commit: {facts['emulator_rev'] or 'unknown'}", f"os: {facts['os']}",
+            f"cpu: {facts['cpu'] or 'unknown'}", f"ram: {facts['ram_gb']} GB", f"gpu: {gpu_from_log(emu_text) or 'unknown'}",
+            f"desktop: {os.environ.get('XDG_CURRENT_DESKTOP', 'unknown')} ({os.environ.get('XDG_SESSION_TYPE', 'unknown')})"]
+    out.insert(0, ("system.txt", scrub_report("\n".join(sysl) + "\n")))
+    out.insert(0, ("report.txt", scrub_report(build_report(run, env))))
+    return out
+
+
+def make_report_zip(files):
+    """(zip bytes, names left out). Largest logs go first until the request fits in REPORT_MAX; report.txt always stays and says so."""
+    files, dropped = list(files), []
+    limit = REPORT_MAX - REPORT_RESERVE
+    while True:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+            for name, text in files:
+                if name == "report.txt" and dropped:
+                    text += "\nLeft out to keep the report under %d MB:\n" % (REPORT_MAX // 1024 // 1024) + "".join(f"  {n}\n" for n in dropped)
+                z.writestr(zipfile.ZipInfo(name, (2026, 1, 1, 0, 0, 0)), text, zipfile.ZIP_DEFLATED)
+        data = buf.getvalue()
+        if len(data) <= limit:
+            return data, dropped
+        big = [f for f in files if f[0] != "report.txt"]
+        if not big:
+            return data, dropped
+        victim = max(big, key=lambda f: len(f[1]))
+        dropped.append(victim[0])
+        files.remove(victim)
+
+
+def build_meta(description, contact, run, upload_uid):
+    facts = pc_facts()
+    gpu = ""
+    if run:
+        got = read_text_tail(Path(run) / "emulator.log", 2 * 1024 * 1024)
+        gpu = gpu_from_log(got[0]) if got else ""
+    cut = lambda s: s[:DESCRIPTION_MAX]
+    meta = {"schema": 1, "kind": "bug", "launcher_version": facts["release"] or VERSION, "release": facts["release"],
+            "emulator_rev": facts["emulator_rev"], "os": scrub_report(facts["os"]), "cpu": facts["cpu"], "gpu": scrub_report(gpu),
+            "ram_gb": facts["ram_gb"], "activity": None, "occurred_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "install_id": install_id(), "description": cut(scrub_report(description.strip())),
+            "contact": scrub_report(contact.strip()) if contact and contact.strip() else None, "relay_session": None,
+            "upload_uid": upload_uid}
+    return json.dumps(meta, ensure_ascii=False, separators=(",", ":"))
+
+
+def build_multipart(boundary, meta_json, zip_name, zip_bytes):
+    head = lambda disp, ctype: (f"--{boundary}\r\nContent-Disposition: form-data; {disp}\r\nContent-Type: {ctype}\r\n\r\n").encode()
+    return (head('name="meta"', "application/json") + meta_json.encode() + b"\r\n" +
+            head(f'name="file"; filename="{zip_name}"', "application/zip") + zip_bytes + b"\r\n" + f"--{boundary}--\r\n".encode())
+
+
+class _NoFollow(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
+def post_report(meta_json, zip_bytes):
+    """-> (outcome, text): 'created' (text = the report id), 'bad', 'too_large', 'rate_limited', 'offline' or 'error'."""
+    url = os.environ.get(REPORT_ENV) or REPORT_URL
+    if not url_allowed(url):
+        return "error", "the report address is not allowed (https only)"
+    boundary = "d1report" + uuid.uuid4().hex
+    body = build_multipart(boundary, meta_json, "report.zip", zip_bytes)
+    if len(body) > REPORT_MAX:
+        return "too_large", ""
+    req = urllib.request.Request(url, data=body, method="POST", headers={
+        "Content-Type": "multipart/form-data; boundary=" + boundary, "Accept": "application/json",
+        "User-Agent": f"D1ReimaginedLinuxLauncher/{VERSION}"})
+    try:
+        with urllib.request.build_opener(_NoFollow).open(req, timeout=60) as r:
+            status, answer = r.status, r.read(100_000)
+    except urllib.error.HTTPError as e:
+        status, answer = e.code, b""
+    except (OSError, ValueError):
+        return "offline", ""
+    if status == 201:
+        try:
+            rid = json.loads(answer.decode("utf-8", "replace")).get("id", "")
+        except (ValueError, AttributeError):
+            rid = ""
+        return "created", str(rid)
+    return {400: ("bad", ""), 413: ("too_large", ""), 429: ("rate_limited", "")}.get(status, ("error", f"the server answered {status}"))
+
+
+def queue_pending(meta_json, zip_bytes, uid):
+    """Keep a report that could not be sent; the next start tries again (PENDING_MAX_ATTEMPTS tries in all, the first send counts)."""
+    PENDING_DIR.mkdir(parents=True, exist_ok=True)
+    os.chmod(PENDING_DIR, 0o700)
+    (PENDING_DIR / f"{uid}.zip").write_bytes(zip_bytes)
+    (PENDING_DIR / f"{uid}.json").write_text(json.dumps({"meta": meta_json, "attempts": 1}))
+
+
+def retry_pending():
+    """Try each kept report once. -> (ids of the ones that were stored, number given up)."""
+    sent, gave_up = [], 0
+    if not PENDING_DIR.is_dir():
+        return sent, gave_up
+    for meta_file in sorted(PENDING_DIR.glob("*.json")):
+        zip_file = meta_file.with_suffix(".zip")
+        try:
+            j = json.loads(meta_file.read_text())
+            meta_json, attempts = j["meta"], int(j["attempts"])
+            data = zip_file.read_bytes()
+        except (OSError, ValueError, KeyError, TypeError):
+            meta_file.unlink(missing_ok=True)
+            zip_file.unlink(missing_ok=True)
+            continue
+        if attempts >= PENDING_MAX_ATTEMPTS:
+            gave_up += 1
+            meta_file.unlink(missing_ok=True)
+            zip_file.unlink(missing_ok=True)
+            continue
+        outcome, text = post_report(meta_json, data)
+        if outcome == "created":
+            sent.append(text)
+        elif outcome in ("bad", "too_large"):
+            gave_up += 1
+        elif outcome == "rate_limited":
+            continue                                       # kept; the limit is the server's, not a failed try
+        else:
+            j["attempts"] = attempts + 1
+            meta_file.write_text(json.dumps(j))
+            if outcome == "offline":
+                break
+            continue
+        meta_file.unlink(missing_ok=True)
+        zip_file.unlink(missing_ok=True)
+    return sent, gave_up
+
+
+class ReportSendThread(QThread):
+    done = pyqtSignal(str, str)
+
+    def __init__(self, parent, meta_json, zip_bytes):
+        super().__init__(parent)
+        self.meta_json, self.zip_bytes = meta_json, zip_bytes
+
+    def run(self):
+        self.done.emit(*post_report(self.meta_json, self.zip_bytes))
+
+
+class PendingThread(QThread):
+    done = pyqtSignal(object, int)
+
+    def run(self):
+        try:
+            self.done.emit(*retry_pending())
+        except Exception:
+            self.done.emit([], 0)
+
+
+class SendReportDialog(QDialog):
+    """What goes out is shown before anything does: the files and their sizes, the zip to open and look at, and a Send button."""
+
+    def __init__(self, parent, runs, default_run):
+        super().__init__(parent)
+        self.setWindowTitle("Send a report to the project")
+        self.runs, self.files, self.zip_bytes, self.dropped, self.thread = runs, [], b"", [], None
+        self.uid = str(uuid.uuid4())
+        self.preview = None
+        v = QVBoxLayout(self)
+        v.setSpacing(8)
+        v.addWidget(QLabel("What happened? The project reads this together with the logs."))
+        self.text = QPlainTextEdit()
+        self.text.setPlaceholderText("What were you doing, what did you expect, what happened instead?")
+        self.text.setMinimumHeight(110)
+        v.addWidget(self.text)
+        self.count = QLabel("")
+        self.count.setObjectName("hint")
+        v.addWidget(self.count)
+        self.text.textChanged.connect(self.on_text)
+        v.addWidget(QLabel("Contact (optional): a Discord name or email, only if you want an answer."))
+        self.contact = QLineEdit()
+        self.contact.setMaxLength(200)
+        v.addWidget(self.contact)
+        v.addWidget(QLabel("Run to include:"))
+        self.run_box = QComboBox()
+        self.run_box.addItem("(no run: only the report summary)", "")
+        for r in runs:
+            self.run_box.addItem(r.name + ("   (project's servers)" if r.name.endswith("-hosted") else "   (This PC)"), str(r))
+        if default_run:
+            i = self.run_box.findData(str(default_run))
+            self.run_box.setCurrentIndex(i if i >= 0 else (1 if runs else 0))
+        elif runs:
+            self.run_box.setCurrentIndex(1)
+        self.run_box.currentIndexChanged.connect(self.load_files)
+        v.addWidget(self.run_box)
+        v.addWidget(QLabel("Files that will be sent (one zip):"))
+        self.file_list = QListWidget()
+        self.file_list.setMaximumHeight(130)
+        v.addWidget(self.file_list)
+        self.size_label = QLabel("")
+        self.size_label.setObjectName("hint")
+        self.size_label.setWordWrap(True)
+        v.addWidget(self.size_label)
+        note = QLabel(REPORT_NOTICE + " An anonymous install id (a random number made once on this PC) goes along, so reports from one install can be matched.")
+        note.setWordWrap(True)
+        note.setObjectName("hint")
+        v.addWidget(note)
+        self.err = QLabel("")
+        self.err.setWordWrap(True)
+        self.err.setStyleSheet("color: #fca5a5;")
+        v.addWidget(self.err)
+        row = QHBoxLayout()
+        self.open_btn = QPushButton("Open the zip")
+        self.open_btn.setToolTip("Look at exactly what would be sent")
+        self.open_btn.clicked.connect(self.open_zip)
+        row.addWidget(self.open_btn)
+        row.addStretch()
+        self.cancel_btn = QPushButton("Cancel")
+        self.cancel_btn.clicked.connect(self.reject)
+        row.addWidget(self.cancel_btn)
+        self.send_btn = QPushButton("Send")
+        self.send_btn.setObjectName("primary")
+        self.send_btn.setDefault(True)
+        self.send_btn.clicked.connect(self.on_send)
+        row.addWidget(self.send_btn)
+        v.addLayout(row)
+        self.setMinimumWidth(560)
+        self.load_files()
+
+    def on_text(self):
+        t = self.text.toPlainText()
+        if len(t) > DESCRIPTION_MAX:
+            self.text.setPlainText(t[:DESCRIPTION_MAX])
+            self.text.moveCursor(self.text.textCursor().MoveOperation.End)
+        self.count.setText(f"{len(self.text.toPlainText())} of {DESCRIPTION_MAX} characters")
+
+    def load_files(self):
+        run = self.run_box.currentData() or None
+        QGuiApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            self.files = report_files(run, read_env())
+            self.zip_bytes, self.dropped = make_report_zip(self.files)
+        finally:
+            QGuiApplication.restoreOverrideCursor()
+        self.file_list.clear()
+        for name, text in self.files:
+            self.file_list.addItem(f"{name}   ({len(text.encode()) // 1024 + 1} KB)" + ("   (left out: too large)" if name in self.dropped else ""))
+        size = f"{len(self.zip_bytes) / 1e6:.1f} MB" if len(self.zip_bytes) >= 100_000 else f"{len(self.zip_bytes) / 1e3:.0f} KB"
+        self.size_label.setText(f"The zip is {size} (at most {REPORT_MAX // 1024 // 1024} MB). Keys, server addresses and your Guardian name are not in it.")
+        self.preview = None
+
+    def open_zip(self):
+        d = Path(tempfile.mkdtemp(prefix="d1-report-"))
+        p = d / "report.zip"
+        p.write_bytes(self.zip_bytes)
+        os.chmod(d, 0o700)
+        self.preview = d
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(p)))
+
+    def on_send(self):
+        if not self.text.toPlainText().strip():
+            self.err.setText("Please say what happened first.")
+            return
+        self.err.setText("")
+        run = self.run_box.currentData() or None
+        self.meta_json = build_meta(self.text.toPlainText(), self.contact.text(), run, self.uid)
+        for w in (self.send_btn, self.cancel_btn, self.open_btn, self.text, self.contact, self.run_box):
+            w.setEnabled(False)
+        self.send_btn.setText("Sending...")
+        self.thread = ReportSendThread(self, self.meta_json, self.zip_bytes)
+        self.thread.done.connect(self.on_result)
+        self.thread.start()
+
+    def on_result(self, outcome, text):
+        self.send_btn.setText("Send")
+        for w in (self.send_btn, self.cancel_btn, self.open_btn, self.text, self.contact, self.run_box):
+            w.setEnabled(True)
+        if outcome == "created":
+            box = QMessageBox(self)
+            box.setWindowTitle("Report sent")
+            box.setText(f"Thank you. The report was stored.\nReport id: {text or '(the server gave none)'}\n"
+                        "Quote this id if you want the report deleted.")
+            copy = box.addButton("Copy the id", QMessageBox.ButtonRole.ActionRole)
+            box.addButton(QMessageBox.StandardButton.Close)
+            box.exec()
+            if box.clickedButton() is copy and text:
+                QGuiApplication.clipboard().setText(text)
+            self.accept()
+        elif outcome in ("offline", "rate_limited", "error"):
+            why = {"offline": "The project's server could not be reached.", "rate_limited": "The server says too many reports were sent just now.",
+                   "error": "The server did not take the report" + (f" ({text})." if text else ".")}[outcome]
+            if QMessageBox.question(self, "Report not sent", why + "\n\nKeep it and try again the next time the launcher starts "
+                                    f"({PENDING_MAX_ATTEMPTS} tries in all)?") == QMessageBox.StandardButton.Yes:
+                try:
+                    queue_pending(self.meta_json, self.zip_bytes, self.uid)
+                except OSError as e:
+                    QMessageBox.warning(self, "Report not kept", f"It could not be saved: {e}")
+                self.accept()
+        else:
+            self.err.setText("The server refused the report because it is too large." if outcome == "too_large"
+                             else "The server refused the report (it was not in the form it expects).")
+
+    def done(self, r):
+        if self.thread is not None:
+            self.thread.wait(5000)
+        if self.preview:
+            shutil.rmtree(self.preview, ignore_errors=True)
+        super().done(r)
+
+
+class UpdateDialog(QDialog):
+    """Downloads, checks and installs a newer release; the tester sees each step and can cancel until the files are being swapped in."""
+
+    def __init__(self, parent, info, root):
+        super().__init__(parent)
+        self.setWindowTitle("Updating Project Tiger")
+        self.ok = False
+        v = QVBoxLayout(self)
+        self.label = QLabel("Starting...")
+        self.label.setWordWrap(True)
+        v.addWidget(self.label)
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 0)
+        v.addWidget(self.bar)
+        row = QHBoxLayout()
+        row.addStretch()
+        self.cancel = QPushButton("Cancel")
+        self.cancel.clicked.connect(self.on_cancel)
+        row.addWidget(self.cancel)
+        v.addLayout(row)
+        self.setMinimumWidth(480)
+        self.thread = UpdateThread(self, info, root)
+        self.thread.progress.connect(self.on_progress)
+        self.thread.done.connect(self.on_done)
+        self.thread.start()
+
+    def on_progress(self, text, pct):
+        self.label.setText(text)
+        if text.startswith("Installing"):
+            self.cancel.setEnabled(False)           # the swap is quick and is not cut off
+        if pct < 0:
+            self.bar.setRange(0, 0)
+        else:
+            self.bar.setRange(0, 100)
+            self.bar.setValue(pct)
+
+    def on_cancel(self):
+        self.thread.stop = True
+        self.cancel.setEnabled(False)
+        self.label.setText("Cancelling...")
+
+    def on_done(self, error):
+        self.error = error
+        self.ok = not error
+        self.accept()
+
+    def reject(self):
+        if self.thread.isRunning():
+            self.on_cancel()
+        else:
+            super().reject()
+
+
 class Switch(QCheckBox):
     """A toggle switch with a QCheckBox's interface: gold and dark when on, grey when off."""
 
@@ -1086,7 +2060,7 @@ class Launcher(QMainWindow):
             except (OSError, IndexError):
                 pass
         self.setWindowTitle(f"Project Tiger{ver} - Linux")
-        self.resize(1040, 780)
+        self.resize(1200, 780)
         self.qs = QSettings("d1reimagined", "linux-launcher")
         self.script = self.find_script()
         self.proc = None
@@ -1198,6 +2172,11 @@ class Launcher(QMainWindow):
         geo = self.qs.value("geometry")
         if geo:
             self.restoreGeometry(geo)
+        self.update_info = None
+        self.update_check_thread = None
+        self.update_manual = False
+        self.pending_thread = None
+        self.start_background_work()
 
     # ---------------------------------------------------------------- basics
     @staticmethod
@@ -1274,6 +2253,12 @@ class Launcher(QMainWindow):
         self.release_pill.setObjectName("pill")
         top.addWidget(self.release_pill)
         top.addStretch()
+        self.update_btn = QPushButton("")
+        self.update_btn.setObjectName("primary")
+        self.update_btn.setToolTip("A newer release of Project Tiger is out. Click to download and install it.")
+        self.update_btn.clicked.connect(self.on_update)
+        self.update_btn.hide()
+        top.addWidget(self.update_btn)
         self.status_pill = QLabel("")
         self.status_pill.setObjectName("statuspill")
         top.addWidget(self.status_pill)
@@ -1331,9 +2316,13 @@ class Launcher(QMainWindow):
         self.setup_btn = QPushButton("Setup")
         self.setup_btn.clicked.connect(lambda: self.go(1))
         row.addWidget(self.setup_btn)
-        b = QPushButton("Save bug report")
-        b.setToolTip("Copies a report with keys and addresses removed")
+        b = QPushButton("Copy report")
+        b.setToolTip("Copies a report (keys and server addresses removed) to paste into a message")
         b.clicked.connect(self.copy_report)
+        row.addWidget(b)
+        b = QPushButton("Send report...")
+        b.setToolTip("Send a report to the project. You see what goes out and press Send; nothing is sent before that.")
+        b.clicked.connect(self.on_send_report)
         row.addWidget(b)
         self.items_btn = QPushButton("Items (This PC)")
         self.items_btn.setToolTip("A local page to look at and change what your Guardian carries, while the game runs on This PC servers. "
@@ -1697,6 +2686,10 @@ class Launcher(QMainWindow):
             self.f["D1_USE_OWN"] = self.dev_toggle
             self.dev_row = toggle_row("Developer: use my own source and emulator", "Instead of the ones in this release", self.dev_toggle)
             cl.addWidget(self.dev_row)
+            self.noupd_toggle = Switch()
+            self.f["D1_NO_UPDATE_CHECK"] = self.noupd_toggle
+            cl.addWidget(toggle_row("Don't look for updates at start", "The launcher asks the project's server once at start whether a newer release is out",
+                                    self.noupd_toggle))
             self.dev_box = QWidget()
             form = QFormLayout(self.dev_box)
             form.setContentsMargins(0, 0, 0, 0)
@@ -1874,7 +2867,7 @@ class Launcher(QMainWindow):
         self.runs.setObjectName("runs")
         v.addWidget(self.runs, 1)
         row = QHBoxLayout()
-        for label, fn in (("Copy bug report", self.copy_report), ("Open run folder", self.open_selected_run),
+        for label, fn in (("Copy bug report", self.copy_report), ("Send report...", self.on_send_report), ("Open run folder", self.open_selected_run),
                           ("Delete old runs (keep 5)", self.cleanup_runs), ("Refresh", self.refresh_runs)):
             b = QPushButton(label)
             b.clicked.connect(fn)
@@ -1884,6 +2877,10 @@ class Launcher(QMainWindow):
         b = QPushButton("Add to the application menu")
         b.clicked.connect(self.add_desktop_entry)
         row.addWidget(b)
+        self.check_update_btn = QPushButton("Check for updates")
+        self.check_update_btn.setToolTip("Ask the project's server whether a newer release is out")
+        self.check_update_btn.clicked.connect(self.on_check_update)
+        row.addWidget(self.check_update_btn)
         row.addStretch()
         b = QPushButton("Back")
         b.setObjectName("primary")
@@ -2661,6 +3658,106 @@ class Launcher(QMainWindow):
         it = self.runs.currentItem() or (self.runs.item(0) if self.runs.count() else None)
         return it.data(Qt.ItemDataRole.UserRole) if it else None
 
+    # ---------------------------------------------------------------- updates and sending a report
+    def updates_allowed(self):
+        return REL is not None and read_env().get("D1_USE_OWN") != "1"
+
+    def start_background_work(self):
+        """At start: undo a cut-off update, remove old update leftovers, look for a newer release, send reports kept earlier."""
+        if self.updates_allowed():
+            try:
+                undone = recover_interrupted(REL)
+                if undone:
+                    self.set_banner(f"An update to {undone} was cut off. Your files were put back as they were.", "warn")
+                clean_update_folder(REL, installed_version())
+            except OSError:
+                pass
+            if not os.environ.get("D1_NO_UPDATE_CHECK") and read_env().get("D1_NO_UPDATE_CHECK") != "1":
+                QTimer.singleShot(2500, lambda: self.check_for_update(False))
+        if PENDING_DIR.is_dir() and any(PENDING_DIR.glob("*.json")):
+            QTimer.singleShot(6000, self.retry_pending_reports)
+
+    def check_for_update(self, manual):
+        if self.update_check_thread is not None and self.update_check_thread.isRunning():
+            return
+        self.update_manual = manual
+        self.update_check_thread = UpdateCheckThread(self)
+        self.update_check_thread.done.connect(self.on_update_checked)
+        self.update_check_thread.start()
+
+    def on_update_checked(self, info, installed, error):
+        manual = self.update_manual
+        if hasattr(self, "check_update_btn"):
+            self.check_update_btn.setEnabled(True)
+        if info is not None:
+            self.update_info = info
+            self.update_btn.setText("Update to " + version_text(info["version"]))
+            self.update_btn.show()
+            return
+        self.update_info = None
+        self.update_btn.hide()
+        if manual:
+            if error:
+                QMessageBox.information(self, "Check for updates", "The check did not work: " + error + ".")
+            else:
+                QMessageBox.information(self, "Check for updates", f"You have the newest release ({version_text(installed)}).")
+
+    def on_check_update(self):
+        if not self.updates_allowed():
+            QMessageBox.information(self, "Check for updates", "This is not a release folder (or it uses your own source and emulator), so the launcher does not update it.")
+            return
+        self.check_update_btn.setEnabled(False)
+        self.check_for_update(True)
+
+    def on_update(self):
+        info = self.update_info
+        if info is None:
+            return
+        if self.proc is not None or self.items_proc is not None:
+            QMessageBox.information(self, "Update", "Stop the game and the item manager first, then update.")
+            return
+        size = f"about {info['zip_size'] / 1e6:.0f} MB" if info["zip_size"] else "a large file"
+        if QMessageBox.question(self, "Update", f"Update Project Tiger from {version_text(installed_version() or (0, 0, 0))} to {version_text(info['version'])}?\n\n"
+                                f"The launcher downloads the Linux release ({size}), checks it, and replaces the release's own files. "
+                                "Your settings, your tester key and your game folder are kept. The launcher then restarts.") != QMessageBox.StandardButton.Yes:
+            return
+        dlg = UpdateDialog(self, info, REL)
+        dlg.exec()
+        if not dlg.ok:
+            if dlg.error and dlg.error != "cancelled":
+                QMessageBox.warning(self, "Update failed", dlg.error[0].upper() + dlg.error[1:] + ".\n\nNothing was changed. You can try again, or download the release by hand.")
+            return
+        QMessageBox.information(self, "Updated", f"Updated to {version_text(info['version'])}. The launcher restarts now.")
+        self.restart_launcher()
+
+    def restart_launcher(self):
+        script = str(HERE / "d1-launcher.py")
+        self.stop_items()
+        self.qs.setValue("geometry", self.saveGeometry())
+        self.qs.sync()
+        QProcess.startDetached(sys.executable, [script], str(REL))
+        QApplication.quit()
+
+    def retry_pending_reports(self):
+        if self.pending_thread is not None and self.pending_thread.isRunning():
+            return
+        self.pending_thread = PendingThread(self)
+        self.pending_thread.done.connect(self.on_pending_done)
+        self.pending_thread.start()
+
+    def on_pending_done(self, sent, gave_up):
+        if sent:
+            ids = ", ".join(i for i in sent if i)
+            self.set_banner("A report you kept earlier was sent" + (f" (id {ids})." if ids else "."), "ok")
+        elif gave_up:
+            self.set_banner("A report you kept earlier could not be sent and was deleted.", "warn")
+
+    def on_send_report(self):
+        run = self.selected_run() if hasattr(self, "runs") and self.runs.count() else None
+        runs = self.run_dirs()
+        dlg = SendReportDialog(self, runs, run or (self.last_run_folder if self.last_run_folder in [str(r) for r in runs] else None))
+        dlg.exec()
+
     def copy_report(self):
         run = self.selected_run()
         text = build_report(run, read_env())
@@ -2729,6 +3826,9 @@ class Launcher(QMainWindow):
         self.stop_items()
         if self.acct_thread is not None:
             self.acct_thread.wait(3000)
+        for t in (self.update_check_thread, self.pending_thread):
+            if t is not None:
+                t.wait(3000)
         self.qs.setValue("geometry", self.saveGeometry())
         self.ask_cache = None
         try:

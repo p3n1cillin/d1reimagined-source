@@ -212,8 +212,29 @@ emulator is `bin/linux/shadPS4.AppImage` and the servers are in `bin/linux/serve
 instead. `d1-launcher.py`, a Qt window laid out like the Windows launcher, runs the same commands. The home screen has the Play card ("Automatic": A Guardian Rises
 then the Tower until the first story has been through, then Orbit; the marker is `~/.config/d1reimagined/first-playthrough.txt`, an ISO date written when
 the emulator log shows the Tower), the "What works now" card (`tools/launcher/what-works.txt` of the release) and a row of buttons: **Options**, **Setup**
-(with how many checks pass), **Save bug report** (keys and addresses removed), **Items (This PC)**, **Missions & strikes**, **Known issues** and
-**Diagnostics** (pick a run, open its folder, clean up). The gear opens Options too. Enter plays from the home screen.
+(with how many checks pass), **Copy report** (keys and addresses removed), **Send report...**, **Items (This PC)**, **Missions & strikes**, **Known issues** and
+**Diagnostics** (pick a run, open its folder, clean up, check for updates). The gear opens Options too. Enter plays from the home screen.
+
+- **Send report...** sends a bug report to the project, only after you press **Send**, the way the Windows launcher does
+  (`POST https://d1reimagined.com/api/reports`, a JSON `meta` part and one zip). The dialog has a box for what happened, an optional contact,
+  the run to include (default: the newest), the list of files, **Open the zip** to look at exactly what goes out, and the notice that logs can
+  contain details about the PC. The zip holds only `report.txt`, `system.txt` and the run's `emulator.log` and server logs (an allow-list,
+  at most 25 MB: the largest logs are left out first and `report.txt` says so). Tester keys, `wss://` addresses, install ids, the home folder,
+  the user name, the PC name and the Guardian name are removed from every text, including the description. The meta carries the release and
+  emulator commit, OS, CPU, RAM, GPU (from the emulator log), the time, your text and contact, and an install id: a random UUID made once in
+  `~/.local/share/d1reimagined/install-id.txt`. The key is never sent and no Authorization header is used. When the server cannot be reached
+  the dialog offers to keep the report in `~/.local/share/d1reimagined/pending-reports/`; the next start tries again (3 tries in all) and says
+  when one was sent. `D1_REPORT_API` points the launcher at a test server (plain http only to 127.0.0.1 or localhost).
+- **Updates** (release folders only): at start the launcher asks `https://d1reimagined.com/api/releases/latest` whether a newer release
+  exists and shows **Update to X.Y.Z** in the top bar. The button asks first, then downloads `ProjectTiger-linux-X.Y.Z.zip`, checks its
+  SHA-256 against `SHA256SUMS-linux.txt` (and the digest the release lists, if any), unpacks it into `.update/`, checks every file against the
+  release's own `SHA256SUMS.txt`, and swaps the files in one by one, keeping each old file in `.update/backup-X.Y.Z/`. If a step fails, or the
+  launcher is cut off, the files are put back (at the next start for a cut-off). Never written: `bin/linux/user/`, `linux.env`,
+  `tester-key.txt`, `config.json`, `paths.json`, `launcher.env`; files the new release does not have are left alone. Paths outside the release,
+  symlinks and a zip that holds another version than announced are refused. The launcher restarts when it is done; an update is not offered
+  while the game or the item manager runs. **Check for updates** (Diagnostics) asks on demand; Advanced has "Don't look for updates at start"
+  (`D1_NO_UPDATE_CHECK=1`, also read from the environment). `D1_UPDATE_API` points at a test server. A release whose Linux zip is not attached yet
+  is not offered. The unpacked emulator of the old AppImage (`$D1_DATA/appimage/<size-time>/`) is deleted after an update.
 
 - **Options** (Display, Controls, Servers, Advanced) writes `~/.config/d1reimagined/linux.env`. Display: render size, window mode, frame rate target,
   Keep game speed with its lowest frame rate, the frame counter, the 60 Hz option and the **F10 test teleport** (testing only: a Teleport forward
