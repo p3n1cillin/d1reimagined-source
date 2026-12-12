@@ -31,5 +31,9 @@ bool gfxEndCapture(std::vector<unsigned char>& rgba, UINT& width, UINT& height);
 void* gfxMarkTexture(float px);
 // Message hook for the window procedure: true when ImGui took the message.
 bool gfxWndProc(HWND window, UINT msg, WPARAM wparam, LPARAM lparam, LRESULT& result);
+// Brings the launcher's window back after the game ran (or crashed): shows it, asks Windows to make it the foreground window (it may
+// refuse; the window then only flashes) and tells ImGui where the cursor is now. A window shown while the cursor already rests on it gets
+// no WM_MOUSEMOVE, so ImGui would keep its "no cursor" position and the first press would hit nothing.
+void gfxShowWindow(HWND window);
 
 }  // namespace d1ui

@@ -1652,7 +1652,7 @@ void tick() {
         const std::string emulatorLog = d1_report::emulatorLogForFailure(runFolder, app.root, (GetTickCount64() - app.startedAt) / 1000 + 5);
         const std::string text = d1l::windowFailureText(refused, bootErr, tail, narrow(app.logPath), tester, app.hosted, d1_hosted::secretsForRedaction(), emulatorLog);
         if (!d1l::fatalExplanation(emulatorLog).empty()) logEvent(L"the emulator's log has a known fatal line: its explanation is shown");
-        ShowWindow(app.window, SW_SHOW);
+        d1ui::gfxShowWindow(app.window);
         app.exitCode = 1;
         app.gameSeen = false;
         app.phase = Phase::Choose;  // let the player fix the cause and try again
@@ -1680,7 +1680,7 @@ void tick() {
             clearRelay();  // the next Play asks for a fresh address
             app.gameSeen = false;
             app.phase = Phase::Choose;  // as after a failed start: Play works at once; the exit code stays 0
-            ShowWindow(app.window, SW_SHOW);
+            d1ui::gfxShowWindow(app.window);
             showChoice(true);
             setStatus(kChoosePrompt);
             showKeyOrInfoDialog("Your session ended", d1l::sessionEndedText(ended), false);
@@ -1703,7 +1703,7 @@ void tick() {
                 app.exitCode = 1;
                 app.gameSeen = false;
                 app.phase = Phase::Choose;
-                ShowWindow(app.window, SW_SHOW);
+                d1ui::gfxShowWindow(app.window);
                 showChoice(true);
                 setStatus(kChoosePrompt);
                 fail(widen(unexpected), true, "game-closed-unexpectedly", "The game closed unexpectedly");
@@ -1717,7 +1717,7 @@ void tick() {
             app.exitCode = 1;
             app.gameSeen = false;
             app.phase = Phase::Choose;
-            ShowWindow(app.window, SW_SHOW);
+            d1ui::gfxShowWindow(app.window);
             showChoice(true);
             setStatus(kChoosePrompt);
             fail(widen(why), true, "game-closed-itself", "The game closed");
