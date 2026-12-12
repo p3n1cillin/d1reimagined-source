@@ -8,9 +8,10 @@
 # (sq_drop_wisdom_cutter, with its pilot), the Strength transport, the Wisdom drop, the Strength
 # drop, the arena with its minions, the Wisdom transport, the second arena minions and the second
 # Strength wave. Not written: the wormway, the halls, the first waves, the Strength cutter's drop,
-# the loot, the triggers and monitors, the dynamic objects, the control point paths of the drops
-# and the kill volumes: one run of the live capture does not show them change and what places them
-# is not in the rows.
+# the loot, the triggers and monitors, the dynamic objects, the control point paths of the
+# dropships (so the cutter and the two transports are placed but the clear does not wait on them:
+# a stand-in of ours until the paths are written) and the kill volumes: one run of the live
+# capture does not show them change and what places them is not in the rows.
 
 @activity_bundle("enc_lowercitadel_amb1")
 bool citadel_done = false
@@ -77,7 +78,9 @@ script sc_citadel():
     place_squads([sq_wisdom_trans], [])
     place_squads([sq_arena_minions_2], [])
     place_squads([sq_strength_wave2], [])
-    sleep_until(squads_dead([sq_drop_wisdom_cutter, sq_strength_trans, sq_drop_wisdom, sq_drop_strength, sq_arena, sq_arena_minions, sq_wisdom_trans, sq_arena_minions_2, sq_strength_wave2], []))
+    # Stand-in (ours): the cutter and the two transports (sq_drop_wisdom_cutter, sq_strength_trans, sq_wisdom_trans) are placed but not waited on, as
+    # they leave on dropship control-point paths that are not scripted and would never reach 0 live members.
+    sleep_until(squads_dead([sq_drop_wisdom, sq_drop_strength, sq_arena, sq_arena_minions, sq_arena_minions_2, sq_strength_wave2], []))
     citadel_done = true
 
 def citadel_cleared():

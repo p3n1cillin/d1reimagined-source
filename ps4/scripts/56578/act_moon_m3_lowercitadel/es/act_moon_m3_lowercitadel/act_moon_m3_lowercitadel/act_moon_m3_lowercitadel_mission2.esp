@@ -6,9 +6,10 @@
 # Phase 2, phase_lowercitadel: the Lower Citadel. Two objectives in the order one run of the live
 # capture shows them, both active in slice 40: the ultra trigger (a volume with its own trigger)
 # and the loot. The loot's own rows (its loot row, its squad binding) are not written and what
-# completes the objective is not observed: ours, it is done once the encounter's squads
-# (enc_lowercitadel_amb1: the cutter's pilot, the drops, the transport and wave squads and the
-# arena, placed in the order one run of the live capture shows them activate) are dead.
+# completes the objective is not observed: ours, it is done once the encounter's combat squads
+# (enc_lowercitadel_amb1: the drops, the wave squads and the arena, placed in the order one run of
+# the live capture shows them activate) are dead; the cutter and the transports are placed too but
+# not waited on (they leave on dropship paths we do not script).
 
 act_moon_m3_lowercitadel_goto_nav pf_obj_ultra_trigger
 act_moon_m3_lowercitadel_objective_nav pf_objective_loot
