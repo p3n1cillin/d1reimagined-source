@@ -321,6 +321,37 @@ function Test-D1Wine {
     } catch { }
     $script:D1IsWine
 }
+# Wine on a Mac (CrossOver, Whisky, Wine on Apple Silicon): Wine's ntdll exports wine_get_host_version, whose sysname is "Darwin" on
+# macOS; Wine also maps the Mac's root as drive Z:, where macOS keeps System\Library\CoreServices\SystemVersion.plist. Under Wine on a Mac
+# a probe bind of 127.77.0.2 can succeed and the relay's own bind then fail ("cannot bind 127.77.0.2:20080: Bad device type (os error 66)",
+# 0.1.15, Apple M4), so the probe is not trusted there. Asked once per run; $false when not under Wine.
+function Test-D1WineMacHost {
+    if ($null -ne $script:D1WineMac) { return $script:D1WineMac }
+    $script:D1WineMac = $false
+    if (-not (Test-D1Wine)) { return $false }
+    try {
+        if (-not ('D1Probe.WineHost' -as [type])) {
+            Add-Type -Namespace D1Probe -Name WineHost -MemberDefinition @'
+[System.Runtime.InteropServices.UnmanagedFunctionPointer(System.Runtime.InteropServices.CallingConvention.Cdecl)]
+public delegate void HostVersion(out IntPtr sysname, out IntPtr release);
+[DllImport("kernel32.dll", CharSet = CharSet.Ansi)] public static extern IntPtr GetModuleHandleA(string name);
+[DllImport("kernel32.dll", CharSet = CharSet.Ansi)] public static extern IntPtr GetProcAddress(IntPtr module, string name);
+public static string SysName() {
+    IntPtr f = GetProcAddress(GetModuleHandleA("ntdll.dll"), "wine_get_host_version");
+    if (f == IntPtr.Zero) return null;
+    IntPtr s, r;
+    ((HostVersion)Marshal.GetDelegateForFunctionPointer(f, typeof(HostVersion)))(out s, out r);
+    return s == IntPtr.Zero ? null : Marshal.PtrToStringAnsi(s);
+}
+'@
+        }
+        $script:D1WineMac = ([D1Probe.WineHost]::SysName() -eq 'Darwin')
+    } catch { }
+    if (-not $script:D1WineMac) {
+        $script:D1WineMac = [bool](Test-Path -LiteralPath 'Z:\System\Library\CoreServices\SystemVersion.plist' -ErrorAction SilentlyContinue)
+    }
+    [bool]$script:D1WineMac
+}
 # Hosted servers on the contained network bind 127.77.0.2. Windows and Linux carry all of 127.0.0.0/8; macOS carries only 127.0.0.1 until an
 # alias is added, so under CrossOver (Wine) on a Mac the relay stopped with "cannot bind 127.77.0.2:20080: OS Error 10049". Bind once and
 # release before anything starts. Returns the host address to use: $Address, or 127.0.0.1 when $Address can't be bound and the emulator
@@ -333,6 +364,8 @@ function Assert-D1ContainedHostBindable([string]$Address = '127.77.0.2', [bool]$
         $l = New-Object System.Net.Sockets.TcpListener ([System.Net.IPAddress]::Parse($Address)), 0
         $l.Start()
     } catch { $err = $_.Exception.Message } finally { if ($l) { try { $l.Stop() } catch { } } }
+    # Under Wine on a Mac the probe can pass where the relay's real bind fails: only 127.0.0.1 is trusted there.
+    if ($null -eq $err -and $Address -ne '127.0.0.1' -and (Test-D1WineMacHost)) { $err = 'Wine on macOS: only 127.0.0.1 is on the loopback' }
     if ($null -eq $err) { return $Address }
     if ($LoopbackOk) { return '127.0.0.1' }
     if (Test-D1Wine) {
@@ -591,6 +624,16 @@ function Get-D1RelayLabWords([string]$LabAddr) {
     $loop = if ($LabAddr -eq '127.0.0.1') { '31313' } else { '31313,31315' }
     @('--lab-addr', $LabAddr, '--loop-ports', $loop)
 }
+# The refusal for a release program Windows would not start. "Access is denied" at process start is a security program, Windows
+# Security's Controlled folder access, or Smart App Control blocking the file, not a fault of the release; say which, when it can be read.
+function Get-D1BlockedStartHint([string]$Name, [string]$Message) {
+    if ($Message -notmatch 'denied|blocked|virus|0x80070005|0xC0000022') { return "Hosted servers: $Name could not start: $Message" }
+    $sac = $null
+    try { $sac = (Get-ItemProperty -LiteralPath 'HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy' -Name VerifiedAndReputablePolicyState -ErrorAction Stop).VerifiedAndReputablePolicyState } catch { }
+    $who = if ($sac -eq 1) { 'Smart App Control is on and blocks programs without a known signature' }
+           else { 'a security program (or Windows Security''s Controlled folder access) blocked it' }
+    "Refusing: Windows would not start $Name ($Message): $who. Allow the release folder in your security program (or restore $Name from its quarantine), then press Play again. Smart App Control can't allow single programs: if it is on, Windows Security > App & browser control > Smart App Control settings decides."
+}
 function Start-D1Relay([string]$Exe, [string]$Url, [string]$KeyFile, [string]$InstallId, [string]$Release, [string]$Session, [string]$RunDir, [int]$TimeoutSeconds = 60, [string]$LabAddr = '', [int]$LowPortOffset = 0, [int]$Activity = 0) {
     function Format-RelayArg([string]$v) { ConvertTo-D1ProcessArg $v }   # one quoting rule (D1Paths.ps1)
     # The address $Url is on this command line and nowhere else. $LabAddr (the contained network's host side) is given only when the emulator has one.
@@ -603,8 +646,14 @@ function Start-D1Relay([string]$Exe, [string]$Url, [string]$KeyFile, [string]$In
     if ($Activity -gt 0) { $relayWords += @('--activity', [string]$Activity) }
     $relayArgs = $relayWords | ForEach-Object { Format-RelayArg $_ }
     $outLog = Join-Path $RunDir 'relay.log'; $errLog = Join-Path $RunDir 'relay.err.log'
-    $p = Start-Process -FilePath $Exe -ArgumentList ($relayArgs -join ' ') -PassThru -WindowStyle Hidden `
-        -RedirectStandardOutput $outLog -RedirectStandardError $errLog
+    # Windows can refuse to run the release's programs: a security program or Smart App Control blocks d1-relay.exe while it
+    # loads, and Start-Process then fails with "Access is denied" (0.1.15, a tester's Windows 11 PC; the relay ended 0xC0000022).
+    try {
+        $p = Start-Process -FilePath $Exe -ArgumentList ($relayArgs -join ' ') -PassThru -WindowStyle Hidden `
+            -RedirectStandardOutput $outLog -RedirectStandardError $errLog -ErrorAction Stop
+    } catch {
+        throw (Get-D1BlockedStartHint 'd1-relay.exe' $_.Exception.Message)
+    }
     $p.Id | Set-Content -LiteralPath (Join-Path $RunDir 'relay.pid')
     function Read-RelayLines { @(foreach ($f in $outLog, $errLog) { if (Test-Path -LiteralPath $f) { Get-Content -LiteralPath $f -ErrorAction SilentlyContinue } }) }
     function Stop-Relay { if (-not $p.HasExited) { Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue; $p.WaitForExit(10000) | Out-Null } }

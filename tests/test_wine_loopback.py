@@ -31,9 +31,10 @@ class ContainedHostBindable(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         return r.stdout
 
-    def check(self, address, wine, loopback_ok=False):
+    def check(self, address, wine, loopback_ok=False, mac=False):
         return self.run_driver(f'''
 function Test-D1Wine {{ ${str(wine).lower()} }}
+function Test-D1WineMacHost {{ ${str(mac).lower()} }}
 try {{ 'used=' + (Assert-D1ContainedHostBindable '{address}' ${str(loopback_ok).lower()}) }} catch {{ 'THROWN: ' + $_.Exception.Message }}
 ''')
 
@@ -52,6 +53,16 @@ try {{ 'used=' + (Assert-D1ContainedHostBindable '{address}' ${str(loopback_ok).
         self.assertIn(f"THROWN: Refusing: Our servers' address {UNBINDABLE} can't be bound", out)
         self.assertNotIn('Mac', out)
         self.assertNotIn('ifconfig', out)
+
+    def test_wine_on_a_mac_does_not_trust_a_passing_probe(self):
+        # 0.1.15, Apple M4 under Wine: the probe bound 127.77.0.2, then the relay's bind failed with os error 66.
+        # 127.0.0.2 binds on Windows, so it stands in for an address whose probe passes.
+        self.assertIn('used=127.0.0.1', self.check('127.0.0.2', True, True, mac=True))
+        out = self.check('127.0.0.2', True, False, mac=True)
+        self.assertIn('THROWN: Refusing: this Mac carries only 127.0.0.1', out)
+        # Not a Mac: a passing probe is used as before.
+        self.assertIn('used=127.0.0.2', self.check('127.0.0.2', True, True, mac=False))
+        self.assertIn('used=127.0.0.2', self.check('127.0.0.2', False, True))
 
     def test_emulator_with_host_ports_falls_back_to_loopback(self):
         self.assertIn('used=127.0.0.1', self.check(UNBINDABLE, True, True))
