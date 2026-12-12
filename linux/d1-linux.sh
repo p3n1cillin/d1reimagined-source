@@ -16,6 +16,8 @@
 #   d1-linux.sh hosted [orbit|mission1 [ACTIVITY]|tower]  the same on our servers: d1-relay + emulator, no local servers
 #   d1-linux.sh perfcheck         while the game runs (second terminal): where the time goes (needs perf)
 #   d1-linux.sh status            what is set up and what is listening
+#   d1-linux.sh items-env         KEY=VALUE lines for tools/item_manager/item_manager.py (the launcher's Items button): D1_STAGING (this
+#                                 script's runs folder, where it finds the newest This PC run), D1_ORACLE, D1_EBOOT, D1_GAME
 #
 # Per-run knobs (environment or linux.env):
 #   D1_LINUX_EMU_ENV="K=V K=V"  extra emulator knobs after the profile's, e.g. "D1_FPS=30 D1_DRAW_STATS=1"
@@ -35,7 +37,7 @@
 #   D1_USE_OWN=1   inside the Linux release zip (a bin/linux/ folder next to this one's folder) the servers and the emulator of the
 #                  zip are used; this keeps your own D1_SRC, D1_EMU, D1_SERVER_BIN and D1_EMU_BIN instead
 #   D1_WIDTH / D1_HEIGHT   render size for config (e.g. 2560 / 1440; blank = 1920x1080)
-#   D1_FPS, D1_FULLSCREEN, D1_OVERLAY, D1_FPS_FAST_GUARD, D1_FPS_FLOOR, D1_MOUSE_*, D1_KBM_PROMPTS, D1_PC_LAYOUT, D1_PAD_KEEP_KEYBOARD
+#   D1_FPS, D1_FULLSCREEN, D1_OVERLAY, D1_FPS_FAST_GUARD, D1_FPS_FLOOR, D1_MOUSE_*, D1_KBM_PROMPTS, D1_PC_LAYOUT, D1_PAD_KEEP_KEYBOARD, D1_TELEPORT
 #                  passed on to the emulator when set (the launcher's Settings; D1_LINUX_EMU_ENV does the same by hand)
 #   D1_PLAYER_NAME the Guardian name a run signs in as (3 to 16 letters, digits, _ or -; default D1Guardian): users.json user 1000's
 #                  shadnet_npid is set to it at every start. The launcher passes the account's name for a hosted run
@@ -372,12 +374,14 @@ start_emulator() {
       # The launcher's Settings, as plain variables in linux.env (an empty one is skipped)
       local n
       for n in D1_FPS D1_FULLSCREEN D1_OVERLAY D1_FPS_FAST_GUARD D1_FPS_FLOOR D1_MOUSE_LOOK_SENS D1_MOUSE_ADS_SENS \
-               D1_MOUSE_INVERT_Y D1_KBM_PROMPTS D1_PC_LAYOUT D1_MOUSE_LOOK D1_MOUSE_BUTTONS D1_MOUSE_CURSOR D1_PAD_KEEP_KEYBOARD; do
+               D1_MOUSE_INVERT_Y D1_KBM_PROMPTS D1_PC_LAYOUT D1_MOUSE_LOOK D1_MOUSE_BUTTONS D1_MOUSE_CURSOR D1_PAD_KEEP_KEYBOARD D1_TELEPORT; do
           [[ -n "${!n:-}" ]] && export "$n=${!n}"
       done
       if [[ "${D1_WIDTH:-}" =~ ^[0-9]+$ && "${D1_HEIGHT:-}" =~ ^[0-9]+$ ]] && ! [[ "$D1_WIDTH" == 1920 && "$D1_HEIGHT" == 1080 ]]; then
           export D1_VIDEO=1
       fi
+      # The test teleport is a button in the in-game F10 panel (the D1 Video controls): the Windows launcher always switches that panel on.
+      [[ "${D1_TELEPORT:-}" == 1 ]] && export D1_VIDEO=1
       for kv in ${D1_LINUX_EMU_ENV:-}; do [[ "$kv" == *=* ]] && export "$kv"; done
       export D1_GUEST_IP="$LAB_IP"
       if [[ "$NET" == contained ]]; then
@@ -701,6 +705,22 @@ cmd_perfcheck() {
     say "saved: $rep"
 }
 
+# What tools/item_manager/item_manager.py needs to find this script's runs and the game's data (the launcher's Items button reads it;
+# by hand: env $(d1-linux.sh items-env) python3 tools/item_manager/item_manager.py). Only KEY=VALUE lines, nothing secret.
+cmd_items_env() {
+    need D1_SRC
+    printf 'D1_STAGING=%s\nD1_ORACLE=%s\nD1_EBOOT=%s\n' "$D1_DATA/runs" "$(bin_dir)/d1-oracle" "$ELF"
+    [[ -z "${D1_GAME:-}" ]] || printf 'D1_GAME=%s\n' "$D1_GAME"
+    # A run that sets no D1_STORE_DIR saves Guardians where the responder defaults to on Linux (~/.d1reimagined/player-store), which is not
+    # where the item manager looks without being told. A run that sets its own folder (the full-game profile) is found from its run folder.
+    local newest set_dir=""
+    newest="$(ls -1d "$D1_DATA"/runs/*/ 2>/dev/null | grep -v -- '-hosted/$' | tail -1 || true)"
+    [[ -z "$newest" ]] || set_dir="$(cat "$newest/server-environment.txt" "$newest/profile/server.env" 2>/dev/null | grep '^D1_STORE_DIR=.' || true)"
+    if [[ -z "$set_dir" && -d "$HOME/.d1reimagined/player-store" ]]; then
+        printf 'D1_STORE_DIR=%s\n' "$HOME/.d1reimagined/player-store"
+    fi
+}
+
 cmd_status() {
     has_cmd ip || say "note: the ip command is missing (iproute2)"
     has_lab && say "lab address: $LAB_IP on lo" || say "lab address: not set (only needed without the contained network)"
@@ -727,6 +747,6 @@ cmd_status() {
 case "${1:-}" in
     prepare) cmd_prepare "${2:-}" ;; net-up) cmd_net_up "${2:-}" ;; net-down) cmd_net_down ;;
     config) cmd_config ;; run) cmd_run "${2:-}" ;; hosted) cmd_hosted "${2:-orbit}" "${3:-}" ;;
-    status) cmd_status ;; perfcheck) cmd_perfcheck ;;
+    status) cmd_status ;; perfcheck) cmd_perfcheck ;; items-env) cmd_items_env ;;
     *) sed -n '3,18p' "$0"; exit 2 ;;
 esac
